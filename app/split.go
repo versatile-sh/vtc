@@ -60,6 +60,14 @@ func validateSplits(ctx context.Context, env Env, g port.Gate) (map[string][]str
 	return wholes, nil
 }
 
+func splitSteps(g port.Gate) map[string]port.Step {
+	out := map[string]port.Step{}
+	for _, s := range shard.Steps(g) {
+		out[s.ID] = s
+	}
+	return out
+}
+
 type lockedWriter struct {
 	mu sync.Mutex
 	w  io.Writer
@@ -256,12 +264,16 @@ func verifyCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	fs.StringVar(&jobsText, "jobs", jobsText, "")
 	name := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
+	prove := fs.String("prove", "", "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
 		return err
 	}
 	if len(positional) > 0 {
 		return badUsage("verify takes no arguments (see shinsoku verify --help)")
+	}
+	if *prove != "" {
+		return fmt.Errorf("verify --prove %s is not implemented yet, so a wrapper command keeps running unsplit in every parallel run", *prove)
 	}
 	jobs, err := concurrency(jobsText, env.CPUs)
 	if err != nil {
@@ -344,10 +356,10 @@ func checkIsolation(ctx context.Context, env Env, g port.Gate, allowDirty bool) 
 	}
 	git, ok := env.Registry.Repo.Head(ctx, env.Dir)
 	if !ok || git.Head == "" {
-		return badUsage(fmt.Sprintf("isolate: worktree on %s needs a git repository with a commit, and %s is not one (fix: git init and commit, or remove isolate)", strings.Join(ids, ", "), env.Dir))
+		return fmt.Errorf("isolate: worktree on %s needs a git repository with a commit, and %s is not one (fix: git init and commit, or remove isolate)", strings.Join(ids, ", "), env.Dir)
 	}
 	if git.Dirty && !allowDirty {
-		return badUsage(fmt.Sprintf("isolate: worktree on %s checks out HEAD, but the tree has uncommitted changes those steps would not see (fix: commit or stash them, or pass --allow-dirty to run HEAD anyway)", strings.Join(ids, ", ")))
+		return fmt.Errorf("isolate: worktree on %s checks out HEAD, but the tree has uncommitted changes those steps would not see (fix: commit or stash them, or pass --allow-dirty to run HEAD anyway)", strings.Join(ids, ", "))
 	}
 	return nil
 }

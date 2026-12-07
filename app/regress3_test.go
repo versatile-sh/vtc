@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -312,7 +313,7 @@ func TestIsolationRefusesARepositoryWithoutACommit(t *testing.T) {
 	}
 }
 
-func TestAWrapperFlagThatNarrowsSelectionNeverPassesSilently(t *testing.T) {
+func TestAWrapperThatNarrowsRunsUnsplitInBothModes(t *testing.T) {
 	wrapper := "#!/bin/sh\nset -e\nfirst=\n[ \"$1\" = --only-first ] && { first=1; shift; }\npkgs=\nwhile [ \"$1\" != -- ]; do if [ -z \"$first\" ] || [ -z \"$pkgs\" ]; then pkgs=\"$pkgs $1\"; fi; shift; done\nshift\nexec go test \"$@\" $pkgs\n"
 	_, env := goModule(t, map[string]string{
 		".bin/vxtest":  wrapper,
@@ -322,16 +323,22 @@ func TestAWrapperFlagThatNarrowsSelectionNeverPassesSilently(t *testing.T) {
 		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --only-first ./... -- -count=1\n        split: {by: gotest, shards: 2, flags: \"-count=1\", command: \".bin/vxtest --only-first {packages} -- {flags}\"}\n",
 	})
 	commitAll(t, env.Dir, ".shinsoku/\n")
-	serial, parallel, cmp := serialThenParallel(t, env)
-	if parallel.Status == schema.StatusPassed && cmp.code == app.ExitOK {
-		t.Fatalf("serial %s, parallel %s: a wrapper flag that drops packages passed silently\n%s", serial.Status, parallel.Status, cmp.stdout)
-	}
-	checked := false
+	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
+	run := cli(t, env, "run", "--jobs", "2")
+	parallel := runReport(t, cli(t, env, "run", "--jobs", "2", "--json"))
+	cmp := cli(t, env, "compare", serial.Name, parallel.Name)
+	var parts []string
 	for _, s := range parallel.Steps {
-		checked = checked || (s.ID == "test#check" && s.Status == schema.StatusFailed && strings.Contains(s.Reason, "missing"))
+		parts = append(parts, s.ID)
 	}
-	if serial.Status != schema.StatusPassed || !checked || cmp.code != app.ExitFail {
-		t.Fatalf("serial %s, steps %+v, compare %d: the completeness check must name the dropped packages", serial.Status, parallel.Steps, cmp.code)
+	if serial.Status != schema.StatusPassed || parallel.Status != schema.StatusPassed || !slices.Equal(parts, []string{"test#01"}) || cmp.code != app.ExitOK || !strings.Contains(cmp.stdout, "1 part vs 1 part, 3 tests agree") {
+		t.Fatalf("serial %s, parallel %s %v, compare %d: a wrapper that narrows runs unsplit, so both modes test what it selects\n%s", serial.Status, parallel.Status, parts, cmp.code, cmp.stdout)
+	}
+	if !strings.Contains(run.stdout, "a wrapper command runs unsplit") {
+		t.Fatalf("the parallel run must say why the wrapper runs unsplit:\n%s", run.stdout)
+	}
+	if r := cli(t, env, "verify", "--prove", "test"); r.code != app.ExitUsage || !strings.Contains(r.stderr, "not implemented yet") {
+		t.Fatalf("verify --prove: %d %s: refused until the proof record exists", r.code, r.stderr)
 	}
 }
 

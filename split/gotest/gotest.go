@@ -44,32 +44,28 @@ func New(r Runner) (*Go, error) {
 }
 
 // Options describes what to plan: packages, recorded times, one of Target or Count, the command, and whether
-// a package over the target is cut by test (CutTests); ListFlags feed go list and Empty runs when nothing is left.
+// a package over the target is cut by test (CutTests); Listed, when not nil, is the package list already resolved.
 type Options struct {
-	Dir       string
-	Patterns  []string
-	Times     Times
-	Target    time.Duration
-	Count     int
-	Command   string
-	Flags     string
-	ListFlags []string
-	Empty     string
-	CutTests  bool
+	Dir      string
+	Patterns []string
+	Listed   []string
+	Times    Times
+	Target   time.Duration
+	Count    int
+	Command  string
+	Flags    string
+	CutTests bool
 }
 
 // PatternBudget is the longest -run or -skip pattern a bucket may carry; a package whose cut needs more stays whole.
 const PatternBudget = 64 << 10
 
-// Shard is one command to run: whole packages, a -run bucket or the -skip remainder of one package,
-// or, when Rest is set, every package the patterns match at run time except Exclude.
+// Shard is one command to run: whole packages, a -run bucket or the -skip remainder of one package.
 type Shard struct {
 	Packages []string
 	Tests    []string
 	Run      string
 	Skip     string
-	Rest     bool
-	Exclude  []string
 	Cost     time.Duration
 	Command  string
 }
@@ -80,7 +76,8 @@ type Unsplit struct {
 	Reason  string
 }
 
-// Plan is the ordered list of shards for the listed packages, the packages left whole and the packages cut by test.
+// Plan is the ordered list of shards for the listed packages, the packages left whole and the packages cut by test;
+// Listing is the one listing it was made from: every package, with the listed tests of each cut package.
 type Plan struct {
 	Dir      string
 	Patterns []string
@@ -88,6 +85,13 @@ type Plan struct {
 	Unsplit  []Unsplit
 	Quality  balance.Quality
 	Cut      []string
+	Listing  Listing
+}
+
+// Listing is the package universe of one split step, resolved once: every package, and the tests of the packages cut by test.
+type Listing struct {
+	Packages []string
+	Tests    map[string][]string
 }
 
 // ListPackages returns the import paths that go list resolves for patterns, ./... when none are given.
@@ -134,12 +138,16 @@ func (g *Go) Plan(ctx context.Context, opts Options) (Plan, error) {
 	if !strings.Contains(tmpl, "{packages}") {
 		return Plan{}, fmt.Errorf("%w: command %q has no {packages}", ErrInvalidInput, tmpl)
 	}
-	pkgs, err := g.ListPackages(ctx, opts.Dir, opts.Patterns)
-	if err != nil {
-		return Plan{}, err
+	pkgs := opts.Listed
+	if pkgs == nil {
+		var err error
+		if pkgs, err = g.ListPackages(ctx, opts.Dir, opts.Patterns); err != nil {
+			return Plan{}, err
+		}
 	}
+	listing := Listing{Packages: slices.Clone(pkgs), Tests: map[string][]string{}}
 	if len(pkgs) == 0 {
-		return Plan{Dir: opts.Dir, Patterns: slices.Clone(opts.Patterns)}, nil
+		return Plan{Dir: opts.Dir, Patterns: slices.Clone(opts.Patterns), Listing: listing}, nil
 	}
 	units := make([]balance.Unit, len(pkgs))
 	for i, p := range pkgs {
@@ -149,10 +157,8 @@ func (g *Go) Plan(ctx context.Context, opts Options) (Plan, error) {
 	if err != nil {
 		return Plan{}, fmt.Errorf("balance packages: %w", err)
 	}
-	plan := Plan{Dir: opts.Dir, Patterns: slices.Clone(opts.Patterns)}
-	var named []string
+	plan := Plan{Dir: opts.Dir, Patterns: slices.Clone(opts.Patterns), Listing: listing}
 	for _, s := range split.Shards {
-		named = append(named, s.IDs...)
 		if !s.Oversized {
 			plan.Shards = append(plan.Shards, Shard{Packages: s.IDs, Cost: s.Cost})
 			continue
@@ -163,30 +169,24 @@ func (g *Go) Plan(ctx context.Context, opts Options) (Plan, error) {
 			plan.Unsplit = append(plan.Unsplit, Unsplit{Package: pkg, Reason: fmt.Sprintf("over target, whole (est %s)", s.Cost.Round(time.Millisecond))})
 			continue
 		}
-		buckets, reason := g.buckets(ctx, opts, pkg)
+		buckets, tests, reason := g.buckets(ctx, opts, pkg)
 		if reason != "" {
 			plan.Shards = append(plan.Shards, Shard{Packages: s.IDs, Cost: s.Cost})
 			plan.Unsplit = append(plan.Unsplit, Unsplit{Package: pkg, Reason: "over target, whole: " + reason})
 			continue
 		}
 		plan.Cut = append(plan.Cut, pkg)
+		plan.Listing.Tests[pkg] = tests
 		plan.Shards = append(plan.Shards, buckets...)
 	}
-	plan.Shards = append(plan.Shards, Shard{Rest: true, Exclude: slices.Sorted(slices.Values(named))})
 	var costs []time.Duration
 	for i := range plan.Shards {
 		plan.Shards[i].Command = render(tmpl, plan.Shards[i], opts)
-		if !plan.Shards[i].Rest && plan.Shards[i].Skip == "" {
+		if plan.Shards[i].Skip == "" {
 			costs = append(costs, plan.Shards[i].Cost)
 		}
 	}
 	slices.SortStableFunc(plan.Shards, func(a, b Shard) int {
-		if a.Rest != b.Rest {
-			if a.Rest {
-				return 1
-			}
-			return -1
-		}
 		if a.Cost != b.Cost {
 			if a.Cost > b.Cost {
 				return -1
@@ -212,12 +212,8 @@ func (g *Go) VerifyPlan(ctx context.Context, plan Plan) error {
 	}
 	whole := map[string]int{}
 	parts := map[string][]Shard{}
-	var rests []Shard
 	for _, s := range plan.Shards {
 		switch {
-		case s.Rest:
-			rests = append(rests, s)
-			continue
 		case s.Run == "" && s.Skip == "":
 			for _, p := range s.Packages {
 				whole[p]++
@@ -234,11 +230,6 @@ func (g *Go) VerifyPlan(ctx context.Context, plan Plan) error {
 		n := whole[p]
 		if len(parts[p]) > 0 {
 			n++
-		}
-		for _, r := range rests {
-			if !slices.Contains(r.Exclude, p) {
-				n++
-			}
 		}
 		switch {
 		case n == 0:
@@ -316,17 +307,17 @@ func (g *Go) verifyBuckets(ctx context.Context, dir, pkg string, buckets []Shard
 	return missing, doubled, unexpected, nil
 }
 
-func (g *Go) buckets(ctx context.Context, opts Options, pkg string) ([]Shard, string) {
+func (g *Go) buckets(ctx context.Context, opts Options, pkg string) ([]Shard, []string, string) {
 	tests, err := g.ListTests(ctx, opts.Dir, pkg)
 	if err != nil {
-		return nil, err.Error()
+		return nil, nil, err.Error()
 	}
 	if len(tests) == 0 {
-		return nil, "no tests listed"
+		return nil, nil, "no tests listed"
 	}
 	skip := RunPattern(tests)
 	if len(skip) > PatternBudget {
-		return nil, fmt.Sprintf("its test names need a %d-byte -skip pattern, over the %d-byte budget", len(skip), PatternBudget)
+		return nil, nil, fmt.Sprintf("its test names need a %d-byte -skip pattern, over the %d-byte budget", len(skip), PatternBudget)
 	}
 	recorded := opts.Times.Tests[pkg]
 	units := make([]balance.Unit, len(tests))
@@ -336,16 +327,16 @@ func (g *Go) buckets(ctx context.Context, opts Options, pkg string) ([]Shard, st
 	}
 	split, err := balance.Split(units, balance.Options{Target: opts.Target, Count: opts.Count})
 	if err != nil {
-		return nil, err.Error()
+		return nil, nil, err.Error()
 	}
 	if len(split.Shards) < 2 {
-		return nil, "one test bucket"
+		return nil, nil, "one test bucket"
 	}
 	out := make([]Shard, len(split.Shards), len(split.Shards)+1)
 	for i, s := range split.Shards {
 		out[i] = Shard{Packages: []string{pkg}, Tests: s.IDs, Run: RunPattern(s.IDs), Cost: s.Cost}
 	}
-	return append(out, Shard{Packages: []string{pkg}, Skip: skip}), ""
+	return append(out, Shard{Packages: []string{pkg}, Skip: skip}), tests, ""
 }
 
 // RunPattern returns an anchored -run pattern that matches exactly the given top-level names.
@@ -373,9 +364,6 @@ func packageUnit(pkg string, t Times) balance.Unit {
 }
 
 func render(tmpl string, s Shard, opts Options) string {
-	if s.Rest {
-		return renderRest(tmpl, s, opts)
-	}
 	flags := opts.Flags
 	if s.Run != "" {
 		flags = strings.TrimSpace(flags + " -run " + shellQuote(s.Run))
@@ -396,36 +384,6 @@ func fill(tmpl, flags, packages string) string {
 	}
 	tmpl = strings.ReplaceAll(tmpl, "{flags}", flags)
 	return strings.ReplaceAll(tmpl, "{packages}", packages)
-}
-
-func renderRest(tmpl string, s Shard, opts Options) string {
-	list := []string{"go", "list"}
-	for _, f := range opts.ListFlags {
-		list = append(list, shellQuote(f))
-	}
-	for _, p := range orAll(opts.Patterns) {
-		list = append(list, shellQuote(p))
-	}
-	filter := `shinsoku_rest=$shinsoku_list`
-	if len(s.Exclude) > 0 {
-		end := marker(s.Exclude)
-		filter = "shinsoku_rest=$(printf '%s\\n' \"$shinsoku_list\" | grep -vxF -f /dev/fd/3 3<<'" + end + "'\n" + strings.Join(s.Exclude, "\n") + "\n" + end + "\n)"
-	}
-	empty := opts.Empty
-	if empty == "" {
-		empty = ":"
-	}
-	return fmt.Sprintf("shinsoku_list=$(%s) || exit $?\n%s\nif [ -n \"$shinsoku_rest\" ]; then %s; else %s; fi", strings.Join(list, " "), filter, fill(tmpl, opts.Flags, "$shinsoku_rest"), empty)
-}
-
-const excludeEnd = "SHINSOKU_EXCLUDE"
-
-func marker(lines []string) string {
-	end := excludeEnd
-	for slices.Contains(lines, end) {
-		end += "_"
-	}
-	return end
 }
 
 var safeWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
@@ -450,19 +408,9 @@ type Ran struct {
 	Tests    map[string][]string
 }
 
-// CheckRan lists the packages again and fails unless each ran in exactly one shard (or, when it ran in several,
-// each of its listed top-level tests ran in exactly one of them) and no package outside the listing ran.
-func (g *Go) CheckRan(ctx context.Context, dir string, patterns []string, ran []Ran) error {
-	return g.CheckRanCut(ctx, dir, patterns, ran, nil)
-}
-
-// CheckRanCut is CheckRan that also checks test by test every package of cut, the packages the plan cut by test,
-// however many shards reported it.
-func (g *Go) CheckRanCut(ctx context.Context, dir string, patterns []string, ran []Ran, cut []string) error {
-	pkgs, err := g.ListPackages(ctx, dir, patterns)
-	if err != nil {
-		return err
-	}
+// CheckRan fails unless each package of the frozen listing ran in exactly one shard and no shard ran a package outside
+// it; for a package in cut, or reported by several shards, each test the listing holds for it must have run exactly once.
+func CheckRan(listing Listing, ran []Ran, cut []string) error {
 	shardsOf := map[string][]int{}
 	for i, r := range ran {
 		for _, p := range slices.Compact(slices.Sorted(slices.Values(r.Packages))) {
@@ -470,41 +418,38 @@ func (g *Go) CheckRanCut(ctx context.Context, dir string, patterns []string, ran
 		}
 	}
 	var missing, doubled, unexpected []string
-	for p := range shardsOf {
-		if !slices.Contains(pkgs, p) {
-			unexpected = append(unexpected, p)
-		}
-	}
-	for _, p := range pkgs {
+	for _, p := range listing.Packages {
+		tests, listed := listing.Tests[p]
 		switch {
 		case len(shardsOf[p]) == 0:
 			missing = append(missing, p)
 		case len(shardsOf[p]) == 1 && !slices.Contains(cut, p):
+		case !listed:
+			doubled = append(doubled, p)
 		default:
-			m, d, err := g.checkTests(ctx, dir, p, shardsOf[p], ran, slices.Contains(cut, p))
-			if err != nil {
-				return err
-			}
+			m, d := checkTests(pkgTests(p, shardsOf[p], ran), p, tests)
 			missing, doubled = append(missing, m...), append(doubled, d...)
+		}
+	}
+	for _, p := range slices.Sorted(maps.Keys(shardsOf)) {
+		if !slices.Contains(listing.Packages, p) {
+			unexpected = append(unexpected, p)
 		}
 	}
 	return balance.Problem(missing, doubled, unexpected)
 }
 
-func (g *Go) checkTests(ctx context.Context, dir, pkg string, shards []int, ran []Ran, cut bool) (missing, doubled []string, err error) {
+func pkgTests(pkg string, shards []int, ran []Ran) map[string]int {
 	where := map[string]int{}
 	for _, i := range shards {
 		for _, name := range slices.Compact(slices.Sorted(slices.Values(ran[i].Tests[pkg]))) {
 			where[name]++
 		}
 	}
-	if len(where) == 0 && !cut {
-		return nil, nil, nil
-	}
-	tests, err := g.ListTests(ctx, dir, pkg)
-	if err != nil {
-		return nil, nil, err
-	}
+	return where
+}
+
+func checkTests(where map[string]int, pkg string, tests []string) (missing, doubled []string) {
 	for _, name := range tests {
 		switch where[name] {
 		case 0:
@@ -514,5 +459,5 @@ func (g *Go) checkTests(ctx context.Context, dir, pkg string, shards []int, ran 
 			doubled = append(doubled, pkg+"."+name)
 		}
 	}
-	return missing, doubled, nil
+	return missing, doubled
 }

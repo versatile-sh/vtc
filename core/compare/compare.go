@@ -234,15 +234,14 @@ func splitRow(key, nameA, nameB string, pa, pb []schema.StepRun, ga, gb Group) p
 	row := port.Row{ID: key}
 	sa, whyA := outcome(pa)
 	sb, whyB := outcome(pb)
+	var problems []string
 	if sa != sb {
-		row.Reason = fmt.Sprintf("%s vs %s", describe(sa, whyA), describe(sb, whyB))
-		return row
+		problems = append(problems, fmt.Sprintf("%s vs %s", describe(sa, whyA), describe(sb, whyB)))
 	}
-	if sa == schema.StatusSkipped || sa == schema.StatusUnaffected {
+	if sa == sb && (sa == schema.StatusSkipped || sa == schema.StatusUnaffected) {
 		row.Same = true
 		return row
 	}
-	var problems []string
 	if wa, wb := whole(pa), whole(pb); !slices.Equal(wa, wb) {
 		problems = append(problems, fmt.Sprintf("unsplit command %q vs %q", strings.Join(wa, "; "), strings.Join(wb, "; ")))
 	}
@@ -279,7 +278,7 @@ func ran(parts []schema.StepRun, missing []string) []string {
 	var out []string
 	for _, id := range missing {
 		for _, p := range parts {
-			if p.ID == id && (p.Status == schema.StatusPassed || p.Status == schema.StatusFailed) {
+			if p.ID == id && p.ExitCode != schema.NoExit && (p.Status == schema.StatusPassed || p.Status == schema.StatusFailed) {
 				out = append(out, id)
 			}
 		}

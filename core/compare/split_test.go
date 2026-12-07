@@ -63,6 +63,7 @@ func TestSplitStepComparesWholeAgainstShards(t *testing.T) {
 		{"a doubled test", unsplit(schema.StatusPassed), sharded(schema.StatusPassed, schema.StatusPassed), all, tests("a.TestOne=pass", "a.TestTwo=pass", "a.TestTwo=pass", "b.TestThree=skip"), false, "ran a different number of times: a.TestTwo 1 vs 2"},
 		{"count=2 on both sides", unsplit(schema.StatusPassed), sharded(schema.StatusPassed), tests("a.TestOne=pass", "a.TestOne=pass"), tests("a.TestOne=pass", "a.TestOne=pass"), true, ""},
 		{"a test failing on one side", unsplit(schema.StatusFailed), sharded(schema.StatusPassed, schema.StatusFailed), tests("a.TestOne=fail", "a.TestTwo=pass"), tests("a.TestOne=pass", "a.TestTwo=fail"), false, "result differs: a.TestOne fail vs pass, a.TestTwo pass vs fail"},
+		{"another verdict names the tests that differ", unsplit(schema.StatusFailed), sharded(schema.StatusPassed, schema.StatusPassed), tests("a.TestOne=fail"), tests("a.TestOne=pass"), false, "failed vs passed; result differs: a.TestOne fail vs pass"},
 		{"a test only the shards ran", unsplit(schema.StatusPassed), sharded(schema.StatusPassed), all, append(tests("c.TestNew=pass"), all...), false, "only in parallel: c.TestNew"},
 	}
 	for _, c := range cases {
@@ -86,6 +87,20 @@ func TestSplitStepWithoutResultsIsDiff(t *testing.T) {
 	})
 	if r := row(t, cmp); r.Same || !strings.Contains(r.Reason, "no test results for test#02 in parallel") {
 		t.Fatalf("row %+v", r)
+	}
+}
+
+func TestASplitStepRefusedWhenReadyIsSameOnBothSides(t *testing.T) {
+	refused := func(id string) schema.StepRun {
+		p := part(id, schema.StatusFailed)
+		p.ExitCode, p.Results, p.Reason = schema.NoExit, "", "plan: refused"
+		return p
+	}
+	a := run("serial", passed("lint"), refused("test"))
+	b := run("parallel", passed("lint"), refused("test"))
+	missing := compare.Tests{A: map[string]compare.Group{"test": {Missing: []string{"test"}}}, B: map[string]compare.Group{"test": {Missing: []string{"test"}}}}
+	if r := row(t, compare.Runs(a, b, missing)); !r.Same {
+		t.Fatalf("row %+v: a part that never started has no results to miss", r)
 	}
 }
 

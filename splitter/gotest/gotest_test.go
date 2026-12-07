@@ -44,25 +44,6 @@ func step(split port.Split) port.Step {
 	return port.Step{ID: "test", Run: []string{"go test -race -count=1  -timeout 75m ./..."}, Dir: "sub", Split: &split}
 }
 
-func rest(list string, exclude ...string) string {
-	return restCmd(list, list+" -count=1"+timeout(list), exclude...)
-}
-
-func restCmd(listFlags, testFlags string, exclude ...string) string {
-	filter := "shinsoku_rest=$shinsoku_list"
-	if len(exclude) > 0 {
-		filter = "shinsoku_rest=$(printf '%s\\n' \"$shinsoku_list\" | grep -vxF -f /dev/fd/3 3<<'SHINSOKU_EXCLUDE'\n" + strings.Join(exclude, "\n") + "\nSHINSOKU_EXCLUDE\n)"
-	}
-	return "shinsoku_list=$(go list " + listFlags + " ./...) || exit $?\n" + filter + "\nif [ -n \"$shinsoku_rest\" ]; then go test -json " + testFlags + ` $shinsoku_rest > "$SHINSOKU_RESULTS"; else : > "$SHINSOKU_RESULTS"; fi`
-}
-
-func timeout(list string) string {
-	if list == "-race" {
-		return " -timeout 75m"
-	}
-	return ""
-}
-
 func commands(p port.SplitPlan) []string {
 	var out []string
 	for _, s := range p.Shards {
@@ -114,7 +95,6 @@ func TestPlanWithoutTimesSpreadsEvenlyAndSaysUnbalanced(t *testing.T) {
 		`go test -json -race -count=1 -timeout 75m m/a m/d > "$SHINSOKU_RESULTS"`,
 		`go test -json -race -count=1 -timeout 75m m/b m/e > "$SHINSOKU_RESULTS"`,
 		`go test -json -race -count=1 -timeout 75m m/c > "$SHINSOKU_RESULTS"`,
-		rest("-race", "m/a", "m/b", "m/c", "m/d", "m/e"),
 	}
 	if got := commands(p); !slices.Equal(got, want) {
 		t.Fatalf("commands =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -131,14 +111,14 @@ func TestPlanUsesRecordedTimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Balanced || len(p.Shards) != 4 {
-		t.Fatalf("plan %+v, want 3 balanced shards for 280s at a 120s target and the remainder shard", p)
+	if !p.Balanced || len(p.Shards) != 3 {
+		t.Fatalf("plan %+v, want 3 balanced shards for 280s at a 120s target", p)
 	}
 	var estimates []time.Duration
 	for _, s := range p.Shards {
 		estimates = append(estimates, s.Estimate)
 	}
-	if want := []time.Duration{100 * time.Second, 90 * time.Second, 90 * time.Second, 0}; !slices.Equal(estimates, want) {
+	if want := []time.Duration{100 * time.Second, 90 * time.Second, 90 * time.Second}; !slices.Equal(estimates, want) {
 		t.Fatalf("estimates %v, want %v", estimates, want)
 	}
 	again, err := gotest.Splitter{Runner: runner()}.Plan(t.Context(), req)
@@ -153,8 +133,8 @@ func TestStaleTimesCountAsNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Balanced || len(p.Shards) != 3 {
-		t.Fatalf("plan %+v, want 2 unbalanced shards and the remainder shard when no listed package has a time", p)
+	if p.Balanced || len(p.Shards) != 2 {
+		t.Fatalf("plan %+v, want 2 unbalanced shards when no listed package has a time", p)
 	}
 }
 
@@ -177,7 +157,6 @@ func TestBuildFlagsReachTheListing(t *testing.T) {
 		`go test -json -tags integration -race -count=1 -mod=mod -run '^(TestTagged)$' m/tagged > "$SHINSOKU_RESULTS"`,
 		`go test -json -tags integration -race -count=1 -mod=mod m/a > "$SHINSOKU_RESULTS"`,
 		`go test -json -tags integration -race -count=1 -mod=mod -skip '^(TestOnlyTagged|TestTagged)$' m/tagged > "$SHINSOKU_RESULTS"`,
-		restCmd("-tags integration -race -mod=mod", "-tags integration -race -count=1 -mod=mod", "m/a", "m/tagged"),
 	}
 	if got := commands(p); !slices.Equal(got, want) {
 		t.Fatalf("commands =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -193,7 +172,7 @@ func TestVerifyFailsWhenListingFails(t *testing.T) {
 
 func TestVerifyPassesForAPlanItMade(t *testing.T) {
 	p, err := gotest.Splitter{Runner: runner()}.Verify(t.Context(), port.SplitRequest{Step: step(port.Split{Shards: 2}), Root: "/repo"})
-	if err != nil || len(p.Shards) != 3 {
+	if err != nil || len(p.Shards) != 2 {
 		t.Fatalf("plan %+v, err %v", p, err)
 	}
 }
@@ -234,7 +213,7 @@ func TestReadTurnsTheStreamIntoTextResultsAndTimes(t *testing.T) {
 	}
 }
 
-func TestShardsRunAPackageAddedAfterThePlan(t *testing.T) {
+func TestAPackageAddedAfterThePlanIsNeitherRunNorChecked(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) {
 		t.Helper()
@@ -269,8 +248,11 @@ func TestShardsRunAPackageAddedAfterThePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(got.Tests, func(r port.TestResult) bool { return r.Name == "example.com/m/z.TestLate" }) {
-		t.Fatalf("tests %+v: a package added after the plan ran in no shard", got.Tests)
+	if slices.ContainsFunc(got.Tests, func(r port.TestResult) bool { return r.Name == "example.com/m/z.TestLate" }) {
+		t.Fatalf("tests %+v: a package that appeared after the step became ready ran, which the serial run, listing once, never does", got.Tests)
+	}
+	if err := (gotest.Splitter{}).Check(t.Context(), port.SplitRequest{Step: s, Root: dir, Units: p.Units}, []port.ShardResults{got}); err != nil {
+		t.Fatalf("the check must judge against the listing frozen at plan time: %v", err)
 	}
 }
 
@@ -329,7 +311,7 @@ func TestCheckFailsOnAMissingOrDoubledUnit(t *testing.T) {
 		"/repo/sub|go list -race ./...":                          "m/a\nm/b\n",
 		"/repo/sub|go test -race -list ^Test|^Fuzz|^Example m/b": "TestOne\nTestTwo\n",
 	}
-	req := port.SplitRequest{Step: step(port.Split{Shards: 2}), Root: "/repo"}
+	req := port.SplitRequest{Step: step(port.Split{Shards: 2}), Root: "/repo", Cut: []string{"m/b"}, Units: port.Units{All: []string{"m/a", "m/b"}, Parts: map[string][]string{"m/b": {"TestOne", "TestTwo"}}}}
 	pkg := func(name string) port.TestResult { return port.TestResult{Name: name, Result: "pass", Package: name} }
 	test := func(p, name string) port.TestResult {
 		return port.TestResult{Name: p + "." + name, Result: "pass", Package: p}
@@ -375,8 +357,89 @@ func TestCommandTemplateShapesTheWholeAndTheShards(t *testing.T) {
 	}
 	r := fakeRunner{"/repo/sub|go list ./...": "m/a\nm/b\n"}
 	p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 2})
-	if err != nil || p.Shards[0].Run[0] != `.bin/vxtest --all m/a -- -json -count=1 > "$SHINSOKU_RESULTS"` {
-		t.Fatalf("plan %+v err %v", p, err)
+	if err != nil || len(p.Shards) != 1 || !p.Whole || p.Shards[0].Run[0] != whole[0] || !strings.Contains(p.Note, "wrapper command runs unsplit") {
+		t.Fatalf("plan %+v err %v: a wrapper selects what shinsoku cannot list, so it runs unsplit until proven", p, err)
+	}
+	v, err := gotest.Splitter{Runner: r}.Verify(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 2})
+	if err != nil || !v.Whole {
+		t.Fatalf("verify %+v err %v", v, err)
+	}
+}
+
+func TestAGoTestPrefixIsMergedInFrontOfTheFlagsEverywhere(t *testing.T) {
+	s := step(port.Split{Shards: 2})
+	s.Split.Options = map[string][]string{"flags": {"-tags=b -count=1"}, "command": {"go test -tags=a {flags} {packages}"}}
+	s.Run = []string{"go test -tags=a -tags=b -count=1 ./..."}
+	whole, err := gotest.Splitter{}.Whole(s)
+	if err != nil || whole[0] != `go test -json -tags=a -tags=b -count=1 ./... > "$SHINSOKU_RESULTS"` {
+		t.Fatalf("whole %q err %v: the prefix stays in front of flags, so the last -tags wins as in the run", whole, err)
+	}
+	r := fakeRunner{"/repo/sub|go list -tags=a -tags=b ./...": "m/a\nm/b\n"}
+	p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo"})
+	if err != nil || len(p.Shards) != 2 || !strings.HasPrefix(p.Shards[0].Run[0], "go test -json -tags=a -tags=b -count=1 m/") {
+		t.Fatalf("plan %+v err %v: the listing and every shard must see the prefix, in the same order", p, err)
+	}
+	if flags, err := gotest.Flags(s); err != nil || flags != "-tags=a -tags=b -count=1" {
+		t.Fatalf("flags %q err %v", flags, err)
+	}
+	s.Split.Options["flags"] = []string{"-tags=b"}
+	s.Split.Options["command"] = []string{"go test -count=1 {flags} {packages}"}
+	s.Run = []string{"go test -count=1 -tags=b ./..."}
+	if _, err := (gotest.Splitter{}).Whole(s); err != nil {
+		t.Fatalf("-count=1 in the prefix counts: %v", err)
+	}
+	s.Split.Options["flags"] = []string{"-count=2"}
+	s.Run = []string{"go test -count=1 -count=2 ./..."}
+	if _, err := (gotest.Splitter{}).Whole(s); !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), "without -count=1") {
+		t.Fatalf("a later -count=2 wins over -count=1, so cached results may replay: %v", err)
+	}
+}
+
+func TestOnlyTwoCommandShapesAreAccepted(t *testing.T) {
+	for template, field := range map[string]string{
+		"go -C sub test {flags} {packages}":              "between go and test",
+		"/usr/bin/go test {flags} {packages}":            "/usr/bin/go",
+		"go1.22.0 test {flags} {packages}":               "go1.22.0",
+		"env go test -bench=. {flags} {packages}":        "launcher",
+		"env GOFLAGS=-tags=x go test {flags} {packages}": "launcher",
+		"GOFLAGS=-tags=x go test {flags} {packages}":     "environment assignment",
+		"sh -c go {packages} -- {flags}":                 "launcher",
+		"nice .bin/vxtest {packages} -- {flags}":         "launcher",
+		"go test {packages} -- {flags}":                  "-- in its go test command",
+		"go test {packages} {flags}":                     "has {packages} where",
+		"go test {flags} {packages} -- -x":               "-- in its go test command",
+		"go test -- {flags} {packages}":                  "-- in its go test command",
+		"go test {flags} {packages} extra":               "has extra where",
+		"go test -p=1 {flags} {packages}":                "-p",
+		"go test -test.tags=x {flags} {packages}":        "-test.tags",
+		".bin/vxtest {packages} -- -race {flags}":        "has -race in its wrapper command",
+		".bin/vxtest {flags} {packages}":                 "has {flags} in its wrapper command",
+		".bin/vxtest -- {packages} -- {flags}":           "has -- in its wrapper command",
+		".bin/vxtest {packages} -- {flags} extra":        "has extra in its wrapper command",
+	} {
+		t.Run(template, func(t *testing.T) {
+			if err := wholeWithFlags("-count=1", template); !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), field) {
+				t.Fatalf("err = %v, want a refusal naming %s", err, field)
+			}
+		})
+	}
+	for _, template := range []string{"go test {flags} {packages}", "go test -race -tags=a,b {flags} {packages}", ".bin/vxtest --all --seed=3 -x {packages} -- {flags}"} {
+		if err := wholeWithFlags("-count=1", template); err != nil {
+			t.Fatalf("%q: %v", template, err)
+		}
+	}
+}
+
+func TestTestPrefixIsOnlyForTestFlags(t *testing.T) {
+	for _, f := range []string{"-test.tags=x", "-test.race", "-test.p=1", "-test.mod=mod", "-test.ldflags=-s"} {
+		if err := wholeWithFlags("-count=1 "+f, gotest.DefaultCommand); !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), f) {
+			t.Fatalf("%s: err = %v, want a refusal", f, err)
+		}
+	}
+	for _, f := range []string{"-test.short", "-test.v", "-test.count=1", "-test.timeout=5m"} {
+		if err := wholeWithFlags("-count=1 "+f, gotest.DefaultCommand); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
 	}
 }
 
@@ -446,7 +509,7 @@ func TestValidateRefusesTheEffectiveGOFLAGS(t *testing.T) {
 	}
 }
 
-func TestPlanNamesPackagesNeverMeasuredAndPerShardTimeouts(t *testing.T) {
+func TestPlanNamesPackagesNeverMeasuredAndRefusesATimeoutWithCutTests(t *testing.T) {
 	s := step(port.Split{Target: time.Minute})
 	p, err := gotest.Splitter{Runner: runner()}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Times: map[string]time.Duration{"m/a": time.Second}})
 	if err != nil {
@@ -459,14 +522,30 @@ func TestPlanNamesPackagesNeverMeasuredAndPerShardTimeouts(t *testing.T) {
 		t.Fatalf("note %q: without a cut package, -timeout is per package binary in both modes", p.Note)
 	}
 	s.Split.Options["tests"] = []string{"true"}
-	cut := fakeRunner{
-		"/repo/sub|go list -race ./...":                          "m/a\nm/b\n",
-		"/repo/sub|go test -race -list ^Test|^Fuzz|^Example m/b": "TestOne\nTestTwo\n",
+	if _, err := (gotest.Splitter{}).Whole(s); !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), "-timeout") {
+		t.Fatalf("err %v: tests: true with -timeout must be refused, since a cut package runs in several processes", err)
 	}
-	times := map[string]time.Duration{"m/a": time.Second, "m/b": 3 * time.Minute, "m/b TestOne": 90 * time.Second, "m/b TestTwo": 90 * time.Second}
-	p, err = gotest.Splitter{Runner: cut}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Times: times})
-	if err != nil || len(p.Cut) != 1 || !strings.Contains(p.Note, "-timeout applies to each shard of a cut package") {
-		t.Fatalf("plan %+v err %v: a cut package must say its -timeout is per shard", p, err)
+	s.Split.Options["flags"] = []string{"-race -count=1"}
+	s.Run = []string{"go test -race -count=1 ./..."}
+	for name, env := range map[string]string{"in the step env": "-timeout=1s", "with the test. prefix": "-test.timeout=1s"} {
+		s.Env = map[string]string{"GOFLAGS": env}
+		if _, err := (gotest.Splitter{}).Whole(s); !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), "timeout") {
+			t.Fatalf("GOFLAGS %s: err %v, want the -timeout refused", name, err)
+		}
+	}
+	s.Env = nil
+	r := runner()
+	r["/repo|go env GOFLAGS"] = "-timeout=1s\n"
+	if _, err := (gotest.Splitter{Runner: r}).Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo"}); !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), "timeout") {
+		t.Fatalf("effective GOFLAGS: err %v, want the -timeout refused", err)
+	}
+}
+
+func TestAQuotedGOFLAGSValueWithASpaceIsAccepted(t *testing.T) {
+	s := step(port.Split{Shards: 2})
+	s.Env = map[string]string{"GOFLAGS": `"-tags=a b" -count=1`}
+	if _, err := (gotest.Splitter{}).Whole(s); err != nil {
+		t.Fatalf("a valid quoted GOFLAGS value must pass: %v", err)
 	}
 }
 
@@ -495,32 +574,13 @@ func TestCheckFollowsEveryTestOfACutPackage(t *testing.T) {
 		{Packages: []port.TestResult{{Name: "m/a", Result: "pass", Package: "m/a"}}},
 		{Packages: []port.TestResult{{Name: "m/b", Result: "pass", Package: "m/b"}}, Tests: []port.TestResult{{Name: "m/b.TestOne", Result: "pass", Package: "m/b"}}},
 	}
-	req := port.SplitRequest{Step: step(port.Split{Shards: 2}), Root: "/repo"}
+	req := port.SplitRequest{Step: step(port.Split{Shards: 2}), Root: "/repo", Units: port.Units{All: []string{"m/a", "m/b"}, Parts: map[string][]string{"m/b": {"TestOne", "TestTwo"}}}}
 	if err := (gotest.Splitter{Runner: listed}).Check(t.Context(), req, ran); err != nil {
 		t.Fatalf("a package run whole in one shard needs no test check: %v", err)
 	}
 	req.Cut = []string{"m/b"}
 	if err := (gotest.Splitter{Runner: listed}).Check(t.Context(), req, ran); err == nil || !strings.Contains(err.Error(), "missing m/b.TestTwo") {
 		t.Fatalf("err = %v, want TestTwo missing from the cut package", err)
-	}
-}
-
-func TestTheRemainderShardFailsWhenItCannotList(t *testing.T) {
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\nif [ \"$1\" = list ]; then echo broken >&2; exit 3; fi\necho ran >&2\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	p, err := gotest.Splitter{Runner: runner()}.Plan(t.Context(), port.SplitRequest{Step: step(port.Split{Shards: 2}), Root: "/repo"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	last := p.Shards[len(p.Shards)-1].Run[0]
-	cmd := exec.CommandContext(t.Context(), "sh", "-c", last)
-	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "SHINSOKU_RESULTS="+filepath.Join(bin, "r.json"))
-	out, err := cmd.CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 3 || strings.Contains(string(out), "ran") {
-		t.Fatalf("remainder shard: %v\n%s", err, out)
 	}
 }
 
@@ -533,11 +593,11 @@ func TestANarrowedSplitStaysCompleteOverTheSelectedPackagesOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := commands(p)
-	last := got[len(got)-1]
-	if !strings.HasPrefix(last, "shinsoku_list=$(go list -race m/a m/c) || exit $?\n") || strings.Contains(last, "./...") {
-		t.Fatalf("the remainder must list the selected packages, never the whole pattern again:\n%s", strings.Join(got, "\n"))
+	if !slices.Equal(p.Units.All, []string{"m/a", "m/c"}) {
+		t.Fatalf("frozen units %v, want the selected packages only", p.Units.All)
 	}
-	for _, c := range got[:len(got)-1] {
+	req.Units = p.Units
+	for _, c := range got {
 		if strings.Contains(c, "m/b") || strings.Contains(c, "./...") {
 			t.Fatalf("a shard runs an excluded package: %s", c)
 		}
@@ -593,14 +653,14 @@ func wholeWithFlags(flags, template string) error {
 
 func TestOnlyFlagsKnownToBeSafeWhenSplitPass(t *testing.T) {
 	for _, flags := range []string{
-		"-count=1 -race -short -v -p 4 -parallel=2 -shuffle=on -cpu 1,2 -timeout 5m -tags=a,b -vet=off",
+		"-count=1 -race -short -v -parallel=2 -shuffle=on -cpu 1,2 -timeout 5m -tags=a,b -vet=off",
 		"--count 1 -test.short -mod=mod -trimpath -cover -covermode=atomic -coverpkg=./... -ldflags=-s -gcflags=all=-N",
 	} {
 		if err := wholeWithFlags(flags, gotest.DefaultCommand); err != nil {
 			t.Fatalf("flags %q: %v", flags, err)
 		}
 	}
-	if err := wholeWithFlags("-count=1", ".bin/vxtest --all --seed=3 -x {packages} -- -race {flags}"); err != nil {
+	if err := wholeWithFlags("-count=1", ".bin/vxtest --all --seed=3 -x {packages} -- {flags}"); err != nil {
 		t.Fatalf("the wrapper's own arguments before the first placeholder must pass verbatim: %v", err)
 	}
 	for field, c := range map[string]struct{ flags, template string }{

@@ -51,6 +51,7 @@ type stepRunner struct {
 	worktrees map[string]string
 	groups    map[string]*splitGroup
 	wholes    map[string][]string
+	splits    map[string]port.Step
 	prefix    string
 	only      map[string][]string
 	reuse     *reuse
@@ -194,6 +195,10 @@ func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 	if step.Splitter != "" {
 		inv.Results = r.results(step.ID)
 	}
+	if reason := r.ready(ctx, step); reason != "" {
+		r.note(inv.Log, reason)
+		return port.Outcome{Status: schema.StatusFailed, ExitCode: schema.NoExit, Reason: reason}
+	}
 	if prior, ok := r.reuse.find(step); ok {
 		return r.replay(step, prior, inv)
 	}
@@ -209,6 +214,25 @@ func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 		return r.execute(ctx, step, inv, timeout)
 	}
 	return r.execute(ctx, step, inv, 0)
+}
+
+func (r *stepRunner) ready(ctx context.Context, step port.Step) string {
+	split, ok := r.splits[step.ID]
+	if !ok || step.SplitOf != step.ID {
+		return ""
+	}
+	sp, err := r.env.Registry.splitter(split.Split.By)
+	if err != nil {
+		return sched.PlanReason(err)
+	}
+	v, ok := sp.(validator)
+	if !ok {
+		return ""
+	}
+	if err := v.Validate(ctx, port.SplitRequest{Step: split, Root: r.env.Dir}); errors.Is(err, port.ErrInvalid) {
+		return sched.PlanReason(err)
+	}
+	return ""
 }
 
 func groupTimeoutReason(step port.Step, timeout time.Duration) string {
@@ -321,7 +345,7 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		fmt.Fprintf(r.live, "split    %s  cannot be planned, so it runs unsplit as one shard: %v\n", step.ID, err)
 		p, g.fallback = port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Note: "planning failed: " + err.Error()}, true
 	}
-	g.req.Cut = p.Cut
+	g.req.Cut, g.req.Units, g.fallback = p.Cut, p.Units, g.fallback || p.Whole
 	shards, sum := shard.Of(step, p)
 	g.timeout = step.Timeout
 	for i := range shards {

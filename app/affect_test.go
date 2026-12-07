@@ -135,14 +135,11 @@ func (e *scriptExecutor) Execute(_ context.Context, inv port.Invocation) port.Ou
 		return port.Outcome{Status: schema.StatusPassed}
 	}
 	words := strings.Fields(inv.Step.Run[0])
-	switch {
-	case strings.HasPrefix(inv.Step.Run[0], "shinsoku_list="):
-		words = listedRest(inv.Step.Run[0])
-		if e.leak != "" {
-			words = append(words, e.leak)
-		}
-	case slices.Contains(words, "./..."):
+	if slices.Contains(words, "./...") {
 		words = slices.Sorted(maps.Keys(seconds))
+	}
+	if e.leak != "" && inv.Step.SplitOf != "" {
+		words = append(words, e.leak)
 	}
 	var lines []string
 	failed := false
@@ -164,32 +161,6 @@ func (e *scriptExecutor) Execute(_ context.Context, inv port.Invocation) port.Ou
 		return port.Outcome{Status: schema.StatusFailed, ExitCode: 1, Reason: "exited 1"}
 	}
 	return port.Outcome{Status: schema.StatusPassed}
-}
-
-func listedRest(command string) []string {
-	lines := strings.Split(command, "\n")
-	inner, _, _ := strings.Cut(strings.TrimPrefix(lines[0], "shinsoku_list=$(go list "), ")")
-	var listed, excluded []string
-	for _, w := range strings.Fields(inner) {
-		if !strings.HasPrefix(w, "-") {
-			listed = append(listed, w)
-		}
-	}
-	inDoc := false
-	for _, l := range lines[1:] {
-		switch {
-		case strings.HasSuffix(l, "<<'SHINSOKU_EXCLUDE'"):
-			inDoc = true
-		case l == "SHINSOKU_EXCLUDE":
-			inDoc = false
-		case inDoc:
-			excluded = append(excluded, l)
-		}
-	}
-	if slices.Contains(listed, "./...") {
-		listed = slices.Sorted(maps.Keys(seconds))
-	}
-	return slices.DeleteFunc(listed, func(p string) bool { return slices.Contains(excluded, p) })
 }
 
 func selectEnv(t *testing.T, gateYML string, files []string, units []string) (app.Env, *scriptExecutor) {
