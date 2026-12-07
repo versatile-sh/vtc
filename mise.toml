@@ -1,0 +1,41 @@
+[tools]
+go = "1.27.3"
+golangci-lint = "2.15.0"
+"go:github.com/versatile-sh/go-lint/cmd/vlint" = "0.3.1"
+"go:github.com/mgechev/revive" = "1.17.1"
+
+[tasks.lint-fast]
+description = "Fast tier (pre-commit): goimports and revive on the staged files"
+run = "vlint fast -fix"
+
+[tasks.lint]
+description = "Full lint: gofmt, go vet, config drift, vlint (every analyzer) and golangci-lint"
+run = [
+  "test -z \"$(gofmt -l .)\"",
+  "go vet ./...",
+  "vlint golangci -check",
+  "vlint ./...",
+  "golangci-lint run ./...",
+]
+
+[tasks.test]
+description = "Race tests"
+run = "go test -race -count=1 ./..."
+
+[tasks.semgrep]
+description = "Semgrep on the new findings since the merge base; dangerous-exec-command is excluded because running the commands of gate.yml is the purpose of gate run (see SECURITY.md)"
+run = """
+semgrep scan --metrics=off --disable-version-check --error --severity WARNING --severity ERROR \
+  --config p/default --config p/secrets --config p/golang \
+  --config https://raw.githubusercontent.com/versatile-sh/semgrep-rules/v0.1.2/rules/versatile.yml \
+  --exclude-rule go.lang.security.audit.dangerous-exec-command.dangerous-exec-command \
+  --baseline-commit "$(git merge-base HEAD origin/main)"
+"""
+
+[tasks.check]
+description = "Everything: lint, tests, Semgrep"
+run = [
+  { task = "lint" },
+  { task = "test" },
+  { task = "semgrep" },
+]

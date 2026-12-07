@@ -3,6 +3,7 @@
 package local_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -75,12 +76,8 @@ func alive(pid int) bool {
 	return len(fields) > 0 && fields[0] != "Z" && fields[0] != "X"
 }
 
-func TestTimeoutKillsTheWholeProcessGroup(t *testing.T) {
-	inv := invocation(t, port.Step{ID: "slow", Run: []string{`sleep 300 & echo $! > child.pid; wait`}, Timeout: 300 * time.Millisecond})
-	out := local.Executor{Environ: os.Environ()}.Execute(t.Context(), inv)
-	if out.Status != schema.StatusTimedOut || out.ExitCode != schema.NoExit {
-		t.Fatalf("outcome %+v", out)
-	}
+func childPID(t *testing.T, inv port.Invocation) int {
+	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(inv.Dir, "child.pid"))
 	if err != nil {
 		t.Fatal(err)
@@ -89,14 +86,39 @@ func TestTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return pid
+}
+
+func waitDead(t *testing.T, pid int) {
+	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for alive(pid) {
 		if time.Now().After(deadline) {
-			t.Fatalf("background child %d survived the timeout", pid)
+			t.Fatalf("background child %d survived", pid)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func TestTimeoutKillsTheWholeProcessGroup(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "slow", Run: []string{`sleep 300 & echo $! > child.pid; wait`}, Timeout: 300 * time.Millisecond})
+	out := local.Executor{Environ: os.Environ()}.Execute(t.Context(), inv)
+	if out.Status != schema.StatusTimedOut || out.ExitCode != schema.NoExit {
+		t.Fatalf("outcome %+v", out)
+	}
+	waitDead(t, childPID(t, inv))
 	if !strings.Contains(readLog(t, inv), "timed out") {
 		t.Error("log does not say the step timed out")
 	}
+}
+
+func TestCancellationKillsTheWholeProcessGroup(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "slow", Run: []string{`sleep 300 & echo $! > child.pid; wait`}})
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	out := local.Executor{Environ: os.Environ()}.Execute(ctx, inv)
+	if out.Status != schema.StatusCancelled || out.ExitCode != schema.NoExit {
+		t.Fatalf("outcome %+v", out)
+	}
+	waitDead(t, childPID(t, inv))
 }

@@ -1,0 +1,14 @@
+pre-commit:
+  parallel: true
+  jobs:
+    - name: go fast
+      glob: "*.go"
+      run: mise run lint-fast {staged_files}
+      stage_fixed: true
+
+pre-push:
+  skip:
+    - ref: turbo/*
+  jobs:
+    - name: check
+      run: mise run check

@@ -90,7 +90,7 @@ func (Reporter) Plan(w io.Writer, gate string, waves []port.Wave) error {
 		}
 	}
 	width := idWidth(all)
-	fmt.Fprintf(w, "gate %s: %d steps in %d waves\n", gate, n, len(waves))
+	fmt.Fprintf(w, "gate %s: %s in %s\n", gate, plural(n, "step"), plural(len(waves), "wave"))
 	for i, wave := range waves {
 		fmt.Fprintf(w, "wave %d\n", i+1)
 		for _, s := range wave.Steps {
@@ -151,6 +151,13 @@ func (l Live) Finished(r schema.StepRun) {
 		}
 		fmt.Fprintf(l.W, "%-8s %s  %s  %s  log %s\n", label, r.ID, ms(r.WallMS), r.Reason, l.Log(r.ID))
 	}
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 func idWidth(steps []schema.StepRun) int {

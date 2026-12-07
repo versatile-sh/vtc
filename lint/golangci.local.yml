@@ -1,0 +1,10 @@
+exclusions:
+  rules:
+    # The executor runs the commands of gate.yml and the mise adapter runs mise; that is their purpose (SECURITY.md).
+    - path: '^(exec/local/local|source/mise/mise|gitrepo/gitrepo)\.go$'
+      linters: [gosec]
+      text: 'G204'
+    # Paths come from the project root the operator runs gate in: gate.yml, .gitignore, the run folders and step logs.
+    - path: '^(app/commands|app/init|store/fs/fs|exec/local/local)\.go$'
+      linters: [gosec]
+      text: 'G(301|302|304|306|703)'
