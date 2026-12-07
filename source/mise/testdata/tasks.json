@@ -1,0 +1,606 @@
+{
+  "check": {
+    "name": "check",
+    "aliases": [],
+    "description": "Everything",
+    "source": "/project/mise.toml",
+    "config_sources": [
+      "/project/mise.toml"
+    ],
+    "depends": [],
+    "depends_post": [],
+    "daemons": null,
+    "wait_for": [],
+    "env": [],
+    "dir": "/project",
+    "hide": false,
+    "raw": false,
+    "interactive": false,
+    "sources": [],
+    "outputs": [],
+    "cache": {
+      "enabled": false,
+      "audit": false,
+      "env": [],
+      "command_inputs": []
+    },
+    "shell": null,
+    "quiet": false,
+    "silent": false,
+    "tools": {},
+    "run": [
+      "scripts/no-binaries.sh",
+      {
+        "task": "lint"
+      },
+      {
+        "task": "test"
+      },
+      {
+        "task": "tool"
+      },
+      "cd web && npm ci && npm test"
+    ],
+    "file": null,
+    "usage_spec": {
+      "name": "check",
+      "bin": "check",
+      "cmd": {
+        "full_cmd": [],
+        "usage": "",
+        "subcommands": {},
+        "args": [],
+        "flags": [],
+        "mounts": [],
+        "unknown_flags": null,
+        "hide": false,
+        "args_override_self": true,
+        "help": "Everything",
+        "name": "check",
+        "aliases": [],
+        "hidden_aliases": [],
+        "examples": [],
+        "headings": []
+      },
+      "config": {
+        "props": {},
+        "sources": {},
+        "files": []
+      },
+      "usage": "",
+      "complete": {},
+      "unknown_flags": null
+    }
+  },
+  "lint": {
+    "name": "lint",
+    "aliases": [],
+    "description": "",
+    "source": "/project/mise.toml",
+    "config_sources": [
+      "/project/mise.toml"
+    ],
+    "depends": [],
+    "depends_post": [],
+    "daemons": null,
+    "wait_for": [],
+    "env": [],
+    "dir": "/project",
+    "hide": false,
+    "raw": false,
+    "interactive": false,
+    "sources": [],
+    "outputs": [],
+    "cache": {
+      "enabled": false,
+      "audit": false,
+      "env": [],
+      "command_inputs": []
+    },
+    "shell": null,
+    "quiet": false,
+    "silent": false,
+    "tools": {},
+    "run": [
+      {
+        "task": "fmt"
+      },
+      {
+        "task": "vet"
+      },
+      "golangci-lint run ./...",
+      {
+        "task": "docs:check"
+      }
+    ],
+    "file": null,
+    "usage_spec": {
+      "name": "lint",
+      "bin": "lint",
+      "cmd": {
+        "full_cmd": [],
+        "usage": "",
+        "subcommands": {},
+        "args": [],
+        "flags": [],
+        "mounts": [],
+        "unknown_flags": null,
+        "hide": false,
+        "args_override_self": true,
+        "help": "",
+        "name": "lint",
+        "aliases": [],
+        "hidden_aliases": [],
+        "examples": [],
+        "headings": []
+      },
+      "config": {
+        "props": {},
+        "sources": {},
+        "files": []
+      },
+      "usage": "",
+      "complete": {},
+      "unknown_flags": null
+    }
+  },
+  "fmt": {
+    "name": "fmt",
+    "aliases": [],
+    "description": "",
+    "source": "/project/mise.toml",
+    "config_sources": [
+      "/project/mise.toml"
+    ],
+    "depends": [
+      "build"
+    ],
+    "depends_post": [],
+    "daemons": null,
+    "wait_for": [],
+    "env": [],
+    "dir": "/project",
+    "hide": false,
+    "raw": false,
+    "interactive": false,
+    "sources": [],
+    "outputs": [],
+    "cache": {
+      "enabled": false,
+      "audit": false,
+      "env": [],
+      "command_inputs": []
+    },
+    "shell": null,
+    "quiet": false,
+    "silent": false,
+    "tools": {},
+    "run": [
+      ".bin/fmt -check ."
+    ],
+    "file": null,
+    "usage_spec": {
+      "name": "fmt",
+      "bin": "fmt",
+      "cmd": {
+        "full_cmd": [],
+        "usage": "",
+        "subcommands": {},
+        "args": [],
+        "flags": [],
+        "mounts": [],
+        "unknown_flags": null,
+        "hide": false,
+        "args_override_self": true,
+        "help": "",
+        "name": "fmt",
+        "aliases": [],
+        "hidden_aliases": [],
+        "before_help_long": "- Depends: build",
+        "examples": [],
+        "headings": []
+      },
+      "config": {
+        "props": {},
+        "sources": {},
+        "files": []
+      },
+      "usage": "",
+      "complete": {},
+      "unknown_flags": null
+    }
+  },
+  "vet": {
+    "name": "vet",
+    "aliases": [],
+    "description": "",
+    "source": "/project/mise.toml",
+    "config_sources": [
+      "/project/mise.toml"
+    ],
+    "depends": [
+      "build"
+    ],
+    "depends_post": [],
+    "daemons": null,
+    "wait_for": [],
+    "env": [],
+    "dir": "/project",
+    "hide": false,
+    "raw": false,
+    "interactive": false,
+    "sources": [],
+    "outputs": [],
+    "cache": {
+      "enabled": false,
+      "audit": false,
+      "env": [],
+      "command_inputs": []
+    },
+    "shell": null,
+    "quiet": false,
+    "silent": false,
+    "tools": {},
+    "run": [
+      "go vet ./..."
+    ],
+    "file": null,
+    "usage_spec": {
+      "name": "vet",
+      "bin": "vet",
+      "cmd": {
+        "full_cmd": [],
+        "usage": "",
+        "subcommands": {},
+        "args": [],
+        "flags": [],
+        "mounts": [],
+        "unknown_flags": null,
+        "hide": false,
+        "args_override_self": true,
+        "help": "",
+        "name": "vet",
+        "aliases": [],
+        "hidden_aliases": [],
+        "before_help_long": "- Depends: build",
+        "examples": [],
+        "headings": []
+      },
+      "config": {
+        "props": {},
+        "sources": {},
+        "files": []
+      },
+      "usage": "",
+      "complete": {},
+      "unknown_flags": null
+    }
+  },
+  "docs:check": {
+    "name": "docs:check",
+    "aliases": [],
+    "description": "",
+    "source": "/project/mise.toml",
+    "config_sources": [
+      "/project/mise.toml"
+    ],
+    "depends": [],
+    "depends_post": [],
+    "daemons": null,
+    "wait_for": [],
+    "env": [],
+    "dir": "/project/docs",
+    "hide": false,
+    "raw": false,
+    "interactive": false,
+    "sources": [],
+    "outputs": [],
+    "cache": {
+      "enabled": false,
+      "audit": false,
+      "env": [],
+      "command_inputs": []
+    },
+    "shell": null,
+    "quiet": false,
+    "silent": false,
+    "tools": {},
+    "run": [
+      "npm run check"
+    ],
+    "file": null,
+    "usage_spec": {
+      "name": "docs:check",
+      "bin": "docs:check",
+      "cmd": {
+        "full_cmd": [],
+        "usage": "",
+        "subcommands": {},
+        "args": [],
+        "flags": [],
+        "mounts": [],
+        "unknown_flags": null,
+        "hide": false,
+        "args_override_self": true,
+        "help": "",
+        "name": "docs:check",
+        "aliases": [],
+        "hidden_aliases": [],
+        "examples": [],
+        "headings": []
+      },
+      "config": {
+        "props": {},
+        "sources": {},
+        "files": []
+      },
+      "usage": "",
+      "complete": {},
+      "unknown_flags": null
+    }
+  },
+  "test": {
+    "name": "test",
+    "aliases": [],
+    "description": "",
+    "source": "/project/mise.toml",
+    "config_sources": [
+      "/project/mise.toml"
+    ],
+    "depends": [
+      "build"
+    ],
+    "depends_post": [],
+    "daemons": null,
+    "wait_for": [],
+    "env": [],
+    "dir": "/project",
+    "hide": false,
+    "raw": false,
+    "interactive": false,
+    "sources": [],
+    "outputs": [],
+    "cache": {
+      "enabled": false,
+      "audit": false,
+      "env": [],
+      "command_inputs": []
+    },
+    "shell": null,
+    "quiet": false,
+    "silent": false,
+    "tools": {},
+    "run": [
+      "go test -race ./...",
+      "cd sub && go test ./..."
+    ],
+    "file": null,
+    "usage_spec": {
+      "name": "test",
+      "bin": "test",
+      "cmd": {
+        "full_cmd": [],
+        "usage": "",
+        "subcommands": {},
+        "args": [],
+        "flags": [],
+        "mounts": [],
+        "unknown_flags": null,
+        "hide": false,
+        "args_override_self": true,
+        "help": "",
+        "name": "test",
+        "aliases": [],
+        "hidden_aliases": [],
+        "before_help_long": "- Depends: build",
+        "examples": [],
+        "headings": []
+      },
+      "config": {
+        "props": {},
+        "sources": {},
+        "files": []
+      },
+      "usage": "",
+      "complete": {},
+      "unknown_flags": null
+    }
+  },
+  "tool": {
+    "name": "tool",
+    "aliases": [],
+    "description": "",
+    "source": "/project/mise.toml",
+    "config_sources": [
+      "/project/mise.toml"
+    ],
+    "depends": [],
+    "depends_post": [],
+    "daemons": null,
+    "wait_for": [],
+    "env": [
+      "GOWORK=off"
+    ],
+    "dir": "/project/tools/gen",
+    "hide": false,
+    "raw": false,
+    "interactive": false,
+    "sources": [],
+    "outputs": [],
+    "cache": {
+      "enabled": false,
+      "audit": false,
+      "env": [],
+      "command_inputs": []
+    },
+    "shell": null,
+    "quiet": false,
+    "silent": false,
+    "tools": {},
+    "run": [
+      "go vet ./...",
+      "go test ./..."
+    ],
+    "file": null,
+    "usage_spec": {
+      "name": "tool",
+      "bin": "tool",
+      "cmd": {
+        "full_cmd": [],
+        "usage": "",
+        "subcommands": {},
+        "args": [],
+        "flags": [],
+        "mounts": [],
+        "unknown_flags": null,
+        "hide": false,
+        "args_override_self": true,
+        "help": "",
+        "name": "tool",
+        "aliases": [],
+        "hidden_aliases": [],
+        "examples": [],
+        "headings": []
+      },
+      "config": {
+        "props": {},
+        "sources": {},
+        "files": []
+      },
+      "usage": "",
+      "complete": {},
+      "unknown_flags": null
+    }
+  },
+  "build": {
+    "name": "build",
+    "aliases": [],
+    "description": "Build the project tools into .bin",
+    "source": "/project/mise.toml",
+    "config_sources": [
+      "/project/mise.toml"
+    ],
+    "depends": [],
+    "depends_post": [],
+    "daemons": null,
+    "wait_for": [],
+    "env": [],
+    "dir": "/project",
+    "hide": false,
+    "raw": false,
+    "interactive": false,
+    "sources": [],
+    "outputs": [],
+    "cache": {
+      "enabled": false,
+      "audit": false,
+      "env": [],
+      "command_inputs": []
+    },
+    "shell": null,
+    "quiet": false,
+    "silent": false,
+    "tools": {},
+    "run": [
+      "go build -o .bin/ ./cmd/..."
+    ],
+    "file": null,
+    "usage_spec": {
+      "name": "build",
+      "bin": "build",
+      "cmd": {
+        "full_cmd": [],
+        "usage": "",
+        "subcommands": {},
+        "args": [],
+        "flags": [],
+        "mounts": [],
+        "unknown_flags": null,
+        "hide": false,
+        "args_override_self": true,
+        "help": "Build the project tools into .bin",
+        "name": "build",
+        "aliases": [],
+        "hidden_aliases": [],
+        "examples": [],
+        "headings": []
+      },
+      "config": {
+        "props": {},
+        "sources": {},
+        "files": []
+      },
+      "usage": "",
+      "complete": {},
+      "unknown_flags": null
+    }
+  },
+  "group": {
+    "name": "group",
+    "aliases": [],
+    "description": "",
+    "source": "/project/mise.toml",
+    "config_sources": [
+      "/project/mise.toml"
+    ],
+    "depends": [],
+    "depends_post": [],
+    "daemons": null,
+    "wait_for": [],
+    "env": [],
+    "dir": "/project",
+    "hide": false,
+    "raw": false,
+    "interactive": false,
+    "sources": [],
+    "outputs": [],
+    "cache": {
+      "enabled": false,
+      "audit": false,
+      "env": [],
+      "command_inputs": []
+    },
+    "shell": null,
+    "quiet": false,
+    "silent": false,
+    "tools": {},
+    "run": [
+      {
+        "tasks": [
+          "vet",
+          "fmt"
+        ]
+      }
+    ],
+    "file": null,
+    "usage_spec": {
+      "name": "group",
+      "bin": "group",
+      "cmd": {
+        "full_cmd": [],
+        "usage": "",
+        "subcommands": {},
+        "args": [],
+        "flags": [],
+        "mounts": [],
+        "unknown_flags": null,
+        "hide": false,
+        "args_override_self": true,
+        "help": "",
+        "name": "group",
+        "aliases": [],
+        "hidden_aliases": [],
+        "examples": [],
+        "headings": []
+      },
+      "config": {
+        "props": {},
+        "sources": {},
+        "files": []
+      },
+      "usage": "",
+      "complete": {},
+      "unknown_flags": null
+    }
+  }
+}

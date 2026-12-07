@@ -1,0 +1,79 @@
+// Package schema holds the run record every layer shares: the versioned report.json written for each gate run.
+package schema
+
+import "time"
+
+// Version is the version of the report.json schema; it changes only when a field changes meaning or disappears.
+const Version = 1
+
+// Status is the outcome of one step or of a whole run.
+type Status string
+
+// The step and run statuses.
+const (
+	StatusPassed    Status = "passed"
+	StatusFailed    Status = "failed"
+	StatusSkipped   Status = "skipped"
+	StatusTimedOut  Status = "timed-out"
+	StatusCancelled Status = "cancelled"
+)
+
+// Mode says how the steps of a run were scheduled.
+type Mode string
+
+// The scheduling modes.
+const (
+	ModeParallel Mode = "parallel"
+	ModeSerial   Mode = "serial"
+)
+
+// NoExit is the exit code of a step that never started or was ended by a signal.
+const NoExit = -1
+
+// Git is the state of the repository a run started in.
+type Git struct {
+	Head  string `json:"head"`
+	Dirty bool   `json:"dirty"`
+}
+
+// Report is report.json: one gate run and every step it scheduled.
+type Report struct {
+	Schema   int       `json:"schema"`
+	Tool     string    `json:"tool"`
+	Version  string    `json:"version"`
+	Name     string    `json:"name"`
+	Gate     string    `json:"gate"`
+	Label    string    `json:"label,omitempty"`
+	Git      *Git      `json:"git"`
+	Mode     Mode      `json:"mode"`
+	Jobs     int       `json:"jobs"`
+	FailFast bool      `json:"fail_fast"`
+	HostCPUs int       `json:"host_cpus"`
+	Start    time.Time `json:"start"`
+	WallMS   int64     `json:"wall_ms"`
+	Status   Status    `json:"status"`
+	Steps    []StepRun `json:"steps"`
+}
+
+// StepRun is the record of one step: what ran, how it ended and what the kernel accounted for it.
+type StepRun struct {
+	ID            string   `json:"id"`
+	Run           []string `json:"run"`
+	Dir           string   `json:"dir,omitempty"`
+	Needs         []string `json:"needs,omitempty"`
+	Locks         []string `json:"locks,omitempty"`
+	Status        Status   `json:"status"`
+	Reason        string   `json:"reason,omitempty"`
+	ExitCode      int      `json:"exit_code"`
+	StartOffsetMS int64    `json:"start_offset_ms"`
+	WallMS        int64    `json:"wall_ms"`
+	UserCPUMS     int64    `json:"user_cpu_ms"`
+	SystemCPUMS   int64    `json:"system_cpu_ms"`
+	PeakRSSKiB    int64    `json:"peak_rss_kib"`
+	Log           string   `json:"log,omitempty"`
+}
+
+// Passed reports whether every step of the run passed.
+func (r Report) Passed() bool {
+	return r.Status == StatusPassed
+}

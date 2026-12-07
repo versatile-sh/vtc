@@ -1,0 +1,133 @@
+//go:build unix
+
+// Package local executes steps on this machine: each command through sh -c in its own process group, output to the step log, rusage from wait4.
+package local
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/versatile-sh/gate-engine/port"
+	"github.com/versatile-sh/gate-engine/schema"
+)
+
+const killGrace = 2 * time.Second
+
+// Executor implements port.Executor; Environ is the environment every step inherits, Shell the shell that runs each command.
+type Executor struct {
+	Environ []string
+	Shell   string
+}
+
+// Execute runs the commands of inv.Step in order, stops at the first failure and kills the whole process group on timeout or cancellation.
+func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome {
+	out := port.Outcome{Status: schema.StatusPassed, ExitCode: 0}
+	log, err := os.OpenFile(inv.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return failure(fmt.Sprintf("open log: %v", err))
+	}
+	defer log.Close()
+	if err := os.MkdirAll(inv.TmpDir, 0o755); err != nil {
+		return failure(fmt.Sprintf("create TMPDIR: %v", err))
+	}
+	if inv.Step.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(ctx, inv.Step.Timeout, errTimeout)
+		defer cancel()
+	}
+	env := e.env(inv)
+	for _, command := range inv.Step.Run {
+		fmt.Fprintf(log, "$ %s\n", command)
+		usage, code, runErr := e.run(ctx, inv.Dir, env, command, log)
+		out.UserCPU += usage.user
+		out.SystemCPU += usage.sys
+		out.PeakRSSKiB = max(out.PeakRSSKiB, usage.rssKiB)
+		out.ExitCode = code
+		if ctx.Err() != nil {
+			out.Status, out.Reason = interrupted(ctx, inv.Step.Timeout)
+			out.ExitCode = schema.NoExit
+			fmt.Fprintf(log, "gate: %s\n", out.Reason)
+			return out
+		}
+		if runErr != nil {
+			out.Status, out.Reason = schema.StatusFailed, runErr.Error()
+			fmt.Fprintf(log, "gate: %s\n", runErr)
+			return out
+		}
+		if code != 0 {
+			out.Status, out.Reason = schema.StatusFailed, fmt.Sprintf("%q exited %d", command, code)
+			return out
+		}
+	}
+	if err := os.RemoveAll(inv.TmpDir); err != nil {
+		fmt.Fprintf(log, "gate: remove TMPDIR: %v\n", err)
+	}
+	return out
+}
+
+var errTimeout = errors.New("timeout")
+
+type rusage struct {
+	user, sys time.Duration
+	rssKiB    int64
+}
+
+func (e Executor) run(ctx context.Context, dir string, env []string, command string, log *os.File) (rusage, int, error) {
+	shell := e.Shell
+	if shell == "" {
+		shell = "/bin/sh"
+	}
+	cmd := exec.CommandContext(ctx, shell, "-c", command)
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, log, log
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = killGrace
+	err := cmd.Run()
+	if cmd.ProcessState == nil {
+		return rusage{}, schema.NoExit, fmt.Errorf("start %s: %w", shell, err)
+	}
+	if ctx.Err() != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	var u rusage
+	if ru, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok {
+		u = rusage{user: time.Duration(ru.Utime.Nano()), sys: time.Duration(ru.Stime.Nano()), rssKiB: maxRSSKiB(ru)}
+	}
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) && ctx.Err() == nil {
+		return u, cmd.ProcessState.ExitCode(), err
+	}
+	return u, cmd.ProcessState.ExitCode(), nil
+}
+
+func (e Executor) env(inv port.Invocation) []string {
+	env := slices.Clone(e.Environ)
+	env = setEnv(env, "TMPDIR", inv.TmpDir)
+	for k, v := range inv.Step.Env {
+		env = setEnv(env, k, v)
+	}
+	return env
+}
+
+func setEnv(env []string, key, value string) []string {
+	env = slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, key+"=") })
+	return append(env, key+"="+value)
+}
+
+func interrupted(ctx context.Context, timeout time.Duration) (schema.Status, string) {
+	if errors.Is(context.Cause(ctx), errTimeout) {
+		return schema.StatusTimedOut, fmt.Sprintf("timed out after %s; process group killed", timeout)
+	}
+	return schema.StatusCancelled, "cancelled; process group killed"
+}
+
+func failure(reason string) port.Outcome {
+	return port.Outcome{Status: schema.StatusFailed, ExitCode: schema.NoExit, Reason: reason}
+}
