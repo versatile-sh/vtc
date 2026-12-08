@@ -1,5 +1,5 @@
 {
-  "about": "Each cell is a project tree, a change and the tests it must select. When all is false, want is what `jest --listTests --findRelatedTests <changed>` lists for the same tree and config (oracle: same); oracle: superset marks a cell where jsgraph fails closed and lists more than the runner.",
+  "about": "Each cell is a project tree, a change and the tests it must select. When all is false, want is what `jest --listTests --findRelatedTests <changed>` lists for the same tree and config (oracle: same); oracle: superset marks a cell where jsgraph fails closed and lists more than the runner. Without appRoots in config, a changed module that reaches no test runs every test.",
   "cells": [
     {
       "name": "relative imports with extensions and index files",
@@ -11,8 +11,12 @@
         "src/a.test.ts": "import { a } from './a'\ntest('a', () => expect(a).toBe(3))\n",
         "src/c.test.ts": "import { c } from './c'\ntest('c', () => expect(c).toBe(3))\n"
       },
-      "changed": ["src/dir/index.tsx"],
-      "want": ["src/a.test.ts"],
+      "changed": [
+        "src/dir/index.tsx"
+      ],
+      "want": [
+        "src/a.test.ts"
+      ],
       "oracle": "same"
     },
     {
@@ -22,8 +26,12 @@
         "src/a.test.ts": "import { a } from './a'\n",
         "src/b.test.ts": "import { a } from './a'\n"
       },
-      "changed": ["src/a.test.ts"],
-      "want": ["src/a.test.ts"],
+      "changed": [
+        "src/a.test.ts"
+      ],
+      "want": [
+        "src/a.test.ts"
+      ],
       "oracle": "same"
     },
     {
@@ -39,8 +47,18 @@
         "src/mock.test.js": "jest.mock('./m', () => 2)\n",
         "src/barrel.test.js": "import { e } from './barrel'\n"
       },
-      "changed": ["src/r.js", "src/d.js", "src/m.js", "src/e.js"],
-      "want": ["src/req.test.js", "src/dyn.test.js", "src/mock.test.js", "src/barrel.test.js"],
+      "changed": [
+        "src/r.js",
+        "src/d.js",
+        "src/m.js",
+        "src/e.js"
+      ],
+      "want": [
+        "src/req.test.js",
+        "src/dyn.test.js",
+        "src/mock.test.js",
+        "src/barrel.test.js"
+      ],
       "oracle": "same"
     },
     {
@@ -49,10 +67,17 @@
         "src/c.js": "export const c = 1\n",
         "src/x.test.js": "// import './c'\n/* require('./c') */\nconst s = \"import './c'\"\nconst t = 'require(\"./c\")'\n"
       },
-      "changed": ["src/c.js"],
+      "changed": [
+        "src/c.js"
+      ],
       "want": [],
       "oracle": "superset",
-      "note": "the runner's dependency extractor also skips comments but may read edges inside strings"
+      "note": "the runner's dependency extractor also skips comments but may read edges inside strings",
+      "config": {
+        "appRoots": [
+          "app"
+        ]
+      }
     },
     {
       "name": "jsx apostrophe, regex with a quote and a template keep later imports",
@@ -62,8 +87,14 @@
         "src/e.js": "export const e = 1\n",
         "src/view.test.jsx": "const v = <p>Don't stop</p>\nconst r = /'/g\nconst t = `a ${`b ${1}`} c`\nimport { c } from './c'\nconst x = a / b; const d = require('./d')\nconst y = (1) / 2 / require('./e')\n"
       },
-      "changed": ["src/c.js", "src/d.js", "src/e.js"],
-      "want": ["src/view.test.jsx"],
+      "changed": [
+        "src/c.js",
+        "src/d.js",
+        "src/e.js"
+      ],
+      "want": [
+        "src/view.test.jsx"
+      ],
       "oracle": "same"
     },
     {
@@ -72,8 +103,12 @@
         "src/types.ts": "export type T = number\n",
         "src/t.test.ts": "import type { T } from './types'\n"
       },
-      "changed": ["src/types.ts"],
-      "want": ["src/t.test.ts"],
+      "changed": [
+        "src/types.ts"
+      ],
+      "want": [
+        "src/t.test.ts"
+      ],
       "oracle": "same"
     },
     {
@@ -85,10 +120,19 @@
         "src/uses-loader.test.js": "require('./loader')\n",
         "src/plain.test.js": "require('./plain')\n"
       },
-      "changed": ["src/c.js"],
-      "want": ["src/uses-loader.test.js"],
+      "changed": [
+        "src/c.js"
+      ],
+      "want": [
+        "src/uses-loader.test.js"
+      ],
       "oracle": "superset",
-      "note": "the runner cannot follow a computed require and selects nothing"
+      "note": "the runner cannot follow a computed require and selects nothing",
+      "config": {
+        "appRoots": [
+          "app"
+        ]
+      }
     },
     {
       "name": "an import() with a substitution is opaque",
@@ -97,9 +141,18 @@
         "src/pages/home.js": "export default 1\n",
         "src/lazy.test.js": "import { load } from './lazy'\n"
       },
-      "changed": ["src/pages/home.js"],
-      "want": ["src/lazy.test.js"],
-      "oracle": "superset"
+      "changed": [
+        "src/pages/home.js"
+      ],
+      "want": [
+        "src/lazy.test.js"
+      ],
+      "oracle": "superset",
+      "config": {
+        "appRoots": [
+          "app"
+        ]
+      }
     },
     {
       "name": "an unresolved import fails closed for the tests that reach it",
@@ -109,8 +162,13 @@
         "src/broken.test.js": "import './broken'\n",
         "src/c.test.js": "import './c'\n"
       },
-      "changed": ["src/c.js"],
-      "want": ["src/broken.test.js", "src/c.test.js"],
+      "changed": [
+        "src/c.js"
+      ],
+      "want": [
+        "src/broken.test.js",
+        "src/c.test.js"
+      ],
       "oracle": "superset"
     },
     {
@@ -123,8 +181,14 @@
         "src/math.test.ts": "import { add } from '@lib/math'\n",
         "src/str.test.ts": "import { s } from 'src/util/str'\n"
       },
-      "changed": ["src/lib/math.ts", "src/util/str.ts"],
-      "want": ["src/math.test.ts", "src/str.test.ts"],
+      "changed": [
+        "src/lib/math.ts",
+        "src/util/str.ts"
+      ],
+      "want": [
+        "src/math.test.ts",
+        "src/str.test.ts"
+      ],
       "oracle": "superset",
       "note": "the runner reads no tsconfig; the oracle needs the same paths in moduleNameMapper and modulePaths"
     },
@@ -134,7 +198,9 @@
         "tsconfig.json": "{ \"compilerOptions\": {} }\n",
         "src/a.test.ts": "export {}\n"
       },
-      "changed": ["tsconfig.json"],
+      "changed": [
+        "tsconfig.json"
+      ],
       "all": true,
       "oracle": "superset"
     },
@@ -151,11 +217,25 @@
       },
       "config": {
         "moduleNameMapper": [
-          { "pattern": "\\.css$", "targets": ["identity-obj-proxy"] },
-          { "pattern": "^~/(.*)$", "targets": ["<rootDir>/lib/$1", "<rootDir>/src/$1"] }
+          {
+            "pattern": "\\.css$",
+            "targets": [
+              "identity-obj-proxy"
+            ]
+          },
+          {
+            "pattern": "^~/(.*)$",
+            "targets": [
+              "<rootDir>/lib/$1",
+              "<rootDir>/src/$1"
+            ]
+          }
         ]
       },
-      "changed": ["src/app/form.ts", "src/app/button.css"],
+      "changed": [
+        "src/app/form.ts",
+        "src/app/button.css"
+      ],
       "all": true,
       "oracle": "superset",
       "note": "the css file is mapped away, so it is not in the graph and a change to it fails closed"
@@ -171,12 +251,27 @@
       },
       "config": {
         "moduleNameMapper": [
-          { "pattern": "\\.css$", "targets": ["identity-obj-proxy"] },
-          { "pattern": "^~/(.*)$", "targets": ["<rootDir>/lib/$1", "<rootDir>/src/$1"] }
+          {
+            "pattern": "\\.css$",
+            "targets": [
+              "identity-obj-proxy"
+            ]
+          },
+          {
+            "pattern": "^~/(.*)$",
+            "targets": [
+              "<rootDir>/lib/$1",
+              "<rootDir>/src/$1"
+            ]
+          }
         ]
       },
-      "changed": ["src/app/form.ts"],
-      "want": ["src/form.test.ts"],
+      "changed": [
+        "src/app/form.ts"
+      ],
+      "want": [
+        "src/form.test.ts"
+      ],
       "oracle": "same"
     },
     {
@@ -185,9 +280,18 @@
         "src/a.test.js": "export {}\n"
       },
       "config": {
-        "moduleNameMapper": [{ "pattern": "^(?!x)y$", "targets": ["z"] }]
+        "moduleNameMapper": [
+          {
+            "pattern": "^(?!x)y$",
+            "targets": [
+              "z"
+            ]
+          }
+        ]
       },
-      "changed": ["src/a.test.js"],
+      "changed": [
+        "src/a.test.js"
+      ],
       "all": true,
       "oracle": "superset"
     },
@@ -202,9 +306,17 @@
         "apps/web/button.test.ts": "import { button } from '@app/ui/button'\n",
         "apps/web/star.test.ts": "import { star } from '@app/ui/icons/star'\n"
       },
-      "links": { "node_modules/@app/ui": "../../packages/ui" },
-      "changed": ["packages/ui/src/button.ts", "packages/ui/src/icons/star.ts"],
-      "want": ["apps/web/button.test.ts", "apps/web/star.test.ts"],
+      "links": {
+        "node_modules/@app/ui": "../../packages/ui"
+      },
+      "changed": [
+        "packages/ui/src/button.ts",
+        "packages/ui/src/icons/star.ts"
+      ],
+      "want": [
+        "apps/web/button.test.ts",
+        "apps/web/star.test.ts"
+      ],
       "oracle": "same"
     },
     {
@@ -214,8 +326,12 @@
         "src/utils/date.js": "export const d = 1\n",
         "src/date.test.js": "import { d } from '#utils/date'\n"
       },
-      "changed": ["src/utils/date.js"],
-      "want": ["src/date.test.js"],
+      "changed": [
+        "src/utils/date.js"
+      ],
+      "want": [
+        "src/date.test.js"
+      ],
       "oracle": "same"
     },
     {
@@ -226,7 +342,9 @@
         "package-lock.json": "{}\n",
         "src/a.test.js": "const _ = require('lodash')\nconst fs = require('node:fs')\nconst p = require('path')\n"
       },
-      "changed": ["package-lock.json"],
+      "changed": [
+        "package-lock.json"
+      ],
       "all": true,
       "oracle": "superset"
     },
@@ -237,8 +355,13 @@
         "src/a.test.js": "import 'not-installed'\n",
         "src/c.test.js": "import './c'\n"
       },
-      "changed": ["src/c.js"],
-      "want": ["src/a.test.js", "src/c.test.js"],
+      "changed": [
+        "src/c.js"
+      ],
+      "want": [
+        "src/a.test.js",
+        "src/c.test.js"
+      ],
       "oracle": "superset"
     },
     {
@@ -248,8 +371,17 @@
         "test/helpers.ts": "export const h = 1\n",
         "src/a.test.ts": "export {}\n"
       },
-      "config": { "roots": ["src"], "global": ["jest.setup.ts"] },
-      "changed": ["test/helpers.ts"],
+      "config": {
+        "roots": [
+          "src"
+        ],
+        "global": [
+          "jest.setup.ts"
+        ]
+      },
+      "changed": [
+        "test/helpers.ts"
+      ],
       "all": true,
       "oracle": "superset"
     },
@@ -259,7 +391,9 @@
         "__mocks__/axios.js": "module.exports = {}\n",
         "src/a.test.js": "export {}\n"
       },
-      "changed": ["__mocks__/axios.js"],
+      "changed": [
+        "__mocks__/axios.js"
+      ],
       "all": true,
       "oracle": "superset"
     },
@@ -270,8 +404,12 @@
         "src/b.test.js": "export {}\n",
         "src/__snapshots__/a.test.js.snap": "exports[`a 1`] = `1`;\n"
       },
-      "changed": ["src/__snapshots__/a.test.js.snap"],
-      "want": ["src/a.test.js"],
+      "changed": [
+        "src/__snapshots__/a.test.js.snap"
+      ],
+      "want": [
+        "src/a.test.js"
+      ],
       "oracle": "superset",
       "note": "the runner selects no test for a snapshot change"
     },
@@ -280,7 +418,9 @@
       "files": {
         "src/a.test.js": "export {}\n"
       },
-      "changed": ["src/gone.js"],
+      "changed": [
+        "src/gone.js"
+      ],
       "all": true,
       "oracle": "superset"
     },
@@ -291,8 +431,15 @@
         "README.md": "# x\n",
         "src/a.test.js": "export {}\n"
       },
-      "config": { "ignore": ["*.md"] },
-      "changed": ["fixtures/data.txt", "README.md"],
+      "config": {
+        "ignore": [
+          "*.md"
+        ]
+      },
+      "changed": [
+        "fixtures/data.txt",
+        "README.md"
+      ],
       "all": true,
       "oracle": "superset"
     },
@@ -303,8 +450,16 @@
         "docs/guide.txt": "x\n",
         "src/a.test.js": "export {}\n"
       },
-      "config": { "ignore": ["*.md", "docs/**"] },
-      "changed": ["README.md", "docs/guide.txt"],
+      "config": {
+        "ignore": [
+          "*.md",
+          "docs/**"
+        ]
+      },
+      "changed": [
+        "README.md",
+        "docs/guide.txt"
+      ],
       "want": [],
       "oracle": "same"
     },
@@ -318,9 +473,22 @@
         "src/b.test.ts": "import { b } from './b.js'\n",
         "src/fmt.test.ts": "import { fmt } from 'utils/fmt'\n"
       },
-      "config": { "moduleDirectories": ["node_modules", "src"] },
-      "changed": ["src/globals.d.ts", "src/b.ts", "src/utils/fmt.ts"],
-      "want": ["src/ref.test.ts", "src/b.test.ts", "src/fmt.test.ts"],
+      "config": {
+        "moduleDirectories": [
+          "node_modules",
+          "src"
+        ]
+      },
+      "changed": [
+        "src/globals.d.ts",
+        "src/b.ts",
+        "src/utils/fmt.ts"
+      ],
+      "want": [
+        "src/ref.test.ts",
+        "src/b.test.ts",
+        "src/fmt.test.ts"
+      ],
       "oracle": "superset",
       "note": "the runner ignores triple-slash references"
     },
@@ -333,9 +501,149 @@
         "src/api.test.js": "jest.mock('./api')\nimport { get } from './api'\n",
         "src/other.test.js": "export {}\n"
       },
-      "changed": ["src/fixtures/data.js"],
-      "want": ["src/api.test.js"],
+      "changed": [
+        "src/fixtures/data.js"
+      ],
+      "want": [
+        "src/api.test.js"
+      ],
       "oracle": "same"
+    },
+    {
+      "name": "a runner config change runs everything without being listed as global",
+      "files": {
+        "jest.config.js": "module.exports = { testEnvironment: 'node' }\n",
+        "src/a.test.js": "export {}\n"
+      },
+      "changed": [
+        "jest.config.js"
+      ],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "a transpiler config change runs everything",
+      "files": {
+        "babel.config.js": "module.exports = {}\n",
+        "src/a.test.js": "export {}\n"
+      },
+      "changed": [
+        "babel.config.js"
+      ],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "a playwright config change runs every spec",
+      "files": {
+        "playwright.config.ts": "export default {}\n",
+        "e2e/home.spec.ts": "export {}\n"
+      },
+      "changed": [
+        "playwright.config.ts"
+      ],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "require used as a value makes the tests that reach it run",
+      "files": {
+        "src/loader.js": "const load = require\nmodule.exports = (n) => load('./plugins/' + n)\n",
+        "src/meta.js": "export const pages = import.meta.glob('./pages/*.js')\n",
+        "src/ctx.js": "export const ctx = require.context('./pages', true)\n",
+        "src/c.js": "export const c = 1\n",
+        "src/loader.test.js": "require('./loader')\n",
+        "src/meta.test.js": "import './meta'\n",
+        "src/ctx.test.js": "import './ctx'\n",
+        "src/c.test.js": "import './c'\n",
+        "src/other.test.js": "export {}\n"
+      },
+      "changed": [
+        "src/c.js"
+      ],
+      "want": [
+        "src/loader.test.js",
+        "src/meta.test.js",
+        "src/ctx.test.js",
+        "src/c.test.js"
+      ],
+      "oracle": "superset"
+    },
+    {
+      "name": "an app change that no spec imports runs every spec",
+      "files": {
+        "app/page.tsx": "export default function Page() { return null }\n",
+        "app/api.ts": "export const api = 1\n",
+        "e2e/home.spec.ts": "export {}\n",
+        "e2e/api.spec.ts": "import { api } from '../app/api'\n"
+      },
+      "config": {
+        "appRoots": [
+          "app"
+        ]
+      },
+      "changed": [
+        "app/page.tsx"
+      ],
+      "all": true,
+      "oracle": "superset",
+      "note": "a browser spec reaches the page through the server, not through an import"
+    },
+    {
+      "name": "an app change a spec imports selects that spec",
+      "files": {
+        "app/api.ts": "export const api = 1\n",
+        "e2e/home.spec.ts": "export {}\n",
+        "e2e/api.spec.ts": "import { api } from '../app/api'\n"
+      },
+      "config": {
+        "appRoots": [
+          "app"
+        ]
+      },
+      "changed": [
+        "app/api.ts"
+      ],
+      "want": [
+        "e2e/api.spec.ts"
+      ],
+      "oracle": "same"
+    },
+    {
+      "name": "a spec-side change selects by imports even with app roots",
+      "files": {
+        "app/api.ts": "export const api = 1\n",
+        "e2e/home.spec.ts": "export {}\n",
+        "e2e/api.spec.ts": "import { api } from '../app/api'\n",
+        "e2e/fixtures.ts": "export const f = 1\n",
+        "e2e/f.spec.ts": "import { f } from './fixtures'\n"
+      },
+      "config": {
+        "appRoots": [
+          "app"
+        ]
+      },
+      "changed": [
+        "e2e/fixtures.ts"
+      ],
+      "want": [
+        "e2e/f.spec.ts"
+      ],
+      "oracle": "same"
+    },
+    {
+      "name": "a changed module no test imports runs everything without app roots",
+      "files": {
+        "src/dead.js": "export const d = 1\n",
+        "src/a.js": "export const a = 1\n",
+        "src/a.test.js": "import './a'\n"
+      },
+      "changed": [
+        "src/dead.js"
+      ],
+      "all": true,
+      "oracle": "superset",
+      "note": "the runner selects nothing; empty AppRoots means the whole root"
     }
   ]
 }

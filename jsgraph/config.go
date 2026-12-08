@@ -11,8 +11,8 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 )
 
-// Config holds the resolution settings of one project, in root-relative slash paths; without Now
-// the scan cache trusts no stat stamp and hashes every file.
+// Config holds the settings of one project in root-relative slash paths; empty AppRoots means the whole root, so a
+// changed module no test imports runs every test. Without Now the scan cache trusts no stat stamp.
 type Config struct {
 	Extensions        []string
 	Conditions        []string
@@ -22,6 +22,7 @@ type Config struct {
 	ModuleDirectories []string
 	TSConfigs         []string
 	Global            []string
+	AppRoots          []string
 	Ignore            []string
 	SkipDirs          []string
 	CacheDir          string
@@ -76,6 +77,7 @@ type settings struct {
 	modDirs   []string
 	tsconfigs []string
 	global    []string
+	appRoots  []string
 	ignore    []string
 	skip      []string
 	cacheDir  string
@@ -101,6 +103,9 @@ func (c Config) settle(root string) (settings, error) {
 		return s, err
 	}
 	if s.global, err = cleanAll(c.Global); err != nil {
+		return s, err
+	}
+	if s.appRoots, err = cleanAll(c.AppRoots); err != nil {
 		return s, err
 	}
 	for _, m := range c.ModuleNameMapper {
@@ -170,4 +175,33 @@ func (s settings) opaqueExt(rel string) bool {
 
 func isLockfile(rel string) bool {
 	return slices.Contains(lockfiles, path.Base(rel))
+}
+
+var pinFiles = []string{"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"}
+
+var toolConfigPrefixes = []string{
+	"jest.config.", "jest.preset.", "babel.config.", ".babelrc", "playwright.config.", "playwright-ct.config.",
+	"vitest.config.", "vitest.workspace.", "vite.config.", "tsconfig", "jsconfig", ".swcrc", "swc.config.",
+}
+
+func isToolConfig(rel string) bool {
+	base := path.Base(rel)
+	for _, p := range toolConfigPrefixes {
+		if strings.HasPrefix(base, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s settings) inAppRoot(rel string) bool {
+	if len(s.appRoots) == 0 {
+		return true
+	}
+	for _, r := range s.appRoots {
+		if r == "." || rel == r || strings.HasPrefix(rel, r+"/") {
+			return true
+		}
+	}
+	return false
 }

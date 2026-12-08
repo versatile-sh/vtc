@@ -1,10 +1,11 @@
-// Package jsgraph builds the import graph of a JavaScript or TypeScript project and
-// answers which test files a change reaches, failing closed whenever it cannot prove that.
+// Package jsgraph builds the import graph of a JS or TS project and the tests a change reaches, failing closed;
+// browser specs reach the app through no import, so a change under Config.AppRoots that no test imports runs all.
 package jsgraph
 
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -25,6 +26,10 @@ type Graph struct {
 	scanned []bool
 	taint   []string
 	configs map[string]bool
+	known   []string
+	leaves  bool
+	shared  []string
+	whole   bool
 }
 
 // Build walks the roots under root, scans and resolves every module and returns the graph.
@@ -80,7 +85,74 @@ func Build(root string, cfg Config) (*Graph, error) {
 	st.save()
 	g.configs = r.configs
 	g.finish()
+	g.share(r)
 	return g, nil
+}
+
+func (g *Graph) relOf(abs string) string {
+	rel, err := filepath.Rel(g.root, abs)
+	if err != nil {
+		return filepath.ToSlash(abs)
+	}
+	return filepath.ToSlash(rel)
+}
+
+func (g *Graph) ancestors() []string {
+	var out []string
+	for d := g.root; ; d = filepath.Dir(d) {
+		list, _ := os.ReadDir(d)
+		top := false
+		for _, e := range list {
+			top = top || e.Name() == ".git"
+			if !e.IsDir() && (isToolConfig(e.Name()) || isLockfile(e.Name())) {
+				out = append(out, filepath.Join(d, e.Name()))
+			}
+		}
+		if top || filepath.Dir(d) == d {
+			return out
+		}
+	}
+}
+
+func (g *Graph) share(r *resolver) {
+	set := map[string]bool{}
+	for _, p := range slices.Concat(g.known, g.ancestors()) {
+		set[g.relOf(p)] = true
+	}
+	for rel := range g.configs {
+		set[rel] = true
+	}
+	for dir, v := range r.pkgs {
+		if v != nil && !r.vendored(dir) {
+			set[g.relOf(filepath.Join(dir, "package.json"))] = true
+		}
+	}
+	var seeds []int
+	for _, f := range g.s.global {
+		if id, ok := g.index[f]; ok {
+			seeds = append(seeds, id)
+		} else if fileExists(filepath.Join(g.root, filepath.FromSlash(f))) {
+			set[f] = true
+		}
+	}
+	for id, f := range g.files {
+		if slices.Contains(strings.Split(f, "/"), "__mocks__") {
+			seeds = append(seeds, id)
+		}
+	}
+	g.whole = true
+	for id, in := range g.closure(seeds, g.deps) {
+		if in {
+			set[g.files[id]] = true
+			g.whole = g.whole && g.taint[id] == ""
+		}
+	}
+	locked := false
+	for rel := range set {
+		locked = locked || slices.Contains(pinFiles, path.Base(rel))
+	}
+	g.whole = g.whole && (locked || !g.leaves)
+	g.shared = slices.Sorted(maps.Keys(set))
 }
 
 func (g *Graph) walk() ([]string, []string, error) {
@@ -99,6 +171,11 @@ func (g *Graph) walk() ([]string, []string, error) {
 			}
 			switch {
 			case !d.Type().IsRegular():
+			case isToolConfig(d.Name()) || isLockfile(d.Name()):
+				g.known = append(g.known, p)
+				if d.Name() == "tsconfig.json" || d.Name() == "jsconfig.json" {
+					tsconfigs = append(tsconfigs, p)
+				}
 			case d.Name() == "tsconfig.json" || d.Name() == "jsconfig.json":
 				tsconfigs = append(tsconfigs, p)
 			case isSource(d.Name()):
@@ -167,6 +244,7 @@ func (g *Graph) expand(st *store, r *resolver, pending []int) ([]int, error) {
 		}
 		for _, rf := range results[i].Refs {
 			res := r.resolve(paths[i], rf)
+			g.leaves = g.leaves || strings.HasPrefix(res.pkg, "pkg:") || strings.HasPrefix(res.pkg, "file:")
 			if res.unresolved {
 				if g.taint[id] == "" {
 					g.taint[id] = fmt.Sprintf("unresolved import %q", rf.Spec)
@@ -292,10 +370,31 @@ func (g *Graph) globalReason(rel string) string {
 		return "lockfile or package manifest changed: " + rel
 	case g.configs[rel]:
 		return "tsconfig changed: " + rel
+	case isToolConfig(rel):
+		return "runner or tool config changed: " + rel
 	case slices.Contains(g.s.global, rel):
 		return "global input changed: " + rel
 	case slices.Contains(strings.Split(rel, "/"), "__mocks__"):
 		return "mock changed: " + rel
+	}
+	return ""
+}
+
+func (g *Graph) unreachedAppFile(seeds []int, tests []string) string {
+	var ids []int
+	for _, t := range tests {
+		if id, ok := g.index[g.rel(t)]; ok {
+			ids = append(ids, id)
+		}
+	}
+	for _, seed := range seeds {
+		if !g.s.inAppRoot(g.files[seed]) {
+			continue
+		}
+		hit := g.closure([]int{seed}, g.rdeps)
+		if !slices.ContainsFunc(ids, func(id int) bool { return hit[id] }) {
+			return g.files[seed]
+		}
 	}
 	return ""
 }
@@ -323,6 +422,9 @@ func (g *Graph) Affected(changed, tests []string) (affected []string, all bool, 
 		return nil, false, "no change reaches the import graph"
 	}
 	reached := g.closure(v.seeds, g.rdeps)
+	if file := g.unreachedAppFile(v.seeds, tests); file != "" {
+		return slices.Clone(tests), true, "app file " + file + " reaches no test through imports"
+	}
 	var globals []int
 	for _, f := range g.s.global {
 		if id, ok := g.index[f]; ok {

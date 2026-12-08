@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	scanSchema = 1
+	scanSchema = 2
 	racyWindow = 2 * time.Second
 )
 

@@ -146,7 +146,7 @@ func TestAnUnknownTestFailsClosed(t *testing.T) {
 		"src/a.js":         "export const a = 1\n",
 		"e2e/home.spec.ts": "import '../src/a'\n",
 	}, nil)
-	g, err := Build(root, Config{Roots: []string{"src"}})
+	g, err := Build(root, Config{Roots: []string{"src"}, AppRoots: []string{"app"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,6 +301,121 @@ func TestSplitPackage(t *testing.T) {
 		name, sub := splitPackage(spec)
 		if name != want[0] || sub != want[1] {
 			t.Errorf("splitPackage(%q) = %q, %q; want %q, %q", spec, name, sub, want[0], want[1])
+		}
+	}
+}
+
+func TestInputsIsTheForwardClosure(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"node_modules/lib/index.js": "module.exports = 1\n",
+		".git/HEAD":                 "ref: refs/heads/main\n",
+		"package-lock.json":         "{}\n",
+		"src/a.ts":                  "import './b'\nimport 'lib'\n",
+		"src/b.ts":                  "import data from './data.json'\n",
+		"src/data.json":             "{}\n",
+		"src/c.ts":                  "export {}\n",
+		"src/a.test.ts":             "import './a'\n",
+		"src/opaque.ts":             "export const load = (n) => require(n)\n",
+		"src/opaque.test.ts":        "import './opaque'\n",
+		"src/missing.test.ts":       "import './gone'\n",
+		"src/deep.test.ts":          "import './a'\nimport './opaque'\n",
+	}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, complete := g.Inputs(filepath.Join(root, "src", "a.test.ts"))
+	if !complete || !slices.Equal(files, []string{"package-lock.json", "src/a.ts", "src/b.ts", "src/data.json"}) {
+		t.Fatalf("Inputs = %v complete=%v", files, complete)
+	}
+	for _, f := range []string{"src/opaque.test.ts", "src/missing.test.ts", "src/deep.test.ts", "src/opaque.ts", "src/data.json", "src/unknown.test.ts"} {
+		if _, complete := g.Inputs(f); complete {
+			t.Errorf("Inputs(%s) complete, want incomplete", f)
+		}
+	}
+}
+
+func TestInputsCoverEveryRunAllInput(t *testing.T) {
+	root := materialize(t, map[string]string{
+		".git/HEAD":                        "ref: refs/heads/main\n",
+		"package.json":                     "{ \"name\": \"x\" }\n",
+		"package-lock.json":                "{}\n",
+		"tsconfig.json":                    "{}\n",
+		"jest.config.js":                   "module.exports = {}\n",
+		"jest.setup.ts":                    "import './test/helper'\n",
+		"test/helper.ts":                   "export {}\n",
+		"__mocks__/fs.js":                  "module.exports = {}\n",
+		"src/__snapshots__/a.test.ts.snap": "exports[`a 1`] = `1`;\n",
+		"src/a.test.ts":                    "export {}\n",
+		"src/b.test.ts":                    "export {}\n",
+	}, nil)
+	g, err := Build(root, Config{Global: []string{"jest.setup.ts"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"__mocks__/fs.js", "jest.config.js", "jest.setup.ts", "package-lock.json", "package.json",
+		"src/__snapshots__/a.test.ts.snap", "test/helper.ts", "tsconfig.json",
+	}
+	files, complete := g.Inputs("src/a.test.ts")
+	if !complete || !slices.Equal(files, want) {
+		t.Fatalf("Inputs = %v complete=%v, want %v", files, complete, want)
+	}
+	for _, f := range want {
+		if _, all, reason := g.Affected([]string{f}, []string{"src/a.test.ts", "src/b.test.ts"}); !all && f != "src/__snapshots__/a.test.ts.snap" {
+			t.Errorf("Affected(%s) did not run everything (%s), yet it is a shared input", f, reason)
+		}
+	}
+	if files, _ := g.Inputs("src/b.test.ts"); slices.Contains(files, "src/__snapshots__/a.test.ts.snap") {
+		t.Errorf("Inputs of b holds the snapshot of a: %v", files)
+	}
+}
+
+func TestInputsIsIncompleteWithPackagesButNoLockfile(t *testing.T) {
+	root := materialize(t, map[string]string{
+		".git/HEAD":                 "ref: refs/heads/main\n",
+		"node_modules/lib/index.js": "module.exports = 1\n",
+		"src/a.test.js":             "require('lib')\n",
+	}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, complete := g.Inputs("src/a.test.js"); complete {
+		t.Fatal("inputs without a lockfile pinning the imported package are complete")
+	}
+}
+
+func TestInputsIsIncompleteOutsideTheRootAndOnABrokenConfig(t *testing.T) {
+	repo := materialize(t, map[string]string{
+		"shared/util.ts":         "export {}\n",
+		"apps/web/src/a.test.ts": "import '../../../shared/util'\n",
+	}, nil)
+	g, err := Build(filepath.Join(repo, "apps", "web"), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, complete := g.Inputs("src/a.test.ts"); complete {
+		t.Error("a test importing outside the root has complete inputs")
+	}
+	broken, err := Build(filepath.Join(repo, "apps", "web"), Config{ModuleNameMapper: []Mapping{{Pattern: `(?=x)`, Targets: []string{"y"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, complete := broken.Inputs("src/a.test.ts"); complete {
+		t.Error("a graph with an unsupported mapper has complete inputs")
+	}
+}
+
+func TestToolConfigsAreKnownByName(t *testing.T) {
+	for rel, want := range map[string]bool{
+		"jest.config.ts": true, "apps/web/jest.config.mjs": true, ".babelrc": true, ".babelrc.json": true,
+		"babel.config.cjs": true, "playwright.config.ts": true, "vitest.config.mts": true, "vite.config.js": true,
+		"tsconfig.app.json": true, "jsconfig.json": true, ".swcrc": true,
+		"src/jest.setup.ts": false, "src/config.ts": false, "src/babel.ts": false,
+	} {
+		if got := isToolConfig(rel); got != want {
+			t.Errorf("isToolConfig(%q) = %v, want %v", rel, got, want)
 		}
 	}
 }
