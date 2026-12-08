@@ -98,12 +98,11 @@ func (r *resolver) found(files []string) resolution {
 
 func (r *resolver) mapped(dir, spec string) resolution {
 	for _, m := range r.s.mappers {
-		loc := m.re.FindStringSubmatchIndex(spec)
-		if loc == nil {
+		names := m.names(spec)
+		if names == nil {
 			continue
 		}
-		for _, t := range m.targets {
-			name := spec[:loc[0]] + string(m.re.ExpandString(nil, t, spec, loc)) + spec[loc[1]:]
+		for _, name := range names {
 			if res := r.plain(dir, name); !res.unresolved {
 				return res
 			}
@@ -271,7 +270,7 @@ func (r *resolver) inModuleDir(base, md, name, sub, spec string) (resolution, bo
 		return resolution{}, false
 	}
 	real, err := filepath.EvalSymlinks(cand)
-	if err != nil || r.vendored(real) || !r.inside(real) {
+	if err != nil || r.vendored(real) {
 		return resolution{pkg: "pkg:" + name, files: r.rootMocks(spec)}, true
 	}
 	return r.located(r.localPackage(real, sub)), true

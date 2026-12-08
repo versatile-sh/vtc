@@ -48,7 +48,7 @@ func (r *resolver) tsLayer(file string, depth int) (tsLayer, error) {
 	if depth > 16 {
 		return tsLayer{}, fmt.Errorf("jsgraph: %s: extends chain is too deep", file)
 	}
-	if r.inside(file) && !r.vendored(file) {
+	if !r.vendored(file) {
 		if rel, err := filepath.Rel(r.root, file); err == nil {
 			r.configs[filepath.ToSlash(rel)] = true
 		}

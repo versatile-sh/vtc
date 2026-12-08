@@ -5,6 +5,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/versatile-sh/shinsoku/port"
@@ -46,6 +47,24 @@ var (
 type mapper struct {
 	re      *regexp.Regexp
 	targets []string
+}
+
+func (m mapper) names(spec string) []string {
+	groups := m.re.FindStringSubmatch(spec)
+	if groups == nil {
+		return nil
+	}
+	out := make([]string, len(m.targets))
+	for i, t := range m.targets {
+		out[i] = dollarGroup.ReplaceAllStringFunc(t, func(ref string) string {
+			n, err := strconv.Atoi(ref[1:])
+			if err != nil || n >= len(groups) {
+				return ""
+			}
+			return groups[n]
+		})
+	}
+	return out
 }
 
 type settings struct {
@@ -92,7 +111,7 @@ func (c Config) settle(root string) (settings, error) {
 		}
 		targets := make([]string, len(m.Targets))
 		for i, t := range m.Targets {
-			targets[i] = strings.ReplaceAll(dollarGroup.ReplaceAllString(t, "$${$1}"), "<rootDir>", root)
+			targets[i] = strings.ReplaceAll(t, "<rootDir>", root)
 		}
 		s.mappers = append(s.mappers, mapper{re, targets})
 	}

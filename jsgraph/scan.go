@@ -62,8 +62,8 @@ type lexer struct {
 }
 
 func scan(src string) scanned {
-	l := &lexer{src: src}
-	if strings.HasPrefix(src, "#!") {
+	l := &lexer{src: strings.TrimPrefix(src, "\xef\xbb\xbf")}
+	if strings.HasPrefix(l.src, "#!") {
 		l.skipLine()
 	}
 	l.run()

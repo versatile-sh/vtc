@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -58,7 +58,10 @@ func materialize(t *testing.T, files, links map[string]string) string {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(filepath.FromSlash(target), p); err != nil {
-			t.Skipf("symlinks unavailable: %v", err)
+			if runtime.GOOS == "windows" {
+				t.Skipf("symlinks need developer mode on windows: %v", err)
+			}
+			t.Fatal(err)
 		}
 	}
 	return root
@@ -150,6 +153,41 @@ func TestAnUnknownTestFailsClosed(t *testing.T) {
 	got, all, _ := g.Affected([]string{"src/a.js"}, []string{"e2e/home.spec.ts"})
 	if all || !slices.Equal(got, []string{"e2e/home.spec.ts"}) {
 		t.Fatalf("affected = %v all=%v, want the test outside the roots", got, all)
+	}
+}
+
+func TestASubdirectoryRootSeesTheWorkspaceAroundIt(t *testing.T) {
+	repo := materialize(t, map[string]string{
+		"pnpm-lock.yaml":            "lockfileVersion: 9\n",
+		"tsconfig.base.json":        "{ \"compilerOptions\": {} }\n",
+		"packages/ui/package.json":  "{ \"name\": \"@app/ui\", \"main\": \"src/index.ts\" }\n",
+		"packages/ui/src/index.ts":  "import './button'\n",
+		"packages/ui/src/button.ts": "export {}\n",
+		"apps/web/tsconfig.json":    "{ \"extends\": \"../../tsconfig.base.json\" }\n",
+		"apps/web/src/a.test.ts":    "import '@app/ui'\n",
+		"apps/web/src/b.test.ts":    "export {}\n",
+		"apps/web/src/c.ts":         "export {}\n",
+	}, map[string]string{"apps/web/node_modules/@app/ui": "../../../../packages/ui"})
+	real, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := Build(filepath.Join(repo, "apps", "web"), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []string{"src/a.test.ts", "src/b.test.ts"}
+	got, all, reason := g.Affected([]string{filepath.Join(real, "packages", "ui", "src", "button.ts")}, tests)
+	if all || !slices.Equal(got, []string{"src/a.test.ts"}) {
+		t.Fatalf("edit in a sibling package: affected = %v all=%v (%s)", got, all, reason)
+	}
+	for _, f := range []string{"pnpm-lock.yaml", "tsconfig.base.json", filepath.Join("packages", "ui", "package.json")} {
+		if _, all, reason := g.Affected([]string{filepath.Join(real, f)}, tests); !all {
+			t.Errorf("change to %s outside the root: all=false (%s), want every test", f, reason)
+		}
+	}
+	if got, all, _ := g.Affected([]string{filepath.Join(real, "README.md")}, tests); all || len(got) != 0 {
+		t.Errorf("a file outside the root that nothing imports: affected = %v all=%v, want none", got, all)
 	}
 }
 
@@ -285,11 +323,20 @@ func TestMapperRewritesJSGroupReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := s.mappers[0]
-	loc := m.re.FindStringSubmatchIndex("@/a")
-	if got := string(m.re.ExpandString(nil, m.targets[0], "@/a", loc)); got != "/r/src/ax" {
-		t.Fatalf("expanded %q, want /r/src/ax", got)
+	if got := m.names("@/a"); !slices.Equal(got, []string{"/r/src/ax"}) {
+		t.Fatalf("names = %q, want [/r/src/ax]", got)
 	}
-	if !strings.Contains(m.targets[0], "${1}") {
-		t.Fatalf("target %q keeps the JS group form", m.targets[0])
+	if got := m.names("x/@/a"); got != nil {
+		t.Fatalf("a spec the pattern does not match mapped to %q", got)
+	}
+}
+
+func TestMapperReplacesTheWholeSpecifier(t *testing.T) {
+	s, err := Config{ModuleNameMapper: []Mapping{{Pattern: `\.css$`, Targets: []string{"style-stub", "$9$1"}}}}.settle("/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.mappers[0].names("./button.css"); !slices.Equal(got, []string{"style-stub", ""}) {
+		t.Fatalf("names = %q, want [style-stub \"\"]", got)
 	}
 }

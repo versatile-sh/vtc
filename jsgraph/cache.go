@@ -58,6 +58,9 @@ func openStore(dir, root string, since time.Time) *store {
 }
 
 func (st *store) fresh(at stamp) bool {
+	if st.since.IsZero() || st.old.Since == 0 {
+		return false
+	}
 	limit := st.old.Since - racyWindow.Nanoseconds()
 	return at.Mtime < limit && at.Ctime < limit
 }
@@ -122,8 +125,12 @@ func (st *store) save() {
 	if st.path == "" || (!st.dirty && len(st.next) == len(st.old.Entries)) {
 		return
 	}
+	var since int64
+	if !st.since.IsZero() {
+		since = st.since.UnixNano()
+	}
 	var buf bytes.Buffer
-	if gob.NewEncoder(&buf).Encode(cacheFile{Schema: scanSchema, Since: st.since.UnixNano(), Entries: st.next}) != nil {
+	if gob.NewEncoder(&buf).Encode(cacheFile{Schema: scanSchema, Since: since, Entries: st.next}) != nil {
 		return
 	}
 	if os.MkdirAll(filepath.Dir(st.path), 0o750) != nil {

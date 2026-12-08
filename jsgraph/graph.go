@@ -233,6 +233,9 @@ func (g *Graph) rel(p string) string {
 				return filepath.ToSlash(rel)
 			}
 		}
+		if real, err := filepath.EvalSymlinks(native); err == nil {
+			native = real
+		}
 		if rel, err := filepath.Rel(g.root, native); err == nil {
 			return filepath.ToSlash(rel)
 		}
@@ -253,23 +256,22 @@ func (g *Graph) classify(changed []string) (verdict, error) {
 	v := verdict{direct: map[string]bool{}}
 	for _, c := range changed {
 		rel := g.rel(c)
-		if id, ok := g.index[rel]; ok && !g.s.ignored(rel) {
-			v.live = true
-			if reason := g.globalReason(rel); reason != "" {
-				v.reason = reason
-				return v, errAll
-			}
-			v.seeds = append(v.seeds, id)
+		if g.s.ignored(rel) {
 			continue
 		}
-		if strings.HasPrefix(rel, "../") || g.s.ignored(rel) {
-			continue
-		}
-		v.live = true
 		if reason := g.globalReason(rel); reason != "" {
 			v.reason = reason
 			return v, errAll
 		}
+		if id, ok := g.index[rel]; ok {
+			v.live = true
+			v.seeds = append(v.seeds, id)
+			continue
+		}
+		if strings.HasPrefix(rel, "../") {
+			continue
+		}
+		v.live = true
 		if test, ok := snapshotOf(rel); ok {
 			v.direct[test] = true
 			continue
@@ -307,8 +309,8 @@ func snapshotOf(rel string) (string, bool) {
 	return path.Join(path.Dir(path.Clean(dir)), test), true
 }
 
-// Affected returns the tests a change reaches, in the order of tests; all reports
-// that every test must run and reason names the first cause, or summarises the selection.
+// Affected returns the tests a change reaches, in the order of tests, from absolute or root-relative
+// paths; all means every test must run, and reason names the first cause or summarises the selection.
 func (g *Graph) Affected(changed, tests []string) (affected []string, all bool, reason string) {
 	if g.s.broken != "" {
 		return slices.Clone(tests), true, g.s.broken
