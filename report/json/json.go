@@ -4,6 +4,8 @@ package json
 import (
 	"encoding/json"
 	"io"
+	"math"
+	"time"
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
@@ -23,13 +25,15 @@ type planStep struct {
 }
 
 type planSplit struct {
-	ID       string `json:"id"`
-	Splitter string `json:"splitter"`
-	Shards   int    `json:"shards"`
-	MaxMS    int64  `json:"max_ms"`
-	MinMS    int64  `json:"min_ms"`
-	Balanced bool   `json:"balanced"`
-	Note     string `json:"note,omitempty"`
+	ID       string  `json:"id"`
+	Splitter string  `json:"splitter"`
+	Shards   int     `json:"shards"`
+	MaxMS    int64   `json:"max_ms"`
+	MinMS    int64   `json:"min_ms"`
+	IdealMS  int64   `json:"ideal_ms"`
+	MaxIdeal float64 `json:"max_ideal,omitempty"`
+	Balanced bool    `json:"balanced"`
+	Note     string  `json:"note,omitempty"`
 }
 
 type plan struct {
@@ -37,7 +41,6 @@ type plan struct {
 	Waves     [][]planStep      `json:"waves"`
 	Splits    []planSplit       `json:"splits"`
 	Selection *schema.Selection `json:"selection,omitempty"`
-	Cache     *schema.CachePlan `json:"cache,omitempty"`
 }
 
 type row struct {
@@ -67,7 +70,7 @@ func (Reporter) Run(w io.Writer, dir port.RunDir, r schema.Report) error {
 
 // Plan writes the waves of a gate, the balance of each split step and, with --since, the selection.
 func (Reporter) Plan(w io.Writer, v port.PlanView) error {
-	p := plan{Gate: v.Gate, Waves: make([][]planStep, len(v.Waves)), Splits: []planSplit{}, Selection: v.Selection, Cache: v.Cache}
+	p := plan{Gate: v.Gate, Waves: make([][]planStep, len(v.Waves)), Splits: []planSplit{}, Selection: v.Selection}
 	for i, wave := range v.Waves {
 		p.Waves[i] = []planStep{}
 		for _, s := range wave.Steps {
@@ -75,7 +78,7 @@ func (Reporter) Plan(w io.Writer, v port.PlanView) error {
 		}
 	}
 	for _, s := range v.Splits {
-		p.Splits = append(p.Splits, planSplit{ID: s.ID, Splitter: s.Splitter, Shards: s.Shards, MaxMS: s.Max.Milliseconds(), MinMS: s.Min.Milliseconds(), Balanced: s.Balanced, Note: s.Note})
+		p.Splits = append(p.Splits, planSplit{ID: s.ID, Splitter: s.Splitter, Shards: s.Shards, MaxMS: s.Max.Milliseconds(), MinMS: s.Min.Milliseconds(), IdealMS: s.Ideal.Milliseconds(), MaxIdeal: ratio(s.Max, s.Ideal), Balanced: s.Balanced, Note: s.Note})
 	}
 	return write(w, p)
 }
@@ -99,4 +102,11 @@ func write(w io.Writer, v any) error {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
+}
+
+func ratio(a, b time.Duration) float64 {
+	if b <= 0 {
+		return 0
+	}
+	return math.Round(float64(a)/float64(b)*1000) / 1000
 }

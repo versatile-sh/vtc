@@ -14,7 +14,7 @@ func withLock(path string, fn func() error) (err error) {
 		return fmt.Errorf("create timing dir: %w", err)
 	}
 	var lf *os.File
-	lf, err = os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o644)
+	lf, err = os.Open(filepath.Dir(path))
 	if err != nil {
 		return fmt.Errorf("open timing lock: %w", err)
 	}

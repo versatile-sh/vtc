@@ -158,15 +158,6 @@ func TestFailedNeedIsSkippedAndExitIsOne(t *testing.T) {
 	}
 }
 
-func TestOnlyRunsTheNamedStepsAndTheirNeeds(t *testing.T) {
-	dir := setup(t)
-	r := cli(t, newEnv(t, dir), "run", "unit", "--json")
-	rep := runReport(t, r)
-	if r.code != app.ExitOK || len(rep.Steps) != 2 || rep.Steps[0].ID != "build" || rep.Steps[1].ID != "unit" {
-		t.Fatalf("%d %+v", r.code, rep.Steps)
-	}
-}
-
 func TestPlanPrintsWaves(t *testing.T) {
 	dir := setup(t)
 	r := cli(t, newEnv(t, dir), "plan", "--json")
@@ -224,7 +215,7 @@ func TestInitWritesFromASourceAndIgnoresRuns(t *testing.T) {
 	env := newEnv(t, dir)
 	env.Registry.Sources["fake"] = fakeSource{}
 	r := cli(t, env, "init", "--from", "fake:ci")
-	if r.code != app.ExitOK || !strings.Contains(r.stdout, "gate ci, 2 steps from fake:ci") || !strings.Contains(r.stdout, "chained in file order, as the task runner runs them: one -> two") {
+	if r.code != app.ExitOK || !strings.Contains(r.stdout, "gate ci, 2 steps from fake:ci") || !strings.Contains(r.stdout, "chained in file order, as mise runs them: one -> two") {
 		t.Fatalf("%d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); !os.IsNotExist(err) {
@@ -265,5 +256,14 @@ func TestReportsAreKeptPerRun(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "runs", e.Name(), "report.json")); err != nil {
 			t.Errorf("%s: %v", e.Name(), err)
 		}
+	}
+}
+
+func TestOnlyRunsTheNamedStepsAndTheirNeeds(t *testing.T) {
+	dir := setup(t)
+	r := cli(t, newEnv(t, dir), "run", "unit", "--json")
+	rep := runReport(t, r)
+	if r.code != app.ExitOK || len(rep.Steps) != 2 || rep.Steps[0].ID != "build" || rep.Steps[1].ID != "unit" {
+		t.Fatalf("%d %+v", r.code, rep.Steps)
 	}
 }
