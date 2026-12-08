@@ -153,6 +153,109 @@ func arrange(bins []bin) [][]string {
 	return out
 }
 
+func consolidate(bins [][]string, weights map[string]time.Duration, overhead time.Duration) {
+	for {
+		costs := make([]time.Duration, len(bins))
+		holders := map[string][]int{}
+		var peak time.Duration
+		for i, b := range bins {
+			costs[i] = shardCost(b, weights, overhead)
+			peak = max(peak, costs[i])
+			for _, pkg := range cutPackages(b) {
+				holders[pkg] = append(holders[pkg], i)
+			}
+		}
+		from, best := -1, consolidation{}
+		for a, b := range bins {
+			for _, pkg := range cutPackages(b) {
+				if len(holders[pkg]) < 2 {
+					continue
+				}
+				c := place(b, pkg, a, holders[pkg], costs, weights, overhead)
+				if c.peak <= peak && (from < 0 || c.peak < best.peak) {
+					from, best = a, c
+				}
+			}
+		}
+		if from < 0 {
+			return
+		}
+		var kept []string
+		for _, u := range bins[from] {
+			if to, ok := best.to[u]; ok {
+				bins[to] = append(bins[to], u)
+				continue
+			}
+			kept = append(kept, u)
+		}
+		bins[from] = kept
+		for to := range best.targets {
+			slices.Sort(bins[to])
+		}
+	}
+}
+
+type consolidation struct {
+	to      map[string]int
+	targets map[int]bool
+	peak    time.Duration
+}
+
+func place(units []string, pkg string, from int, holders []int, costs []time.Duration, weights map[string]time.Duration, overhead time.Duration) consolidation {
+	var moving []string
+	var sum time.Duration
+	for _, u := range units {
+		if p, _, ok := strings.Cut(u, " "); ok && p == pkg {
+			moving = append(moving, u)
+			sum += weights[u]
+		}
+	}
+	slices.SortStableFunc(moving, func(a, b string) int { return cmp.Compare(weights[b], weights[a]) })
+	next := slices.Clone(costs)
+	next[from] -= sum + overhead
+	c := consolidation{to: map[string]int{}, targets: map[int]bool{}}
+	for _, u := range moving {
+		to := -1
+		for _, h := range holders {
+			if h != from && (to < 0 || next[h] < next[to]) {
+				to = h
+			}
+		}
+		next[to] += weights[u]
+		c.to[u] = to
+		c.targets[to] = true
+	}
+	c.peak = slices.Max(next)
+	return c
+}
+
+func alone(bins [][]string, cut []string) []string {
+	seen := map[string]int{}
+	for _, b := range bins {
+		for _, pkg := range cutPackages(b) {
+			seen[pkg]++
+		}
+	}
+	var out []string
+	for _, pkg := range cut {
+		if seen[pkg] == 1 {
+			out = append(out, pkg)
+		}
+	}
+	return out
+}
+
+func cutPackages(units []string) []string {
+	var out []string
+	for _, u := range units {
+		if pkg, _, ok := strings.Cut(u, " "); ok && !slices.Contains(out, pkg) {
+			out = append(out, pkg)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func first(ids []string) string {
 	if len(ids) == 0 {
 		return "\xff"

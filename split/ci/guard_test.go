@@ -442,3 +442,95 @@ func TestBuildTakesThePinnedOverheadThenTheShardRecordsThenLocalRunsThenTheDefau
 		})
 	}
 }
+
+func TestBuildRunsACutPackageInNoMoreShardsThanItsTestsNeed(t *testing.T) {
+	ms := map[string]int64{"m/root": 1000, "m/small": 50, "m/cut TestSlow": 1500}
+	names := []string{"TestSlow"}
+	for j := range 120 {
+		name := fmt.Sprintf("TestFast%03d", j)
+		names = append(names, name)
+		ms["m/cut "+name] = 1
+	}
+	ms["m/cut"] = 1620
+	tf := times(t, ms)
+	tf.Overhead = []timing.Sample{{Milliseconds: 600, At: time.Unix(1, 0).UTC(), Pass: true}}
+	d := map[string]ci.Declared{"m/root": {Tests: []string{"TestRoot"}}, "m/small": {Tests: []string{"TestSmall"}}, "m/cut": {Tests: names}}
+	for _, k := range []int{4, 8} {
+		p, err := ci.Build(ci.Input{Task: "test", Identity: identity, Packages: []string{"m/cut", "m/root", "m/small"}, Declared: d, Times: tf, Shards: k, CutTests: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(p.Cut, []string{"m/cut"}) || p.PredictedMS >= 2220 {
+			t.Fatalf("k=%d: cut %v predicts %dms, want m/cut cut below the 2220ms of the whole package", k, p.Cut, p.PredictedMS)
+		}
+		invocations := 0
+		for i := range p.Shards {
+			invs, err := p.Invocations(i)
+			if err != nil {
+				t.Fatal(err)
+			}
+			invocations += len(invs)
+		}
+		if invocations != 4 {
+			t.Fatalf("k=%d: %d go test runs, want 4: the 1ms tests of m/cut belong beside a shard that already runs it", k, invocations)
+		}
+	}
+}
+
+func TestBuildLeavesNoCutPackageInAShardItCouldLeave(t *testing.T) {
+	for seed := range 2000 {
+		r := rand.New(rand.NewPCG(uint64(seed), 11))
+		ms := map[string]int64{}
+		d := map[string]ci.Declared{}
+		var pkgs []string
+		for i := range 1 + r.IntN(5) {
+			pkg := fmt.Sprintf("m/p%02d", i)
+			pkgs = append(pkgs, pkg)
+			var names []string
+			var sum int64
+			for j := range 1 + r.IntN(30) {
+				name := fmt.Sprintf("Test%02d", j)
+				names = append(names, name)
+				v := int64(1 + r.IntN(40))
+				if r.IntN(8) == 0 {
+					v += int64(r.IntN(3000))
+				}
+				ms[pkg+" "+name] = v
+				sum += v
+			}
+			ms[pkg] = sum
+			d[pkg] = ci.Declared{Tests: names}
+		}
+		tf := times(t, ms)
+		tf.Overhead = []timing.Sample{{Milliseconds: int64(50 + r.IntN(1000)), At: time.Unix(1, 0).UTC(), Pass: true}}
+		p, err := ci.Build(ci.Input{Task: "test", Identity: identity, Packages: pkgs, Declared: d, Times: tf, Shards: 2 + r.IntN(7), CutTests: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		holders := map[string][]int{}
+		for i, s := range p.Shards {
+			seen := map[string]bool{}
+			for _, u := range s.Units {
+				if pkg, _, ok := strings.Cut(u, " "); ok && !seen[pkg] {
+					seen[pkg] = true
+					holders[pkg] = append(holders[pkg], i)
+				}
+			}
+		}
+		for pkg, in := range holders {
+			for _, a := range in {
+				var sum int64
+				for _, u := range p.Shards[a].Units {
+					if strings.HasPrefix(u, pkg+" ") {
+						sum += p.EstimatesMS[u]
+					}
+				}
+				for _, b := range in {
+					if b != a && p.Shards[b].EstimateMS+sum <= p.PredictedMS {
+						t.Fatalf("seed %d: %s runs in shard %d for %dms of tests that fit in shard %d (%dms of %dms)", seed, pkg, a, sum, b, p.Shards[b].EstimateMS, p.PredictedMS)
+					}
+				}
+			}
+		}
+	}
+}
