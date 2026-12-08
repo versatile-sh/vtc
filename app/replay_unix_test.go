@@ -122,7 +122,7 @@ func TestTheTrustedSkipRunsGoTestExactlyWhenGoTestsCacheWouldMiss(t *testing.T) 
 			writeFiles(t, filepath.Dir(f.outside), map[string]string{filepath.Base(f.outside): "changed\n"})
 		}},
 		{name: "GOFLAGS asks for -count=1", goMisses: true, mutate: func(_ *testing.T, f *replayFixture) { f.setEnv("GOFLAGS=-count=1") }},
-		{name: "a build flag that changes the compiled code", goMisses: true, mutate: func(_ *testing.T, f *replayFixture) { f.setEnv("GOFLAGS=-gcflags=-N") }},
+		{name: "a build flag that changes the compiled code", goMisses: true, mutate: func(_ *testing.T, f *replayFixture) { f.setEnv("GOFLAGS=-gcflags=all=-N") }},
 		{name: "go clean -testcache ran", goMisses: true, mutate: func(t *testing.T, f *replayFixture) {
 			t.Helper()
 			cmd := exec.CommandContext(t.Context(), "go", "clean", "-testcache")
