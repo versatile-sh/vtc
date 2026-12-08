@@ -14,6 +14,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/core/compare"
 	"github.com/versatile-sh/shinsoku/core/shard"
+	"github.com/versatile-sh/shinsoku/fingerprint"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/store/fs"
@@ -160,11 +161,47 @@ type collector struct {
 	owner  map[string]string
 	extra  map[string][]time.Duration
 	layout map[string][][]string
+	replay map[string]replayed
+	tree   string
+}
+
+type replayed struct {
+	definition string
+	units      port.Replayed
+}
+
+type replayReader interface {
+	Replayed(req port.SplitRequest, ran []port.ShardResults) (port.Replayed, bool)
 }
 
 func newCollector(env Env) *collector {
 	return &collector{env: env, times: map[string]map[string]time.Duration{}, owner: map[string]string{}, extra: map[string][]time.Duration{},
-		layout: map[string][][]string{}}
+		layout: map[string][][]string{}, replay: map[string]replayed{}}
+}
+
+func (c *collector) replayable(step port.Step, req port.SplitRequest) bool {
+	return c.tree != "" && step.Isolate == "" && len(req.Only) == 0 && len(req.OnlyTests) == 0
+}
+
+func (c *collector) lastReplay(step port.Step, req port.SplitRequest) port.Replayed {
+	if _, ok := c.env.Registry.Splitters[step.Split.By].(replayReader); !ok || !c.replayable(step, req) {
+		return port.Replayed{}
+	}
+	return c.env.times().Replayed(step.ID, step.Split.By, fingerprint.Definition(step), c.tree)
+}
+
+func (c *collector) replayed(step port.Step, req port.SplitRequest, ran []port.ShardResults) {
+	r, ok := c.env.Registry.Splitters[step.Split.By].(replayReader)
+	if !ok || !c.replayable(step, req) {
+		return
+	}
+	got, ok := r.Replayed(req, ran)
+	if !ok {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.replay[step.ID] = replayed{definition: fingerprint.Definition(step), units: got}
 }
 
 func (c *collector) planned(step string, req port.SplitRequest, p port.SplitPlan) {
@@ -243,6 +280,11 @@ func (c *collector) save(live io.Writer, shown func(string) string) {
 			continue
 		}
 		fmt.Fprintf(live, "times    %s  %d units recorded in %s\n", id, len(c.times[id]), shown(path))
+		if r, ok := c.replay[id]; ok && c.tree != "" {
+			if _, err := c.env.times().Replay(id, c.owner[id], r.definition, c.tree, r.units); err != nil {
+				fmt.Fprintf(live, "shinsoku: record what the test cache replayed for %s: %v\n", id, err)
+			}
+		}
 	}
 }
 
