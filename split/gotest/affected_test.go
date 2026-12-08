@@ -155,3 +155,41 @@ func TestBuildFlagsReachGoList(t *testing.T) {
 		t.Fatalf("args %v", r.args)
 	}
 }
+
+func TestCompileFlagsAddTheFlagsThatChangeTheTestBinarysCode(t *testing.T) {
+	got := gotest.CompileFlags("-short -race -tags integration -ldflags -X=main.v=1 --gcflags=all=-N -asmflags=all=-I=x -trimpath -cover -covermode=atomic -coverpkg=./... -count=1")
+	want := []string{"-race", "-tags", "integration", "-ldflags=-X=main.v=1", "-gcflags=all=-N", "-asmflags=all=-I=x", "-trimpath"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestBinaryFlagsAreTheRunTimeFlagsAsTestFlags(t *testing.T) {
+	got := gotest.BinaryFlags("-race -short -cpu 1,2 -test.count=3 --parallel=2 -timeout=0 -short=false -v -shuffle on -ldflags -X=a.short=1 -covermode=set")
+	want := []string{"-test.short", "-test.cpu=1,2", "-test.count=3", "-test.parallel=2", "-test.timeout=0", "-test.short=false"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestGOFLAGSBinaryFlagsSplitsByGosQuotingRules(t *testing.T) {
+	got, err := gotest.GOFLAGSBinaryFlags(`-mod=mod  '-ldflags=-s -w' -short "-timeout=5m" -count=2 -tags=x`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-test.short", "-test.timeout=5m", "-test.count=2"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if _, err := gotest.GOFLAGSBinaryFlags(`-short '-ldflags=-s`); err == nil {
+		t.Fatal("an unterminated quote was accepted")
+	}
+}
+
+func TestCompileFlagsKeepAQuotedValueWhole(t *testing.T) {
+	got := gotest.CompileFlags(`-short -ldflags "-s -w" -count=1`)
+	want := []string{"-ldflags=-s -w"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

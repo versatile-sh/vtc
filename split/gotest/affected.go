@@ -288,6 +288,124 @@ var boolBuildFlags = []string{"race", "msan", "asan"}
 
 var valueBuildFlags = []string{"tags", "mod", "modfile", "overlay"}
 
+// CompileFlags returns BuildFlags plus the flags that change the code a test binary is built from: -ldflags, -gcflags, -asmflags, -trimpath.
+func CompileFlags(flags string) []string {
+	out := BuildFlags(flags)
+	for _, f := range parseFlags(flags) {
+		switch f.name {
+		case "ldflags", "gcflags", "asmflags":
+			if f.hasValue {
+				out = append(out, "-"+f.name+"="+f.value)
+			}
+		case "trimpath":
+			out = append(out, f.raw())
+		}
+	}
+	return out
+}
+
+// BinaryFlags returns the flags of a go test flag string that a test binary reads while it runs, as -test.name:
+// -short, -cpu, -count, -parallel, -timeout.
+func BinaryFlags(flags string) []string {
+	return binaryFlags(parseFlags(flags))
+}
+
+func binaryFlags(words []flagWord) []string {
+	var out []string
+	for _, f := range words {
+		switch f.name {
+		case "short":
+			out = append(out, "-test."+f.raw()[1:])
+		case "cpu", "count", "parallel", "timeout":
+			if f.hasValue {
+				out = append(out, "-test."+f.name+"="+f.value)
+			}
+		}
+	}
+	return out
+}
+
+type flagWord struct {
+	name, value string
+	hasValue    bool
+}
+
+func (f flagWord) raw() string {
+	if f.hasValue {
+		return "-" + f.name + "=" + f.value
+	}
+	return "-" + f.name
+}
+
+var valueFlags = []string{
+	"tags", "mod", "modfile", "overlay", "ldflags", "gcflags", "asmflags", "count", "cpu", "parallel", "timeout", "shuffle",
+	"vet", "covermode", "coverpkg", "benchtime", "blockprofilerate", "memprofilerate", "mutexprofilefraction", "run", "skip",
+}
+
+// GOFLAGSBinaryFlags returns the test binary flags of a GOFLAGS value, split by go's quoting rules, as BinaryFlags does.
+func GOFLAGSBinaryFlags(goflags string) ([]string, error) {
+	fields, err := SplitQuoted(goflags)
+	if err != nil {
+		return nil, fmt.Errorf("GOFLAGS: %w", err)
+	}
+	return binaryFlags(parseFields(fields)), nil
+}
+
+// SplitQuoted splits s into words the way go splits GOFLAGS: by white space, with single or double quotes around a word.
+func SplitQuoted(s string) ([]string, error) {
+	var out []string
+	for {
+		s = strings.TrimLeft(s, " \t\n\r")
+		if s == "" {
+			return out, nil
+		}
+		if q := s[0]; q == '"' || q == '\'' {
+			end := strings.IndexByte(s[1:], q)
+			if end < 0 {
+				return nil, fmt.Errorf("unterminated %c string", q)
+			}
+			out = append(out, s[1:end+1])
+			s = s[end+2:]
+			continue
+		}
+		end := strings.IndexAny(s, " \t\n\r")
+		if end < 0 {
+			end = len(s)
+		}
+		out = append(out, s[:end])
+		s = s[end:]
+	}
+}
+
+func parseFlags(flags string) []flagWord {
+	fields, err := SplitQuoted(flags)
+	if err != nil {
+		fields = strings.Fields(flags)
+	}
+	return parseFields(fields)
+}
+
+func parseFields(fields []string) []flagWord {
+	var out []flagWord
+	for i := 0; i < len(fields); i++ {
+		body, ok := strings.CutPrefix(fields[i], "--")
+		if !ok {
+			body, ok = strings.CutPrefix(fields[i], "-")
+		}
+		if !ok || body == "" {
+			continue
+		}
+		name, value, hasValue := strings.Cut(body, "=")
+		name = strings.TrimPrefix(name, "test.")
+		if !hasValue && slices.Contains(valueFlags, name) && i+1 < len(fields) {
+			i++
+			value, hasValue = fields[i], true
+		}
+		out = append(out, flagWord{name: name, value: value, hasValue: hasValue})
+	}
+	return out
+}
+
 // WithBuildFlags returns a Runner that adds flags to every go list and go test -list it runs through r.
 func WithBuildFlags(r Runner, flags []string) Runner {
 	if len(flags) == 0 || r == nil {

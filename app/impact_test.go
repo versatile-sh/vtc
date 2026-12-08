@@ -70,7 +70,7 @@ func TestAnImpactMapNarrowsTrustedTestsAndStaysWholeOtherwise(t *testing.T) {
 		"z/z.go": "package z\n\nfunc Lone() int { return 2 + 1 }\n",
 	}
 	original := map[string]string{"a/a.go": impactModule["a/a.go"], "z/z.go": impactModule["z/z.go"]}
-	noteA, noteZ := "1 of 2 tests in example.com/im/a", "0 of 1 tests in example.com/im/z"
+	noteA, noteZ := "1 of 2 tests in example.com/im/a", "tests in example.com/im/z"
 	reset := func() {
 		t.Helper()
 		writeFiles(t, dir, original)
@@ -83,7 +83,7 @@ func TestAnImpactMapNarrowsTrustedTestsAndStaysWholeOtherwise(t *testing.T) {
 	}
 	writeFiles(t, dir, bodies)
 	shadowed := lastPassCLI(t, env)
-	if shadowed.code != app.ExitOK || strings.Contains(runsOf(shadowed), "-run ") || !strings.Contains(shadowed.out, "not trusted") || !strings.Contains(shadowed.out, noteA) || !strings.Contains(shadowed.out, noteZ) {
+	if shadowed.code != app.ExitOK || strings.Contains(runsOf(shadowed), "-run ") || !strings.Contains(shadowed.out, "not trusted") || !strings.Contains(shadowed.out, noteA) || strings.Contains(shadowed.out, noteZ) {
 		t.Fatalf("before the streak the run is whole and the note says what narrowing would do: %d\n%s\n%s", shadowed.code, runsOf(shadowed), shadowed.out)
 	}
 	reset()
@@ -93,11 +93,11 @@ func TestAnImpactMapNarrowsTrustedTestsAndStaysWholeOtherwise(t *testing.T) {
 	writeFiles(t, dir, bodies)
 	narrowed := lastPassCLI(t, env)
 	got := runsOf(narrowed)
-	if narrowed.code != app.ExitOK || !commandHas(got, "example.com/im/a", "-run '^(TestHit)$'") || !commandHas(got, "example.com/im/z", "-run '^$'") || strings.Contains(got, "example.com/im/b") {
-		t.Fatalf("a trusted body-only change runs the covering test and still builds the empty package: %d\n%s\n%s", narrowed.code, got, narrowed.out)
+	if narrowed.code != app.ExitOK || !commandHas(got, "example.com/im/a", "-run '^(TestHit)$'") || !runsWhole(got, "example.com/im/z") || strings.Contains(got, "example.com/im/b") {
+		t.Fatalf("a trusted body-only change runs the covering test, and every test of a package whose changed function no learned test covers: %d\n%s\n%s", narrowed.code, got, narrowed.out)
 	}
-	if rule := stepRule(narrowed, "test"); !strings.Contains(rule, noteA) || !strings.Contains(rule, noteZ) {
-		t.Fatalf("selection rule %q, want the test counts", rule)
+	if rule := stepRule(narrowed, "test"); !strings.Contains(rule, noteA) || strings.Contains(rule, noteZ) {
+		t.Fatalf("selection rule %q, want the test count of a only", rule)
 	}
 	for _, c := range []struct {
 		name string
@@ -148,6 +148,15 @@ func runsOf(r lastPassRun) string {
 func commandHas(commands, pkg, fragment string) bool {
 	for _, c := range strings.Split(commands, "\n") {
 		if strings.Contains(c, pkg) && strings.Contains(c, fragment) {
+			return true
+		}
+	}
+	return false
+}
+
+func runsWhole(commands, pkg string) bool {
+	for _, c := range strings.Split(commands, "\n") {
+		if strings.Contains(c, pkg) && !strings.Contains(c, "-run ") {
 			return true
 		}
 	}
