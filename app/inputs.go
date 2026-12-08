@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 
 	"github.com/versatile-sh/shinsoku/port"
 )
@@ -40,13 +42,51 @@ func inputsHash(ctx context.Context, env Env, g port.Gate) string {
 	return "sha256-" + hex.EncodeToString(sum.Sum(nil))
 }
 
-func goEnv(ctx context.Context, env Env, extra map[string]string, sum hash.Hash) {
-	cmd := exec.CommandContext(ctx, "go", "env", "-json")
-	cmd.Dir, cmd.Env = env.Dir, slices.Clone(env.Environ)
-	for _, k := range slices.Sorted(maps.Keys(extra)) {
-		cmd.Env = append(cmd.Env, k+"="+extra[k])
+type goEnvMemoKey struct{}
+
+type goEnvMemo struct {
+	mu      sync.Mutex
+	answers map[string]goEnvAnswer
+}
+
+type goEnvAnswer struct {
+	out []byte
+	err error
+}
+
+func withGoEnvMemo(ctx context.Context) context.Context {
+	return context.WithValue(ctx, goEnvMemoKey{}, &goEnvMemo{answers: map[string]goEnvAnswer{}})
+}
+
+func goEnvOutput(ctx context.Context, env Env, extra map[string]string) ([]byte, error) {
+	read := func() ([]byte, error) {
+		cmd := exec.CommandContext(ctx, "go", "env", "-json")
+		cmd.Dir, cmd.Env = env.Dir, slices.Clone(env.Environ)
+		for _, k := range slices.Sorted(maps.Keys(extra)) {
+			cmd.Env = append(cmd.Env, k+"="+extra[k])
+		}
+		return cmd.Output()
 	}
-	out, err := cmd.Output()
+	m, _ := ctx.Value(goEnvMemoKey{}).(*goEnvMemo)
+	if m == nil {
+		return read()
+	}
+	key := env.Dir + "\x00" + strings.Join(env.Environ, "\x01")
+	for _, k := range slices.Sorted(maps.Keys(extra)) {
+		key += "\x00" + k + "=" + extra[k]
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if a, ok := m.answers[key]; ok {
+		return a.out, a.err
+	}
+	out, err := read()
+	m.answers[key] = goEnvAnswer{out, err}
+	return out, err
+}
+
+func goEnv(ctx context.Context, env Env, extra map[string]string, sum hash.Hash) {
+	out, err := goEnvOutput(ctx, env, extra)
 	var vars map[string]string
 	if err == nil {
 		err = json.Unmarshal(out, &vars)

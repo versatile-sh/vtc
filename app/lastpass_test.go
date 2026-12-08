@@ -14,7 +14,7 @@ import (
 
 var lastPassModule = map[string]string{
 	"go.mod":            "module example.com/lp\n\ngo 1.21\n",
-	"shinsoku.yml":      "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, target: 50ms, flags: \"-count=1\"}\n",
+	"shinsoku.yml":      "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, target: 50ms}\n",
 	".gitignore":        ".shinsoku/\n",
 	"lp.go":             "package lp\n",
 	"fixtures/data.txt": "ok\n",
