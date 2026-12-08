@@ -20,6 +20,7 @@ type command struct {
 	args    string
 	summary string
 	about   string
+	example string
 	options []option
 }
 
@@ -31,6 +32,7 @@ var gateOption = option{[]string{"gate"}, "<name>", "the gate of shinsoku.yml to
 
 var runCommand = command{
 	name:    "run",
+	example: "shinsoku run --affected",
 	args:    "[step...]",
 	summary: "Run the gate: every step, split and balanced across the machine.",
 	about: "A step is one entry of the configuration; a split step's shards belong to it. A run is kept under\n" +
@@ -53,6 +55,7 @@ var runCommand = command{
 
 var planCommand = command{
 	name:    "plan",
+	example: "shinsoku plan --affected",
 	summary: "Print the plan of a run: waves, shards, estimates and the selection.",
 	options: []option{
 		filterOption, affectedOption, baseOption, sinceOption, forceSelectionOption, allOption, forceOption, concurrencyOption, serialOption,
@@ -75,7 +78,7 @@ var (
 )
 
 var commands = []command{
-	{name: "init", summary: "Write the configuration, from mise or a commented starter.", options: []option{
+	{name: "init", summary: "Write the configuration, from mise or a commented starter.", example: "shinsoku init --from mise:check", options: []option{
 		{[]string{"from"}, "<source:arg>", "read the steps from mise, for example mise:check"},
 		{[]string{"expand"}, "<task,task|all>", "nested tasks whose commands each become a step, chained in file order"},
 		{[]string{"independent"}, "<task,task|all>", "expanded tasks whose commands do not depend on each other"},
@@ -83,27 +86,27 @@ var commands = []command{
 		cwdOption,
 	}},
 	runCommand,
-	{name: "ls", summary: "List the steps: their needs, how they split and select, and their command.", options: []option{
+	{name: "ls", summary: "List the steps: their needs, how they split and select, and their command.", example: "shinsoku ls --packages", options: []option{
 		{[]string{"packages"}, "", "also list the Go packages each step covers"},
 		gateOption,
 		{[]string{"json"}, "", "print JSON"},
 		cwdOption,
 	}},
-	{name: "verify", summary: "Check, without running a task, that every split step runs each unit exactly once.", options: []option{
+	{name: "verify", summary: "Check, without running a task, that every split step runs each unit exactly once.", example: "shinsoku verify", options: []option{
 		{[]string{"concurrency", "jobs"}, "<n|N%>", "shard count used when no time is recorded"},
 		{[]string{"prove"}, "<task>", "prove the split of a wrapper command against its unsplit run: not implemented yet, refused"},
 		gateOption, cwdOption,
 	}},
-	{name: "report", args: "[run]", summary: "Print the last run, or the run named.", options: []option{
+	{name: "report", args: "[run]", summary: "Print the last run, or the run named.", example: "shinsoku report --json", options: []option{
 		{[]string{"json"}, "", "print JSON"}, cwdOption,
 	}},
-	{name: "compare", args: "[runA [runB]]", summary: "SAME or DIFF per task between two runs of one tree; exit 1 on any DIFF.",
+	{name: "compare", args: "[runA [runB]]", summary: "SAME or DIFF per task between two runs of one tree; exit 1 on any DIFF.", example: "shinsoku compare",
 		about: "With no run named, compares the newest serial run with the newest full parallel run; with one,\ncompares it with the newest other run.",
 		options: []option{
 			{[]string{"allow-different-tree"}, "", "compare runs of different heads or trees, saying so in the output"},
 			{[]string{"json"}, "", "print JSON"}, cwdOption,
 		}},
-	{name: "shadow", args: "[status]", summary: "Run the selection and the full check on one tree, compare them and append the verdict to the ledger.",
+	{name: "shadow", args: "[status]", summary: "Run the selection and the full check on one tree, compare them and append the verdict to the ledger.", example: "shinsoku shadow status",
 		about: "shinsoku shadow status prints, per task, the agreements in a row, misses, flakes and the time saved.",
 		options: []option{
 			{[]string{"base"}, "<rev>", "the revision whose merge base with HEAD the change is measured from (default: the default branch)"},
@@ -117,8 +120,8 @@ var commands = []command{
 			cwdOption,
 		}},
 	ciPlanCommand, testCommand, timesCommand, checkCommand,
-	inputsCommand,
-	{name: "go-test", args: "<go test flags> <package...>", summary: "Run go test -json -count=1, reusing the test binaries of unchanged packages.",
+	inputsCommand, historyCommand, versionCommand,
+	{name: "go-test", args: "<go test flags> <package...>", summary: "Run go test -json -count=1, reusing the test binaries of unchanged packages.", example: "shinsoku go-test ./app/...",
 		about: "The shards of a split step with binaries: reuse run through it. Each package's test binary is kept under the user\ncache and linked again only when its build changes; words it cannot pass to a test binary run through go test itself."},
 	playwrightCommand,
 }
@@ -145,6 +148,9 @@ func (c command) help() string {
 	if c.about != "" {
 		fmt.Fprintf(&b, "\n%s\n", c.about)
 	}
+	if c.example != "" {
+		fmt.Fprintf(&b, "\nexample:\n  $ %s\n", c.example)
+	}
 	if len(c.options) == 0 {
 		return b.String()
 	}
@@ -153,7 +159,7 @@ func (c command) help() string {
 	for i, o := range c.options {
 		names := make([]string, len(o.names))
 		for j, n := range o.names {
-			names[j] = "--" + n
+			names[j] = dashes(n) + n
 		}
 		labels[i] = strings.Join(names, ", ")
 		if o.arg != "" {
@@ -176,13 +182,20 @@ func (c command) help() string {
 	return b.String()
 }
 
+func dashes(name string) string {
+	if len(name) == 1 {
+		return "-"
+	}
+	return "--"
+}
+
 func usageText() string {
 	var b strings.Builder
 	b.WriteString("shinsoku orchestrates the tests of a project: it splits them into time-balanced shards, runs them in parallel,\nrecords every step and proves that a faster run is the same check as the serial one.\n\nusage: shinsoku <command> [flags]\n\ncommands:\n")
 	for _, c := range commands {
 		fmt.Fprintf(&b, "  %-8s %s\n", c.name, c.summary)
 	}
-	b.WriteString("\nshinsoku <command> --help prints the flags of a command; shinsoku --version prints the version.\n\n")
+	b.WriteString("\nshinsoku help <command> prints the flags and an example of a command; shinsoku --version prints the version.\n\n")
 	b.WriteString("exit status: 0 passed, nothing affected, SAME, verified or the selection agreed; 1 a step failed, DIFF,\na split drops or doubles work, or the selection missed, differed or is unproven; 2 usage or configuration error")
 	return b.String()
 }

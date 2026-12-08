@@ -31,7 +31,7 @@ import (
 const inputsSchema = "vtc-inputs 1"
 
 var inputsCommand = command{
-	name: "inputs", args: "[task]",
+	name: "inputs", args: "[task]", example: "shinsoku inputs unit --hash",
 	summary: "Print what a task, or one CI shard of it, reads: its files and the variables that change its result.",
 	about: "For a task split or selected by gotest: every file of the in-project packages its tests build (Go files of every\n" +
 		"dependency, embeds, testdata, every file beside a package), go.mod, go.sum, the configuration and the files its\n" +
