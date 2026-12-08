@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `shinsoku plan <task> --shards n --affected [--base <rev>] [--force-selection]` plans only the packages the change reaches, as `run --affected` selects them, so a pull request no longer compiles and runs the whole suite on every CI shard; a task the change does not reach plans no unit, and its empty shards start no `go test`.
 - `shinsoku test --junit <file> --summary <file>` writes the JUnit XML and the Markdown summary of one CI shard, so each matrix job shows its own result; `check` still writes the merged ones.
 - A test proves that `shinsoku compare` holds a split Playwright step against its serial run test by test: SAME for the same 20 tests, `DIFF` when the serial run lost one.
 - `shinsoku plan --shards n` moves the tests of a cut package out of a shard into the other shards that already run it whenever the predicted slowest shard does not grow, so each cut package is linked and started in as few shards as its tests need; a cut package that ends in one shard is planned whole.
