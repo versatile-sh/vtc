@@ -1,0 +1,83 @@
+package jest
+
+import (
+	"maps"
+	"slices"
+
+	"github.com/versatile-sh/shinsoku/balance"
+)
+
+// Check proves that every file ran once, every group of a cut file reported, and no test ran twice.
+// Tests of a cut file are never demanded by name: the last group runs whatever the others do not name.
+func (p Plan) Check(reports []Results, now []string) error {
+	listed := make(map[string]bool, len(p.Files))
+	for _, f := range p.Files {
+		listed[f] = true
+	}
+	files := map[string]int{}
+	ran := map[string]map[string]int{}
+	for _, rep := range reports {
+		for _, f := range rep.Files {
+			files[f.Path]++
+			if _, cut := p.Cut[f.Path]; !cut {
+				continue
+			}
+			if ran[f.Path] == nil {
+				ran[f.Path] = map[string]int{}
+			}
+			for _, t := range f.Tests {
+				if t.Status != StatusPending && t.Status != StatusTodo {
+					ran[f.Path][t.Name]++
+				}
+			}
+		}
+	}
+	var missing, doubled, unexpected []string
+	for _, f := range p.Files {
+		_, cut := p.Cut[f]
+		if !cut {
+			switch n := files[f]; {
+			case n == 0:
+				missing = append(missing, f)
+			case n > 1:
+				doubled = append(doubled, f)
+			}
+			continue
+		}
+		pieces := len(p.pieces(f))
+		switch n := files[f]; {
+		case n < pieces:
+			missing = append(missing, f)
+		case n > pieces:
+			doubled = append(doubled, f)
+		}
+		for _, name := range slices.Sorted(maps.Keys(ran[f])) {
+			if ran[f][name] > 1 {
+				doubled = append(doubled, TestID(f, name))
+			}
+		}
+	}
+	for path := range files {
+		if !listed[path] {
+			unexpected = append(unexpected, path)
+		}
+	}
+	for _, path := range now {
+		if !listed[path] && files[path] == 0 {
+			unexpected = append(unexpected, path)
+		}
+	}
+	return balance.Problem(missing, doubled, slices.Compact(slices.Sorted(slices.Values(unexpected))))
+}
+
+func (p Plan) pieces(file string) []Unit {
+	var out []Unit
+	for _, s := range p.Shards {
+		for _, u := range s.Units {
+			if u.File == file {
+				out = append(out, u)
+			}
+		}
+	}
+	return out
+}
