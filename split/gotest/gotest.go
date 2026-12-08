@@ -95,10 +95,12 @@ type Plan struct {
 	Ideal    time.Duration
 }
 
-// Listing is the package universe of one split step, resolved once: every package, and the tests of the packages cut by test.
+// Listing is the package universe of one split step, resolved once: every package, the tests of packages cut by test,
+// and Narrowed, the packages whose Tests list is a deliberate subset (tests left off it are not missing).
 type Listing struct {
 	Packages []string
 	Tests    map[string][]string
+	Narrowed []string
 }
 
 // WithOverlay returns a Go that reads test files through the go -overlay file at path, relative to the listing directory.
@@ -439,7 +441,7 @@ type Ran struct {
 }
 
 // CheckRan fails unless each package of the frozen listing ran in exactly one shard and no shard ran a package outside
-// it; for a package in cut, or reported by several shards, each test the listing holds for it must have run exactly once.
+// it; a package in cut or Narrowed, or reported by several shards, must run each listed test once and no listed test twice.
 func CheckRan(listing Listing, ran []Ran, cut []string) error {
 	shardsOf := map[string][]int{}
 	for i, r := range ran {
@@ -450,11 +452,12 @@ func CheckRan(listing Listing, ran []Ran, cut []string) error {
 	var missing, doubled, unexpected []string
 	for _, p := range listing.Packages {
 		tests, listed := listing.Tests[p]
+		narrowed := slices.Contains(listing.Narrowed, p)
 		switch {
 		case len(shardsOf[p]) == 0:
 			missing = append(missing, p)
-		case len(shardsOf[p]) == 1 && !slices.Contains(cut, p):
-		case !listed:
+		case len(shardsOf[p]) == 1 && !slices.Contains(cut, p) && !narrowed:
+		case !listed && !narrowed:
 			doubled = append(doubled, p)
 		default:
 			m, d := checkTests(pkgTests(p, shardsOf[p], ran), p, tests)
@@ -472,7 +475,7 @@ func CheckRan(listing Listing, ran []Ran, cut []string) error {
 func pkgTests(pkg string, shards []int, ran []Ran) map[string]int {
 	where := map[string]int{}
 	for _, i := range shards {
-		for _, name := range slices.Compact(slices.Sorted(slices.Values(ran[i].Tests[pkg]))) {
+		for _, name := range ran[i].Tests[pkg] {
 			where[name]++
 		}
 	}
