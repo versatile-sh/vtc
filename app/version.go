@@ -8,20 +8,22 @@ import (
 	"runtime/debug"
 )
 
-// Commit and Date are the build commit and UTC build time, set with -ldflags "-X"; the VCS stamp of the build fills them when unset.
+// Commit and Date are the build commit and UTC build time, set with -ldflags "-X"; the VCS stamp fills Commit when unset.
 var (
 	Commit string
 	Date   string
 )
 
-// BuildInfo is what shinsoku version prints: the release, the commit and time it was built from, the toolchain and the platform.
+// BuildInfo is what shinsoku version prints: the release, the commit, the build time, the time of the commit when the
+// VCS stamp gave it, the toolchain and the platform.
 type BuildInfo struct {
-	Version  string `json:"version"`
-	Commit   string `json:"commit"`
-	Dirty    bool   `json:"dirty"`
-	Date     string `json:"date"`
-	Go       string `json:"go"`
-	Platform string `json:"platform"`
+	Version    string `json:"version"`
+	Commit     string `json:"commit"`
+	Dirty      bool   `json:"dirty"`
+	Date       string `json:"date"`
+	CommitTime string `json:"commit_time,omitempty"`
+	Go         string `json:"go"`
+	Platform   string `json:"platform"`
 }
 
 var versionCommand = command{
@@ -35,21 +37,28 @@ func (env Env) buildInfo() BuildInfo {
 	if env.Build != nil {
 		return *env.Build
 	}
-	b := BuildInfo{Version: Version, Commit: Commit, Date: Date, Go: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH}
+	var settings []debug.BuildSetting
 	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, s := range info.Settings {
-			switch s.Key {
-			case "vcs.revision":
-				if b.Commit == "" {
-					b.Commit = s.Value[:min(len(s.Value), 12)]
-				}
-			case "vcs.time":
-				if b.Date == "" {
-					b.Date = s.Value
-				}
-			case "vcs.modified":
-				b.Dirty = s.Value == "true"
+		settings = info.Settings
+	}
+	return buildFrom(Commit, Date, settings)
+}
+
+func buildFrom(commit, date string, settings []debug.BuildSetting) BuildInfo {
+	b := BuildInfo{Version: Version, Commit: commit, Date: date, Go: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH}
+	fromVCS := commit == ""
+	for _, s := range settings {
+		switch s.Key {
+		case "vcs.revision":
+			if fromVCS {
+				b.Commit = s.Value[:min(len(s.Value), 12)]
 			}
+		case "vcs.time":
+			if fromVCS {
+				b.CommitTime = s.Value
+			}
+		case "vcs.modified":
+			b.Dirty = fromVCS && s.Value == "true"
 		}
 	}
 	if b.Commit == "" {
@@ -80,6 +89,10 @@ func versionCmd(_ context.Context, env Env, args []string, stdout io.Writer) err
 	if b.Dirty {
 		commit += " (dirty)"
 	}
-	fmt.Fprintf(stdout, "shinsoku %s\ncommit    %s\nbuilt     %s\ngo        %s\nplatform  %s\n", b.Version, commit, b.Date, b.Go, b.Platform)
+	fmt.Fprintf(stdout, "shinsoku %s\ncommit    %s\n", b.Version, commit)
+	if b.CommitTime != "" {
+		fmt.Fprintf(stdout, "committed %s\n", b.CommitTime)
+	}
+	fmt.Fprintf(stdout, "built     %s\ngo        %s\nplatform  %s\n", b.Date, b.Go, b.Platform)
 	return nil
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -50,14 +51,16 @@ func (env Env) probes() Probes {
 	}
 	if p.GoVersion == nil {
 		p.GoVersion = func(ctx context.Context) (string, error) {
-			out, err := exec.CommandContext(ctx, "go", "version").Output()
+			cmd := exec.CommandContext(ctx, "go", "version")
+			cmd.Dir, cmd.Env = env.Dir, env.Environ
+			out, err := cmd.Output()
 			return strings.TrimSpace(string(out)), err
 		}
 	}
 	if p.GoEnv == nil {
 		p.GoEnv = func(ctx context.Context, key string) (string, error) {
 			cmd := exec.CommandContext(ctx, "go", "env", "-json")
-			cmd.Env = env.Environ
+			cmd.Dir, cmd.Env = env.Dir, env.Environ
 			out, err := cmd.Output()
 			if err != nil {
 				return "", err
@@ -180,7 +183,7 @@ func (env Env) checkTemp(p Probes, add func(name, status, detail, fix string)) {
 
 func (env Env) checkState(add func(name, status, detail, fix string)) {
 	dir := filepath.Join(env.Dir, stateDir)
-	if err := os.MkdirAll(dir, 0o750); err != nil || !writable(dir) {
+	if !writable(dir) {
 		add("state", "fail", dir+" is not writable", "make "+dir+" writable: runs, times and the last pass are kept there")
 		return
 	}
@@ -226,16 +229,17 @@ func (env Env) checkProject(ctx context.Context, add func(name, status, detail, 
 }
 
 func writable(dir string) bool {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return false
+	for {
+		info, err := os.Stat(dir)
+		if err == nil {
+			return info.IsDir() && canWrite(dir)
+		}
+		parent := filepath.Dir(dir)
+		if !errors.Is(err, os.ErrNotExist) || parent == dir {
+			return false
+		}
+		dir = parent
 	}
-	f, err := os.CreateTemp(dir, ".shinsoku-doctor-*")
-	if err != nil {
-		return false
-	}
-	name := f.Name()
-	_ = f.Close()
-	return os.Remove(name) == nil
 }
 
 func cgroupCPU(p Probes) (quota, period int64) {
