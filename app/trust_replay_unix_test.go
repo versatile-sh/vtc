@@ -142,3 +142,30 @@ func slicesHasPrefix(list []string, prefix string) bool {
 	}
 	return false
 }
+
+func TestAStepThatAsksForCountOneIsNeverSkippedOnAnUnchangedTree(t *testing.T) {
+	log := spawnLog(t)
+	project := strings.Replace(trustedProject, "run: go test ./...", "run: go test -count=1 ./...", 1)
+	project = strings.Replace(project, "overhead: 1ms}", `overhead: 1ms, flags: "-count=1"}`, 1)
+	dir := goCacheRepo(t, project)
+	env := goCacheEnv(t, dir)
+	r := trustedRepo{dir: dir, env: env, log: log}
+	if got := cli(t, env, "run"); got.code != app.ExitOK {
+		t.Fatalf("first run: %d\n%s%s", got.code, got.stdout, got.stderr)
+	}
+	extra := filepath.Join(dir, "a", "extra.go")
+	if err := os.WriteFile(extra, []byte("package a\n\nconst Extra = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := cli(t, env, "shadow"); got.code != app.ExitOK {
+		t.Fatalf("shadow: %d\n%s%s", got.code, got.stdout, got.stderr)
+	}
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
+	cli(t, env, "run")
+	out, starts := r.rerun(t)
+	if strings.Contains(out, "NOTHING AFFECTED") || !slicesHasPrefix(starts, "test ") {
+		t.Fatalf("a step asking for fresh runs must run on an unchanged tree: %q\n%s", starts, out)
+	}
+}

@@ -61,3 +61,11 @@ func TestFreshAddsCountOneToTheFlagsAndTheRunAndLeavesAFreshStepAlone(t *testing
 		t.Fatalf("a step that ends on -count=1 must stay as it is: %q", again.Run[0])
 	}
 }
+
+func TestFreshWorksForAStepWithNoOptions(t *testing.T) {
+	st := port.Step{ID: "test", Run: []string{"go test ./..."}, Split: &port.Split{By: gotest.Name, Target: time.Minute}}
+	fresh := gotest.Splitter{}.Fresh(st)
+	if fresh.Run[0] != "go test -count=1 ./..." {
+		t.Fatalf("run %q, want go test -count=1 ./...", fresh.Run[0])
+	}
+}

@@ -201,6 +201,9 @@ func (Splitter) Fresh(step port.Step) port.Step {
 		return step
 	}
 	opts := maps.Clone(step.Split.Options)
+	if opts == nil {
+		opts = map[string][]string{}
+	}
 	flags := strings.Fields(strings.Join(opts["flags"], " "))
 	opts["flags"] = []string{strings.Join(append(flags, "-count=1"), " ")}
 	template := DefaultCommand
