@@ -29,6 +29,7 @@ const (
 	cutNote     = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
 	wrapperNote = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
 	emptyNote   = "no package listed, so it runs unsplit, as the serial run does"
+	wavesNote   = "its %d shards would run in waves of %d on this machine, each go test compiling the shared packages again"
 )
 
 const stderrLines = 10
@@ -240,16 +241,16 @@ func whole(o options, packages []string) []string {
 	return []string{command(o.template, strings.TrimSpace("-json "+o.flags), packages) + resultsRedirect}
 }
 
-// Plan packs the listed packages, or only req.Only, into shards by recorded time; req.OnlyTests adds an anchored -run per package.
-// With none recorded it spreads them over Fallback shards. Listing uses the build flags of flags (-tags, -race, -mod…), so it sees the files the shards compile.
+// Plan packs the listed packages, or only req.Only, into shards by recorded time, or into one go test, longest first, when
+// more shards than the Fallback jobs would run in waves on this machine; req.OnlyTests adds an anchored -run per package.
 func (s Splitter) Plan(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
-	_, _, out, err := s.plan(ctx, req)
+	_, _, out, err := s.plan(ctx, req, true)
 	return out, err
 }
 
 // Verify plans like Plan, then lists every package and test again and fails unless each runs in exactly one shard.
 func (s Splitter) Verify(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
-	g, inner, out, err := s.plan(ctx, req)
+	g, inner, out, err := s.plan(ctx, req, false)
 	if err != nil {
 		return port.SplitPlan{}, err
 	}
@@ -329,7 +330,7 @@ func (s Splitter) gotest(flags string, env map[string]string) (*gotest.Go, error
 	return g, nil
 }
 
-func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, gotest.Plan, port.SplitPlan, error) {
+func (s Splitter) plan(ctx context.Context, req port.SplitRequest, waves bool) (*gotest.Go, gotest.Plan, port.SplitPlan, error) {
 	o, err := parse(req.Step)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, err
@@ -373,7 +374,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 			opts2.Flags = strings.TrimSpace("-json " + o2.flags)
 			opts2.Command = o2.template + resultsRedirect
 		}
-		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2)
+		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2, waves)
 		if err != nil {
 			return nil, gotest.Plan{}, port.SplitPlan{}, err
 		}
@@ -393,7 +394,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	return g, inner, out, nil
 }
 
-func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options) (gotest.Plan, port.SplitPlan, error) {
+func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options, waves bool) (gotest.Plan, port.SplitPlan, error) {
 	pkgs := opts.Listed
 	balanced, unknown := covered(pkgs, opts.Times)
 	note := ""
@@ -420,6 +421,11 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
 	out.Shards, out.Layout = shards(inner), inner.Layout()
+	if waves && req.Fallback > 0 && len(out.Shards) > req.Fallback {
+		why := fmt.Sprintf(wavesNote, len(out.Shards), req.Fallback)
+		one, whole := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, longest packages first, with go's own parallelism, because "+why, measured))
+		return one, whole, nil
+	}
 	out.Note = appendNote(out.Note, measured)
 	for _, n := range inner.Notes {
 		out.Note = appendNote(out.Note, n)
@@ -588,6 +594,7 @@ func recorded(pkgs []string, times gotest.Times) time.Duration {
 }
 
 func unsplit(o options, inner gotest.Plan, pkgs []string, times gotest.Times, note string) (gotest.Plan, port.SplitPlan) {
+	pkgs = gotest.LongestFirst(pkgs, times)
 	run := command(o.template, strings.TrimSpace("-json "+o.flags), pkgs) + resultsRedirect
 	cost := recorded(pkgs, times)
 	one := gotest.Plan{Dir: inner.Dir, Patterns: inner.Patterns, Listing: gotest.Listing{Packages: pkgs, Tests: map[string][]string{}},
