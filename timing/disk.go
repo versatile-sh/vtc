@@ -212,6 +212,19 @@ func normalizeLoaded(f *File) {
 	if len(f.Build) == 0 {
 		f.Build = nil
 	}
+	if len(f.Overhead) == 0 {
+		f.Overhead = nil
+	} else {
+		f.Overhead = utcSamples(f.Overhead, f.Keep)
+	}
+}
+
+func utcSamples(in []Sample, keep int) []Sample {
+	out := append([]Sample(nil), in...)
+	for i := range out {
+		out[i].At = out[i].At.UTC()
+	}
+	return trimSamples(out, keep)
 }
 
 func (f File) canon() File {
@@ -220,6 +233,7 @@ func (f File) canon() File {
 		Keep:     f.Keep,
 		Step:     f.Step,
 		Splitter: f.Splitter,
+		Plans:    f.Plans,
 		Units:    map[string]Unit{},
 	}
 	if g.Keep <= 0 {
@@ -231,10 +245,16 @@ func (f File) canon() File {
 			samples[i].At = samples[i].At.UTC()
 		}
 		samples = trimSamples(samples, g.Keep)
-		if len(samples) == 0 {
+		if len(samples) == 0 && unit.Seen == 0 {
 			continue
 		}
-		g.Units[name] = Unit{Samples: samples}
+		if samples == nil {
+			samples = []Sample{}
+		}
+		g.Units[name] = Unit{Samples: samples, Seen: unit.Seen}
+	}
+	if len(f.Overhead) > 0 {
+		g.Overhead = utcSamples(f.Overhead, g.Keep)
 	}
 	if len(f.Build) > 0 {
 		g.Build = make(map[string]Cost, len(f.Build))

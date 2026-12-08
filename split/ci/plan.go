@@ -1,0 +1,588 @@
+// Package ci freezes a go test listing into a plan of n shards for n machines, describes what one shard runs,
+// reads what it ran and checks that the records of all shards cover the plan exactly once.
+package ci
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/split/partition"
+	"github.com/versatile-sh/shinsoku/timing"
+)
+
+// Schema is the version of the plan and record files this package writes.
+const Schema = 1
+
+// Splitter is the timing identity of every plan: the gotest splitter.
+const Splitter = "gotest"
+
+// ErrInvalid reports a plan or a record that cannot be used.
+var ErrInvalid = errors.New("invalid plan or record")
+
+const (
+	exactItems = 64
+	exactNodes = 2_000_000
+)
+
+// DefaultOverhead is the per-package compile, link and start cost a plan assumes before any shard has recorded one.
+const DefaultOverhead = 300 * time.Millisecond
+
+// Identity is what must be equal between the machine that planned and every machine that runs a shard. Build holds the
+// go env values that change what compiles (CGO_ENABLED, GOEXPERIMENT, the GOARCH level); Tool is this binary's version.
+type Identity struct {
+	Commit    string `json:"commit,omitempty"`
+	Tree      string `json:"tree"`
+	Flags     string `json:"flags"`
+	GOFLAGS   string `json:"goflags"`
+	Toolchain string `json:"toolchain"`
+	Build     string `json:"build"`
+	Tool      string `json:"tool"`
+}
+
+// Diff names every field of id that differs from want, as "field: want → got".
+func (id Identity) Diff(want Identity) []string {
+	var out []string
+	add := func(name, w, g string) {
+		if w != g {
+			out = append(out, fmt.Sprintf("%s: %q in the plan, %q here", name, w, g))
+		}
+	}
+	add("commit", want.Commit, id.Commit)
+	add("tree", want.Tree, id.Tree)
+	add("flags", want.Flags, id.Flags)
+	add("GOFLAGS", want.GOFLAGS, id.GOFLAGS)
+	add("toolchain", want.Toolchain, id.Toolchain)
+	add("build", want.Build, id.Build)
+	add("tool", want.Tool, id.Tool)
+	return out
+}
+
+// Listing is the frozen package list of a plan and the top-level tests of every package.
+type Listing struct {
+	Packages []string            `json:"packages"`
+	Tests    map[string][]string `json:"tests,omitempty"`
+}
+
+// Shard is one machine's part of a plan: its index from 0, the units it runs and their estimated total.
+type Shard struct {
+	Index      int      `json:"index"`
+	Units      []string `json:"units"`
+	EstimateMS int64    `json:"estimate_ms"`
+}
+
+// Plan is the frozen listing of a task, its identity, and the units of each shard. A unit is an import path, or
+// "path Test" for a top-level test of a package cut by test.
+type Plan struct {
+	Schema      int              `json:"schema"`
+	Gate        string           `json:"gate"`
+	Task        string           `json:"task"`
+	Dir         string           `json:"dir,omitempty"`
+	Patterns    []string         `json:"patterns"`
+	Identity    Identity         `json:"identity"`
+	Generation  int              `json:"generation"`
+	Listing     Listing          `json:"listing"`
+	TestMain    []string         `json:"testmain,omitempty"`
+	WholeTests  bool             `json:"whole_tests"`
+	Cut         []string         `json:"cut,omitempty"`
+	Digest      string           `json:"listing_digest"`
+	Method      string           `json:"method"`
+	Even        bool             `json:"even,omitempty"`
+	Unknown     []string         `json:"unknown,omitempty"`
+	OverheadMS  int64            `json:"overhead_ms"`
+	EstimatesMS map[string]int64 `json:"estimates_ms,omitempty"`
+	PredictedMS int64            `json:"predicted_ms"`
+	IdealMS     int64            `json:"ideal_ms"`
+	Shards      []Shard          `json:"shards"`
+}
+
+// Input is what Build plans from: the task, its packages, what each one's test files declare, the timings, the shard
+// count and the clock that bounds the exact search.
+type Input struct {
+	Gate     string
+	Task     string
+	Dir      string
+	Patterns []string
+	Identity Identity
+	Packages []string
+	Declared map[string]Declared
+	CutTests bool
+	Times    timing.File
+	Shards   int
+	Now      func() time.Time
+}
+
+// ExactLimit bounds the exact search of one plan; past it the plan keeps the best packing found by local search.
+const ExactLimit = 150 * time.Millisecond
+
+// Build assigns the units of in to in.Shards shards, minimizing the slowest one with each package's overhead counted
+// once per shard it runs in. A package is cut by test only when that lowers the predicted slowest shard.
+func Build(in Input) (Plan, error) {
+	if in.Shards < 1 {
+		return Plan{}, fmt.Errorf("%w: the shard count must be at least 1", ErrInvalid)
+	}
+	if in.Task == "" {
+		return Plan{}, fmt.Errorf("%w: no task", ErrInvalid)
+	}
+	pkgs := slices.Compact(slices.Sorted(slices.Values(in.Packages)))
+	listing := Listing{Packages: pkgs, Tests: map[string][]string{}}
+	var testMain []string
+	for _, p := range pkgs {
+		d := in.Declared[p]
+		if len(d.Tests) > 0 {
+			listing.Tests[p] = slices.Compact(slices.Sorted(slices.Values(d.Tests)))
+		}
+		if d.TestMain {
+			testMain = append(testMain, p)
+		}
+	}
+	est := newEstimator(in.Times, listing.Tests, pkgs)
+	overhead := DefaultOverhead
+	if d, ok := in.Times.PackageOverhead(); ok {
+		overhead = d
+	}
+	l := layouter{in: in, pkgs: pkgs, tests: listing.Tests, est: est, overhead: overhead, even: est.none()}
+	best, err := l.layout(nil, false)
+	if err != nil {
+		return Plan{}, err
+	}
+	if !l.even && in.CutTests && in.Shards > 1 {
+		for _, c := range l.candidates() {
+			try, err := l.layout(append(slices.Clone(best.cut), c), false)
+			if err != nil {
+				return Plan{}, err
+			}
+			if try.predicted < best.predicted {
+				best = try
+			}
+		}
+	}
+	if best, err = l.layout(best.cut, true); err != nil {
+		return Plan{}, err
+	}
+	p := Plan{Schema: Schema, Gate: in.Gate, Task: in.Task, Dir: in.Dir, Patterns: slices.Clone(in.Patterns), Identity: in.Identity,
+		Generation: in.Times.Plans + 1, Listing: listing, TestMain: testMain, WholeTests: wholeTests(in.Identity.Flags), Cut: best.cut,
+		Method: best.method, Even: l.even}
+	p.Digest = digest(p)
+	for i, b := range best.bins {
+		p.Shards = append(p.Shards, Shard{Index: i, Units: b})
+	}
+	if l.even {
+		return p, nil
+	}
+	p.Unknown = best.unknown
+	p.OverheadMS = overhead.Milliseconds()
+	p.EstimatesMS = map[string]int64{}
+	var total, largest time.Duration
+	for _, u := range best.units {
+		w := best.weights[u]
+		p.EstimatesMS[u] = w.Milliseconds()
+		total += w
+		if !strings.Contains(u, " ") {
+			w += overhead
+		}
+		largest = max(largest, w)
+	}
+	total += overhead * time.Duration(len(pkgs))
+	p.IdealMS = max(total/time.Duration(in.Shards), largest).Milliseconds()
+	for i := range p.Shards {
+		p.Shards[i].EstimateMS = shardCost(p.Shards[i].Units, best.weights, overhead).Milliseconds()
+		p.PredictedMS = max(p.PredictedMS, p.Shards[i].EstimateMS)
+	}
+	return p, nil
+}
+
+func wholeTests(flags string) bool {
+	for _, f := range strings.Fields(flags) {
+		name, _, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
+		switch strings.TrimPrefix(name, "test.") {
+		case "run", "skip", "list":
+			return false
+		}
+	}
+	return true
+}
+
+func shardCost(units []string, weights map[string]time.Duration, overhead time.Duration) time.Duration {
+	var sum time.Duration
+	pkgs := map[string]bool{}
+	for _, u := range units {
+		sum += weights[u]
+		pkg, _, _ := strings.Cut(u, " ")
+		pkgs[pkg] = true
+	}
+	return sum + overhead*time.Duration(len(pkgs))
+}
+
+type layouter struct {
+	in       Input
+	pkgs     []string
+	tests    map[string][]string
+	est      *estimator
+	overhead time.Duration
+	even     bool
+}
+
+type layout struct {
+	cut       []string
+	units     []string
+	weights   map[string]time.Duration
+	unknown   []string
+	bins      [][]string
+	method    string
+	predicted time.Duration
+}
+
+func (l layouter) candidates() []string {
+	type cand struct {
+		pkg string
+		w   time.Duration
+	}
+	var total time.Duration
+	var all []cand
+	for _, p := range l.pkgs {
+		d, timed := l.est.estimate(p)
+		total += d + l.overhead
+		tests := l.tests[p]
+		if !timed || len(tests) < 2 || len(gotest.RunPattern(tests)) > gotest.PatternBudget {
+			continue
+		}
+		all = append(all, cand{p, d + l.overhead})
+	}
+	target := total / time.Duration(l.in.Shards)
+	slices.SortFunc(all, func(a, b cand) int {
+		if a.w != b.w {
+			return cmp.Compare(b.w, a.w)
+		}
+		return strings.Compare(a.pkg, b.pkg)
+	})
+	var out []string
+	for _, c := range all {
+		if c.w > target {
+			out = append(out, c.pkg)
+		}
+	}
+	return out
+}
+
+func (l layouter) layout(cut []string, exact bool) (layout, error) {
+	slices.Sort(cut)
+	out := layout{cut: cut, weights: map[string]time.Duration{}}
+	var items []partition.Item
+	for _, p := range l.pkgs {
+		if !slices.Contains(cut, p) {
+			out.units = append(out.units, p)
+			continue
+		}
+		for _, t := range l.tests[p] {
+			out.units = append(out.units, p+" "+t)
+		}
+	}
+	for _, u := range out.units {
+		d, timed := l.est.estimate(u)
+		if l.even {
+			pkg, _, _ := strings.Cut(u, " ")
+			d = time.Duration(max(l.in.Declared[pkg].Bytes, 1)) * time.Microsecond
+		} else if !timed {
+			out.unknown = append(out.unknown, u)
+		}
+		out.weights[u] = d
+		w := d
+		pkg, _, isTest := strings.Cut(u, " ")
+		switch {
+		case l.even:
+		case isTest:
+			n := len(l.tests[pkg])
+			w = max(d+l.overhead*time.Duration(min(n, l.in.Shards))/time.Duration(n), time.Millisecond)
+		default:
+			w = d + l.overhead
+		}
+		items = append(items, partition.Item{ID: u, Weight: w})
+	}
+	bins, method, err := pack(items, l.in.Shards, exact, l.in.Now)
+	if err != nil {
+		return layout{}, fmt.Errorf("partition %d units into %d shards: %w", len(items), l.in.Shards, err)
+	}
+	out.bins, out.method = bins, method
+	for _, b := range bins {
+		out.predicted = max(out.predicted, shardCost(b, out.weights, l.overhead))
+	}
+	return out, nil
+}
+
+type estimator struct {
+	times  timing.File
+	tests  map[string][]string
+	pred   map[string]timedEstimate
+	sib    map[string]siblings
+	pkgMid time.Duration
+	tstMid time.Duration
+	allMid time.Duration
+	hasPkg bool
+	hasTst bool
+}
+
+type timedEstimate struct {
+	d  time.Duration
+	ok bool
+}
+
+type siblings struct {
+	mid     time.Duration
+	timed   bool
+	untimed int
+}
+
+func newEstimator(times timing.File, tests map[string][]string, pkgs []string) *estimator {
+	e := &estimator{times: times, tests: tests, pred: map[string]timedEstimate{}, sib: map[string]siblings{}}
+	var pk, ts []time.Duration
+	for _, p := range pkgs {
+		if d, ok := e.predict(p); ok {
+			pk = append(pk, d)
+		}
+		var mine []time.Duration
+		untimed := 0
+		for _, t := range tests[p] {
+			if d, ok := e.predict(p + " " + t); ok {
+				mine = append(mine, d)
+				continue
+			}
+			untimed++
+		}
+		ts = append(ts, mine...)
+		e.sib[p] = siblings{mid: median(mine), timed: len(mine) > 0, untimed: untimed}
+	}
+	e.hasPkg, e.hasTst = len(pk) > 0, len(ts) > 0
+	e.pkgMid, e.tstMid, e.allMid = median(pk), median(ts), median(append(slices.Clone(pk), ts...))
+	return e
+}
+
+func (e *estimator) predict(u string) (time.Duration, bool) {
+	if c, ok := e.pred[u]; ok {
+		return c.d, c.ok
+	}
+	d, ok := e.times.Predict(u)
+	e.pred[u] = timedEstimate{d, ok}
+	return d, ok
+}
+
+func (e *estimator) none() bool { return !e.hasPkg && !e.hasTst }
+
+func (e *estimator) estimate(u string) (time.Duration, bool) {
+	pkg, _, isTest := strings.Cut(u, " ")
+	if d, ok := e.predict(u); ok {
+		if !isTest {
+			d += e.untimed(pkg)
+		}
+		return d, true
+	}
+	if isTest {
+		return e.test(pkg), false
+	}
+	s := e.sib[pkg]
+	if s.timed {
+		var sum time.Duration
+		for _, t := range e.tests[pkg] {
+			if d, ok := e.predict(pkg + " " + t); ok {
+				sum += d
+			}
+		}
+		return sum + time.Duration(s.untimed)*s.mid, true
+	}
+	if e.hasPkg {
+		return e.pkgMid, false
+	}
+	return e.allMid, false
+}
+
+func (e *estimator) untimed(pkg string) time.Duration {
+	s := e.sib[pkg]
+	if !s.timed {
+		return 0
+	}
+	return time.Duration(s.untimed) * s.mid
+}
+
+func (e *estimator) test(pkg string) time.Duration {
+	if s := e.sib[pkg]; s.timed {
+		return s.mid
+	}
+	if e.hasTst {
+		return e.tstMid
+	}
+	return e.allMid
+}
+
+func median(ds []time.Duration) time.Duration {
+	if len(ds) == 0 {
+		return 0
+	}
+	s := slices.Sorted(slices.Values(ds))
+	return s[(len(s)-1)/2]
+}
+
+func digest(p Plan) string {
+	h := sha256.New()
+	for _, pkg := range p.Listing.Packages {
+		fmt.Fprintf(h, "p %s\n", pkg)
+	}
+	for _, pkg := range slices.Sorted(maps.Keys(p.Listing.Tests)) {
+		for _, t := range p.Listing.Tests[pkg] {
+			fmt.Fprintf(h, "t %s %s\n", pkg, t)
+		}
+	}
+	for _, pkg := range p.Cut {
+		fmt.Fprintf(h, "c %s\n", pkg)
+	}
+	for _, pkg := range p.TestMain {
+		fmt.Fprintf(h, "m %s\n", pkg)
+	}
+	fmt.Fprintf(h, "w %v\n", p.WholeTests)
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// Bytes encodes the plan as indented JSON; the same plan always gives the same bytes.
+func (p Plan) Bytes() ([]byte, error) {
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+// ID is the digest of the plan file's bytes, which every shard record carries.
+func ID(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// ParsePlan reads a plan file and refuses one whose listing does not match its digest or whose shards do not
+// cover its units exactly once.
+func ParsePlan(data []byte) (Plan, error) {
+	var p Plan
+	if err := json.Unmarshal(data, &p); err != nil {
+		return Plan{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if p.Schema != Schema {
+		return Plan{}, fmt.Errorf("%w: schema %d, this shinsoku reads %d", ErrInvalid, p.Schema, Schema)
+	}
+	if got := digest(p); got != p.Digest {
+		return Plan{}, fmt.Errorf("%w: the listing does not match its digest %s", ErrInvalid, p.Digest)
+	}
+	seen := map[string]int{}
+	for i, s := range p.Shards {
+		if s.Index != i {
+			return Plan{}, fmt.Errorf("%w: shard %d is at position %d", ErrInvalid, s.Index, i)
+		}
+		for _, u := range s.Units {
+			seen[u]++
+		}
+	}
+	for _, u := range p.units() {
+		if seen[u] != 1 {
+			return Plan{}, fmt.Errorf("%w: unit %q is in %d shards", ErrInvalid, u, seen[u])
+		}
+		delete(seen, u)
+	}
+	if len(seen) > 0 {
+		return Plan{}, fmt.Errorf("%w: units outside the listing: %s", ErrInvalid, strings.Join(slices.Sorted(maps.Keys(seen)), ", "))
+	}
+	return p, nil
+}
+
+func (p Plan) units() []string {
+	var out []string
+	for _, pkg := range p.Listing.Packages {
+		if !slices.Contains(p.Cut, pkg) {
+			out = append(out, pkg)
+			continue
+		}
+		for _, t := range p.Listing.Tests[pkg] {
+			out = append(out, pkg+" "+t)
+		}
+	}
+	return out
+}
+
+// Invocation is one go test command of a shard: the packages it names and, for a cut package, the -run pattern.
+type Invocation struct {
+	Packages []string
+	Run      string
+}
+
+// Invocations returns the go test commands that run shard i: its whole packages in one, then one per cut package.
+func (p Plan) Invocations(i int) ([]Invocation, error) {
+	if i < 0 || i >= len(p.Shards) {
+		return nil, fmt.Errorf("%w: shard %d, the plan has shards 0 to %d", ErrInvalid, i, len(p.Shards)-1)
+	}
+	var whole []string
+	tests := map[string][]string{}
+	for _, u := range p.Shards[i].Units {
+		pkg, test, isTest := strings.Cut(u, " ")
+		if !isTest {
+			whole = append(whole, pkg)
+			continue
+		}
+		tests[pkg] = append(tests[pkg], test)
+	}
+	var out []Invocation
+	if len(whole) > 0 {
+		out = append(out, Invocation{Packages: whole})
+	}
+	for _, pkg := range slices.Sorted(maps.Keys(tests)) {
+		out = append(out, Invocation{Packages: []string{pkg}, Run: gotest.RunPattern(tests[pkg])})
+	}
+	return out, nil
+}
+
+// Command returns the shell line that runs inv with go test -json, the flags, the -run pattern and the extra words,
+// every word quoted for sh.
+func (inv Invocation) Command(flags string, extra ...string) string {
+	words := append([]string{"go", "test", "-json"}, strings.Fields(flags)...)
+	if inv.Run != "" {
+		words = append(words, "-run", inv.Run)
+	}
+	words = append(append(words, extra...), inv.Packages...)
+	for i, w := range words {
+		words[i] = Quote(w)
+	}
+	return strings.Join(words, " ")
+}
+
+var safeWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
+
+// Quote returns s as one sh word: unchanged when it holds only safe characters, else single-quoted.
+func Quote(s string) string {
+	if safeWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// Summary is one line on the plan's balance: shards, method, predicted slowest shard against the ideal.
+func (p Plan) Summary() string {
+	units := len(p.units())
+	if p.Even {
+		return fmt.Sprintf("%d units in %d shards, spread by the size of their test files: no timing is recorded for any of them", units, len(p.Shards))
+	}
+	line := fmt.Sprintf("%d units in %d shards by %s: predicted slowest shard %s, ideal %s", units, len(p.Shards), p.Method,
+		ms(p.PredictedMS), ms(p.IdealMS))
+	line += fmt.Sprintf(" (with %s of compile, link and start per package)", ms(p.OverheadMS))
+	if n := len(p.Unknown); n > 0 {
+		line += fmt.Sprintf("; %d never timed, estimated from their package's tests or the median", n)
+	}
+	return line
+}
+
+func ms(v int64) string {
+	return (time.Duration(v) * time.Millisecond).Round(10 * time.Millisecond).String()
+}

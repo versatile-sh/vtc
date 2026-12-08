@@ -5,8 +5,8 @@ import (
 	"slices"
 )
 
-// Merge unions timing files: identical samples (unit, run time, duration, verdict) count once, then the last N by run time are kept.
-// The same inputs encode to the same bytes in any order. N is the largest keep, or DefaultKeep.
+// Merge unions timing files: identical samples (unit, run time, duration, verdict) count once, then the last N by run time are
+// kept; plan generations and Seen take the largest. The same inputs encode the same in any order. N is the largest keep.
 func Merge(paths ...string) (File, error) {
 	files := make([]File, 0, len(paths))
 	keep := 0
@@ -31,9 +31,12 @@ func Merge(paths ...string) (File, error) {
 		if err := sameID("splitter", &out.Splitter, files[i].Splitter); err != nil {
 			return File{}, err
 		}
+		out.Plans = max(out.Plans, files[i].Plans)
+		out.Overhead = append(out.Overhead, files[i].Overhead...)
 		for name, unit := range files[i].Units {
 			acc := out.Units[name]
 			acc.Samples = append(acc.Samples, unit.Samples...)
+			acc.Seen = max(acc.Seen, unit.Seen)
 			out.Units[name] = acc
 		}
 		for pkg, cost := range files[i].Build {
@@ -58,6 +61,11 @@ func Merge(paths ...string) (File, error) {
 	}
 	if len(out.Build) == 0 {
 		out.Build = nil
+	}
+	slices.SortFunc(out.Overhead, compareSamples)
+	out.Overhead = trimSamples(slices.CompactFunc(out.Overhead, func(a, b Sample) bool { return compareSamples(a, b) == 0 }), keep)
+	if len(out.Overhead) == 0 {
+		out.Overhead = nil
 	}
 	return out, nil
 }

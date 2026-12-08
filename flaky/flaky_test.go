@@ -292,7 +292,12 @@ func failJSON(pkg, name string) string {
 func resultJSON(pkg, name, action string) string {
 	run, _ := json.Marshal(map[string]string{"Action": "run", "Package": pkg, "Test": name})
 	end, _ := json.Marshal(map[string]string{"Action": action, "Package": pkg, "Test": name})
-	return string(run) + "\n" + string(end) + "\n"
+	pkgAction := "pass"
+	if action == "fail" {
+		pkgAction = "fail"
+	}
+	done, _ := json.Marshal(map[string]string{"Action": pkgAction, "Package": pkg})
+	return string(run) + "\n" + string(end) + "\n" + string(done) + "\n"
 }
 
 func crashJSON(pkg, name string) string {
@@ -318,4 +323,23 @@ func slicesContains(args []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestRecheckCountsARerunWhoseTestMainFailedAsAFailure(t *testing.T) {
+	exitFail := commandExit(t, 1)
+	runs := scripted{fn: func([]string) ([]byte, error) {
+		run, _ := json.Marshal(map[string]string{"Action": "run", "Package": "p", "Test": "TestFailOnce"})
+		pass, _ := json.Marshal(map[string]string{"Action": "pass", "Package": "p", "Test": "TestFailOnce"})
+		done, _ := json.Marshal(map[string]string{"Action": "fail", "Package": "p"})
+		return []byte(string(run) + "\n" + string(pass) + "\n" + string(done) + "\n"), exitFail
+	}}
+	report, err := Recheck(t.Context(), []io.Reader{strings.NewReader(failJSON("p", "TestFailOnce"))}, Options{
+		Root: "/mod", Repeats: 3, Parallel: 1, Budget: defaultBudget, Now: time.Now, Runner: &runs,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Tests) != 1 || report.Tests[0].Label != LabelFailing || report.Tests[0].Passed != 0 {
+		t.Fatalf("a test that passes while its TestMain exits 1 is labelled %#v", report.Tests)
+	}
 }
