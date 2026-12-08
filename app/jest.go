@@ -540,7 +540,7 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 		fmt.Fprintf(stdout, "shard %d  estimate %s\n", index, plan.Shards[index-1].Cost.Round(time.Millisecond))
 	}
 	if plan.EmptyShard(index) && rec.ExitCodes[0] != 0 {
-		if _, ok := readJestReport(env.Dir, filepath.Join(dir, "report-0.json")); !ok {
+		if res, ok := readJestReport(env.Dir, filepath.Join(dir, "report-0.json")); !ok || len(res.Files) == 0 {
 			rec.Invocations, rec.ExitCodes, rec.Empty, reports = 0, []int{}, true, nil
 		}
 	}

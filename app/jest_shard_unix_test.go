@@ -133,17 +133,13 @@ func TestJestShardKeepsTheListingPathWhenTheProjectConfiguresASequencer(t *testi
 	if err := os.WriteFile(filepath.Join(dir, "seq.js"), []byte("module.exports = require('@jest/test-sequencer').default;\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin, count := countingNode(t)
-	env := newEnv(t, dir, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	env := newEnv(t, dir)
 	env.Exe = builtShinsoku(t)
 	r := cli(t, env, "jest", "run", "--shard", "1/2")
 	if r.code != app.ExitOK && r.code != app.ExitFail {
 		t.Fatalf("shard: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	if n := nodeStarts(t, count); n < 2 {
-		t.Fatalf("node started %d times: the project's sequencer was replaced instead of keeping the listing path", n)
-	}
-	if strings.Contains(r.stdout, "in 1 process") {
+	if !strings.Contains(r.stdout, "files in 2 shards\n") || strings.Contains(r.stdout, "in 1 process") {
 		t.Fatalf("one-process path ran with a configured sequencer:\n%s", r.stdout)
 	}
 }
