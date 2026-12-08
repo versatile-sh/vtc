@@ -863,6 +863,9 @@ func TestASplitThatCannotPayRunsAsOneCheckedUnsplitGoTest(t *testing.T) {
 			if got := commands(p); !slices.Equal(got, want) || p.Whole || !p.Balanced || !strings.Contains(p.Note, "runs unsplit as one go test") || !strings.Contains(p.Note, c.unsplit) {
 				t.Fatalf("plan %+v, want one unsplit go test that is still checked, saying %q", p, c.unsplit)
 			}
+			if len(p.Shards) != 1 || !slices.Equal(p.Shards[0].Units, []string{"m/a", "m/b", "m/c", "m/d", "m/e"}) {
+				t.Fatalf("unsplit shard units %+v, want every listed package, so the result cache can key the shard", p.Shards)
+			}
 			req.Units, req.Cut = p.Units, p.Cut
 			pkg := func(name string) port.TestResult { return port.TestResult{Name: name, Result: "pass", Package: name} }
 			all := port.ShardResults{Packages: []port.TestResult{pkg("m/a"), pkg("m/b"), pkg("m/c"), pkg("m/d"), pkg("m/e")}}

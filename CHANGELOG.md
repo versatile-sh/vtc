@@ -59,6 +59,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A split `go test` step that runs unsplit as one shard (one shard planned, a total under `min`, or no more packages than jobs) named no packages for its shard, so the result cache could not key it: it stored no entry and was never served.
 - The result cache no longer serves a cached pass of a task without `inputs` after a change to a file its tests read at run time (a fixture opened by a relative path outside the package): such a task's trusted hit is used only on the git tree hash its entry was stored from, and runs and is checked on any other tree.
 - Selecting steps dropped the gate's `always` list and `trust`, so `shinsoku run --since` after `--only` lost them.
 - The gotest splitter accepts only flags it knows to be safe when the package list is divided, in `flags`, in `command` and in every `GOFLAGS` (split by go's quoting rules); unknown flags, words that are not flags, shell characters, `-args` and `-c` are refused before anything runs, and a test fails when `go help` documents a flag the table has not decided. The same check guards the selector's listing, `ls --packages` and `--filter`.
