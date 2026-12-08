@@ -19,6 +19,9 @@ on:
     - cron: "43 5 * * 1"
   pull_request:
     paths:
+      - app/**
+      - splitter/**
+      - core/**
       - tools/bench/**
       - .github/workflows/bench.yml
 
