@@ -34,7 +34,7 @@ func (f fixtureRun) stream() string {
 		fmt.Fprintf(&b, `{"Action":"pass","Package":"p/a","Test":%q,"Elapsed":3}`+"\n", name)
 	}
 	if f.failure {
-		b.WriteString(`{"Action":"fail","Package":"p/b","Test":"TestBad","Elapsed":0.5}` + "\n")
+		b.WriteString(`{"Action":"fail","Package":"p/a","Test":"TestBad","Elapsed":0.5}` + "\n")
 	}
 	fmt.Fprintf(&b, `{"Action":"pass","Package":"p/a","Elapsed":%v}`+"\n", f.pkgA)
 	b.WriteString(`{"Action":"pass","Package":"p/b","Elapsed":6}` + "\n")
@@ -184,7 +184,7 @@ func TestTimesKeepsTheMergeForm(t *testing.T) {
 
 func TestEveryCommandHelpCarriesAnExample(t *testing.T) {
 	env := inspectProject(t)
-	for _, name := range []string{"init", "run", "plan", "ls", "verify", "report", "compare", "shadow", "test", "times", "check", "inputs", "go-test", "playwright", "history", "version"} {
+	for _, name := range []string{"init", "run", "plan", "ls", "verify", "report", "compare", "shadow", "test", "times", "check", "inputs", "go-test", "playwright", "history", "version", "flaky", "explain", "doctor"} {
 		r := cli(t, env, "help", name)
 		if r.code != app.ExitOK || !strings.Contains(r.stdout, "\nexample:\n  $ shinsoku "+name) {
 			t.Fatalf("help %s:\n%s", name, r.stdout)
