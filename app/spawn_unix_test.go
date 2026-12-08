@@ -37,11 +37,11 @@ func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndSixQuestion
 	seedTimes(t, dir)
 	log := spawnLog(t)
 	env := goCacheEnv(t, dir)
-	timedCLI(t, env, "run", "--json")
+	runJSONCLI(t, env, "run", "--json")
 	if err := os.Remove(log); err != nil {
 		t.Fatal(err)
 	}
-	timedCLI(t, env, "run", "--json")
+	runJSONCLI(t, env, "run", "--json")
 	data, err := os.ReadFile(log)
 	if err != nil {
 		t.Fatal(err)
@@ -74,13 +74,13 @@ func TestAnUnchangedUnsplitRunStartsAtMostNineGitProcessesAndOneGoQuestion(t *te
 	gitLog := spawnLogOf(t, "git")
 	goLog := spawnLog(t)
 	env := goCacheEnv(t, dir)
-	timedCLI(t, env, "run", "--json")
+	runJSONCLI(t, env, "run", "--json")
 	for _, l := range []string{gitLog, goLog} {
 		if err := os.Remove(l); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
 	}
-	timedCLI(t, env, "run", "--json")
+	runJSONCLI(t, env, "run", "--json")
 	lines := func(path string) []string {
 		data, err := os.ReadFile(path)
 		if err != nil {
