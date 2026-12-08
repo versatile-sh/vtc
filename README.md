@@ -155,8 +155,8 @@ shinsoku verify                            # every package and test of a split s
 | Command | Does |
 |---|---|
 | `shinsoku init [--from <source>:<arg>] [--expand t,t\|all] [--independent t,t\|all] [--force]` | Writes `shinsoku.yml`. `--from mise:<step>` expands a mise step; `--expand` and `--independent` give one step per command of a nested step ([From mise](#from-mise)). Without `--from`, a `mise.toml` with a `check` step is used, otherwise a commented starter file is written. Refuses to overwrite without `--force`. Writes `.shinsoku/.gitignore` (`*`) so run records never show in `git status`; the project's own `.gitignore` is never edited |
-| `shinsoku run [step...] [--gate <name>]` | Runs the gate: every step, split and balanced ([run flags](#usage)), or the steps named and the steps they need. `--dry` prints the plan instead |
-| `shinsoku plan [--gate <name>]` | Same as `run --dry`. Prints the plan: the waves, each split step's shards with their estimates and balance, the selection with `--affected`, the filter. Takes the flags of `run` that shape a plan. With `--shards`, it writes a plan for a CI matrix instead ([CI sharding](#ci-sharding)) |
+| `shinsoku run [--gate <name>]` | Runs the gate: every step, split and balanced ([run flags](#usage)). It takes no step name: a gate is the unit of orchestration and proof |
+| `shinsoku plan [--gate <name>]` | Prints the plan: the waves, each split step's shards with their estimates and balance, the selection with `--affected`, the filter. Takes the flags of `run` that shape a plan. With `--shards`, it writes a plan for a CI matrix instead ([CI sharding](#ci-sharding)) |
 | `shinsoku plan <step> --shards <n> [--out <file>] [--times <file>]` | Freezes the packages of a split `go test` step and the top-level tests of each, assigns them to `n` shards by recorded time and writes the plan with the tree hash, the flags and the listing digest. Prints the predicted slowest shard and the ideal ([CI sharding](#ci-sharding)) |
 | `shinsoku test --shard <i> [--plan <file>] [--out <dir>] [--cover] [--flaky <n> [--flaky-pass]]` | Runs exactly shard `i` of the plan on this machine and writes its record; refuses when the commit, the tree hash, the flags, `GOFLAGS`, the go toolchain, the build environment or the vtc build differ from the plan's |
 | `shinsoku times merge <file\|record dir...> [--out <file>] [--keep-plans <n>] [--task <task>]` | Merges the timing files of many shards, and the previous merged file, into one for the next plan; drops the units none of the last `n` plans listed (default 5). Skips, with a warning naming the file, an input it cannot read and the timings of another step |
@@ -185,8 +185,8 @@ Every command takes `--cwd <dir>` (run as if started there: read its configurati
 | `--concurrency <n\|N%>`, `--jobs` | The jobs limit; default half the CPUs. `--concurrency 1` runs one step at a time but still splits |
 | `--cpus <n>` | `run` only. CPU budget in cores, default `0`: none, so without `--cpus` and `--mem` steps start as before. With a budget, a step starts only when the cores it used in the last five passed runs (CPU time over wall time, p75) fit what the running steps leave. A step with no passed run counts as 1 core and no memory; a step above the budget starts only when nothing else runs. The jobs limit still applies, and no ready step is passed over for more than twice the jobs limit starts. Flag only: `shinsoku.yml` takes no `cpus` key yet |
 | `--mem <size>` | `run` only. Memory budget such as `512M` or `2G`, default none: the same rule with the p75 peak memory of the last five passed runs; a step with no record counts as no memory |
-| `--dry`, `--dry-run[=json]` | Print the plan (waves, shards, estimates, the selection) instead of running it |
 | `--all` | Run every package of every `go test` step: without it, a trusted `go test` step runs only what changed since its last pass ([Selection](#selection-and-how-it-earns-trust)). Refuses `--affected`; `affected: false` in the file does the same for every run |
+| `--force` | Run every package of every `go test` step, as `--all` does |
 | `--serial` | The reference run: one step at a time, in file order, split steps unsplit. Refuses `--affected` and `--filter` |
 | `--label <text>`, `--allow-dirty`, `--keep-tmp`, `--json`, `--executor local` | `run` takes all of them, `plan` only `--json`. Name the run; run isolated steps on a dirty tree ([Isolation](#isolation)); keep the `TMPDIR` of failed steps (a split `go test` step's until its next run); print the report as JSON; the executor |
 
@@ -378,7 +378,7 @@ A long test step finishes when its slowest package finishes. `split` cuts it int
 
 ```sh
 shinsoku run --serial --label reference    # the unsplit reference; records the time of every package and test
-shinsoku run --dry                         # the shards, their estimates and the balance
+shinsoku plan                              # the shards, their estimates and the balance
 shinsoku verify                            # every package and test is in exactly one shard
 shinsoku run                               # the shards run in parallel; times are recorded again
 shinsoku compare                           # SAME: the same tests ran, with the same results
@@ -675,7 +675,7 @@ A step that a running step `needs` always runs. Unknown or unmappable changes al
 **Running only what a change reaches.**
 
 ```sh
-shinsoku run --affected --dry    # each step's decision and its rule; what forced every step
+shinsoku plan --affected          # each step's decision and its rule; what forced every step
 shinsoku run --affected          # only trusted selections narrow; every other step runs in full and says why
 ```
 
