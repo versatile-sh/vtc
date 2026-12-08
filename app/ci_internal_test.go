@@ -244,3 +244,17 @@ func TestCheckJUnitWritesAnErrorForAMissingShardAndAUnitThatRanNowhere(t *testin
 		}
 	}
 }
+
+func TestWriteFileStaysInItsDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeFile(filepath.Join(dir, "a", "out.txt"), []byte("x")); err != nil {
+		t.Fatalf("writeFile: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "a", "out.txt"))
+	if err != nil || string(got) != "x" {
+		t.Fatalf("read back = %q, %v", got, err)
+	}
+	if err := writeFile(filepath.Join(dir, "a", ".."), []byte("x")); err == nil {
+		t.Fatal("writeFile on a parent reference succeeded")
+	}
+}
