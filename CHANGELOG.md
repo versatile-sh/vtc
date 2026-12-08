@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `split/jest`: plans, runs, checks and merges shards of a Jest suite by recorded time (files from `jest --listTests`, times from Jest `--json` and jest-junit, a size-based estimate for a file with no time, exactly k shards, `--runTestsByPath`, a completeness check, JUnit and Istanbul coverage merge, a Markdown summary); not wired into `shinsoku.yml` yet.
 - `shinsoku run --cpus <n>` and `--mem <size>`, opt in (default: no budget, tasks start as before): a task starts only when the cores and peak memory it used in the last five passed runs (p75) fit the budget the running tasks leave; a task with no record counts as 1 core and no memory; one above the budget runs alone; the jobs limit still applies and no ready task waits behind more than twice the jobs limit starts.
 - `shinsoku graph` and `shinsoku run --graph[=file]`: the task graph as Graphviz DOT, Mermaid or JSON, with the Go packages and their imports on request; `shinsoku watch [task...]`: reruns the tasks a file change reaches until Ctrl-C; `shinsoku prune <package pattern...> [--docker] [--out-dir]`: a copy of the repository with only what those Go packages need.
 - `shinsoku.yml` (version 1): gates of steps with `run` (one command or a list), `needs`, `locks`, `env`, `dir` and `timeout`; unknown keys, duplicate ids, unknown needs and cycles are rejected at load with the file, the step and the fix.
