@@ -59,7 +59,7 @@ var testCommand = command{
 	options: []option{
 		{[]string{"plan"}, "<file>", "the plan file (default " + defaultPlanFile + ")"},
 		{[]string{"shard"}, "<i>", "the shard to run, from 0"},
-		{[]string{"workers"}, "<n>", "lanes of this shard running at once (default the CPUs); a lane runs its go test commands in order"},
+		{[]string{"workers"}, "<n>", "lanes of this shard running at once (default 1, as before); a lane runs its go test commands in order"},
 		{[]string{"out"}, "<dir>", "where to write the record (default " + defaultShardDir + "/<i>)"},
 		{[]string{"cover"}, "", "write a coverage profile, cover.out, for shinsoku check --cover to merge"},
 		{[]string{"flaky"}, "<n>", "rerun each failed test alone up to n times and label it flaky, passes-alone or failing; the\nverdict stays fail"},
@@ -379,7 +379,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	withCover := fs.Bool("cover", false, "")
 	flakyN := fs.Int("flaky", 0, "")
 	flakyPass := fs.Bool("flaky-pass", false, "")
-	workers := fs.Int("workers", runtime.GOMAXPROCS(0), "")
+	workers := fs.Int("workers", 1, "")
 	gate := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)

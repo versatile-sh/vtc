@@ -476,3 +476,14 @@ func readPlanAfter(t *testing.T, env app.Env) ci.Plan {
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "1")
 	return readPlan(t, env.Dir)
 }
+
+func TestWorkersDefaultIsOneLane(t *testing.T) {
+	dir := writeLaneRepo(t, laneProject("-count=1"), laneFiles(heavyTests(false, "")))
+	seedLaneTimes(t, dir, laneUnits(1000, nil))
+	env := newEnv(t, dir, "LANE_LOCK="+filepath.Join(t.TempDir(), "lock"))
+	readPlanAfter(t, env)
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--out", ".shinsoku/def")
+	if r := readShard(t, dir, ".shinsoku/def"); len(r.Lanes) != 1 {
+		t.Fatalf("default lanes %d: %+v", len(r.Lanes), r.Lanes)
+	}
+}
