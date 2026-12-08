@@ -4,6 +4,7 @@ gates:
     steps:
       - id: test
         run: go test -count=1 -timeout=0 ./...
+        inputs: ["**", "!*.md", "!docs/**", "!LICENSE", "!.github/dependabot.yml", "!.github/ISSUE_TEMPLATE/**"]
         select: gotest
         split:
           by: gotest
