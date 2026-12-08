@@ -443,6 +443,7 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		p, g.fallback = port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Note: "planning failed: " + err.Error()}, true
 	}
 	g.req.Cut, g.req.Units, g.fallback = p.Cut, p.Units, g.fallback || p.Whole
+	r.collect.planned(step.ID, g.req, p)
 	shards, sum := shard.Of(step, p)
 	g.timeout = step.Timeout
 	r.mu.Lock()
