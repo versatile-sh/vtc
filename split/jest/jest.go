@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 
 	"github.com/versatile-sh/shinsoku/balance"
@@ -36,9 +35,7 @@ func (execRunner) Run(ctx context.Context, dir, name string, args ...string) ([]
 	if name != "npx" {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidInput, name)
 	}
-	cmd := exec.CommandContext(ctx, "npx")
-	cmd.Args = append([]string{"npx"}, args...)
-	cmd.Dir = dir
+	cmd := ExecCommand(ctx, dir, append([]string{name}, args...))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

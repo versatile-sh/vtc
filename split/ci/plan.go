@@ -364,6 +364,9 @@ func (l layouter) layout(cut []string, exact bool) (layout, error) {
 		default:
 			w = d + l.overhead
 		}
+		if !l.even && w < time.Millisecond {
+			w = time.Millisecond
+		}
 		items = append(items, partition.Item{ID: u, Weight: w})
 	}
 	bins, method, err := pack(items, l.in.Shards, exact)
