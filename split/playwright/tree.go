@@ -88,6 +88,7 @@ type treeHash struct {
 	h            hash.Hash
 	files, bytes int64
 	skip         map[string]bool
+	omit         func(path string) bool
 }
 
 func (tr Tree) sum(dir string) (string, error) {
@@ -127,7 +128,7 @@ func (th *treeHash) walk(root string) error {
 			}
 			fmt.Fprintf(th.h, "link %q %q\n", rel, target)
 			return nil
-		case !d.Type().IsRegular():
+		case !d.Type().IsRegular() || (th.omit != nil && th.omit(path)):
 			return nil
 		}
 		return th.file(path, rel)

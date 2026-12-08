@@ -1,0 +1,158 @@
+//go:build !windows
+
+package app_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/app"
+)
+
+func cachedPlaywrightEnv(t *testing.T, log string) app.Env {
+	t.Helper()
+	env := playwrightEnv(t, "FAKE_NPX_LOG="+log)
+	raw, err := os.ReadFile(filepath.Join("..", "split", "playwright", "testdata", "list-serial.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	config, _ := doc["config"].(map[string]any)
+	config["rootDir"] = env.Dir
+	config["configFile"] = filepath.Join(env.Dir, "playwright.config.ts")
+	projects, _ := config["projects"].([]any)
+	for _, p := range projects {
+		if m, ok := p.(map[string]any); ok {
+			m["testDir"] = env.Dir
+		}
+	}
+	list := filepath.Join(t.TempDir(), "list.json")
+	rooted, _ := json.Marshal(doc)
+	if err := os.WriteFile(list, rooted, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"a.spec.ts":            "import { h } from './helper'\ntest('a', h)\n",
+		"helper.ts":            "export const h = 1\n",
+		"b.spec.ts":            "test('b')\n",
+		"serial.spec.ts":       "test('serial')\n",
+		"playwright.config.ts": "export default {}\n",
+		"package-lock.json":    `{"lockfileVersion":3}`,
+		filepath.Join("node_modules", "playwright-core", "browsers.json"): `{"browsers":[{"name":"chromium","revision":"1200","browserVersion":"143.0.0.0"}]}`,
+	}
+	for name, body := range files {
+		path := filepath.Join(env.Dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "node"), []byte("#!/bin/sh\necho v24.0.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := ""
+	for _, kv := range env.Environ {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v
+		}
+	}
+	env.Environ = append(slices.Clone(env.Environ), "FAKE_LIST="+list, "PATH="+bin+string(os.PathListSeparator)+path)
+	env.Registry = app.DefaultRegistry(env.Environ)
+	return env
+}
+
+func timedPlaywrightPlan(t *testing.T, env app.Env) {
+	t.Helper()
+	if r := cli(t, env, "playwright", "plan", "e2e", "--shards", "2"); r.code != app.ExitOK {
+		t.Fatalf("first plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	for i := range 2 {
+		if r := cli(t, env, "playwright", "test", "--shard", strconv.Itoa(i)); r.code != app.ExitOK {
+			t.Fatalf("timing shard %d: %d\n%s%s", i, r.code, r.stdout, r.stderr)
+		}
+	}
+	merged := filepath.Join(env.Dir, ".shinsoku", "playwright-times.json")
+	if r := cli(t, env, append([]string{"playwright", "times", "merge", "--out", merged}, shardDirs(env, 2)...)...); r.code != app.ExitOK {
+		t.Fatalf("merge: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if r := cli(t, env, "playwright", "plan", "e2e", "--shards", "1"); r.code != app.ExitOK || !strings.Contains(r.stdout, "by test-list") {
+		t.Fatalf("timed plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
+func testRuns(t *testing.T, log string) int {
+	t.Helper()
+	raw, err := os.ReadFile(log)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if strings.Contains(line, "--test-list") {
+			n++
+		}
+	}
+	return n
+}
+
+func checkOnce(t *testing.T, env app.Env, what string) {
+	t.Helper()
+	planFile := filepath.Join(env.Dir, ".shinsoku", "playwright-plan.json")
+	if r := cli(t, env, append([]string{"playwright", "check", planFile}, shardDirs(env, 1)...)...); r.code != app.ExitOK || !strings.Contains(r.stdout, "ok       every one of the 20 tests ran exactly once") {
+		t.Fatalf("check %s: %d\n%s%s", what, r.code, r.stdout, r.stderr)
+	}
+}
+
+func TestPlaywrightShardReplaysUnchangedFilesAndRunsOnlyTheEditedOne(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "npx.log")
+	env := cachedPlaywrightEnv(t, log)
+	timedPlaywrightPlan(t, env)
+	first := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+	if first.code != app.ExitOK || !strings.Contains(first.stdout, "cache    0 files replayed, 3 files stored") {
+		t.Fatalf("storing run: %d\n%s%s", first.code, first.stdout, first.stderr)
+	}
+	checkOnce(t, env, "after storing")
+	runs := testRuns(t, log)
+	replay := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+	if replay.code != app.ExitOK || !strings.Contains(replay.stdout, "cache    3 files replayed, 0 files stored") || testRuns(t, log) != runs {
+		t.Fatalf("all replayed, want no Playwright run: %d\n%s%s", replay.code, replay.stdout, replay.stderr)
+	}
+	checkOnce(t, env, "after a full replay")
+	if err := os.WriteFile(filepath.Join(env.Dir, "helper.ts"), []byte("export const h = 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mixed := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+	if mixed.code != app.ExitOK || !strings.Contains(mixed.stdout, "cache    2 files replayed, 1 file stored") || testRuns(t, log) != runs+1 {
+		t.Fatalf("a helper one spec imports changed: %d\n%s%s", mixed.code, mixed.stdout, mixed.stderr)
+	}
+	ran, err := os.ReadFile(filepath.Join(env.Dir, ".shinsoku", "playwright", "0", "list.txt"))
+	if err != nil || !strings.Contains(string(ran), "a.spec.ts") || strings.Contains(string(ran), "b.spec.ts") {
+		t.Fatalf("the run after a helper change listed %q, %v; want only a.spec.ts", ran, err)
+	}
+	checkOnce(t, env, "after a mixed run")
+}
+
+func TestPlaywrightShardCacheStaysOffWhenNoSpecHasACompleteImportGraph(t *testing.T) {
+	env := cachedPlaywrightEnv(t, filepath.Join(t.TempDir(), "npx.log"))
+	for _, f := range []string{"a.spec.ts", "b.spec.ts", "serial.spec.ts"} {
+		if err := os.WriteFile(filepath.Join(env.Dir, f), []byte("const m = require(process.env.SPEC)\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	timedPlaywrightPlan(t, env)
+	r := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+	if r.code != app.ExitOK || !strings.Contains(r.stdout, "cache    off: no test file of this shard has a complete import graph") {
+		t.Fatalf("shard: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
