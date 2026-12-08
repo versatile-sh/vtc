@@ -42,7 +42,17 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 
 ## JSON schemas
 
-`shinsoku schema` prints every JSON document by name and version (`shinsoku.check/1`), with each key path and its type; `shinsoku schema <name>` prints one, and `--json` prints them as data. Within a version a key is never renamed, removed or retyped; new keys may be added, so ignore keys you do not know. A key marked `?` may be absent; an array may be `null` when it is empty. The documents added for agents (`shinsoku.error`, `check`, `verify`, `inputs`, `shardplan`) carry `"schema": "<name>/<version>"`; the run report carries its own integer `schema`. A test holds every shape against a golden copy, so a change of shape cannot land without a new version.
+`shinsoku schema` prints every JSON document by name and version (`shinsoku.check/1`), with each key path and its type; `shinsoku schema <name>` prints one, and `--json` prints them as data. Within a version a key is never renamed, removed or retyped; new keys may be added, so ignore keys you do not know. A key marked `?` may be absent; an array may be `null` when it is empty. The documents added for agents (`shinsoku.error`, `check`, `verify`, `inputs`, `shardplan`) carry `"schema": "<name>/<version>"`; the run report carries its own integer `schema`. A test holds every shape against a golden copy: a change of shape fails it, shows as a diff of the golden in review, and its message asks for a new version.
+
+## Files an agent can read
+
+| File | Document |
+|---|---|
+| `.shinsoku/runs/<run>/report.json` | `shinsoku.report`, the same as `run --json` without `dir` |
+| `.shinsoku/plan.json` | `shinsoku.ci.plan`, written by `plan <task> --shards n` |
+| `<record dir>/record.json` | `shinsoku.ci.record`, written by `test --shard i` |
+
+`test --shard`, `times merge`, `init`, `jest` and `playwright` print progress, not a document: read the files they write.
 
 ## Asking why
 

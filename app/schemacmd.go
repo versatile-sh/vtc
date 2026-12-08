@@ -11,6 +11,7 @@ import (
 
 	jsonreport "github.com/versatile-sh/shinsoku/report/json"
 	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/split/ci"
 )
 
 var schemaCommand = command{
@@ -69,6 +70,8 @@ func documents() []document {
 		{"shinsoku.verify", 1, "verify --json", verifyDoc{}},
 		{"shinsoku.inputs", 1, "inputs --json", inputsDoc{}},
 		{"shinsoku.shardplan", 1, "plan <task> --shards n --json", shardPlanDoc{}},
+		{"shinsoku.ci.plan", ci.Schema, "the plan file plan <task> --shards n writes (default " + defaultPlanFile + ")", ci.Plan{}},
+		{"shinsoku.ci.record", ci.Schema, "the " + ci.RecordFile + " test --shard i writes in its record folder", ci.Record{}},
 		{"shinsoku.explain", 1, "explain <package|package.TestName> --json", explained{}},
 		{"shinsoku.explain.task", 1, "explain <task> --json", explainedTask{}},
 		{"shinsoku.explain.code", 1, "explain <code> --json", errorClass{}},

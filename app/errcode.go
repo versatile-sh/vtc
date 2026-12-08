@@ -68,8 +68,9 @@ func errorClassOf(code ErrorCode) (errorClass, bool) {
 }
 
 type codedError struct {
-	code ErrorCode
-	err  error
+	code   ErrorCode
+	err    error
+	public string
 }
 
 func (e codedError) Error() string { return e.err.Error() }
@@ -116,7 +117,11 @@ func writeErrorJSON(w io.Writer, err error) {
 	class, _ := errorClassOf(codeOf(err))
 	msg := err.Error()
 	var u usageError
-	if errors.As(err, &u) {
+	var c codedError
+	switch {
+	case errors.As(err, &c) && c.public != "":
+		msg = c.public
+	case errors.As(err, &u):
 		msg = u.msg
 	}
 	enc := json.NewEncoder(w)

@@ -1137,7 +1137,16 @@ func identityRefusal(shard int, diff []string) error {
 			break
 		}
 	}
-	return coded(codeShardRefused, fmt.Errorf("shard %d refused: this machine does not match the plan: %s (%s)", shard, strings.Join(diff, "; "), fix))
+	shown := make([]string, len(diff))
+	for i, d := range diff {
+		shown[i] = d
+		if strings.HasPrefix(d, "GOFLAGS:") {
+			shown[i] = "GOFLAGS: differs from the plan (values withheld)"
+		}
+	}
+	return codedError{code: codeShardRefused,
+		err:    fmt.Errorf("shard %d refused: this machine does not match the plan: %s (%s)", shard, strings.Join(diff, "; "), fix),
+		public: fmt.Sprintf("shard %d refused: this machine does not match the plan: %s (%s)", shard, strings.Join(shown, "; "), fix)}
 }
 
 func checkGaps(v ci.Verdict) []junit.Gap {
