@@ -46,7 +46,7 @@ func (r *stepRunner) captureReplay(step port.Step, units []string, shards []port
 	capture := replayCapture{Units: units}
 	runs := make([][]string, len(shards))
 	for i, sh := range shards {
-		tmp := filepath.Join(root, "slots", projectKey(r.env.Dir), r.gate, sh.ID, "0")
+		tmp := filepath.Join(r.slotBase(root, sh), "0")
 		for j, command := range sh.Run {
 			calls, ok := gotest.Calls(command, resultsRedirect)
 			if !ok {
