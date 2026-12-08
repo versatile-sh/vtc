@@ -244,19 +244,25 @@ func TestTheTreeCoversSymlinkTargetsOutsideTheRepository(t *testing.T) {
 	}
 }
 
-func looseObjects(t *testing.T, dir string) int {
+func objectFiles(t *testing.T, dir string) []string {
 	t.Helper()
-	n := 0
-	err := filepath.WalkDir(filepath.Join(dir, ".git", "objects"), func(_ string, d os.DirEntry, err error) error {
+	var names []string
+	root := filepath.Join(dir, ".git", "objects")
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
-			n++
+			rel, relErr := filepath.Rel(root, p)
+			if relErr != nil {
+				return relErr
+			}
+			names = append(names, filepath.ToSlash(rel))
 		}
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return n
+	slices.Sort(names)
+	return names
 }
 
 func TestHashingTheTreeWritesNoObject(t *testing.T) {
@@ -264,12 +270,12 @@ func TestHashingTheTreeWritesNoObject(t *testing.T) {
 	writeTree(t, dir, map[string]string{"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: \"true\"\n"})
 	commitAll(t, dir, ".shinsoku/\n")
 	writeTree(t, dir, map[string]string{"untracked/big": strings.Repeat("x", 1<<20), "untracked/new": "new\n"})
-	before := looseObjects(t, dir)
+	before := objectFiles(t, dir)
 	if tree := treeOf(t, dir); tree == "" {
 		t.Fatal("no tree hash")
 	}
-	if after := looseObjects(t, dir); after != before {
-		t.Fatalf("hashing the tree wrote %d objects into .git/objects", after-before)
+	if after := objectFiles(t, dir); !slices.Equal(before, after) {
+		t.Fatalf("hashing the tree changed .git/objects: before %v, after %v", before, after)
 	}
 }
 
