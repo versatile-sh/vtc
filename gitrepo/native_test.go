@@ -575,3 +575,13 @@ func TestThePrefixReadInProcessAgreesWithGitOrAsksGit(t *testing.T) {
 		})
 	}
 }
+
+func TestWorktreeModeOfAFileThatVanishedIsNotAFile(t *testing.T) {
+	fi, err := os.Lstat(filepath.Join(t.TempDir(), "gone"))
+	if err == nil {
+		t.Fatal("a missing file was found")
+	}
+	if mode, ok := worktreeMode(fi); ok || mode != 0 {
+		t.Fatalf("mode %o ok %v for a file that is gone", mode, ok)
+	}
+}

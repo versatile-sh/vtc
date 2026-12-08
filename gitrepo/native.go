@@ -387,8 +387,12 @@ func (sc *scanner) compareIndex() error {
 			return fallback("%s cannot be hashed", j.e.path)
 		}
 		fi, err := os.Lstat(filepath.Join(sc.loc.top, j.e.path))
+		if err != nil {
+			sc.list.dirty = true
+			continue
+		}
 		mode, _ := worktreeMode(fi)
-		if err != nil || mode != j.e.mode || !bytes.Equal(r.sha, j.e.sha) {
+		if mode != j.e.mode || !bytes.Equal(r.sha, j.e.sha) {
 			sc.list.dirty = true
 			if mode == j.e.mode && j.e.mode != 0o120000 {
 				sc.changed = append(sc.changed, j.e.path)
@@ -404,6 +408,8 @@ func (sc *scanner) compareIndex() error {
 
 func worktreeMode(fi fs.FileInfo) (uint32, bool) {
 	switch {
+	case fi == nil:
+		return 0, false
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return 0o120000, true
 	case fi.Mode().IsRegular():
