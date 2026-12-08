@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# usage: run.sh <fixtures-dir> <vtc-bin> <n> <out.tsv>; interleaved GNU time measurements of go test and vtc.
+set -uo pipefail
+D=$1 VTC=$2 N=$3 OUT=$4
+export GOFLAGS=
+: > "$OUT"
+T=$D/time.out
+
+timed() {
+  /usr/bin/time -f '%e %U %S %M' -o "$T" "$@" >/dev/null 2>&1
+  local rc=$?
+  tail -n 1 "$T" | awk -v rc="$rc" '{printf "%d %d %d %d\n", $1 * 1000, ($2 + $3) * 1000, $4 / 1024, rc}'
+}
+
+yml() {
+  local mode=$1 flags=$2 shards=${3:-4}
+  {
+    printf 'version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test %s ./...\n' "$flags"
+    if [ "$mode" = split ]; then
+      printf '        split:\n          by: gotest\n          shards: %s\n          tests: true\n' "$shards"
+      if [ -n "$flags" ]; then printf '          flags: "%s"\n' "$flags"; fi
+    fi
+  } > shinsoku.yml
+}
+
+reset() {
+  rm -rf .shinsoku/runs .shinsoku/cache .shinsoku/shards .shinsoku/plan.json
+}
+
+combine() {
+  awk '{ if (NR == 1) { pw = $1; pc = $2; pr = $3; rc = $4 } else { if ($1 > mw) mw = $1; sc += $2; if ($3 > mr) mr = $3; if ($4 > rc) rc = $4 } }
+       END { if (pr > mr) mr = pr; printf "%d %d %d %d\n", pw + mw, pc + sc, mr, rc }'
+}
+
+report() {
+  local fixture=$1 scenario=$2 tool=$3 rep=$4 line=$5 w c r rc
+  read -r w c r rc <<< "$line"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$fixture" "$scenario" "$tool" "$rep" "$w" "$c" "$r" "$rc" >> "$OUT"
+}
+
+single_off() {
+  local rep=$1 fixture=$2
+  report "$fixture" "single machine, cache off" "go test" "$rep" "$(timed go test -count=1 ./...)"
+  yml unsplit "-count=1"; reset
+  report "$fixture" "single machine, cache off" "vtc unsplit" "$rep" "$(timed "$VTC" run --all)"
+  yml split "-count=1" 4; reset
+  report "$fixture" "single machine, cache off" "vtc split k=4" "$rep" "$(timed "$VTC" run --all)"
+}
+
+single_cached() {
+  local rep=$1 fixture=$2
+  go test ./... >/dev/null 2>&1
+  report "$fixture" "single machine, nothing changed" "go test" "$rep" "$(timed go test ./...)"
+  yml unsplit ""; reset; "$VTC" run >/dev/null 2>&1
+  report "$fixture" "single machine, nothing changed" "vtc unsplit" "$rep" "$(timed "$VTC" run)"
+  yml split "" 4; reset; "$VTC" run >/dev/null 2>&1
+  report "$fixture" "single machine, nothing changed" "vtc split k=4" "$rep" "$(timed "$VTC" run)"
+}
+
+shards() {
+  local rep=$1 fixture=$2 k=$3 i times=() parts
+  yml split "-count=1" "$k"
+  if [ -f .shinsoku/times.json ]; then times=(--times .shinsoku/times.json); fi
+  parts=$(timed "$VTC" plan test --shards "$k" --out .shinsoku/plan.json "${times[@]}")
+  for ((i = 0; i < k; i++)); do
+    parts+=$'\n'$(timed "$VTC" test --shard "$i" --plan .shinsoku/plan.json)
+  done
+  report "$fixture" "CI shards sequential, k=$k" "vtc k=$k" "$rep" "$(combine <<< "$parts")"
+}
+
+warm_shards() {
+  local k=$1 i
+  yml split "-count=1" "$k"
+  reset
+  "$VTC" plan test --shards "$k" --out .shinsoku/plan.json >/dev/null 2>&1
+  for ((i = 0; i < k; i++)); do "$VTC" test --shard "$i" --plan .shinsoku/plan.json >/dev/null 2>&1; done
+  "$VTC" times merge .shinsoku/shards/* --out .shinsoku/times.json >/dev/null 2>&1
+}
+
+for fixture in echo cobra synth; do
+  (cd "$D/$fixture" && go test -count=1 ./... >/dev/null 2>&1)
+done
+
+for rep in $(seq 1 "$N"); do
+  for fixture in echo cobra synth; do
+    cd "$D/$fixture" || exit 1
+    if [ "$rep" = 1 ]; then
+      warm_shards 4
+      warm_shards 8
+    fi
+    single_off "$rep" "$fixture"
+    single_cached "$rep" "$fixture"
+    base=$(timed go test -count=1 ./...)
+    for k in 4 8; do
+      report "$fixture" "CI shards sequential, k=$k" "go test" "$rep" "$base"
+      reset
+      shards "$rep" "$fixture" "$k"
+    done
+  done
+done
