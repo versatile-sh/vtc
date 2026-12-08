@@ -33,7 +33,28 @@ type splitGroup struct {
 	fallback bool
 	results  map[string]port.ShardResults
 	timeout  time.Duration
-	deadline time.Time
+	budget   budget
+}
+
+type budget struct {
+	running int
+	spent   time.Duration
+	since   time.Time
+}
+
+func (b *budget) start(now time.Time, timeout time.Duration) time.Time {
+	if b.running == 0 {
+		b.since = now
+	}
+	b.running++
+	return b.since.Add(timeout - b.spent)
+}
+
+func (b *budget) stop(now time.Time) {
+	b.running--
+	if b.running == 0 {
+		b.spent += now.Sub(b.since)
+	}
 }
 
 var errGroupTimeout = errors.New("the timeout of the split step expired")
@@ -51,6 +72,7 @@ type stepRunner struct {
 	worktrees map[string]string
 	groups    map[string]*splitGroup
 	wholes    map[string][]string
+	splits    map[string]port.Step
 	prefix    string
 	only      map[string][]string
 	reuse     *reuse
@@ -194,10 +216,15 @@ func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 	if step.Splitter != "" {
 		inv.Results = r.results(step.ID)
 	}
+	if reason := r.ready(ctx, step); reason != "" {
+		r.note(inv.Log, reason)
+		return port.Outcome{Status: schema.StatusFailed, ExitCode: schema.NoExit, Reason: reason}
+	}
 	if prior, ok := r.reuse.find(step); ok {
 		return r.replay(step, prior, inv)
 	}
 	if deadline, timeout, ok := r.deadline(step); ok {
+		defer r.stopped(step)
 		if !time.Now().Before(deadline) {
 			reason := groupTimeoutReason(step, timeout)
 			r.note(inv.Log, reason)
@@ -211,6 +238,25 @@ func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 	return r.execute(ctx, step, inv, 0)
 }
 
+func (r *stepRunner) ready(ctx context.Context, step port.Step) string {
+	split, ok := r.splits[step.ID]
+	if !ok || step.SplitOf != step.ID {
+		return ""
+	}
+	sp, err := r.env.Registry.splitter(split.Split.By)
+	if err != nil {
+		return sched.PlanReason(err)
+	}
+	v, ok := sp.(validator)
+	if !ok {
+		return ""
+	}
+	if err := v.Validate(ctx, port.SplitRequest{Step: split, Root: r.env.Dir}); errors.Is(err, port.ErrInvalid) {
+		return sched.PlanReason(err)
+	}
+	return ""
+}
+
 func groupTimeoutReason(step port.Step, timeout time.Duration) string {
 	return fmt.Sprintf("timed out: the timeout of %s for all shards of %s expired; process group killed", timeout, step.SplitOf)
 }
@@ -222,10 +268,15 @@ func (r *stepRunner) deadline(step port.Step) (time.Time, time.Duration, bool) {
 	if !ok || g.timeout <= 0 {
 		return time.Time{}, 0, false
 	}
-	if g.deadline.IsZero() {
-		g.deadline = time.Now().Add(g.timeout)
+	return g.budget.start(time.Now(), g.timeout), g.timeout, true
+}
+
+func (r *stepRunner) stopped(step port.Step) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if g, ok := r.groups[step.SplitOf]; ok {
+		g.budget.stop(time.Now())
 	}
-	return g.deadline, g.timeout, true
 }
 
 func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invocation, groupTimeout time.Duration) port.Outcome {
@@ -321,7 +372,7 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		fmt.Fprintf(r.live, "split    %s  cannot be planned, so it runs unsplit as one shard: %v\n", step.ID, err)
 		p, g.fallback = port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Note: "planning failed: " + err.Error()}, true
 	}
-	g.req.Cut = p.Cut
+	g.req.Cut, g.req.Units, g.fallback = p.Cut, p.Units, g.fallback || p.Whole
 	shards, sum := shard.Of(step, p)
 	g.timeout = step.Timeout
 	for i := range shards {

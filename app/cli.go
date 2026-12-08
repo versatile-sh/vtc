@@ -79,6 +79,7 @@ var commands = []command{
 	}},
 	{name: "verify", summary: "Check, without running a task, that every split step runs each unit exactly once.", options: []option{
 		{[]string{"concurrency", "jobs"}, "<n|N%>", "shard count used when no time is recorded"},
+		{[]string{"prove"}, "<task>", "prove the split of a wrapper command against its unsplit run: not implemented yet, refused"},
 		gateOption, cwdOption,
 	}},
 	{name: "report", args: "[run]", summary: "Print the last run, or the run named.", options: []option{

@@ -2,16 +2,23 @@
 package gitrepo
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
@@ -32,9 +39,12 @@ func (r Repo) Head(ctx context.Context, dir string) (schema.Git, bool) {
 	if head, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD").Output(); err == nil {
 		out.Head = strings.TrimSpace(string(head))
 	}
-	status, err := exec.CommandContext(ctx, "git", "--no-optional-locks", "-C", dir, "status", "--porcelain", "--", ":/", ignoreState).Output()
-	out.Dirty = err != nil || len(strings.TrimSpace(string(status))) > 0
-	if hash, err := tree(ctx, dir, 0); err == nil {
+	st, err := status(ctx, dir, ignoreState)
+	out.Dirty = err != nil || st.dirty
+	if err != nil {
+		return out, true
+	}
+	if hash, err := tree(ctx, dir, 0, st); err == nil {
 		out.Tree = hash
 	}
 	return out, true
@@ -42,55 +52,102 @@ func (r Repo) Head(ctx context.Context, dir string) (schema.Git, bool) {
 
 const nestedDepth = 8
 
-func tree(ctx context.Context, dir string, depth int) (string, error) {
+var neutral = []string{
+	"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.autocrlf=false",
+	"-c", "core.safecrlf=false", "-c", "core.symlinks=true", "-c", "core.fileMode=true", "-c", "core.ignorecase=false",
+}
+
+func neutralGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "git", slices.Concat([]string{"--no-optional-locks", "-C", dir}, neutral, args)...)
+}
+
+type listing struct {
+	dirty     bool
+	untracked []string
+	ignored   []string
+}
+
+func status(ctx context.Context, dir string, exclude ...string) (listing, error) {
+	args := append([]string{"status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames", "--", ":/"}, exclude...)
+	out, err := neutralGit(ctx, dir, args...).Output()
+	if err != nil {
+		return listing{}, fmt.Errorf("git status: %w", err)
+	}
+	var l listing
+	for rec := range strings.SplitSeq(string(out), "\x00") {
+		switch {
+		case rec == "":
+		case strings.HasPrefix(rec, "! "):
+			l.ignored = append(l.ignored, rec[2:])
+		case strings.HasPrefix(rec, "? "):
+			l.dirty = true
+			l.untracked = append(l.untracked, strings.TrimSuffix(rec[2:], "/"))
+		default:
+			l.dirty = true
+		}
+	}
+	return l, nil
+}
+
+func goInput(p string) bool {
+	if strings.HasSuffix(p, "/") {
+		return false
+	}
+	base := path.Base(p)
+	return strings.HasSuffix(base, ".go") || base == "go.mod" || base == "go.sum" || base == "go.work" || base == "go.work.sum"
+}
+
+type entry struct {
+	mode string
+	path string
+	sha  []byte
+	file string
+	link bool
+}
+
+type format struct {
+	name string
+	new  func() hash.Hash
+	size int
+}
+
+var formats = map[string]format{
+	"sha1":   {"sha1", sha1.New, sha1.Size},
+	"sha256": {"sha256", sha256.New, sha256.Size},
+}
+
+func tree(ctx context.Context, dir string, depth int, st listing) (string, error) {
 	if depth > nestedDepth {
 		return "", fmt.Errorf("repositories nested deeper than %d", nestedDepth)
 	}
-	paths, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-path", "index", "--git-path", "objects").Output()
-	if err != nil {
-		return "", fmt.Errorf("git rev-parse --git-path: %w", err)
-	}
-	index, objects, _ := strings.Cut(strings.TrimSpace(string(paths)), "\n")
-	scratch, err := os.MkdirTemp("", "shinsoku-tree-*")
+	top, prefix, f, err := layout(ctx, dir)
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(scratch)
-	env, err := scratchIndex(ctx, strings.TrimSpace(index), strings.TrimSpace(objects), scratch)
+	entries, ignored, nested, links, err := walk(ctx, top, prefix, f, st)
 	if err != nil {
 		return "", err
 	}
-	if err := clearFlags(ctx, dir, env); err != nil {
+	all := slices.Concat(entries, ignored)
+	if err := hashFiles(ctx, f, all); err != nil {
 		return "", err
 	}
-	if out, err := gitEnv(ctx, dir, env, "add", "--all", "--", ":/"); err != nil {
-		return "", fmt.Errorf("git add into a temporary index: %w: %s", err, strings.TrimSpace(string(out)))
-	}
-	if out, err := gitEnv(ctx, dir, env, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".shinsoku"); err != nil {
-		return "", fmt.Errorf("git rm --cached .shinsoku from a temporary index: %w: %s", err, strings.TrimSpace(string(out)))
-	}
-	write := exec.CommandContext(ctx, "git", "-C", dir, "write-tree")
-	write.Env = env
-	out, err := write.Output()
-	if err != nil {
-		return "", fmt.Errorf("git write-tree: %w", err)
-	}
-	top := strings.TrimSpace(string(out))
-	nested, links, err := special(ctx, dir, env)
-	if err != nil {
-		return "", err
+	entries, ignored = all[:len(entries)], all[len(entries):]
+	root := hex.EncodeToString(writeTree(f, entries))
+	for _, e := range ignored {
+		links = append(links, fmt.Sprintf("ignored %x %s", e.sha, e.path))
 	}
 	if len(nested) == 0 && len(links) == 0 {
-		return top, nil
+		return root, nil
 	}
 	sum := sha256.New()
-	fmt.Fprintf(sum, "%s\n", top)
-	for _, path := range nested {
-		hash, err := nestedTree(ctx, path, depth)
+	fmt.Fprintf(sum, "%s\n", root)
+	for _, p := range nested {
+		hash, err := nestedTree(ctx, p, depth)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(sum, "%s %s\n", hash, path)
+		fmt.Fprintf(sum, "%s %s\n", hash, p)
 	}
 	for _, line := range links {
 		fmt.Fprintln(sum, line)
@@ -98,118 +155,260 @@ func tree(ctx context.Context, dir string, depth int) (string, error) {
 	return "nested-" + hex.EncodeToString(sum.Sum(nil)), nil
 }
 
-func scratchIndex(ctx context.Context, index, objects, scratch string) ([]string, error) {
-	f, err := os.CreateTemp(scratch, "index-*")
+func layout(ctx context.Context, dir string) (top, prefix string, f format, err error) {
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--show-object-format", "--show-prefix").Output()
 	if err != nil {
-		return nil, err
+		return "", "", format{}, fmt.Errorf("git rev-parse: %w", err)
 	}
-	tmp := f.Name()
-	data, err := os.ReadFile(filepath.Clean(index))
-	if err == nil {
-		_, err = f.Write(data)
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) < 2 {
+		return "", "", format{}, fmt.Errorf("git rev-parse printed %q", out)
 	}
-	if cerr := f.Close(); cerr != nil {
-		return nil, cerr
+	f, ok := formats[lines[1]]
+	if !ok {
+		return "", "", format{}, fmt.Errorf("the object format %q is not one shinsoku can hash", lines[1])
 	}
-	if err != nil || len(data) == 0 {
-		if rerr := os.Remove(tmp); rerr != nil {
-			return nil, rerr
-		}
+	if len(lines) > 2 {
+		prefix = lines[2]
 	}
-	odb := filepath.Join(scratch, "objects")
-	if err := os.Mkdir(odb, 0o700); err != nil {
-		return nil, err
+	sparse, _ := exec.CommandContext(ctx, "git", "-C", dir, "config", "--bool", "core.sparseCheckout").Output()
+	if strings.TrimSpace(string(sparse)) == "true" {
+		return "", "", format{}, fmt.Errorf("%s is a sparse checkout, whose files outside the cone are not on disk, so its tree cannot be proved", lines[0])
 	}
-	env := exec.CommandContext(ctx, "git").Environ()
-	alternates := objects
-	for _, kv := range env {
-		if prev, ok := strings.CutPrefix(kv, "GIT_ALTERNATE_OBJECT_DIRECTORIES="); ok && prev != "" {
-			alternates += string(os.PathListSeparator) + prev
-		}
-	}
-	return append(env, "GIT_INDEX_FILE="+tmp, "GIT_OBJECT_DIRECTORY="+odb, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+alternates), nil
+	return lines[0], prefix, f, nil
 }
 
-func gitEnv(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = env
-	return cmd.CombinedOutput()
+func walk(ctx context.Context, top, prefix string, f format, st listing) (entries, ignored []entry, nested, links []string, err error) {
+	paths, gitlinks, err := listed(ctx, top)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	state := prefix + ".shinsoku"
+	leaves := map[string]bool{}
+	for _, p := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(paths, st.untracked)))) {
+		if p == state || strings.HasPrefix(p, state+"/") || under(leaves, p) {
+			continue
+		}
+		full := filepath.Join(top, p)
+		fi, err := os.Lstat(full)
+		if err == nil && !fi.IsDir() {
+			leaves[p] = true
+		}
+		switch {
+		case err != nil:
+			continue
+		case fi.Mode()&os.ModeSymlink != 0:
+			entries = append(entries, entry{mode: "120000", path: p, file: full, link: true})
+			line, err := outsideLink(top, p)
+			if err != nil {
+				return nil, nil, nil, nil, err
+			}
+			if line != "" {
+				links = append(links, line)
+			}
+		case fi.IsDir():
+			sha, tracked := gitlinks[p]
+			if isTop(ctx, full) {
+				head, err := exec.CommandContext(ctx, "git", "-C", full, "rev-parse", "HEAD").Output()
+				if err != nil {
+					return nil, nil, nil, nil, fmt.Errorf("the nested repository %s has no commit, so its tree cannot be proved", p)
+				}
+				sha, tracked = strings.TrimSpace(string(head)), true
+			}
+			if !tracked {
+				continue
+			}
+			raw, err := hex.DecodeString(sha)
+			if err != nil || len(raw) != f.size {
+				return nil, nil, nil, nil, fmt.Errorf("the nested repository %s has the commit %q, not a %s id", p, sha, f.name)
+			}
+			entries = append(entries, entry{mode: "160000", path: p, sha: raw})
+			nested = append(nested, full)
+		case fi.Mode().IsRegular():
+			mode := "100644"
+			if fi.Mode().Perm()&0o100 != 0 {
+				mode = "100755"
+			}
+			entries = append(entries, entry{mode: mode, path: p, file: full})
+		}
+	}
+	for _, p := range st.ignored {
+		if !goInput(p) || under(leaves, p) {
+			continue
+		}
+		if fi, err := os.Lstat(filepath.Join(top, p)); err == nil && fi.Mode().IsRegular() {
+			ignored = append(ignored, entry{path: p, file: filepath.Join(top, p)})
+		}
+	}
+	slices.Sort(links)
+	return entries, ignored, nested, links, nil
 }
 
-func clearFlags(ctx context.Context, dir string, env []string) error {
-	ls := exec.CommandContext(ctx, "git", "-C", dir, "ls-files", "-v", "-z", "--", ":/")
-	ls.Env = env
-	out, err := ls.Output()
+func under(leaves map[string]bool, p string) bool {
+	for i := range len(p) {
+		if p[i] == '/' && leaves[p[:i]] {
+			return true
+		}
+	}
+	return false
+}
+
+func isTop(ctx context.Context, dir string) bool {
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel").Output()
+	return err == nil && filepath.Clean(strings.TrimSpace(string(out))) == filepath.Clean(dir)
+}
+
+func listed(ctx context.Context, top string) ([]string, map[string]string, error) {
+	staged, err := neutralGit(ctx, top, "ls-files", "-z", "--stage", "--full-name", "--", ":/").Output()
 	if err != nil {
-		return fmt.Errorf("git ls-files -v: %w", err)
+		return nil, nil, fmt.Errorf("git ls-files --stage: %w", err)
 	}
-	var assumed, skipped []string
-	for entry := range strings.SplitSeq(string(out), "\x00") {
-		if len(entry) < 3 {
+	gitlinks := map[string]string{}
+	var paths []string
+	for line := range strings.SplitSeq(string(staged), "\x00") {
+		meta, p, ok := strings.Cut(line, "\t")
+		if !ok {
 			continue
 		}
-		tag, path := entry[0], entry[2:]
-		if tag >= 'a' && tag <= 'z' {
-			assumed = append(assumed, path)
+		if fields := strings.Fields(meta); len(fields) == 3 && fields[0] == "160000" {
+			gitlinks[p] = fields[1]
 		}
-		if tag == 'S' || tag == 's' {
-			skipped = append(skipped, path)
+		paths = append(paths, p)
+	}
+	return paths, gitlinks, nil
+}
+
+func hashFiles(ctx context.Context, f format, entries []entry) error {
+	var jobs []int
+	for i, e := range entries {
+		if e.file != "" {
+			jobs = append(jobs, i)
 		}
 	}
-	for flag, list := range map[string][]string{"--no-assume-unchanged": assumed, "--no-skip-worktree": skipped} {
-		if len(list) == 0 {
-			continue
+	workers := min(runtime.GOMAXPROCS(0), len(jobs))
+	next := make(chan int)
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Go(func() {
+			buf := make([]byte, 64<<10)
+			for i := range next {
+				if errs[w] == nil {
+					entries[i].sha, errs[w] = blob(f, entries[i], buf)
+				}
+			}
+		})
+	}
+	for _, i := range jobs {
+		if ctx.Err() != nil {
+			break
 		}
-		cmd := exec.CommandContext(ctx, "git", "-C", dir, "update-index", flag, "-z", "--stdin")
-		cmd.Env, cmd.Stdin = env, strings.NewReader(strings.Join(list, "\x00")+"\x00")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("git update-index %s in a temporary index: %w: %s", flag, err, strings.TrimSpace(string(out)))
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, err := range errs {
+		if err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func special(ctx context.Context, dir string, env []string) (nested, links []string, err error) {
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel").Output()
-	if err != nil {
-		return nil, nil, fmt.Errorf("git rev-parse --show-toplevel: %w", err)
-	}
-	top := strings.TrimSpace(string(out))
-	ls := exec.CommandContext(ctx, "git", "-C", dir, "ls-files", "--stage", "-z", "--full-name", "--", ":/")
-	ls.Env = env
-	staged, err := ls.Output()
-	if err != nil {
-		return nil, nil, fmt.Errorf("git ls-files --stage: %w", err)
-	}
-	for entry := range strings.SplitSeq(string(staged), "\x00") {
-		meta, path, ok := strings.Cut(entry, "\t")
-		switch {
-		case !ok:
-		case strings.HasPrefix(meta, "160000 "):
-			nested = append(nested, filepath.Join(top, path))
-		case strings.HasPrefix(meta, "120000 "):
-			line, err := outsideLink(top, path)
-			if err != nil {
-				return nil, nil, err
-			}
-			if line != "" {
-				links = append(links, line)
-			}
+func blob(f format, e entry, buf []byte) ([]byte, error) {
+	h := f.new()
+	if e.link {
+		target, err := os.Readlink(e.file)
+		if err != nil {
+			return nil, err
 		}
+		fmt.Fprintf(h, "blob %d\x00%s", len(target), target)
+		return h.Sum(nil), nil
 	}
-	slices.Sort(nested)
-	slices.Sort(links)
-	return nested, links, nil
+	file, err := os.Open(e.file)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	fi, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(h, "blob %d\x00", fi.Size())
+	n, err := io.CopyBuffer(h, file, buf)
+	if err != nil {
+		return nil, err
+	}
+	if n != fi.Size() {
+		return nil, fmt.Errorf("%s changed while it was hashed", e.path)
+	}
+	return h.Sum(nil), nil
 }
 
-func outsideLink(top, path string) (string, error) {
+type node struct {
+	name  string
+	mode  string
+	sha   []byte
+	child map[string]*node
+}
+
+func writeTree(f format, entries []entry) []byte {
+	root := &node{child: map[string]*node{}}
+	for _, e := range entries {
+		n := root
+		parts := strings.Split(e.path, "/")
+		for _, dir := range parts[:len(parts)-1] {
+			c, ok := n.child[dir]
+			if !ok {
+				c = &node{name: dir, mode: "40000", child: map[string]*node{}}
+				n.child[dir] = c
+			}
+			n = c
+		}
+		name := parts[len(parts)-1]
+		n.child[name] = &node{name: name, mode: e.mode, sha: e.sha}
+	}
+	return root.hash(f)
+}
+
+func (n *node) hash(f format) []byte {
+	kids := make([]*node, 0, len(n.child))
+	for _, c := range n.child {
+		if c.child != nil {
+			c.sha = c.hash(f)
+		}
+		kids = append(kids, c)
+	}
+	slices.SortFunc(kids, func(a, b *node) int { return strings.Compare(a.key(), b.key()) })
+	var body bytes.Buffer
+	for _, c := range kids {
+		body.WriteString(c.mode + " " + c.name + "\x00")
+		body.Write(c.sha)
+	}
+	h := f.new()
+	h.Write([]byte("tree " + strconv.Itoa(body.Len()) + "\x00"))
+	h.Write(body.Bytes())
+	return h.Sum(nil)
+}
+
+func (n *node) key() string {
+	if n.child != nil {
+		return n.name + "/"
+	}
+	return n.name
+}
+
+func outsideLink(top, p string) (string, error) {
 	root, err := filepath.EvalSymlinks(top)
 	if err != nil {
 		return "", err
 	}
-	target, err := filepath.EvalSymlinks(filepath.Join(top, path))
+	target, err := filepath.EvalSymlinks(filepath.Join(top, p))
 	if err != nil {
-		return "missing " + path, nil
+		return "missing " + p, nil
 	}
 	if rel, err := filepath.Rel(root, target); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", nil
@@ -219,29 +418,33 @@ func outsideLink(top, path string) (string, error) {
 		return "", err
 	}
 	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("the symlink %s points outside the repository to %s, which is not a regular file, so the tree cannot be proved", path, target)
+		return "", fmt.Errorf("the symlink %s points outside the repository to %s, which is not a regular file, so the tree cannot be proved", p, target)
 	}
-	f, err := os.Open(target)
+	file, err := os.Open(target)
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
+	defer file.Close()
 	sum := sha256.New()
-	if _, err := io.Copy(sum, f); err != nil {
+	if _, err := io.Copy(sum, file); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("outside %s %s", hex.EncodeToString(sum.Sum(nil)), path), nil
+	return fmt.Sprintf("outside %s %s", hex.EncodeToString(sum.Sum(nil)), p), nil
 }
 
-func nestedTree(ctx context.Context, path string, depth int) (string, error) {
+func nestedTree(ctx context.Context, p string, depth int) (string, error) {
 	var top string
-	if out, err := exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--show-toplevel").Output(); err == nil {
+	if out, err := exec.CommandContext(ctx, "git", "-C", p, "rev-parse", "--show-toplevel").Output(); err == nil {
 		top = filepath.Clean(strings.TrimSpace(string(out)))
 	}
-	if top != filepath.Clean(path) {
+	if top != filepath.Clean(p) {
 		return "unchecked-out", nil
 	}
-	return tree(ctx, path, depth+1)
+	st, err := status(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	return tree(ctx, p, depth+1, st)
 }
 
 // AddWorktree checks HEAD of the repository at dir out into a new detached worktree at path.

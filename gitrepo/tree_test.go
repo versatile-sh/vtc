@@ -1,0 +1,208 @@
+package gitrepo_test
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/gitrepo"
+)
+
+func treeOf(t *testing.T, dir string) string {
+	t.Helper()
+	g, ok := gitrepo.Repo{}.Head(t.Context(), dir)
+	if !ok {
+		t.Fatalf("%s is not a repository", dir)
+	}
+	return g.Tree
+}
+
+func committed(t *testing.T, files map[string]string, config ...string) string {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	write(t, dir, files)
+	git(t, dir, "init", "-q", "-b", "main")
+	for i := 0; i+1 < len(config); i += 2 {
+		git(t, dir, "config", config[i], config[i+1])
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "base")
+	return dir
+}
+
+func TestTheTreeHashesTheBytesOnDiskWhateverGitWouldFilter(t *testing.T) {
+	cases := map[string]struct {
+		files  map[string]string
+		config []string
+		edit   string
+	}{
+		"an eol attribute":    {map[string]string{".gitattributes": "data text eol=lf\n", "data": "line\n"}, nil, "line\r\n"},
+		"core.autocrlf":       {map[string]string{"data": "line\n"}, []string{"core.autocrlf", "true"}, "line\r\n"},
+		"an ident attribute":  {map[string]string{".gitattributes": "data ident\n", "data": "$Id$\n"}, nil, "$Id: 0123456789abcdef0123456789abcdef01234567 $\n"},
+		"a clean filter":      {map[string]string{".gitattributes": "data filter=strip\n", "data": "line\n"}, []string{"filter.strip.clean", "tr -d X"}, "liXne\n"},
+		"info/attributes eol": {map[string]string{"data": "line\n"}, nil, "line\r\n"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := committed(t, c.files, c.config...)
+			if name == "info/attributes eol" {
+				write(t, dir, map[string]string{".git/info/attributes": "* text eol=lf\n"})
+			}
+			before := treeOf(t, dir)
+			write(t, dir, map[string]string{"data": c.edit})
+			after := treeOf(t, dir)
+			if before == "" || before == after {
+				t.Fatalf("tree %q then %q: other bytes on disk must give another tree", before, after)
+			}
+			write(t, dir, map[string]string{"data": c.files["data"]})
+			if again := treeOf(t, dir); again != before {
+				t.Fatalf("tree %q then %q: the same bytes must give the same tree", before, again)
+			}
+		})
+	}
+}
+
+func TestALyingFsmonitorHookCannotHideAnEdit(t *testing.T) {
+	dir := committed(t, map[string]string{"data": "line one\n"})
+	hook := filepath.Join(t.TempDir(), "fsmonitor")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nprintf 'token\\0'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "config", "core.fsmonitor", hook)
+	git(t, dir, "config", "core.untrackedCache", "true")
+	git(t, dir, "status", "--porcelain")
+	before := treeOf(t, dir)
+	write(t, dir, map[string]string{"data": "line two\n"})
+	if after := treeOf(t, dir); before == "" || before == after {
+		t.Fatalf("tree %q then %q: an fsmonitor hook that reports nothing changed must not hide an edit", before, after)
+	}
+}
+
+func TestTheExecutableBitAndSymlinksCount(t *testing.T) {
+	dir := committed(t, map[string]string{"run.sh": "echo\n", "target": "t\n"})
+	before := treeOf(t, dir)
+	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exec := treeOf(t, dir)
+	if err := os.Symlink("target", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	link := treeOf(t, dir)
+	if before == exec || exec == link {
+		t.Fatalf("trees %q, %q, %q: a mode change and a new symlink must each change the tree", before, exec, link)
+	}
+}
+
+func TestACleanTreeHashesToItsCommittedTree(t *testing.T) {
+	dir := committed(t, map[string]string{"a.txt": "a\n", "sub/b.txt": "b\n", ".gitignore": "ignored\n", "ignored": "x\n"})
+	if got, want := treeOf(t, dir), git(t, dir, "rev-parse", "HEAD^{tree}"); got != want {
+		t.Fatalf("tree %s, want the committed tree %s", got, want)
+	}
+}
+
+func TestASparseCheckoutStaysUnproven(t *testing.T) {
+	dir := committed(t, map[string]string{"a/a.txt": "a\n", "b/b.txt": "b\n"})
+	git(t, dir, "sparse-checkout", "set", "a")
+	if got := treeOf(t, dir); got != "" {
+		t.Fatalf("tree %q: a sparse checkout lacks files on disk, so its tree is unproven", got)
+	}
+}
+
+func TestAnUntrackedPathEndingInCRIsHashedByItsOwnName(t *testing.T) {
+	dir := committed(t, map[string]string{"data": "same\n"})
+	write(t, dir, map[string]string{"data\r": "ok\n"})
+	before := treeOf(t, dir)
+	write(t, dir, map[string]string{"data\r": "bad\n"})
+	if after := treeOf(t, dir); before == "" || before == after {
+		t.Fatalf("tree %q then %q: other bytes in data\\r must give another tree", before, after)
+	}
+}
+
+func TestAnUntrackedPathDifferingOnlyInCaseCountsUnderIgnorecase(t *testing.T) {
+	dir := committed(t, map[string]string{"data": "same\n"}, "core.ignorecase", "true")
+	write(t, dir, map[string]string{"DATA": "ok\n"})
+	before := treeOf(t, dir)
+	write(t, dir, map[string]string{"DATA": "bad\n"})
+	if after := treeOf(t, dir); before == "" || before == after {
+		t.Fatalf("tree %q then %q: other bytes in DATA must give another tree", before, after)
+	}
+}
+
+func TestADirtyTreeHashesToTheTreeGitWouldWrite(t *testing.T) {
+	dir := committed(t, map[string]string{"a-b": "1\n", "a.txt": "2\n", "a/x": "3\n", "a0": "4\n", "run.sh": "echo\n"})
+	write(t, dir, map[string]string{"a/y": "5\n", "a-c/z": "6\n", "b.txt": "7\n", "a.txt": "8\n"})
+	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("a.txt", filepath.Join(dir, "a.link")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(t.TempDir(), "index"))
+	git(t, dir, "add", "-A")
+	want := git(t, dir, "write-tree")
+	os.Unsetenv("GIT_INDEX_FILE")
+	if got := treeOf(t, dir); got != want {
+		t.Fatalf("tree %s, want %s as git write-tree gives", got, want)
+	}
+}
+
+func TestASHA256RepositoryHashesToItsCommittedTree(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"a.txt": "a\n", "sub/b.txt": "b\n"})
+	git(t, dir, "init", "-q", "--object-format=sha256")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "base")
+	if got, want := treeOf(t, dir), git(t, dir, "rev-parse", "HEAD^{tree}"); got != want || len(want) != 64 {
+		t.Fatalf("tree %s, want the committed sha256 tree %s", got, want)
+	}
+}
+
+func TestASubmoduleSortsAsAPlainName(t *testing.T) {
+	sub := committed(t, map[string]string{"s.txt": "s\n"})
+	dir := committed(t, map[string]string{"m.txt": "m\n", "m-x": "x\n", "m0": "0\n"})
+	git(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "m")
+	git(t, dir, "commit", "-q", "-m", "submodule")
+	inner := treeOf(t, filepath.Join(dir, "m"))
+	sum := sha256.Sum256([]byte(git(t, dir, "rev-parse", "HEAD^{tree}") + "\n" + inner + " " + filepath.Join(dir, "m") + "\n"))
+	if got, want := treeOf(t, dir), "nested-"+hex.EncodeToString(sum[:]); got != want {
+		t.Fatalf("tree %s, want %s: the root must be the committed tree with the submodule entry", got, want)
+	}
+}
+
+func TestAnIgnoredGoFileCountsAndOtherIgnoredFilesDoNot(t *testing.T) {
+	dir := committed(t, map[string]string{".gitignore": "zz_*\n*.log\nout/\n", "p/p.go": "package p\n"})
+	clean := treeOf(t, dir)
+	write(t, dir, map[string]string{"run.log": "x\n", "out/gen.go": "package out\n"})
+	if got := treeOf(t, dir); got != clean {
+		t.Fatalf("tree %q then %q: an ignored log and a file under an ignored folder are outside the tree", clean, got)
+	}
+	write(t, dir, map[string]string{"p/zz_gen_test.go": "package p\n"})
+	one := treeOf(t, dir)
+	write(t, dir, map[string]string{"p/zz_gen_test.go": "package p\n\nvar X = 1\n"})
+	two := treeOf(t, dir)
+	if one == clean || two == one {
+		t.Fatalf("trees %q, %q, %q: an ignored Go file and its bytes must count", clean, one, two)
+	}
+}
+
+func TestAProjectInASubfolderSeesItsUntrackedAndIgnoredGoFiles(t *testing.T) {
+	dir := committed(t, map[string]string{".gitignore": "zz_*\n", "sub/a.go": "package a\n"})
+	sub := filepath.Join(dir, "sub")
+	write(t, dir, map[string]string{"sub/u.txt": "1\n", "sub/zz_g.go": "package a\n"})
+	before := treeOf(t, sub)
+	for _, f := range []string{"sub/u.txt", "sub/zz_g.go"} {
+		write(t, dir, map[string]string{f: "edited\n"})
+		after := treeOf(t, sub)
+		if after == before {
+			t.Fatalf("%s: tree %q stayed: an edit seen from a subfolder must change the tree", f, after)
+		}
+		before = after
+	}
+}

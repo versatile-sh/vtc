@@ -31,11 +31,13 @@ const (
 // NoExit is the exit code of a step that never started or was ended by a signal.
 const NoExit = -1
 
-// Git is the state of the repository a run started in; Tree hashes every tracked and untracked, not ignored file.
+// Git is the state of the repository a run started in; Tree hashes every tracked and untracked, not ignored file and
+// every ignored Go file, and EndTree hashes the same set again when the steps have ended.
 type Git struct {
-	Head  string `json:"head"`
-	Dirty bool   `json:"dirty"`
-	Tree  string `json:"tree,omitempty"`
+	Head    string `json:"head"`
+	Dirty   bool   `json:"dirty"`
+	Tree    string `json:"tree,omitempty"`
+	EndTree string `json:"end_tree,omitempty"`
 }
 
 // Report is report.json: one shinsoku run and every step it scheduled; Status is empty while the run has not finished.

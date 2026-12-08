@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -139,7 +138,7 @@ func TestListTestsPassesOnePatternArgAndDropsTrailer(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Fatalf("names = %v, want %v", names, want)
 	}
-	if !slices.Equal(r.calls, []string{testsKey("/repo", "example.com/app/slow")}) {
+	if !slices.Contains(r.calls, testsKey("/repo", "example.com/app/slow")) {
 		t.Fatalf("calls = %q", r.calls)
 	}
 	empty, err := newGo(t, r).ListTests(context.Background(), "/repo", "example.com/app/empty")
@@ -192,7 +191,6 @@ func TestPlanSplitsOversizedPackageAndVerifies(t *testing.T) {
 		`go test -race -run '^(ExampleSlow|TestFooBar|TestPanics|TestWeird\.Name\+\(x\))$' example.com/app/slow`,
 		"go test -race -run '^(TestFoo|TestOther|TestSkip)$' example.com/app/slow",
 		`go test -race -skip '^(TestBig|TestOther|TestSkip|TestPanics|TestFoo|TestFooBar|TestWeird\.Name\+\(x\)|ExampleSlow)$' example.com/app/slow`,
-		allRest + "go test -race $shinsoku_rest; else :; fi",
 	}
 	if !slices.Equal(commands, want) {
 		t.Fatalf("commands =\n%s\nwant\n%s", strings.Join(commands, "\n"), strings.Join(want, "\n"))
@@ -254,8 +252,6 @@ func TestPlanKeepsAPackageWholeWhenItsPatternIsOverBudget(t *testing.T) {
 	}
 }
 
-const allRest = "shinsoku_list=$(go list ./...) || exit $?\nshinsoku_rest=$(printf '%s\\n' \"$shinsoku_list\" | grep -vxF -f /dev/fd/3 3<<'SHINSOKU_EXCLUDE'\nexample.com/app/empty\nexample.com/app/fast\nexample.com/app/fresh\nexample.com/app/huge\nexample.com/app/slow\nSHINSOKU_EXCLUDE\n)\nif [ -n \"$shinsoku_rest\" ]; then "
-
 func TestPlanIsDeterministic(t *testing.T) {
 	_, a := planFixture(t)
 	_, b := planFixture(t)
@@ -271,8 +267,8 @@ func TestPlanCustomCommandWithoutFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "gotestsum -- example.com/app/empty example.com/app/fast example.com/app/fresh example.com/app/huge example.com/app/slow"
-	if len(plan.Shards) != 2 || plan.Shards[0].Command != want || plan.Shards[1].Command != allRest+"gotestsum -- $shinsoku_rest; else :; fi" {
-		t.Fatalf("shards = %+v, want one shard %q and the remainder shard", plan.Shards, want)
+	if len(plan.Shards) != 1 || plan.Shards[0].Command != want {
+		t.Fatalf("shards = %+v, want one shard %q naming every listed package", plan.Shards, want)
 	}
 	if err := g.VerifyPlan(context.Background(), plan); err != nil {
 		t.Fatal(err)
@@ -379,53 +375,51 @@ func TestRunPatternQuotesMetacharacters(t *testing.T) {
 	}
 }
 
-func restOutput(t *testing.T, planned, listed []string) []string {
-	t.Helper()
-	r := &fakeRunner{outputs: map[string]string{listKey("/repo", "./..."): strings.Join(planned, "\n") + "\n"}}
-	plan, err := newGo(t, r).Plan(t.Context(), gotest.Options{Dir: "/repo", Count: 1, Command: "printf '%s\\n' {flags} {packages}"})
+type growingRunner struct {
+	mu    sync.Mutex
+	lists int
+}
+
+func (g *growingRunner) Run(_ context.Context, _, _ string, args ...string) ([]byte, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if args[0] != "list" {
+		return nil, errors.New("unexpected command")
+	}
+	g.lists++
+	if g.lists > 1 {
+		return []byte("example.com/a\nexample.com/b\nexample.com/late\n"), nil
+	}
+	return []byte("example.com/a\nexample.com/b\n"), nil
+}
+
+func TestOnePlanListsOnceAndNamesEveryListedPackage(t *testing.T) {
+	r := &growingRunner{}
+	plan, err := newGo(t, r).Plan(t.Context(), gotest.Options{Dir: "/repo", Count: 2, Command: gotest.DefaultCommand})
 	if err != nil {
 		t.Fatal(err)
 	}
-	rest := plan.Shards[len(plan.Shards)-1]
-	if !rest.Rest {
-		t.Fatalf("last shard %+v is not the remainder", rest)
+	var named []string
+	for _, s := range plan.Shards {
+		named = append(named, s.Packages...)
+		if strings.Contains(s.Command, "go list") {
+			t.Fatalf("shard %q lists packages again when it starts", s.Command)
+		}
 	}
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "listing"), []byte(strings.Join(listed, "\n")+"\n"), 0o644); err != nil {
-		t.Fatal(err)
+	slices.Sort(named)
+	if r.lists != 1 || !slices.Equal(named, []string{"example.com/a", "example.com/b"}) || !slices.Equal(plan.Listing.Packages, named) {
+		t.Fatalf("%d listings, shards name %v, listing %v: want one listing that every shard comes from", r.lists, named, plan.Listing.Packages)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\ncat \"$(dirname \"$0\")/listing\"\n"), 0o755); err != nil {
-		t.Fatal(err)
+	ran := []gotest.Ran{{Packages: []string{"example.com/a"}}, {Packages: []string{"example.com/b"}}}
+	if err := gotest.CheckRan(plan.Listing, ran, nil); err != nil {
+		t.Fatalf("check against the frozen listing: %v", err)
 	}
-	script := filepath.Join(dir, "rest.sh")
-	if err := os.WriteFile(script, []byte(rest.Command+"\n"), 0o644); err != nil {
-		t.Fatal(err)
+	if r.lists != 1 {
+		t.Fatalf("the check listed again (%d listings): a package made during the run must not count", r.lists)
 	}
-	cmd := exec.CommandContext(t.Context(), "sh", script)
-	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("remainder shard: %v", err)
-	}
-	return strings.Fields(string(out))
-}
-
-func TestTheRemainderRunsOnlyWhatThePlanNeverNamed(t *testing.T) {
-	planned := []string{"example.com/a", "SHINSOKU_EXCLUDE", "SHINSOKU_EXCLUDE_", "example.com/b"}
-	got := restOutput(t, planned, append(slices.Clone(planned), "example.com/late"))
-	if !slices.Equal(got, []string{"example.com/late"}) {
-		t.Fatalf("remainder ran %v, want only example.com/late", got)
-	}
-}
-
-func TestTheRemainderExcludesMorePackagesThanTheArgumentLimitHolds(t *testing.T) {
-	planned := make([]string, 40000)
-	for i := range planned {
-		planned[i] = fmt.Sprintf("example.com/a/very/long/import/path/that/fills/the/argument/list/package%06d", i)
-	}
-	got := restOutput(t, planned, append(slices.Clone(planned), "example.com/late"))
-	if !slices.Equal(got, []string{"example.com/late"}) {
-		t.Fatalf("remainder ran %d packages, want only example.com/late", len(got))
+	late := append(ran, gotest.Ran{Packages: []string{"example.com/late"}})
+	if err := gotest.CheckRan(plan.Listing, late, nil); !errors.Is(err, gotest.ErrIncomplete) || !strings.Contains(err.Error(), "unexpected example.com/late") {
+		t.Fatalf("a package outside the frozen listing: %v, want unexpected", err)
 	}
 }
 

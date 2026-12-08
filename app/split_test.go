@@ -61,10 +61,7 @@ func (e streamExecutor) Execute(_ context.Context, inv port.Invocation) port.Out
 	}
 	var lines []string
 	words := strings.Fields(inv.Step.Run[0])
-	switch {
-	case strings.HasPrefix(inv.Step.Run[0], "shinsoku_list="):
-		words = remainder(inv.Step.Run[0])
-	case slices.Contains(words, "./..."):
+	if slices.Contains(words, "./...") {
 		words = slices.Sorted(maps.Keys(seconds))
 	}
 	for _, word := range words {
@@ -82,23 +79,6 @@ func (e streamExecutor) Execute(_ context.Context, inv port.Invocation) port.Out
 		return port.Outcome{Status: schema.StatusFailed, Reason: err.Error()}
 	}
 	return port.Outcome{Status: schema.StatusPassed}
-}
-
-func remainder(command string) []string {
-	var excluded []string
-	in := false
-	for line := range strings.Lines(command) {
-		line = strings.TrimSpace(line)
-		switch {
-		case strings.HasSuffix(line, "<<'SHINSOKU_EXCLUDE'"):
-			in = true
-		case line == "SHINSOKU_EXCLUDE":
-			in = false
-		case in:
-			excluded = append(excluded, line)
-		}
-	}
-	return slices.DeleteFunc(slices.Sorted(maps.Keys(seconds)), func(p string) bool { return slices.Contains(excluded, p) })
 }
 
 func splitEnv(t *testing.T, drop string) app.Env {
@@ -143,7 +123,7 @@ func planOf(t *testing.T, env app.Env, args ...string) planJSON {
 func TestTimesAreRecordedThenBalanceTheNextPlan(t *testing.T) {
 	env := splitEnv(t, "")
 	first := cli(t, env, "plan", "--jobs", "2")
-	if first.code != app.ExitOK || !strings.Contains(first.stdout, "test#02") || !strings.Contains(first.stdout, "split test by gotest: 3 shards") || !strings.Contains(first.stdout, "UNBALANCED: estimate: planned before its needs ran; shinsoku run plans it again once they pass; no recorded times yet") {
+	if first.code != app.ExitOK || !strings.Contains(first.stdout, "test#02") || !strings.Contains(first.stdout, "split test by gotest: 2 shards") || !strings.Contains(first.stdout, "UNBALANCED: estimate: planned before its needs ran; shinsoku run plans it again once they pass; no recorded times yet") {
 		t.Fatalf("first plan: %d\n%s%s", first.code, first.stdout, first.stderr)
 	}
 	run := cli(t, env, "run", "--executor", "stream", "--jobs", "2")
@@ -151,8 +131,8 @@ func TestTimesAreRecordedThenBalanceTheNextPlan(t *testing.T) {
 		t.Fatalf("run: %d\n%s%s", run.code, run.stdout, run.stderr)
 	}
 	p := planOf(t, env)
-	if len(p.Splits) != 1 || p.Splits[0].Shards != 4 || !p.Splits[0].Balanced {
-		t.Fatalf("second plan splits %+v, want 3 balanced shards from the recorded 280s and the remainder", p.Splits)
+	if len(p.Splits) != 1 || p.Splits[0].Shards != 3 || !p.Splits[0].Balanced {
+		t.Fatalf("second plan splits %+v, want 3 balanced shards from the recorded 280s", p.Splits)
 	}
 	var estimates []int64
 	for _, s := range p.Waves[1] {
@@ -161,10 +141,10 @@ func TestTimesAreRecordedThenBalanceTheNextPlan(t *testing.T) {
 		}
 		estimates = append(estimates, s.EstimateMS)
 	}
-	if !slices.Equal(estimates, []int64{100000, 90000, 90000, 0}) {
+	if !slices.Equal(estimates, []int64{100000, 90000, 90000}) {
 		t.Fatalf("estimates %v", estimates)
 	}
-	if after := p.Waves[2][0]; after.ID != "after" || !slices.Equal(after.Needs, []string{"test#01", "test#02", "test#03", "test#04"}) {
+	if after := p.Waves[2][0]; after.ID != "after" || !slices.Equal(after.Needs, []string{"test#01", "test#02", "test#03"}) {
 		t.Fatalf("after %+v must wait for every shard", after)
 	}
 	text := cli(t, env, "plan")
@@ -180,7 +160,7 @@ func TestSerialRunsTheUnsplitStepAndCompareProvesParity(t *testing.T) {
 		t.Fatalf("serial steps %+v", serial.Steps)
 	}
 	parallel := runReport(t, cli(t, env, "run", "--executor", "stream", "--json"))
-	if len(parallel.Steps) != 6 || parallel.Steps[1].SplitOf != "test" || parallel.Steps[4].ID != "test#04" {
+	if len(parallel.Steps) != 5 || parallel.Steps[1].SplitOf != "test" || parallel.Steps[3].ID != "test#03" {
 		t.Fatalf("parallel steps %+v", parallel.Steps)
 	}
 	log, err := os.ReadFile(filepath.Join(parallel.Dir, "steps", "test#01.log"))
@@ -188,7 +168,7 @@ func TestSerialRunsTheUnsplitStepAndCompareProvesParity(t *testing.T) {
 		t.Fatalf("shard log %q %v: the stream must be readable as text", log, err)
 	}
 	cmp := cli(t, env, "compare", serial.Name, parallel.Name)
-	if cmp.code != app.ExitOK || !strings.Contains(cmp.stdout, "SAME  test  (passed, 1 part vs 4 parts, 5 tests agree)") || !strings.Contains(cmp.stdout, "SAME: 3 steps agree") {
+	if cmp.code != app.ExitOK || !strings.Contains(cmp.stdout, "SAME  test  (passed, 1 part vs 3 parts, 5 tests agree)") || !strings.Contains(cmp.stdout, "SAME: 3 steps agree") {
 		t.Fatalf("compare: %d\n%s%s", cmp.code, cmp.stdout, cmp.stderr)
 	}
 	dropped := splitEnv(t, "m/c")
@@ -209,7 +189,7 @@ func TestOnlyASplitStepRunsAllItsShards(t *testing.T) {
 	for _, s := range rep.Steps {
 		got = append(got, s.ID)
 	}
-	if !slices.Equal(got, []string{"tools", "test#01", "test#02", "test#03"}) {
+	if !slices.Equal(got, []string{"tools", "test#01", "test#02"}) {
 		t.Fatalf("steps %v", got)
 	}
 }
@@ -241,7 +221,7 @@ func (brokenSplitter) Verify(context.Context, port.SplitRequest) (port.SplitPlan
 func TestVerifyExitsOneOnABrokenPlan(t *testing.T) {
 	env := splitEnv(t, "")
 	ok := cli(t, env, "verify")
-	if ok.code != app.ExitOK || !strings.Contains(ok.stdout, "ok    test: 3 shards by gotest cover every unit exactly once") || !strings.Contains(ok.stdout, "test: estimate") {
+	if ok.code != app.ExitOK || !strings.Contains(ok.stdout, "ok    test: 2 shards by gotest cover every unit exactly once") || !strings.Contains(ok.stdout, "test: estimate") {
 		t.Fatalf("verify: %d\n%s%s", ok.code, ok.stdout, ok.stderr)
 	}
 	env.Registry.Splitters[gotestsplit.Name] = brokenSplitter{gotestsplit.Splitter{Runner: listRunner{}}}

@@ -2,8 +2,11 @@ package gotest
 
 import (
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 type safeFlag struct {
@@ -23,7 +26,6 @@ var safeFlags = map[string]safeFlag{
 	"work":                 {why: "keeps the build directory; changes no result"},
 	"a":                    {why: "rebuilds every package; the binaries are the same"},
 	"fullpath":             {why: "changes only how file names are printed"},
-	"p":                    {value: true, why: "how many packages build and run at once; packages never share a process"},
 	"parallel":             {value: true, why: "a limit inside one package binary, whichever command line names the package"},
 	"shuffle":              {value: true, why: "orders the tests inside one package binary; a cut package already requires independent tests"},
 	"cpu":                  {value: true, why: "a GOMAXPROCS list each package binary applies to its own tests"},
@@ -78,6 +80,7 @@ var refusedFlags = map[string]string{
 	"pkgdir":              "it changes where packages are installed, which shinsoku cannot prove is the same per shard",
 	"pgo":                 "the profile picked for each main package depends on the packages named, which shinsoku cannot prove is the same per shard",
 	"artifacts":           "every shard would write into the same output directory",
+	"p":                   "shards already run packages in parallel, so -p cannot keep packages apart; tests that must not overlap need locks: or an unsplit step",
 	"debug-actiongraph":   oneFile,
 	"debug-trace":         oneFile,
 	"debug-runtime-trace": oneFile,
@@ -93,13 +96,23 @@ func isShellMeta(field string) bool {
 	return strings.ContainsAny(field, "$`'\"\\;|&<>()*?[]{}!") || strings.HasPrefix(field, "~") || strings.HasPrefix(field, "#")
 }
 
+var testFlags = []string{
+	"artifacts", "bench", "benchmem", "benchtime", "blockprofile", "blockprofilerate", "count", "cover", "covermode",
+	"coverpkg", "coverprofile", "cpu", "cpuprofile", "failfast", "fullpath", "fuzz", "fuzzminimizetime", "fuzztime", "json",
+	"list", "memprofile", "memprofilerate", "mutexprofile", "mutexprofilefraction", "outputdir", "parallel", "run", "short",
+	"shuffle", "skip", "timeout", "trace", "v", "vet",
+}
+
 func flagName(f string) (name, value string, hasValue bool) {
 	body, ok := strings.CutPrefix(f, "--")
 	if !ok {
 		body = strings.TrimPrefix(f, "-")
 	}
 	name, value, hasValue = strings.Cut(body, "=")
-	return strings.TrimPrefix(name, "test."), value, hasValue
+	if bare, ok := strings.CutPrefix(name, "test."); ok && slices.Contains(testFlags, bare) {
+		return bare, value, hasValue
+	}
+	return name, value, hasValue
 }
 
 func isFlag(f string) bool {
@@ -126,6 +139,7 @@ func refuseFlag(id, where, f string) error {
 type scan struct {
 	id, where string
 	shell     bool
+	cutTests  bool
 	countOne  bool
 }
 
@@ -136,8 +150,6 @@ func (s *scan) fields(fields []string) error {
 			return invalid(s.id, fmt.Sprintf("has %s in %s, which the shell expands or reads after shinsoku checks it", f, s.where), "write the flags literally, without $, backticks, quotes, backslashes or other shell characters; "+unknownFix)
 		}
 		switch {
-		case f == placeholder:
-			continue
 		case !isFlag(f):
 			return invalid(s.id, fmt.Sprintf("has %s in %s, which is not a flag shinsoku knows", f, s.where), "list packages in packages:, not in the flags; "+unknownFix)
 		}
@@ -147,7 +159,7 @@ func (s *scan) fields(fields []string) error {
 		name, value, hasValue := flagName(f)
 		rule := safeFlags[name]
 		if rule.value && !hasValue {
-			if !s.shell || i+1 >= len(fields) || fields[i+1] == placeholder {
+			if !s.shell || i+1 >= len(fields) {
 				return invalid(s.id, fmt.Sprintf("has the flag %s in %s without a value", f, s.where), "write it as "+f+"=value")
 			}
 			i++
@@ -161,52 +173,115 @@ func (s *scan) fields(fields []string) error {
 				return invalid(s.id, fmt.Sprintf("has the flag %s in %s, which a split cannot honour: %s", f, s.where, why), "write it as -"+name+"=all=..., or run it in a step without split")
 			}
 		}
-		if name == "count" && value == "1" {
-			s.countOne = true
+		if name == "timeout" && s.cutTests && !zeroDuration(value) {
+			return invalid(s.id, fmt.Sprintf("has the flag %s in %s with tests: true, which runs the tests of a cut package in several processes, so no -timeout bounds the package", f, s.where), "write -timeout=0 (no limit in either mode), or remove tests: true; go test's default 10m limit per binary is outside the parity claim")
+		}
+		if name == "count" {
+			s.countOne = value == "1"
 		}
 	}
 	return nil
 }
 
-const placeholder = "\x00"
+func zeroDuration(value string) bool {
+	d, err := time.ParseDuration(value)
+	return err == nil && d == 0
+}
 
-func checkTemplate(id, text string) error {
-	const where = "its command"
-	fields := strings.Fields(text)
-	for _, f := range fields {
-		if isShellMeta(f) {
-			return invalid(id, fmt.Sprintf("has %s in %s, which the shell expands or reads after shinsoku checks it", f, where), "write the command literally, without $, backticks, quotes, backslashes or other shell characters")
+var launchers = []string{
+	"env", "sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "fish", "csh", "tcsh", "busybox", "nice", "ionice", "chrt",
+	"taskset", "time", "timeout", "xargs", "sudo", "doas", "su", "runuser", "nohup", "setsid", "stdbuf", "exec", "command",
+	"builtin", "eval",
+}
+
+var goBinary = regexp.MustCompile(`^go([0-9].*)?$`)
+
+const launcherFix = "put environment in env: and call the wrapper directly"
+
+const (
+	flagsWord    = "{flags}"
+	packagesWord = "{packages}"
+)
+
+func templateFields(template string) []string {
+	return strings.Fields(strings.NewReplacer(flagsWord, " "+flagsWord+" ", packagesWord, " "+packagesWord+" ").Replace(template))
+}
+
+func isPlaceholder(f string) bool { return f == flagsWord || f == packagesWord }
+
+func mismatch(got, want []string) string {
+	for i, w := range want {
+		if i >= len(got) {
+			return "nothing where " + w + " belongs"
+		}
+		if got[i] != w {
+			return got[i]
 		}
 	}
-	first := slices.Index(fields, placeholder)
+	if len(got) > len(want) {
+		return got[len(want)]
+	}
+	return ""
+}
+
+func checkTemplate(id string, fields []string, cutTests bool) (prefix []string, wrapper bool, err error) {
+	const where = "its command"
+	for _, f := range fields {
+		if !isPlaceholder(f) && isShellMeta(f) {
+			return nil, false, invalid(id, fmt.Sprintf("has %s in %s, which the shell expands or reads after shinsoku checks it", f, where), "write the command literally, without $, backticks, quotes, backslashes or other shell characters")
+		}
+	}
+	program := fields[0]
+	switch base := filepath.Base(program); {
+	case strings.Contains(program, "="):
+		return nil, false, invalid(id, fmt.Sprintf("starts %s with %s, an environment assignment", where, program), launcherFix)
+	case goBinary.MatchString(base):
+		prefix, err := checkGoTest(id, fields, cutTests)
+		return prefix, false, err
+	case slices.Contains(launchers, base):
+		return nil, false, invalid(id, fmt.Sprintf("runs %s through %s, a launcher whose arguments shinsoku cannot follow", where, program), launcherFix)
+	}
+	first := slices.IndexFunc(fields, func(f string) bool { return isPlaceholder(f) || f == "--" })
 	if first < 0 {
 		first = len(fields)
 	}
-	s := scan{id: id, where: where, shell: true}
-	if len(fields) >= 2 && fields[0] == "go" && fields[1] == "test" {
-		if err := s.fields(fields[2:first]); err != nil {
-			return err
-		}
+	if bad := mismatch(fields[first:], []string{packagesWord, "--", flagsWord}); bad != "" {
+		return nil, false, invalid(id, fmt.Sprintf("has %s in its wrapper command, which is not <program> <words> {packages} -- {flags}", bad), "write it as "+program+" <its own words> {packages} -- {flags}, or as go test <go test flags> {flags} {packages}")
 	}
-	rest := fields[first:]
-	between, after := rest, []string(nil)
-	if sep := slices.Index(rest, "--"); sep >= 0 {
-		between, after = rest[:sep], rest[sep+1:]
-	}
-	for _, f := range between {
-		if f != placeholder {
-			return invalid(id, fmt.Sprintf("has %s in %s after its first placeholder and before --, where shinsoku cannot tell whether it belongs to the program or to go test", f, where), "put the program's own arguments before the first placeholder and go test flags after -- or in flags")
-		}
-	}
-	return s.fields(after)
+	return nil, true, nil
 }
 
-func checkGOFLAGS(id, where, text string) error {
+func checkGoTest(id string, fields []string, cutTests bool) ([]string, error) {
+	const shape = "go test <go test flags> {flags} {packages}"
+	first := slices.IndexFunc(fields, isPlaceholder)
+	if first < 0 {
+		first = len(fields)
+	}
+	switch {
+	case fields[0] != "go":
+		return nil, invalid(id, fmt.Sprintf("calls go as %s in its command, a path shinsoku does not list with", fields[0]), "write it as "+shape+", with go on PATH")
+	case len(fields) < 2 || fields[1] != "test":
+		return nil, invalid(id, fmt.Sprintf("has %s between go and test in its command", strings.Join(fields[1:min(2, len(fields))], " ")), "write it as "+shape)
+	case slices.Contains(fields, "--"):
+		return nil, invalid(id, "has -- in its go test command, after which go test passes words to the test binary", "write it as "+shape)
+	}
+	if bad := mismatch(fields[first:], []string{flagsWord, packagesWord}); bad != "" {
+		return nil, invalid(id, fmt.Sprintf("has %s where its go test command must end with {flags} {packages}", bad), "write it as "+shape)
+	}
+	prefix := fields[2:first]
+	s := scan{id: id, where: "its command", shell: true, cutTests: cutTests}
+	if err := s.fields(prefix); err != nil {
+		return nil, err
+	}
+	return prefix, nil
+}
+
+func checkGOFLAGS(id, where, text string, cutTests bool) error {
 	fields, err := splitQuoted(text)
 	if err != nil {
 		return invalid(id, fmt.Sprintf("has %s that go cannot parse: %v", where, err), "fix the quoting of GOFLAGS")
 	}
-	s := scan{id: id, where: where}
+	s := scan{id: id, where: where, cutTests: cutTests}
 	return s.fields(fields)
 }
 
@@ -236,7 +311,7 @@ func splitQuoted(s string) ([]string, error) {
 }
 
 func checkFlags(id string, o options) error {
-	s := scan{id: id, where: "flags", shell: true}
+	s := scan{id: id, where: "flags", shell: true, cutTests: o.cutTests}
 	if err := s.fields(strings.Fields(o.flags)); err != nil {
 		return err
 	}

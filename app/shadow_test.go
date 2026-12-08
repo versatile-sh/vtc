@@ -167,8 +167,8 @@ func TestShadowRefusesRunsOfDifferentTrees(t *testing.T) {
 	env, _ := selectEnv(t, selectProject, []string{"docs/guide.md"}, nil)
 	one, two := "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
 	for name, trees := range map[string][]string{
-		"a file written by the selected run": {one, two},
-		"a file written during the full run": {one, one, one, two},
+		"a file written by the selected run": {one, one, two},
+		"a file written during the full run": {one, one, one, one, one, two},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env.Registry.Repo = fakeRepo{changes: port.Changes{Base: "0123456789abcdef", Files: []string{"docs/guide.md"}}, trees: &trees}
@@ -231,7 +231,7 @@ func TestShadowKeysTheLedgerByTreeAndReusedShardsPassTheirCheck(t *testing.T) {
 
 func TestShadowRefusesRunsWhoseDirtyFlagDiffers(t *testing.T) {
 	env, _ := selectEnv(t, selectProject, []string{"docs/guide.md"}, nil)
-	dirty := []bool{false, true}
+	dirty := []bool{false, false, true}
 	env.Registry.Repo = fakeRepo{changes: port.Changes{Base: "0123456789abcdef", Files: []string{"docs/guide.md"}}, dirty: &dirty}
 	r := cli(t, env, "shadow", "--since", "main", "--executor", "script")
 	if r.code != app.ExitFail || !strings.Contains(r.stderr, "dirty false vs head abc1234") || !strings.Contains(r.stderr, "nothing was written to the ledger") {

@@ -117,6 +117,10 @@ linters:
       - path: '^(app/commands|app/init|app/split|app/step|store/fs/fs|store/fs/times|store/fs/ledger|exec/local/local)\.go$'
         linters: [gosec]
         text: 'G(301|302|304|306|703)'
+      # A git object id is SHA-1 in a SHA-1 repository and SHA-256 in a SHA-256 one; the tree hash follows the repository's object format, not a security choice.
+      - path: '^gitrepo/gitrepo\.go$'
+        linters: [gosec]
+        text: 'G505'
 formatters:
   enable: [gofmt, goimports]
 issues:

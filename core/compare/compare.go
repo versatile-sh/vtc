@@ -43,6 +43,9 @@ func RunsWith(a, b schema.Report, tests Tests, opts Options) port.Comparison {
 	c := port.Comparison{A: a.Name, B: b.Name}
 	reasons, notes := runs(a, b, opts)
 	c.Notes = notes
+	if timedOut(a) || timedOut(b) {
+		c.Notes = append(c.Notes, TimeNote)
+	}
 	if len(reasons) > 0 {
 		c.Rows = append(c.Rows, port.Row{ID: "run", Reason: strings.Join(reasons, "; ")})
 	}
@@ -74,6 +77,11 @@ func runs(a, b schema.Report, opts Options) (reasons, notes []string) {
 		case schema.StatusPassed, schema.StatusFailed:
 		default:
 			reasons = append(reasons, fmt.Sprintf("run %s is incomplete (status %q)", r.Name, r.Status))
+		}
+	}
+	for _, r := range []schema.Report{a, b} {
+		if r.Git != nil && r.Git.EndTree != "" && r.Git.EndTree != r.Git.Tree {
+			reasons = append(reasons, fmt.Sprintf("the tree changed during run %s: tree %s at the start, %s at the end (a step wrote, removed or edited a file the tree covers; tests that modify the module tree are outside the claim)", r.Name, orNone(r.Git.Tree), r.Git.EndTree))
 		}
 	}
 	if a.Gate != b.Gate {
@@ -152,6 +160,13 @@ func refuse(nameA, nameB string, pa, pb []schema.StepRun) string {
 		return ""
 	}
 	return "not comparable: " + strings.Join(out, ", ")
+}
+
+// TimeNote says why a timed-out step is never SAME: time limits are outside the parity claim.
+const TimeNote = "time limits are outside the parity claim: a timed-out step is not comparable, never SAME; a parallel run may pass where the serial one timed out because it is faster, or time out where the serial one passed because its shards spend one budget and, with fewer jobs than go test runs packages at once, run one after another"
+
+func timedOut(r schema.Report) bool {
+	return slices.ContainsFunc(r.Steps, func(s schema.StepRun) bool { return s.Status == schema.StatusTimedOut })
 }
 
 // Same reports whether every row of c is the same.
@@ -234,15 +249,14 @@ func splitRow(key, nameA, nameB string, pa, pb []schema.StepRun, ga, gb Group) p
 	row := port.Row{ID: key}
 	sa, whyA := outcome(pa)
 	sb, whyB := outcome(pb)
+	var problems []string
 	if sa != sb {
-		row.Reason = fmt.Sprintf("%s vs %s", describe(sa, whyA), describe(sb, whyB))
-		return row
+		problems = append(problems, fmt.Sprintf("%s vs %s", describe(sa, whyA), describe(sb, whyB)))
 	}
-	if sa == schema.StatusSkipped || sa == schema.StatusUnaffected {
+	if sa == sb && (sa == schema.StatusSkipped || sa == schema.StatusUnaffected) {
 		row.Same = true
 		return row
 	}
-	var problems []string
 	if wa, wb := whole(pa), whole(pb); !slices.Equal(wa, wb) {
 		problems = append(problems, fmt.Sprintf("unsplit command %q vs %q", strings.Join(wa, "; "), strings.Join(wb, "; ")))
 	}
@@ -279,7 +293,7 @@ func ran(parts []schema.StepRun, missing []string) []string {
 	var out []string
 	for _, id := range missing {
 		for _, p := range parts {
-			if p.ID == id && (p.Status == schema.StatusPassed || p.Status == schema.StatusFailed) {
+			if p.ID == id && p.ExitCode != schema.NoExit && (p.Status == schema.StatusPassed || p.Status == schema.StatusFailed) {
 				out = append(out, id)
 			}
 		}

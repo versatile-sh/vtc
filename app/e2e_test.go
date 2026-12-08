@@ -67,8 +67,8 @@ func TestRealGoModuleSelectionEarnsTrustThroughShadow(t *testing.T) {
 			shards = append(shards, s.Run[0])
 		}
 	}
-	if narrowed.Status != schema.StatusPassed || len(shards) != 2 || !strings.Contains(shards[0], "example.com/sel/c") || !strings.HasPrefix(shards[1], "shinsoku_list=$(go list example.com/sel/c) ||") || strings.Contains(strings.Join(shards, " "), "example.com/sel/b") {
-		t.Fatalf("narrowed run %s: one shard of the reached package and a remainder that lists only it, shards %v", narrowed.Status, shards)
+	if narrowed.Status != schema.StatusPassed || len(shards) != 1 || !strings.Contains(shards[0], "example.com/sel/c") || strings.Contains(strings.Join(shards, " "), "example.com/sel/b") {
+		t.Fatalf("narrowed run %s: one shard of the reached package only, shards %v", narrowed.Status, shards)
 	}
 	for _, s := range narrowed.Steps {
 		if s.ID == "test#check" {

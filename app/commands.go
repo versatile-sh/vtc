@@ -159,7 +159,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	} else {
 		runner := newStepRunner(env, spec.executor, dir)
 		runner.jobs, runner.keepTmp, runner.live, runner.wholes, runner.prefix = jobs, spec.keepTmp, detail, wholes, projectPrefix(ctx, env)
-		runner.only, runner.reuse = spec.only, spec.reuse
+		runner.only, runner.reuse, runner.splits = spec.only, spec.reuse, splitSteps(spec.gate)
 		s := sched.Scheduler{
 			Now:      env.Now,
 			Observer: liveLines{inner: textreport.Live{W: live, Log: func(id string) string { return shown(runner.log(id)) }}, logs: spec.logs},
@@ -169,6 +169,10 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		res := s.Execute(ctx, g, sched.Options{Jobs: jobs, Serial: spec.serial, FailFast: spec.failFast})
 		report.Start, report.WallMS, report.Status = res.Start.UTC(), res.Wall.Milliseconds(), res.Status
 		runner.finish(res.Steps)
+		if report.Git != nil {
+			end, _ := env.Registry.Repo.Head(ctx, env.Dir)
+			report.Git.EndTree = end.Tree
+		}
 		runner.collect.save(detail, shown)
 		report.Steps = res.Steps
 		if spec.order != nil {

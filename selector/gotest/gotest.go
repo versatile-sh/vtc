@@ -10,6 +10,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/gotest"
+	splitter "github.com/versatile-sh/shinsoku/splitter/gotest"
 )
 
 // Name is the name the selector is registered under: select.by in shinsoku.yml.
@@ -113,11 +114,16 @@ func (s Selector) lister(step port.Step, o options) (*gotest.Go, error) {
 func parse(step port.Step) (options, error) {
 	o := options{packages: []string{"./..."}}
 	split := step.Split != nil && step.Split.By == Name
+	written := ""
 	if split {
 		if p := step.Split.Options["packages"]; len(p) > 0 {
 			o.packages = p
 		}
-		o.flags = normal(step.Split.Options["flags"])
+		flags, err := splitter.Flags(step)
+		if err != nil {
+			return options{}, err
+		}
+		o.flags, written = flags, normal(step.Split.Options["flags"])
 	}
 	if step.Select == nil {
 		return o, nil
@@ -133,8 +139,11 @@ func parse(step port.Step) (options, error) {
 			}
 			o.packages = vals
 		case "flags":
-			if split && normal(vals) != o.flags {
+			if split && normal(vals) != written {
 				return options{}, differs(step.ID, "flags")
+			}
+			if split {
+				continue
 			}
 			o.flags = normal(vals)
 			if built := strings.Join(gotest.BuildFlags(o.flags), " "); !split && built != o.flags {

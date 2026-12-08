@@ -51,6 +51,9 @@ type Scheduler struct {
 	Split    Splitter
 }
 
+// PlanReason is the reason a split step fails with when it cannot be planned once ready, in either mode.
+func PlanReason(err error) string { return fmt.Sprintf("plan: %v", err) }
+
 // CheckSuffix names the record of a split step whose completeness check failed: test#check.
 const CheckSuffix = "#check"
 
@@ -164,7 +167,7 @@ func (s Scheduler) finish(st *state, f finished, stopping bool) bool {
 			return false
 		}
 		rec := base(step)
-		rec.Status, rec.Reason = schema.StatusFailed, fmt.Sprintf("plan: %v", f.err)
+		rec.Status, rec.Reason = schema.StatusFailed, PlanReason(f.err)
 		if f.err == nil {
 			rec.Reason = "plan: the splitter returned no shard"
 		}

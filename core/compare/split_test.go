@@ -1,6 +1,7 @@
 package compare_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,6 +64,7 @@ func TestSplitStepComparesWholeAgainstShards(t *testing.T) {
 		{"a doubled test", unsplit(schema.StatusPassed), sharded(schema.StatusPassed, schema.StatusPassed), all, tests("a.TestOne=pass", "a.TestTwo=pass", "a.TestTwo=pass", "b.TestThree=skip"), false, "ran a different number of times: a.TestTwo 1 vs 2"},
 		{"count=2 on both sides", unsplit(schema.StatusPassed), sharded(schema.StatusPassed), tests("a.TestOne=pass", "a.TestOne=pass"), tests("a.TestOne=pass", "a.TestOne=pass"), true, ""},
 		{"a test failing on one side", unsplit(schema.StatusFailed), sharded(schema.StatusPassed, schema.StatusFailed), tests("a.TestOne=fail", "a.TestTwo=pass"), tests("a.TestOne=pass", "a.TestTwo=fail"), false, "result differs: a.TestOne fail vs pass, a.TestTwo pass vs fail"},
+		{"another verdict names the tests that differ", unsplit(schema.StatusFailed), sharded(schema.StatusPassed, schema.StatusPassed), tests("a.TestOne=fail"), tests("a.TestOne=pass"), false, "failed vs passed; result differs: a.TestOne fail vs pass"},
 		{"a test only the shards ran", unsplit(schema.StatusPassed), sharded(schema.StatusPassed), all, append(tests("c.TestNew=pass"), all...), false, "only in parallel: c.TestNew"},
 	}
 	for _, c := range cases {
@@ -86,6 +88,20 @@ func TestSplitStepWithoutResultsIsDiff(t *testing.T) {
 	})
 	if r := row(t, cmp); r.Same || !strings.Contains(r.Reason, "no test results for test#02 in parallel") {
 		t.Fatalf("row %+v", r)
+	}
+}
+
+func TestASplitStepRefusedWhenReadyIsSameOnBothSides(t *testing.T) {
+	refused := func(id string) schema.StepRun {
+		p := part(id, schema.StatusFailed)
+		p.ExitCode, p.Results, p.Reason = schema.NoExit, "", "plan: refused"
+		return p
+	}
+	a := run("serial", passed("lint"), refused("test"))
+	b := run("parallel", passed("lint"), refused("test"))
+	missing := compare.Tests{A: map[string]compare.Group{"test": {Missing: []string{"test"}}}, B: map[string]compare.Group{"test": {Missing: []string{"test"}}}}
+	if r := row(t, compare.Runs(a, b, missing)); !r.Same {
+		t.Fatalf("row %+v: a part that never started has no results to miss", r)
 	}
 }
 
@@ -246,5 +262,34 @@ func TestRunsOutsideGitAreNeverProvedTheSame(t *testing.T) {
 	c := compare.RunsWith(a, b, compare.Tests{}, compare.Options{AllowDifferentTree: true})
 	if !compare.Same(c) || len(c.Notes) != 1 {
 		t.Fatalf("allowed: rows %+v notes %v", c.Rows, c.Notes)
+	}
+}
+
+func TestATimedOutStepIsNotComparableAndSaysTimeIsOutsideTheClaim(t *testing.T) {
+	cmp := compare.Runs(unsplit(schema.StatusTimedOut), sharded(schema.StatusPassed, schema.StatusPassed), compare.Tests{})
+	if r := row(t, cmp); r.Same || !strings.Contains(r.Reason, "not comparable") || !slices.Contains(cmp.Notes, compare.TimeNote) {
+		t.Fatalf("row %+v notes %v", r, cmp.Notes)
+	}
+}
+
+func TestTheTimeNoteSaysBothDirections(t *testing.T) {
+	for _, want := range []string{"pass where the serial one timed out", "time out where the serial one passed"} {
+		if !strings.Contains(compare.TimeNote, want) {
+			t.Fatalf("note %q lacks %q", compare.TimeNote, want)
+		}
+	}
+}
+
+func TestATreeChangedDuringARunIsADiffEvenWithAllowDifferentTree(t *testing.T) {
+	a, b := unsplit(schema.StatusPassed), unsplit(schema.StatusPassed)
+	a.Name, b.Name = "ref", "par"
+	a.Git, b.Git = &schema.Git{Head: "h", Tree: "t"}, &schema.Git{Head: "h", Tree: "t", EndTree: "u"}
+	c := compare.RunsWith(a, b, compare.Tests{}, compare.Options{AllowDifferentTree: true})
+	if compare.Same(c) || c.Rows[0].ID != "run" || !strings.Contains(c.Rows[0].Reason, "the tree changed during run par") {
+		t.Fatalf("rows %+v: a tree that changed inside one run proves nothing", c.Rows)
+	}
+	b.Git.EndTree = "t"
+	if c := compare.Runs(a, b, compare.Tests{}); !compare.Same(c) {
+		t.Fatalf("rows %+v: an end tree equal to the start tree is SAME", c.Rows)
 	}
 }

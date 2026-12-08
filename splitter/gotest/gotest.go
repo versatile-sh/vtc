@@ -27,7 +27,7 @@ const resultsRedirect = ` > "$SHINSOKU_RESULTS"`
 
 const (
 	cutNote     = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
-	timeoutNote = "-timeout applies to each shard of a cut package, not to the whole package"
+	wrapperNote = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
 	emptyNote   = "no package listed, so it runs unsplit, as the serial run does"
 )
 
@@ -84,28 +84,40 @@ type options struct {
 	allowCached bool
 	cutTests    bool
 	template    string
+	wrapper     bool
 }
 
 // DefaultCommand is the command template of a split step without command: in its split options.
 const DefaultCommand = "go test {flags} {packages}"
 
 func parse(step port.Step) (options, error) {
+	o, want, err := parseOptions(step)
+	if err != nil {
+		return options{}, err
+	}
+	if len(step.Run) != 1 || strings.Join(strings.Fields(step.Run[0]), " ") != want {
+		return options{}, invalid(step.ID, "has a run that does not match its split options", fmt.Sprintf("set run: %s, so the unsplit run and the shards test the same packages with the same flags", want))
+	}
+	return o, nil
+}
+
+func parseOptions(step port.Step) (options, string, error) {
 	if step.Split == nil {
-		return options{}, invalid(step.ID, "is not a split step", "add split: to the step")
+		return options{}, "", invalid(step.ID, "is not a split step", "add split: to the step")
 	}
 	o := options{packages: []string{"./..."}, template: DefaultCommand}
 	for key, vals := range step.Split.Options {
 		switch key {
 		case "packages":
 			if len(vals) == 0 {
-				return options{}, invalid(step.ID, "has an empty packages list", `list package patterns, for example packages: ["./..."]`)
+				return options{}, "", invalid(step.ID, "has an empty packages list", `list package patterns, for example packages: ["./..."]`)
 			}
 			o.packages = vals
 		case "flags":
 			o.flags = strings.Join(strings.Fields(strings.Join(vals, " ")), " ")
 		case "allow-cached", "tests":
 			if len(vals) != 1 || (vals[0] != "true" && vals[0] != "false") {
-				return options{}, invalid(step.ID, fmt.Sprintf("has a %s that is not true or false", key), fmt.Sprintf("set %s: true, or remove it", key))
+				return options{}, "", invalid(step.ID, fmt.Sprintf("has a %s that is not true or false", key), fmt.Sprintf("set %s: true, or remove it", key))
 			}
 			if key == "tests" {
 				o.cutTests = vals[0] == "true"
@@ -114,31 +126,39 @@ func parse(step port.Step) (options, error) {
 			}
 		case "command":
 			if len(vals) != 1 || !strings.Contains(vals[0], "{flags}") || !strings.Contains(vals[0], "{packages}") {
-				return options{}, invalid(step.ID, "has a command without both {flags} and {packages}", "write a template such as "+DefaultCommand+"; the command must accept -json, -run and -skip where {flags} stands")
+				return options{}, "", invalid(step.ID, "has a command without both {flags} and {packages}", "write a template such as "+DefaultCommand+"; the command must accept -json, -run and -skip where {flags} stands")
 			}
 			o.template = strings.Join(strings.Fields(vals[0]), " ")
 		default:
-			return options{}, invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests and allow-cached")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests and allow-cached")
 		}
 	}
-	if err := checkFlags(step.ID, o); err != nil {
-		return options{}, err
-	}
-	if err := checkTemplate(step.ID, templateText(o.template)); err != nil {
-		return options{}, err
-	}
-	if err := checkGOFLAGS(step.ID, "GOFLAGS in its env", step.Env["GOFLAGS"]); err != nil {
-		return options{}, err
+	prefix, wrapper, err := checkTemplate(step.ID, templateFields(o.template), o.cutTests)
+	if err != nil {
+		return options{}, "", err
 	}
 	want := command(o.template, o.flags, o.packages)
-	if len(step.Run) != 1 || strings.Join(strings.Fields(step.Run[0]), " ") != want {
-		return options{}, invalid(step.ID, "has a run that does not match its split options", fmt.Sprintf("set run: %s, so the unsplit run and the shards test the same packages with the same flags", want))
+	if !wrapper {
+		o.template, o.flags = DefaultCommand, strings.Join(slices.Concat(prefix, strings.Fields(o.flags)), " ")
 	}
-	return o, nil
+	o.wrapper = wrapper
+	if err := checkFlags(step.ID, o); err != nil {
+		return options{}, "", err
+	}
+	if err := checkGOFLAGS(step.ID, "GOFLAGS in its env", step.Env["GOFLAGS"], o.cutTests); err != nil {
+		return options{}, "", err
+	}
+	return o, want, nil
 }
 
-func templateText(template string) string {
-	return strings.NewReplacer("{flags}", " "+placeholder+" ", "{packages}", " "+placeholder+" ").Replace(template)
+// Flags returns the go test flags a gotest split step runs with: the words of a go test command template merged in front
+// of its flags, in order, so go's last-wins rule holds; it refuses the step as Whole does.
+func Flags(step port.Step) (string, error) {
+	o, _, err := parseOptions(step)
+	if err != nil {
+		return "", err
+	}
+	return o.flags, nil
 }
 
 func countOne(flags string) bool {
@@ -168,11 +188,11 @@ func (Splitter) Whole(step port.Step) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return whole(o), nil
+	return whole(o, o.packages), nil
 }
 
-func whole(o options) []string {
-	return []string{command(o.template, strings.TrimSpace("-json "+o.flags), o.packages) + resultsRedirect}
+func whole(o options, packages []string) []string {
+	return []string{command(o.template, strings.TrimSpace("-json "+o.flags), packages) + resultsRedirect}
 }
 
 // Plan packs the listed packages, or only req.Only, into shards by recorded time; with none recorded it spreads them over Fallback shards.
@@ -187,6 +207,9 @@ func (s Splitter) Verify(ctx context.Context, req port.SplitRequest) (port.Split
 	g, inner, out, err := s.plan(ctx, req)
 	if err != nil {
 		return port.SplitPlan{}, err
+	}
+	if out.Whole {
+		return out, nil
 	}
 	if err := g.VerifyPlan(ctx, inner); err != nil {
 		return out, fmt.Errorf("step %q: %w", req.Step.ID, err)
@@ -217,7 +240,7 @@ func (s Splitter) Validate(ctx context.Context, req port.SplitRequest) error {
 	if err != nil {
 		return fmt.Errorf("step %q: read GOFLAGS: %w", req.Step.ID, err)
 	}
-	return checkGOFLAGS(req.Step.ID, "the effective GOFLAGS", strings.TrimRight(string(out), "\n"))
+	return checkGOFLAGS(req.Step.ID, "the effective GOFLAGS", strings.TrimRight(string(out), "\n"), o.cutTests)
 }
 
 func (s Splitter) gotest(flags string, env map[string]string) (*gotest.Go, error) {
@@ -236,6 +259,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if err := s.Validate(ctx, req); err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, err
 	}
+	if o.wrapper {
+		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, patterns(o, req))}}, Note: wrapperNote, Whole: true}, nil
+	}
 	g, err := s.gotest(o.flags, req.Step.Env)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, err
@@ -243,12 +269,14 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	opts := gotest.Options{CutTests: o.cutTests,
 		Dir: filepath.Join(req.Root, req.Step.Dir), Patterns: patterns(o, req), Times: unflatten(req.Times),
 		Target: req.Step.Split.Target, Count: req.Step.Split.Shards, Flags: strings.TrimSpace("-json " + o.flags),
-		Command: o.template + resultsRedirect, ListFlags: gotest.BuildFlags(o.flags), Empty: `: > "$SHINSOKU_RESULTS"`,
+		Command: o.template + resultsRedirect,
 	}
-	balanced, unknown, err := s.covered(ctx, g, opts)
+	pkgs, err := g.ListPackages(ctx, opts.Dir, opts.Patterns)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
+	opts.Listed = append([]string{}, pkgs...)
+	balanced, unknown := covered(pkgs, opts.Times)
 	note := ""
 	if !balanced {
 		note = "no recorded times yet, so packages are spread evenly by count; the next shinsoku run records them"
@@ -261,14 +289,17 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 		return nil, gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	if len(inner.Shards) == 0 {
-		return g, inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(o)}}, Note: emptyNote}, nil
+		return g, inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, o.packages)}}, Note: emptyNote, Whole: true}, nil
 	}
-	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut}
+	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
 	for _, sh := range inner.Shards {
 		out.Shards = append(out.Shards, port.Shard{Run: []string{sh.Command}, Estimate: sh.Cost})
 	}
 	if balanced && len(unknown) > 0 {
 		out.Note = appendNote(out.Note, fmt.Sprintf("%s never measured, so estimated: %s (a package is measured only when its shard passes)", plural(len(unknown), "package"), listed(unknown)))
+	}
+	for _, n := range inner.Notes {
+		out.Note = appendNote(out.Note, n)
 	}
 	for _, u := range inner.Unsplit {
 		out.Note = appendNote(out.Note, fmt.Sprintf("%s %s", u.Package, u.Reason))
@@ -276,17 +307,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if len(inner.Cut) > 0 {
 		out.Note = appendNote(out.Note, cutNote)
 	}
-	if len(inner.Cut) > 0 && hasFlag(o.flags, "timeout") {
-		out.Note = appendNote(out.Note, timeoutNote)
-	}
 	return g, inner, out, nil
-}
-
-func hasFlag(flags, want string) bool {
-	return slices.ContainsFunc(strings.Fields(flags), func(f string) bool {
-		name, _, _ := flagName(f)
-		return strings.HasPrefix(f, "-") && name == want
-	})
 }
 
 func plural(n int, noun string) string {
@@ -311,21 +332,17 @@ func patterns(o options, req port.SplitRequest) []string {
 	return o.packages
 }
 
-func (Splitter) covered(ctx context.Context, g *gotest.Go, opts gotest.Options) (bool, []string, error) {
-	if len(opts.Times.Packages) == 0 && len(opts.Times.Tests) == 0 {
-		return false, nil, nil
-	}
-	pkgs, err := g.ListPackages(ctx, opts.Dir, opts.Patterns)
-	if err != nil {
-		return false, nil, err
+func covered(pkgs []string, times gotest.Times) (bool, []string) {
+	if len(times.Packages) == 0 && len(times.Tests) == 0 {
+		return false, nil
 	}
 	var unknown []string
 	for _, p := range pkgs {
-		if _, ok := opts.Times.Packages[p]; !ok && len(opts.Times.Tests[p]) == 0 {
+		if _, ok := times.Packages[p]; !ok && len(times.Tests[p]) == 0 {
 			unknown = append(unknown, p)
 		}
 	}
-	return len(unknown) < len(pkgs), unknown, nil
+	return len(unknown) < len(pkgs), unknown
 }
 
 type event struct {
@@ -358,15 +375,10 @@ func packageResult(e event) string {
 	}
 }
 
-// Check lists the packages (req.Only when set) and tests again, with the step's env and build flags in req.Root, and fails
-// unless each ran in exactly one shard, each test of a package in req.Cut or in several shards ran once, and none other ran.
-func (s Splitter) Check(ctx context.Context, req port.SplitRequest, ran []port.ShardResults) error {
-	o, err := parse(req.Step)
-	if err != nil {
-		return err
-	}
-	g, err := s.gotest(o.flags, req.Step.Env)
-	if err != nil {
+// Check fails unless each package of req.Units, the listing frozen when the step became ready, ran in exactly one
+// shard, no shard ran another, and each listed top-level test of a package in req.Cut ran once.
+func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.ShardResults) error {
+	if _, err := parse(req.Step); err != nil {
 		return err
 	}
 	shards := make([]gotest.Ran, len(ran))
@@ -383,7 +395,7 @@ func (s Splitter) Check(ctx context.Context, req port.SplitRequest, ran []port.S
 			shards[i].Tests[t.Package] = append(shards[i].Tests[t.Package], name)
 		}
 	}
-	if err := g.CheckRanCut(ctx, filepath.Join(req.Root, req.Step.Dir), patterns(o, req), shards, req.Cut); err != nil {
+	if err := gotest.CheckRan(gotest.Listing{Packages: req.Units.All, Tests: req.Units.Parts}, shards, req.Cut); err != nil {
 		return fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	return nil
