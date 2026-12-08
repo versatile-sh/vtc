@@ -575,3 +575,28 @@ func TestThePrefixReadInProcessAgreesWithGitOrAsksGit(t *testing.T) {
 		})
 	}
 }
+
+func TestATrackedFileRemovedAfterItsHashMakesTheTreeDirty(t *testing.T) {
+	skipUnlessNative(t)
+	dir := repo(t, map[string]string{"a.go": "package a\n", "b.go": "package b\n"})
+	gone := filepath.Join(dir, "a.go")
+	removed := false
+	hashBlob = func(f format, e entry, buf []byte) ([]byte, error) {
+		sha, err := blob(f, e, buf)
+		if e.file == gone {
+			removed = os.Remove(gone) == nil
+		}
+		return sha, err
+	}
+	t.Cleanup(func() { hashBlob = blob })
+	snap, err := native(dir, time.Now(), os.Environ())
+	if err != nil {
+		t.Fatalf("a file removed after its hash fell back: %v", err)
+	}
+	if !removed {
+		t.Fatal("a.go was not hashed in the second pass, so the test did not reach it")
+	}
+	if !snap.native.list.dirty {
+		t.Fatal("a tracked file removed after its hash left the tree clean")
+	}
+}
