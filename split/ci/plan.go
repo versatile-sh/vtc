@@ -118,7 +118,7 @@ type Input struct {
 }
 
 // Build assigns the units of in to in.Shards shards, minimizing the slowest one with each package's overhead counted
-// once per shard it runs in. A package is cut by test only when that lowers the predicted slowest shard.
+// once per shard it runs in. A package is cut by test only when the slowest shard drops by more than the overhead it adds.
 func Build(in Input) (Plan, error) {
 	if in.Shards < 1 {
 		return Plan{}, fmt.Errorf("%w: the shard count must be at least 1", ErrInvalid)
@@ -152,7 +152,7 @@ func Build(in Input) (Plan, error) {
 			if err != nil {
 				return Plan{}, err
 			}
-			if try.predicted < best.predicted {
+			if l.pays(try, best) {
 				best = try
 			}
 		}
@@ -264,11 +264,29 @@ func (l layouter) final(whole, cut layout) (layout, error) {
 	}
 	best := tries[0]
 	for _, t := range tries[1:] {
-		if t.predicted < best.predicted {
+		if l.pays(t, best) {
 			best = t
 		}
 	}
 	return best, nil
+}
+
+func (l layouter) pays(try, best layout) bool {
+	gain := best.predicted - try.predicted
+	return gain > 0 && gain > l.overhead*time.Duration(runs(try.bins)-runs(best.bins))
+}
+
+func runs(bins [][]string) int {
+	n := 0
+	for _, b := range bins {
+		pkgs := map[string]bool{}
+		for _, u := range b {
+			pkg, _, _ := strings.Cut(u, " ")
+			pkgs[pkg] = true
+		}
+		n += len(pkgs)
+	}
+	return n
 }
 
 func (l layouter) testEstimates(cut []string, whole bool) map[string]map[string]int64 {
