@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -29,7 +30,7 @@ const (
 	cutNote     = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
 	wrapperNote = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
 	emptyNote   = "no package listed, so it runs unsplit, as the serial run does"
-	wavesNote   = "its %d shards would run in waves of %d on this machine, each go test compiling the shared packages again"
+	wavesNote   = "its %d shards would run in waves of %d on this machine, each go test compiling the shared packages again; -p is the jobs times GOMAXPROCS, the packages the shards ran side by side"
 )
 
 const stderrLines = 10
@@ -81,14 +82,15 @@ type envRunner interface {
 }
 
 type options struct {
-	packages []string
-	flags    string
-	cutTests bool
-	template string
-	wrapper  bool
-	min      *time.Duration
-	overhead time.Duration
-	reuse    bool
+	packages      []string
+	flags         string
+	cutTests      bool
+	template      string
+	wrapper       bool
+	min           *time.Duration
+	overhead      time.Duration
+	reuse         bool
+	shardsLocally bool
 }
 
 // DefaultCommand is the command template of a split step without command: in its split options.
@@ -143,13 +145,18 @@ func parseOptions(step port.Step) (options, string, error) {
 				return options{}, "", invalid(step.ID, "has binaries that is not reuse or link", "set binaries: reuse to keep each package's test binary between runs, or remove it")
 			}
 			o.reuse = vals[0] == "reuse"
+		case "local":
+			if len(vals) != 1 || (vals[0] != "one" && vals[0] != "shards") {
+				return options{}, "", invalid(step.ID, "has a local that is not one or shards", "set local: shards to keep the shards on one machine, or remove it")
+			}
+			o.shardsLocally = vals[0] == "shards"
 		case "command":
 			if len(vals) != 1 || !strings.Contains(vals[0], "{flags}") || !strings.Contains(vals[0], "{packages}") {
 				return options{}, "", invalid(step.ID, "has a command without both {flags} and {packages}", "write a template such as "+DefaultCommand+"; the command must accept -json, -run and -skip where {flags} stands")
 			}
 			o.template = strings.Join(strings.Fields(vals[0]), " ")
 		default:
-			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries and allow-cached")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries, local and allow-cached")
 		}
 	}
 	prefix, wrapper, err := checkTemplate(step.ID, templateFields(o.template), o.cutTests)
@@ -421,9 +428,10 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
 	out.Shards, out.Layout = shards(inner), inner.Layout()
-	if waves && req.Fallback > 0 && len(out.Shards) > req.Fallback {
+	if waves && !o.shardsLocally && req.Fallback > 0 && len(out.Shards) > req.Fallback {
 		why := fmt.Sprintf(wavesNote, len(out.Shards), req.Fallback)
-		one, whole := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, longest packages first, with go's own parallelism, because "+why, measured))
+		o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s", req.Fallback*runtime.GOMAXPROCS(0), o.flags))
+		one, whole := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, longest packages first, because "+why, measured))
 		return one, whole, nil
 	}
 	out.Note = appendNote(out.Note, measured)
