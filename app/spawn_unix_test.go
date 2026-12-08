@@ -24,12 +24,90 @@ func spawnLogOf(t *testing.T, tool string) string {
 		t.Fatal(err)
 	}
 	dir, log := t.TempDir(), filepath.Join(t.TempDir(), tool+"-spawns.log")
-	script := "#!/bin/sh\necho \"$@\" >> '" + log + "'\nexec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, tool), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+	if tool == "go" {
+		dir = toolchainShaped(t, real, log, dir)
+	} else {
+		script := "#!/bin/sh\necho \"$@\" >> '" + log + "'\nexec '" + real + "' \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(dir, tool), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return log
+}
+
+const loggingGoSource = `package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+)
+
+func main() {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		os.Exit(2)
+	}
+	conf, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(exe)), "wrapper.conf"))
+	if err != nil {
+		os.Exit(2)
+	}
+	real, log, ok := strings.Cut(strings.TrimSpace(string(conf)), "\n")
+	if !ok {
+		os.Exit(2)
+	}
+	f, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		os.Exit(2)
+	}
+	_, err = f.WriteString(strings.Join(os.Args[1:], " ") + "\n")
+	if cerr := f.Close(); err != nil || cerr != nil {
+		os.Exit(2)
+	}
+	_ = syscall.Exec(real, append([]string{real}, os.Args[1:]...), os.Environ())
+	os.Exit(127)
+}
+`
+
+func toolchainShaped(t *testing.T, real, log, root string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(resolved)), "VERSION"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "VERSION"), version, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(root, "bin")
+	for _, d := range []string{bin, filepath.Join(root, "src", "runtime"), filepath.Join(root, "pkg", "tool")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "wrapper.conf"), []byte(real+"\n"+log+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(src, []byte(loggingGoSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), real, "build", "-o", filepath.Join(bin, "go"), src)
+	cmd.Dir = filepath.Dir(src)
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GOTOOLCHAIN=local", "GOWORK=off")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("building the logging go: %v\n%s", err, b)
+	}
+	t.Setenv("GOROOT", "")
+	return bin
 }
 
 func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndSixQuestions(t *testing.T) {
