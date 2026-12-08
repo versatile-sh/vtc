@@ -50,7 +50,7 @@ var errorCatalog = []errorClass{
 	{codeInvalid, ExitUsage, "shinsoku.yml breaks a rule, or a revision such as --base or --since does not exist", "fix the place the message names, then run shinsoku ls"},
 	{codeGate, ExitUsage, "the gate is not named in shinsoku.yml, or several gates exist and none is called check", "pass --gate with one of the gates the message lists"},
 	{codeRunnerConfig, ExitUsage, "the folder holds the configuration of the task runner, which shinsoku does not read", "write the gate in shinsoku.yml"},
-	{codeUnknownTarget, ExitUsage, "no task, step, package or error code has the name given", "run shinsoku ls, or shinsoku ls --packages, for the names"},
+	{codeUnknownTarget, ExitUsage, "no task, step, package, error code or JSON document has the name given", "run shinsoku ls, shinsoku ls --packages or shinsoku schema for the names"},
 	{codeNoRun, ExitUsage, "no run, or no run of the name given, is recorded under .shinsoku/runs", "run shinsoku run first, or name a run the store holds"},
 	{codeUnfinished, ExitUsage, "the run is still running, or was stopped before it wrote its result", "wait for it, or start a new run"},
 	{codeShardRefused, ExitUsage, "this machine does not match the plan: another tree, Go, GOFLAGS or shinsoku", "check out the planned commit and pin the same tools on every job"},

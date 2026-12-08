@@ -33,7 +33,16 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 | `shadow status --json` | Per step: agreements in a row, whether it is trusted, misses, flakes, time saved |
 | `explain <name> --json` | Why a task, package or test runs or is left out; or one error code |
 | `explain --codes --json` | `{"codes"}`: every error code |
+| `verify --json` | Each split step: whether its shards cover every unit exactly once |
+| `inputs <task> --json [--hash]` | The files and variables a task reads, and with `--hash` their digest |
+| `plan <task> --shards n --json` | The CI plan written: its file, the shards with their unit counts and estimates |
+| `check <plan> <record...> --json` | The CI verdict: complete, passed, each shard's state, missing units, problems |
 | `history --json`, `times --json`, `flaky --json`, `doctor --json`, `version --json` | Past runs, slowest units, flaky tests, environment checks, the build |
+| `schema [name] --json` | The shape of every document above |
+
+## JSON schemas
+
+`shinsoku schema` prints every JSON document by name and version (`shinsoku.check/1`), with each key path and its type; `shinsoku schema <name>` prints one, and `--json` prints them as data. Within a version a key is never renamed, removed or retyped; new keys may be added, so ignore keys you do not know. A key marked `?` may be absent; an array may be `null` when it is empty. The documents added for agents (`shinsoku.error`, `check`, `verify`, `inputs`, `shardplan`) carry `"schema": "<name>/<version>"`; the run report carries its own integer `schema`. A test holds every shape against a golden copy, so a change of shape cannot land without a new version.
 
 ## Asking why
 
@@ -79,7 +88,7 @@ With `--json` anywhere on the command line, an error is printed as one line on s
 | `VTC-E011` | `shinsoku.yml` breaks a rule, or a revision (`--base`, `--since`) does not exist | Fix the place the message names, then `shinsoku ls` |
 | `VTC-E012` | The gate is unknown, or several gates exist and none is called `check` | `--gate <name>` |
 | `VTC-E013` | The folder holds the task runner's configuration, which shinsoku does not read | Write the gate in `shinsoku.yml` |
-| `VTC-E014` | No task, step, package or error code has the name given | `shinsoku ls`, `shinsoku ls --packages` |
+| `VTC-E014` | No task, step, package, error code or JSON document has the name given | `shinsoku ls`, `shinsoku ls --packages`, `shinsoku schema` |
 | `VTC-E020` | No run, or no run of that name, is recorded | `shinsoku run` first |
 | `VTC-E021` | The run is still running, or stopped before it wrote its result | Wait, or start a new run |
 | `VTC-E030` | A CI shard refused: this machine does not match the plan | Check out the planned commit; pin the same Go, `GOFLAGS` and shinsoku on every job |
