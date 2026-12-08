@@ -48,25 +48,31 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) ([]File, er
 	if err != nil {
 		return nil, err
 	}
+	files, _, err := resolveFiles(dir, paths)
+	return files, err
+}
+
+func resolveFiles(dir string, paths []string) ([]File, map[string]string, error) {
 	abs, err := roots(dir)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 	files := make([]File, 0, len(paths))
+	given := make(map[string]string, len(paths))
 	for _, p := range paths {
 		info, err := os.Stat(p)
 		if err != nil {
-			return nil, fmt.Errorf("listed test file: %w", err)
+			return nil, nil, fmt.Errorf("listed test file: %w", err)
 		}
-		files = append(files, File{Path: relative(abs, p), Size: info.Size()})
+		rel := relative(abs, p)
+		if _, ok := given[rel]; ok {
+			return nil, nil, fmt.Errorf("%w: file %s listed twice", ErrInvalidInput, rel)
+		}
+		given[rel] = p
+		files = append(files, File{Path: rel, Size: info.Size()})
 	}
 	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	for i := 1; i < len(files); i++ {
-		if files[i].Path == files[i-1].Path {
-			return nil, fmt.Errorf("%w: file %s listed twice", ErrInvalidInput, files[i].Path)
-		}
-	}
-	return files, nil
+	return files, given, nil
 }
 
 func decodeList(raw []byte) ([]string, error) {

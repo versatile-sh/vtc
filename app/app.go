@@ -28,8 +28,8 @@ const (
 	ExitUsage = 2
 )
 
-// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache are the folders for step
-// temporaries and kept worktrees, Build and Probes replace what the binary reads of itself and of the machine; Terminal is what --ui=tui takes over.
+// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache are the folders for step temporaries and kept worktrees,
+// Build and Probes replace what the binary reads of itself and of the machine; Terminal is what --ui=tui takes over; Exe is this binary, for callbacks.
 type Env struct {
 	Now      port.Clock
 	Dir      string
@@ -42,6 +42,7 @@ type Env struct {
 	Build    *BuildInfo
 	Probes   *Probes
 	Terminal *os.File
+	Exe      string
 }
 
 func (env Env) temp() string {
@@ -71,6 +72,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return ExitUsage
 	}
 	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), CPUs: runtime.NumCPU()}
+	if exe, err := os.Executable(); err == nil {
+		env.Exe = exe
+	}
 	if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
 		env.Terminal = os.Stdin
 	}
