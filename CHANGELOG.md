@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- The `shard-accept` workflow measures plain `go test ./...`, `run --serial`, a split `run` and the CI matrix flow on cobra, echo and a 300-package module, n = 5, and fails on any non-zero exit, `compare` DIFF, failed `check` or a repetition with fewer than 2 shards holding tests. The README publishes run 48107000408: on 300 packages the 4-job matrix cuts the wall time by 73% for under 1% more CPU, with the slowest shard 0.9% above the mean.
+
 - `shinsoku test --junit <file> --summary <file>` writes the JUnit XML and the Markdown summary of one CI shard, so each matrix job shows its own result; `check` still writes the merged ones.
 - A test proves that `shinsoku compare` holds a split Playwright step against its serial run test by test: SAME for the same 20 tests, `DIFF` when the serial run lost one.
 - `shinsoku plan --shards n` moves the tests of a cut package out of a shard into the other shards that already run it whenever the predicted slowest shard does not grow, so each cut package is linked and started in as few shards as its tests need; a cut package that ends in one shard is planned whole.
