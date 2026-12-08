@@ -102,6 +102,17 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 	if same.code != app.ExitOK || same.test != string(schema.StatusUnaffected) || len(same.packages) != 0 || same.report.Selection == nil || same.report.Selection.Since != schema.LastPass {
 		t.Fatalf("nothing changed: the task is unaffected, never passed: %d %q %v\n%s", same.code, same.test, same.packages, same.out)
 	}
+	serial := cli(t, env, "run", "--serial", "--json")
+	if serial.code != app.ExitOK {
+		t.Fatalf("serial: %d\n%s", serial.code, serial.stderr)
+	}
+	ref := runReport(t, serial).Name
+	if proof := cli(t, env, "compare"); proof.code != app.ExitOK || !strings.Contains(proof.stdout, "with "+first.report.Name) {
+		t.Fatalf("compare takes the full parallel run, never the narrowed one: %d\n%s%s", proof.code, proof.stdout, proof.stderr)
+	}
+	if named := cli(t, env, "compare", ref, same.report.Name); named.code != app.ExitFail || !strings.Contains(named.stdout, "DIFF") {
+		t.Fatalf("a narrowed run named in compare differs from the full one: %d\n%s%s", named.code, named.stdout, named.stderr)
+	}
 
 	writeFiles(t, dir, map[string]string{"a/a.go": "package a\n\nfunc A() int { return 2 - 1 }\n"})
 	leaf := lastPassCLI(t, env)
