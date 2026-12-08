@@ -53,11 +53,12 @@ type Pass struct {
 	Replay *Replay           `json:"replay,omitempty"`
 }
 
-// Replay is what go test's cache keyed the pass on: the go version and cache, each go test call, and a stamp of every
+// Replay is what go test's cache keyed the pass on: the go version, cache and GOFLAGS, each go test call, and a stamp of every
 // build input outside the files of the pass, so an unchanged tree can prove go test would replay it.
 type Replay struct {
 	GoVersion string            `json:"go_version"`
 	GoCache   string            `json:"go_cache"`
+	GoFlags   []string          `json:"go_flags,omitempty"`
 	Calls     []ReplayCall      `json:"calls"`
 	Stamps    map[string]string `json:"stamps"`
 }

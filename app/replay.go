@@ -54,6 +54,9 @@ func (r *stepRunner) captureReplay(step port.Step, units []string, shards []port
 			}
 			graphs := make([]string, len(calls))
 			for n := range calls {
+				if _, err := gocache.ParseCall(calls[n], nil); err != nil {
+					return
+				}
 				graphs[n] = filepath.Join(r.dir.Path, "steps", fmt.Sprintf("%s.%d.%d.graph.json", sh.ID, j, n))
 				capture.Calls = append(capture.Calls, capturedCall{Words: calls[n], Graph: graphs[n], Tmp: tmp, Dir: filepath.Join(r.env.Dir, sh.Dir)})
 			}
@@ -128,7 +131,7 @@ func proveReplay(ctx context.Context, env Env, lp *lastPass, s port.Step, runDir
 	if why != "" {
 		return nil
 	}
-	out := &schema.Replay{GoVersion: ge.version, GoCache: ge.cache, Stamps: map[string]string{}}
+	out := &schema.Replay{GoVersion: ge.version, GoCache: ge.cache, GoFlags: ge.goflags, Stamps: map[string]string{}}
 	ran := map[string]bool{}
 	var build []string
 	for i, call := range c.Calls {
@@ -319,6 +322,9 @@ func replayFails(ctx context.Context, env Env, s port.Step, rp *schema.Replay) s
 	}
 	if ge.version != rp.GoVersion || ge.cache != rp.GoCache {
 		return "the go version or its build cache changed"
+	}
+	if !slices.Equal(ge.goflags, rp.GoFlags) {
+		return "GOFLAGS changed"
 	}
 	cache, err := gocache.Open(ge.cache, ge.version)
 	if err != nil {
