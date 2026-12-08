@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -77,5 +78,18 @@ func TestWantsJSONFollowsTheLastJSONFlagBeforeTheSeparator(t *testing.T) {
 		if got := wantsJSON(strings.Fields(args)); got != want {
 			t.Errorf("wantsJSON(%q) = %v, want %v", args, got, want)
 		}
+	}
+}
+
+func TestShardRefusalJSONWithholdsGOFLAGSValues(t *testing.T) {
+	err := identityRefusal(2, []string{`GOFLAGS: "-tags=secret" in the plan, "-mod=mod" here`, `tree: "a" in the plan, "b" here`})
+	if !strings.Contains(err.Error(), "-tags=secret") {
+		t.Fatalf("the human message lost the values: %v", err)
+	}
+	var b bytes.Buffer
+	writeErrorJSON(&b, err)
+	out := b.String()
+	if strings.Contains(out, "secret") || strings.Contains(out, "-mod=mod") || !strings.Contains(out, "GOFLAGS: differs from the plan (values withheld)") || !strings.Contains(out, `tree: \"a\" in the plan`) || !strings.Contains(out, `"code":"VTC-E030"`) {
+		t.Fatalf("JSON message: %s", out)
 	}
 }

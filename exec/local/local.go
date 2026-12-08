@@ -68,6 +68,9 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 			return out
 		}
 	}
+	if inv.Shared {
+		return out
+	}
 	if err := tmpslot.RemoveAll(inv.TmpDir); err != nil {
 		fmt.Fprintf(log, "shinsoku: remove TMPDIR: %v\n", err)
 	}
