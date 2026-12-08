@@ -1,0 +1,353 @@
+// Package jsgraph builds the import graph of a JavaScript or TypeScript project and
+// answers which test files a change reaches, failing closed whenever it cannot prove that.
+package jsgraph
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Graph is the resolved import graph of one project.
+type Graph struct {
+	root    string
+	alias   string
+	s       settings
+	files   []string
+	index   map[string]int
+	deps    [][]int
+	rdeps   [][]int
+	scanned []bool
+	taint   []string
+	configs map[string]bool
+}
+
+// Build walks the roots under root, scans and resolves every module and returns the graph.
+func Build(root string, cfg Config) (*Graph, error) {
+	given, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	abs, err := filepath.EvalSymlinks(given)
+	if err != nil {
+		return nil, fmt.Errorf("jsgraph: root: %w", err)
+	}
+	s, err := cfg.settle(abs)
+	if err != nil {
+		return nil, err
+	}
+	var start time.Time
+	if cfg.Now != nil {
+		start = cfg.Now()
+	}
+	g := &Graph{root: abs, alias: given, s: s, index: map[string]int{}}
+	sources, tsconfigs, err := g.walk()
+	if err != nil {
+		return nil, err
+	}
+	if len(s.tsconfigs) > 0 {
+		tsconfigs = nil
+		for _, t := range s.tsconfigs {
+			tsconfigs = append(tsconfigs, filepath.Join(abs, filepath.FromSlash(t)))
+		}
+	}
+	r := newResolver(abs, s)
+	if err := r.loadTSConfigs(tsconfigs); err != nil {
+		return nil, err
+	}
+	for _, f := range s.global {
+		if p := filepath.Join(abs, filepath.FromSlash(f)); isSource(f) && r.kind(p) == entryFile {
+			sources = append(sources, p)
+		}
+	}
+	var pending []int
+	for _, f := range sources {
+		if id, isNew := g.node(f); isNew {
+			pending = append(pending, id)
+		}
+	}
+	st := openStore(s.cacheDir, abs, start)
+	for len(pending) > 0 {
+		if pending, err = g.expand(st, r, pending); err != nil {
+			return nil, err
+		}
+	}
+	st.save()
+	g.configs = r.configs
+	g.finish()
+	return g, nil
+}
+
+func (g *Graph) walk() ([]string, []string, error) {
+	var sources, tsconfigs []string
+	for _, root := range g.s.roots {
+		base := filepath.Join(g.root, filepath.FromSlash(root))
+		err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if p != base && slices.Contains(g.s.skip, d.Name()) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			switch {
+			case !d.Type().IsRegular():
+			case d.Name() == "tsconfig.json" || d.Name() == "jsconfig.json":
+				tsconfigs = append(tsconfigs, p)
+			case isSource(d.Name()):
+				sources = append(sources, p)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("jsgraph: walk %s: %w", root, err)
+		}
+	}
+	for _, name := range []string{"tsconfig.json", "jsconfig.json"} {
+		if p := filepath.Join(g.root, name); fileExists(p) {
+			tsconfigs = append(tsconfigs, p)
+		}
+	}
+	slices.Sort(tsconfigs)
+	return sources, slices.Compact(tsconfigs), nil
+}
+
+func fileExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+func (g *Graph) node(abs string) (int, bool) {
+	rel, err := filepath.Rel(g.root, abs)
+	if err != nil {
+		rel = abs
+	}
+	rel = filepath.ToSlash(rel)
+	if id, ok := g.index[rel]; ok {
+		return id, false
+	}
+	id := len(g.files)
+	g.index[rel] = id
+	g.files = append(g.files, rel)
+	g.deps = append(g.deps, nil)
+	g.scanned = append(g.scanned, false)
+	taint := ""
+	if g.s.opaqueExt(rel) {
+		taint = "module " + rel + " is not JavaScript or TypeScript"
+	}
+	g.taint = append(g.taint, taint)
+	return id, true
+}
+
+func (g *Graph) abs(id int) string {
+	return filepath.Join(g.root, filepath.FromSlash(g.files[id]))
+}
+
+func (g *Graph) expand(st *store, r *resolver, pending []int) ([]int, error) {
+	paths := make([]string, len(pending))
+	for i, id := range pending {
+		paths[i] = g.abs(id)
+	}
+	results, err := st.scanAll(paths)
+	if err != nil {
+		return nil, fmt.Errorf("jsgraph: scan: %w", err)
+	}
+	var next []int
+	for i, id := range pending {
+		g.scanned[id] = true
+		if results[i].Opaque != "" && g.taint[id] == "" {
+			g.taint[id] = results[i].Opaque
+		}
+		for _, rf := range results[i].Refs {
+			res := r.resolve(paths[i], rf)
+			if res.unresolved {
+				if g.taint[id] == "" {
+					g.taint[id] = fmt.Sprintf("unresolved import %q", rf.Spec)
+				}
+				continue
+			}
+			for _, f := range res.files {
+				next = g.link(r, id, f, next)
+				if m := r.file(filepath.Join(filepath.Dir(f), "__mocks__", filepath.Base(f))); len(m) > 0 {
+					next = g.link(r, id, m[0], next)
+				}
+			}
+		}
+	}
+	return next, nil
+}
+
+func (g *Graph) link(r *resolver, from int, f string, next []int) []int {
+	to, isNew := g.node(f)
+	g.deps[from] = append(g.deps[from], to)
+	if isNew && isSource(f) && !r.vendored(f) && r.kind(f) == entryFile {
+		next = append(next, to)
+	}
+	return next
+}
+
+func (g *Graph) finish() {
+	g.rdeps = make([][]int, len(g.files))
+	for from, list := range g.deps {
+		slices.Sort(list)
+		list = slices.Compact(list)
+		g.deps[from] = list
+		for _, to := range list {
+			g.rdeps[to] = append(g.rdeps[to], from)
+		}
+	}
+}
+
+func (g *Graph) closure(seeds []int, edges [][]int) []bool {
+	seen := make([]bool, len(g.files))
+	queue := slices.Clone(seeds)
+	for _, id := range seeds {
+		seen[id] = true
+	}
+	for len(queue) > 0 {
+		id := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		for _, n := range edges[id] {
+			if !seen[n] {
+				seen[n] = true
+				queue = append(queue, n)
+			}
+		}
+	}
+	return seen
+}
+
+func (g *Graph) rel(p string) string {
+	native := filepath.FromSlash(p)
+	if filepath.IsAbs(native) {
+		for _, base := range []string{g.root, g.alias} {
+			if rel, err := filepath.Rel(base, native); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return filepath.ToSlash(rel)
+			}
+		}
+		if rel, err := filepath.Rel(g.root, native); err == nil {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return path.Clean(filepath.ToSlash(p))
+}
+
+var errAll = errors.New("all")
+
+type verdict struct {
+	seeds  []int
+	direct map[string]bool
+	live   bool
+	reason string
+}
+
+func (g *Graph) classify(changed []string) (verdict, error) {
+	v := verdict{direct: map[string]bool{}}
+	for _, c := range changed {
+		rel := g.rel(c)
+		if id, ok := g.index[rel]; ok && !g.s.ignored(rel) {
+			v.live = true
+			if reason := g.globalReason(rel); reason != "" {
+				v.reason = reason
+				return v, errAll
+			}
+			v.seeds = append(v.seeds, id)
+			continue
+		}
+		if strings.HasPrefix(rel, "../") || g.s.ignored(rel) {
+			continue
+		}
+		v.live = true
+		if reason := g.globalReason(rel); reason != "" {
+			v.reason = reason
+			return v, errAll
+		}
+		if test, ok := snapshotOf(rel); ok {
+			v.direct[test] = true
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(g.root, filepath.FromSlash(rel))); err != nil {
+			v.reason = fmt.Sprintf("changed file %s is gone (deleted or renamed)", rel)
+		} else {
+			v.reason = fmt.Sprintf("changed file %s is not in the import graph", rel)
+		}
+		return v, errAll
+	}
+	return v, nil
+}
+
+func (g *Graph) globalReason(rel string) string {
+	switch {
+	case isLockfile(rel):
+		return "lockfile or package manifest changed: " + rel
+	case g.configs[rel]:
+		return "tsconfig changed: " + rel
+	case slices.Contains(g.s.global, rel):
+		return "global input changed: " + rel
+	case slices.Contains(strings.Split(rel, "/"), "__mocks__"):
+		return "mock changed: " + rel
+	}
+	return ""
+}
+
+func snapshotOf(rel string) (string, bool) {
+	dir, name := path.Split(rel)
+	test, ok := strings.CutSuffix(name, ".snap")
+	if !ok || path.Base(dir) != "__snapshots__" {
+		return "", false
+	}
+	return path.Join(path.Dir(path.Clean(dir)), test), true
+}
+
+// Affected returns the tests a change reaches, in the order of tests; all reports
+// that every test must run and reason names the first cause, or summarises the selection.
+func (g *Graph) Affected(changed, tests []string) (affected []string, all bool, reason string) {
+	if g.s.broken != "" {
+		return slices.Clone(tests), true, g.s.broken
+	}
+	v, err := g.classify(changed)
+	if err != nil {
+		return slices.Clone(tests), true, v.reason
+	}
+	if !v.live {
+		return nil, false, "no change reaches the import graph"
+	}
+	reached := g.closure(v.seeds, g.rdeps)
+	var globals []int
+	for _, f := range g.s.global {
+		if id, ok := g.index[f]; ok {
+			globals = append(globals, id)
+		}
+	}
+	for id, in := range g.closure(globals, g.deps) {
+		switch {
+		case in && reached[id]:
+			return slices.Clone(tests), true, "a global input imports changed module " + g.files[id]
+		case in && g.taint[id] != "":
+			return slices.Clone(tests), true, "a global input reaches " + g.files[id] + ": " + g.taint[id]
+		}
+	}
+	var tainted []int
+	for id, t := range g.taint {
+		if t != "" {
+			tainted = append(tainted, id)
+		}
+	}
+	unsafe := g.closure(tainted, g.rdeps)
+	for _, t := range tests {
+		rel := g.rel(t)
+		id, ok := g.index[rel]
+		if v.direct[rel] || !ok || !g.scanned[id] || reached[id] || unsafe[id] {
+			affected = append(affected, t)
+		}
+	}
+	return affected, false, fmt.Sprintf("%d of %d tests reach the change", len(affected), len(tests))
+}

@@ -1,0 +1,295 @@
+package jsgraph
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+type cell struct {
+	Name    string            `json:"name"`
+	Files   map[string]string `json:"files"`
+	Links   map[string]string `json:"links"`
+	Config  Config            `json:"config"`
+	Changed []string          `json:"changed"`
+	Tests   []string          `json:"tests"`
+	Want    []string          `json:"want"`
+	All     bool              `json:"all"`
+	Oracle  string            `json:"oracle"`
+}
+
+var testFile = regexp.MustCompile(`\.(test|spec)\.[cm]?[jt]sx?$`)
+
+func loadCells(t *testing.T) []cell {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "cells.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Cells []cell `json:"cells"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Cells
+}
+
+func materialize(t *testing.T, files, links map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range links {
+		p := filepath.Join(root, filepath.FromSlash(link))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.FromSlash(target), p); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	return root
+}
+
+func testsOf(files map[string]string) []string {
+	var out []string
+	for name := range files {
+		if testFile.MatchString(name) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestCellsSelectTheExpectedTests(t *testing.T) {
+	for _, c := range loadCells(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			if c.Oracle != "same" && c.Oracle != "superset" {
+				t.Fatalf("oracle %q: use same or superset", c.Oracle)
+			}
+			root := materialize(t, c.Files, c.Links)
+			tests := c.Tests
+			if tests == nil {
+				tests = testsOf(c.Files)
+			}
+			g, err := Build(root, c.Config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, all, reason := g.Affected(c.Changed, tests)
+			if all != c.All {
+				t.Fatalf("all = %v (%s), want %v", all, reason, c.All)
+			}
+			if all {
+				if !slices.Equal(got, tests) {
+					t.Fatalf("all returned %v, want every test %v", got, tests)
+				}
+				return
+			}
+			slices.Sort(got)
+			want := slices.Sorted(slices.Values(c.Want))
+			if !slices.Equal(got, want) && (len(got) != 0 || len(want) != 0) {
+				t.Fatalf("affected = %v, want %v (%s)", got, want, reason)
+			}
+		})
+	}
+}
+
+func TestAffectedKeepsTheOrderOfTestsAndAcceptsAbsolutePaths(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"src/a.ts":      "export const a = 1\n",
+		"src/z.test.ts": "import './a'\n",
+		"src/b.test.ts": "import './a'\n",
+	}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []string{"src/z.test.ts", "src/b.test.ts"}
+	got, all, _ := g.Affected([]string{filepath.Join(root, "src", "a.ts")}, tests)
+	if all || !slices.Equal(got, tests) {
+		t.Fatalf("affected = %v all=%v, want %v in input order", got, all, tests)
+	}
+}
+
+func TestNoChangeSelectsNothing(t *testing.T) {
+	root := materialize(t, map[string]string{"src/a.test.js": "export {}\n"}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, all, _ := g.Affected(nil, []string{"src/a.test.js"})
+	if all || len(got) != 0 {
+		t.Fatalf("affected = %v all=%v, want none", got, all)
+	}
+}
+
+func TestAnUnknownTestFailsClosed(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"src/a.js":         "export const a = 1\n",
+		"e2e/home.spec.ts": "import '../src/a'\n",
+	}, nil)
+	g, err := Build(root, Config{Roots: []string{"src"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, all, _ := g.Affected([]string{"src/a.js"}, []string{"e2e/home.spec.ts"})
+	if all || !slices.Equal(got, []string{"e2e/home.spec.ts"}) {
+		t.Fatalf("affected = %v all=%v, want the test outside the roots", got, all)
+	}
+}
+
+func TestBuildRejectsRootsOutsideTheRoot(t *testing.T) {
+	if _, err := Build(t.TempDir(), Config{Roots: []string{"../x"}}); err == nil {
+		t.Fatal("Build accepted a root outside the project")
+	}
+}
+
+func TestWarmBuildMatchesColdAndSeesSameSizeEdits(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"src/a.ts":      "import './b'\n",
+		"src/b.ts":      "export {}\n",
+		"src/c.ts":      "export {}\n",
+		"src/a.test.ts": "import './a'\n",
+	}, nil)
+	past := time.Now().Add(-time.Hour)
+	a := filepath.Join(root, "src", "a.ts")
+	if err := os.Chtimes(a, past, past); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{CacheDir: t.TempDir(), Now: time.Now}
+	cold, err := Build(root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warm, err := Build(root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cold.files, warm.files) || !slices.EqualFunc(cold.deps, warm.deps, slices.Equal[[]int]) {
+		t.Fatalf("warm graph %v %v differs from cold %v %v", warm.files, warm.deps, cold.files, cold.deps)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(cfg.CacheDir, "jsgraph")); len(entries) != 1 {
+		t.Fatalf("cache holds %d files, want 1", len(entries))
+	}
+	if err := os.WriteFile(a, []byte("import './c'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(a, past, past); err != nil {
+		t.Fatal(err)
+	}
+	edited, err := Build(root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, all, reason := edited.Affected([]string{"src/c.ts"}, []string{"src/a.test.ts"})
+	if all || !slices.Equal(got, []string{"src/a.test.ts"}) {
+		t.Fatalf("after a same-size edit with the old mtime: affected = %v all=%v (%s)", got, all, reason)
+	}
+}
+
+func TestACorruptCacheIsIgnored(t *testing.T) {
+	root := materialize(t, map[string]string{"src/a.test.js": "import './a'\n", "src/a.js": "export {}\n"}, nil)
+	cfg := Config{CacheDir: t.TempDir()}
+	if _, err := Build(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Join(cfg.CacheDir, "jsgraph"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("cache entries %v: %v", entries, err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.CacheDir, "jsgraph", entries[0].Name()), []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g, err := Build(root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, all, _ := g.Affected([]string{"src/a.js"}, []string{"src/a.test.js"}); all || len(got) != 1 {
+		t.Fatalf("affected = %v all=%v after a corrupt cache", got, all)
+	}
+}
+
+func TestStripJSONCKeepsStringsIntact(t *testing.T) {
+	in := `{"a": "http://x/*y*/", /* c */ "b": [1, 2,], // d
+}`
+	v, err := parseJSON(stripJSONC([]byte(in)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.text("a") != "http://x/*y*/" || len(v.get("b").vals) != 2 {
+		t.Fatalf("parsed %+v", v)
+	}
+}
+
+func TestExportsKeepConditionOrderAndPatterns(t *testing.T) {
+	v, err := parseJSON([]byte(`{"./x/*": {"node": "./n/*.js", "default": "./d/*.js"}, "./y": null}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := targets(v, "./x/a", []string{"node"}); !slices.Equal(got, []string{"./n/a.js", "./d/a.js"}) {
+		t.Fatalf("targets = %v", got)
+	}
+	if got := targets(v, "./y", nil); len(got) != 0 {
+		t.Fatalf("null export resolved to %v", got)
+	}
+	if got := targets(v, "./z", nil); len(got) != 0 {
+		t.Fatalf("unknown subpath resolved to %v", got)
+	}
+}
+
+func TestSplitPackage(t *testing.T) {
+	for spec, want := range map[string][2]string{
+		"react":           {"react", "."},
+		"react/jsx":       {"react", "./jsx"},
+		"@a/b":            {"@a/b", "."},
+		"@a/b/c/d":        {"@a/b", "./c/d"},
+		"lodash/fp/curry": {"lodash", "./fp/curry"},
+	} {
+		name, sub := splitPackage(spec)
+		if name != want[0] || sub != want[1] {
+			t.Errorf("splitPackage(%q) = %q, %q; want %q, %q", spec, name, sub, want[0], want[1])
+		}
+	}
+}
+
+func TestIgnoredGlobs(t *testing.T) {
+	s := settings{ignore: []string{"*.md", "docs/**", "e2e/*.txt"}}
+	for rel, want := range map[string]bool{
+		"README.md": true, "a/b/NOTES.md": true, "docs": true, "docs/x/y.ts": true,
+		"e2e/a.txt": true, "e2e/a/b.txt": false, "src/a.ts": false, "documents/a": false,
+	} {
+		if got := s.ignored(rel); got != want {
+			t.Errorf("ignored(%q) = %v, want %v", rel, got, want)
+		}
+	}
+}
+
+func TestMapperRewritesJSGroupReferences(t *testing.T) {
+	s, err := Config{ModuleNameMapper: []Mapping{{Pattern: `^@/(.*)$`, Targets: []string{"<rootDir>/src/$1x"}}}}.settle("/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := s.mappers[0]
+	loc := m.re.FindStringSubmatchIndex("@/a")
+	if got := string(m.re.ExpandString(nil, m.targets[0], "@/a", loc)); got != "/r/src/ax" {
+		t.Fatalf("expanded %q, want /r/src/ax", got)
+	}
+	if !strings.Contains(m.targets[0], "${1}") {
+		t.Fatalf("target %q keeps the JS group form", m.targets[0])
+	}
+}
