@@ -1,7 +1,0 @@
-digraph "check" {
-  rankdir=LR;
-  node [shape=box];
-  t0 [label="build"];
-  t1 [label="test (split by gotest, 200ms)"];
-  t1 -> t0;
-}

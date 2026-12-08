@@ -45,7 +45,7 @@ func (t Reporter) Run(w io.Writer, dir port.RunDir, r schema.Report) error {
 		fmt.Fprintf(w, "  %-*s  %-9s  %8s  cpu %8s  rss %s\n", width, s.ID, s.Status, ms(s.WallMS), ms(s.UserCPUMS+s.SystemCPUMS), rss(s.PeakRSSKiB))
 	}
 	for _, s := range r.Steps {
-		if s.Status == schema.StatusPassed || s.Status == schema.StatusSkipped || s.Status == schema.StatusUnaffected || s.Status == schema.StatusCached {
+		if s.Status == schema.StatusPassed || s.Status == schema.StatusSkipped || s.Status == schema.StatusUnaffected {
 			continue
 		}
 		fmt.Fprintf(w, "\n%s %s: %s\n", strings.ToUpper(string(s.Status)), s.ID, s.Reason)
@@ -74,8 +74,6 @@ func (t Reporter) Run(w io.Writer, dir port.RunDir, r schema.Report) error {
 		case s.Status == schema.StatusUnaffected:
 			unaffected++
 			fmt.Fprintf(w, "UNAFFECTED %s: %s\n", s.ID, s.Reason)
-		case s.Status == schema.StatusCached:
-			fmt.Fprintf(w, "CACHED %s: %s\n", s.ID, s.Reason)
 		case s.ReusedFrom != "":
 			fmt.Fprintf(w, "REUSED %s: from run %s\n", s.ID, s.ReusedFrom)
 		}
@@ -108,7 +106,6 @@ func (t Reporter) Run(w io.Writer, dir port.RunDir, r schema.Report) error {
 
 // Plan prints the waves of a gate with the needs, locks and estimate of each step, the balance of each split step, and the selection.
 func (Reporter) Plan(w io.Writer, p port.PlanView) error {
-	defer planCache(w, p.Cache)
 	defer planSelection(w, p.Selection)
 	n := 0
 	var all []schema.StepRun
@@ -272,31 +269,4 @@ func rss(kib int64) string {
 		return "-"
 	}
 	return fmt.Sprintf("%d MiB", (kib+512)/1024)
-}
-
-func planCache(w io.Writer, c *schema.CachePlan) {
-	if c == nil {
-		return
-	}
-	switch {
-	case c.Mode == schema.CacheWrite:
-		fmt.Fprintln(w, "cache: write-only, passing results are stored and none is used (--force or --serial)")
-	default:
-		fmt.Fprintf(w, "cache: read-write, a hit is used after %d agreements in a row\n", c.Agreements)
-	}
-	width := 0
-	for _, s := range c.Steps {
-		width = max(width, len(s.ID))
-	}
-	for _, s := range c.Steps {
-		key := "-"
-		if len(s.Key) >= 12 {
-			key = s.Key[:12]
-		}
-		trusted := "untrusted"
-		if s.Trusted {
-			trusted = "trusted"
-		}
-		fmt.Fprintf(w, "  %-11s  %-*s  key %-12s  streak %d %s  %s\n", s.Decision, width, s.ID, key, s.Streak, trusted, s.Reason)
-	}
 }

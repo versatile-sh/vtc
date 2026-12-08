@@ -130,7 +130,7 @@ func TestDefinitionChangesWithTheStepAndOnlyWithIt(t *testing.T) {
 	b := a
 	b.Timeout = 5
 	c := a
-	c.OutputsSet = true
+	c.Dir = "sub"
 	same := a
 	same.Run = []string{"go test ./..."}
 	if fingerprint.Definition(a) != fingerprint.Definition(same) || fingerprint.Definition(a) == fingerprint.Definition(b) || fingerprint.Definition(a) == fingerprint.Definition(c) {
