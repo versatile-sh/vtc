@@ -5,14 +5,13 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/versatile-sh/shinsoku/core/plan"
+	"github.com/versatile-sh/shinsoku/core/resource"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/report/term"
 	"github.com/versatile-sh/shinsoku/schema"
@@ -30,8 +29,8 @@ type runOptions struct {
 	plan           bool
 	forceSelection bool
 	jobs           int
-	cpus           float64
-	memKiB         int64
+	cpus           *float64
+	memKiB         *int64
 	serial         bool
 	label          string
 	allowDirty     bool
@@ -56,12 +55,12 @@ func parseRun(c command, args []string, cpus int) (runOptions, error) {
 	jobs := defaultConcurrency(cpus)
 	fs.StringVar(&jobs, "concurrency", jobs, "")
 	fs.StringVar(&jobs, "jobs", jobs, "")
-	cpusText, memText := "0", ""
+	var cpusText, memText string
 	if o.plan {
 		fs.BoolVar(&o.units, "units", false, "")
 	}
 	if !o.plan {
-		fs.StringVar(&cpusText, "cpus", cpusText, "")
+		fs.StringVar(&cpusText, "cpus", "", "")
 		fs.StringVar(&memText, "mem", "", "")
 		fs.StringVar(&o.label, "label", "", "")
 		fs.BoolVar(&o.allowDirty, "allow-dirty", false, "")
@@ -196,9 +195,13 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if !ok {
 		return badUsage(fmt.Sprintf("unknown executor %q, known: %s", o.executor, strings.Join(slices.Sorted(maps.Keys(env.Registry.Executors)), ", ")))
 	}
+	cpus, memKiB, err := runBudget(env, cfg, o)
+	if err != nil {
+		return err
+	}
 	spec := runSpec{
 		gate: work.gate, inputs: scoped, order: ids(scoped), only: work.only, onlyTests: work.onlyTests, unaffected: work.skipped, selection: work.selection,
-		serial: o.serial, jobs: o.jobs, cpus: o.cpus, memKiB: o.memKiB, keepTmp: o.keepTmp, label: o.label, asJSON: o.asJSON,
+		serial: o.serial, jobs: o.jobs, cpus: cpus, memKiB: memKiB, keepTmp: o.keepTmp, label: o.label, asJSON: o.asJSON,
 		allowDirty: o.allowDirty, executor: executor, ui: chooseUI(env, o, stderr),
 	}
 	if work.last != nil {
@@ -438,24 +441,24 @@ func dryRun(ctx context.Context, env Env, work narrowed, o runOptions, stdout, s
 	return nil
 }
 
-func parseCPUs(text string) (float64, error) {
-	n, err := strconv.ParseFloat(text, 64)
-	if err != nil || n < 0 || math.IsNaN(n) || math.IsInf(n, 0) {
-		return 0, badUsage(fmt.Sprintf("--cpus %q: give a number of cores, or 0 for no CPU limit", text))
+func parseCPUs(text string) (*float64, error) {
+	if text == "" {
+		return nil, nil
 	}
-	return n, nil
+	n, err := resource.ParseCPUs(text)
+	if err != nil {
+		return nil, badUsage("--cpus " + err.Error())
+	}
+	return &n, nil
 }
 
-func parseMem(text string) (int64, error) {
+func parseMem(text string) (*int64, error) {
 	if text == "" {
-		return 0, nil
+		return nil, nil
 	}
-	digits := strings.TrimRight(strings.ToLower(text), "kmgtib")
-	unit := strings.TrimPrefix(strings.ToLower(text), digits)
-	factor, ok := map[string]float64{"": 1.0 / 1024, "k": 1, "kb": 1, "kib": 1, "m": 1 << 10, "mb": 1 << 10, "mib": 1 << 10, "g": 1 << 20, "gb": 1 << 20, "gib": 1 << 20, "t": 1 << 30, "tb": 1 << 30, "tib": 1 << 30, "b": 1.0 / 1024}[unit]
-	n, err := strconv.ParseFloat(digits, 64)
-	if !ok || err != nil || n <= 0 || math.IsInf(n, 0) || math.IsNaN(n) {
-		return 0, badUsage(fmt.Sprintf("--mem %q: give a size above 0 such as 512M or 2G", text))
+	n, err := resource.ParseMem(text)
+	if err != nil {
+		return nil, badUsage("--mem " + err.Error())
 	}
-	return max(1, int64(n*factor)), nil
+	return &n, nil
 }

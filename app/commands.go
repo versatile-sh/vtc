@@ -157,7 +157,8 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		}
 		return filepath.ToSlash(path)
 	}
-	fmt.Fprintf(live, "%s: %d steps, %s, run %s\n", g.Name, len(g.Steps), modeText(mode, jobs), shown(dir.Path))
+	budget := resourceBudget(env, g.Name, spec)
+	fmt.Fprintf(live, "%s: %d steps, %s%s, run %s\n", g.Name, len(g.Steps), modeText(mode, jobs), budgetText(budget.CPUs, budget.MemKiB), shown(dir.Path))
 	printSelection(detail, spec.selection)
 	if len(g.Steps) == 0 {
 		report.Start, report.Status, report.Steps = env.Now().UTC(), schema.StatusUnaffected, ordered(spec.order, spec.unaffected)
@@ -171,7 +172,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 			Run:      runner.run,
 			Split:    runner,
 		}
-		opts := sched.Options{Jobs: jobs, Serial: spec.serial, Budget: resourceBudget(env, g.Name, spec)}
+		opts := sched.Options{Jobs: jobs, Serial: spec.serial, Budget: budget}
 		var res sched.Result
 		if spec.ui == term.UITUI {
 			res = runInTerminal(ctx, env, s, g, opts, live, liveOut(spec.asJSON, stdout, stderr), term.Config{Color: useColor(env), RunPath: shown(dir.Path), LogPath: runner.log, Results: runner.results, Units: runner.unitCount, Shown: shown})
@@ -363,8 +364,7 @@ func resourceBudget(env Env, gate string, spec runSpec) sched.Budget {
 	if spec.serial || (spec.cpus <= 0 && spec.memKiB <= 0) {
 		return sched.Budget{}
 	}
-	runs, _ := env.store().Reports(func(r schema.Report) bool { return r.Gate == gate })
-	known := resource.Estimates(runs)
+	known := resource.Estimates(gateRuns(env, gate))
 	return sched.Budget{CPUs: spec.cpus, MemKiB: spec.memKiB, Estimate: func(id string) (resource.Estimate, bool) {
 		e, ok := known[id]
 		return e, ok

@@ -40,8 +40,8 @@ var runCommand = command{
 		"the live lines say when each starts and ends, and `shinsoku report` shows the logs of failures.",
 	options: []option{
 		filterOption, affectedOption, baseOption, sinceOption, forceSelectionOption, allOption, forceOption, concurrencyOption,
-		{[]string{"cpus"}, "<n>", "CPU budget in cores (default 0, none): a step starts when the cores it used in its last five passed runs fit what the running ones leave; a step with no record counts as 1 core; a step whose estimate is above the budget (an unknown one with --cpus below 1 included) runs alone"},
-		{[]string{"mem"}, "<size>", "memory budget such as 512M or 2G (default none): a step starts when its recorded peak memory fits what the running ones leave; a step with no record counts as no memory"},
+		{[]string{"cpus"}, "<n>", "CPU budget in cores, 0 for none (default the machine's CPUs or its cgroup quota, or budget.cpus in shinsoku.yml): a step starts when the cores it used in its last five passed runs fit what the running ones leave; a step with no record counts as 1 core; a step whose estimate is above the budget (an unknown one with --cpus below 1 included) runs alone"},
+		{[]string{"mem"}, "<size>", "memory budget such as 512M or 2G, 0 for none (default the memory available when the run starts, or budget.mem in shinsoku.yml): a step starts when its recorded peak memory fits what the running ones leave; a step with no record counts as no memory"},
 		serialOption,
 		gateOption,
 		{[]string{"label"}, "<text>", "text added to the run folder name"},
