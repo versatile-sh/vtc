@@ -76,9 +76,15 @@ func TestAStepGoTestReplayedWhollyLastRunStartsOneGoTestAndListsNothing(t *testi
 }
 
 func TestAStepWithOneUncachedPackageStillCutsThatPackageAndRunsTheReplayedOnesTogether(t *testing.T) {
-	req := port.SplitRequest{Step: replayStep(), Root: "/repo", Times: replayTimes(),
-		Replayed: port.Replayed{Units: []string{"m/b", "m/c", "m/d", "m/e"}}}
-	p, err := gotest.Splitter{Runner: replayRunner()}.Plan(t.Context(), req)
+	r := replayRunner()
+	r.inner["/repo/sub|go list -race ./..."] = "m/a\nm/b\nm/c\nm/d\nm/e\nm/f\n"
+	times := replayTimes()
+	for _, name := range []string{"TestA1", "TestA2", "TestA3", "TestA4"} {
+		times["m/a "+name] = 15 * time.Second
+	}
+	times["m/a"], times["m/f"] = time.Minute, 30*time.Second
+	req := port.SplitRequest{Step: replayStep(), Root: "/repo", Times: times, Replayed: port.Replayed{Units: []string{"m/b", "m/c", "m/d", "m/e"}}}
+	p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,19 +92,36 @@ func TestAStepWithOneUncachedPackageStillCutsThatPackageAndRunsTheReplayedOnesTo
 		t.Fatalf("%d shards, cut %v, note %q: want m/a cut over the 4 shards", len(p.Shards), p.Cut, p.Note)
 	}
 	together := slices.DeleteFunc(commands(p), func(c string) bool { return !strings.Contains(c, "m/b") })
-	if len(together) != 1 {
-		t.Fatalf("commands %q: want the replayed packages in one shard", commands(p))
+	if len(together) != 1 || strings.Contains(together[0], "m/a") || strings.Contains(together[0], "-run") {
+		t.Fatalf("commands %q: want the replayed packages in one shard of whole packages, beside no bucket of m/a", commands(p))
 	}
-	for _, pkg := range []string{"m/c", "m/d", "m/e"} {
+	for _, pkg := range []string{"m/c", "m/d", "m/e", "m/f"} {
 		if strings.Count(together[0], " "+pkg) != 1 {
 			t.Fatalf("command %q: want %s in the same go test as m/b", together[0], pkg)
 		}
 	}
-	if got := slices.Sorted(slices.Values(p.Units.All)); !slices.Equal(got, []string{"m/a", "m/b", "m/c", "m/d", "m/e"}) {
+	if got := slices.Sorted(slices.Values(p.Units.All)); !slices.Equal(got, []string{"m/a", "m/b", "m/c", "m/d", "m/e", "m/f"}) {
 		t.Fatalf("units %q: Check must still see every package", got)
 	}
 	if !strings.Contains(p.Note, "4 packages replayed") {
 		t.Fatalf("note %q: want it to say why the replayed packages run together", p.Note)
+	}
+}
+
+func TestReplayedPackagesAreSplitAsBeforeWhenEveryShardHoldsABucket(t *testing.T) {
+	plain := port.SplitRequest{Step: replayStep(), Root: "/repo", Times: replayTimes()}
+	want, err := gotest.Splitter{Runner: replayRunner()}.Plan(t.Context(), plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed := plain
+	replayed.Replayed = port.Replayed{Units: []string{"m/b", "m/c", "m/d", "m/e"}}
+	got, err := gotest.Splitter{Runner: replayRunner()}.Plan(t.Context(), replayed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(commands(got), commands(want)) {
+		t.Fatalf("commands\n%q\nwant\n%q: a shard holding a bucket has its own TMPDIR, so a replayed package cannot join it and still replay", commands(got), commands(want))
 	}
 }
 
@@ -153,8 +176,12 @@ func TestReplayedKeepsOnlyPackagesTheCacheServedWhole(t *testing.T) {
 		{Packages: []port.TestResult{pkg("m/a", "pass", true), pkg("m/c", "pass", false), pkg("m/d", "no-tests", false)}},
 	}
 	got, ok := gotest.Splitter{}.Replayed(req, ran)
-	if !ok || got.All || !slices.Equal(got.Units, []string{"m/b", "m/d"}) {
-		t.Fatalf("replayed %+v %v: want m/b and m/d only; m/a was cut, m/c ran", got, ok)
+	if !ok || got.All || len(got.Units) != 0 {
+		t.Fatalf("replayed %+v %v: want none; every shard held a bucket of m/a, so its TMPDIR was its own", got, ok)
+	}
+	ran = append(ran, port.ShardResults{Packages: []port.TestResult{pkg("m/e", "pass", true), pkg("m/f", "no-tests", false), pkg("m/g", "pass", false)}})
+	if got, _ := (gotest.Splitter{}).Replayed(req, ran); got.All || !slices.Equal(got.Units, []string{"m/e", "m/f"}) {
+		t.Fatalf("replayed %+v: want m/e and m/f, from the shard of whole packages; m/g ran", got)
 	}
 	got, ok = gotest.Splitter{}.Replayed(port.SplitRequest{}, ran[:1])
 	if !ok || !got.All {

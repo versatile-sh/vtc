@@ -3,7 +3,9 @@
 package app_test
 
 import (
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -82,5 +84,85 @@ func TestAPackageThatRanIsStillCutWhileTheReplayedOnesRunTogether(t *testing.T) 
 	with := slices.DeleteFunc(slices.Clone(commands), func(c string) bool { return !strings.Contains(c, cachePackages[1]) })
 	if len(with) != 1 {
 		t.Fatalf("shards %q: want %s in one shard", commands, cachePackages[1])
+	}
+}
+
+func tmpdirRepo(t *testing.T, project string) string {
+	t.Helper()
+	logged := func(name string) string {
+		return "func " + name + "(t *testing.T) { t.Log(\"tmpdir=\" + os.TempDir()) }\n"
+	}
+	head := "import (\n\t\"os\"\n\t\"testing\"\n)\n\n"
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":       "module example.com/gocache\n\ngo 1.21\n",
+		"shinsoku.yml": project,
+		"a/a.go":       "package a\n",
+		"a/a_test.go":  "package a\n\n" + head + logged("TestA1") + logged("TestA2") + logged("TestA3"),
+		"b/b.go":       "package b\n",
+		"b/b_test.go":  "package b\n\n" + head + logged("TestB"),
+	})
+	commitAll(t, dir, ".shinsoku/\n")
+	return dir
+}
+
+func tmpdirsByShard(t *testing.T, rep runJSON) map[string]map[string]bool {
+	t.Helper()
+	out := map[string]map[string]bool{}
+	for _, s := range rep.Steps {
+		data, err := os.ReadFile(filepath.Join(rep.Dir, s.Results))
+		if err != nil {
+			t.Fatalf("step %s: %v", s.ID, err)
+		}
+		for line := range strings.Lines(string(data)) {
+			var e struct{ Package, Output string }
+			if json.Unmarshal([]byte(line), &e) != nil {
+				continue
+			}
+			if _, dir, ok := strings.Cut(strings.TrimSpace(e.Output), "tmpdir="); ok {
+				if out[s.ID] == nil {
+					out[s.ID] = map[string]bool{}
+				}
+				out[s.ID][e.Package+" "+dir] = true
+			}
+		}
+	}
+	return out
+}
+
+func TestShardsOfWholePackagesShareTheStepTMPDIRAndBucketsOfACutPackageDoNot(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		split string
+		same  bool
+	}{
+		{"whole packages", "{by: gotest, shards: 2, overhead: 1ms, flags: \"-count=1\"}", true},
+		{"a cut package", "{by: gotest, shards: 2, tests: true, overhead: 1ms, flags: \"-count=1\"}", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := tmpdirRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: "+c.split+"\n")
+			seedTimes(t, dir)
+			rep := runJSONCLI(t, goCacheEnv(t, dir), "run", "--json")
+			shards := tmpdirsByShard(t, rep)
+			if len(shards) != 2 {
+				t.Fatalf("%d shards logged a TMPDIR, want 2: %v", len(shards), shards)
+			}
+			var dirs []string
+			for id, seen := range shards {
+				var got []string
+				for k := range seen {
+					if pkg, d, _ := strings.Cut(k, " "); c.same || pkg == cachePackages[0] {
+						got = append(got, d)
+					}
+				}
+				if got = slices.Compact(slices.Sorted(slices.Values(got))); len(got) != 1 {
+					t.Fatalf("%s saw %q, want one TMPDIR", id, got)
+				}
+				dirs = append(dirs, got[0])
+			}
+			if (dirs[0] == dirs[1]) != c.same {
+				t.Fatalf("TMPDIRs %q, want equal %v: shards of whole packages share the step's TMPDIR as go test ./... does, buckets of one package keep their own", dirs, c.same)
+			}
+		})
 	}
 }

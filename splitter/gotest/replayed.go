@@ -13,16 +13,17 @@ import (
 
 const allReplayedNote = "go test replayed every package from its cache in the last run, so it runs as one go test; go still decides what runs"
 
-// Replayed returns the packages go test replayed whole from its cache in a passing run of every package of req, and All
-// when that was every package; a package cut by test, or one that ran, is not replayed whole.
+// Replayed returns the packages go test replayed from its cache in a shard of whole packages only, the shards that share
+// the step's TMPDIR, in a run of every package of req, and All when that was every package.
 func (Splitter) Replayed(req port.SplitRequest, ran []port.ShardResults) (port.Replayed, bool) {
 	if len(req.Only) > 0 || len(req.OnlyTests) > 0 {
 		return port.Replayed{}, false
 	}
 	seen := map[string]bool{}
 	for _, r := range ran {
+		mixed := slices.ContainsFunc(r.Packages, func(p port.TestResult) bool { return slices.Contains(req.Cut, p.Name) })
 		for _, p := range r.Packages {
-			whole := (p.Cached || p.Result == PackageNoTests) && !slices.Contains(req.Cut, p.Name)
+			whole := (p.Cached || p.Result == PackageNoTests) && !mixed
 			if old, ok := seen[p.Name]; ok {
 				whole = whole && old
 			}
@@ -87,20 +88,25 @@ func without(prev [][]string, drop []string) [][]string {
 	return out
 }
 
-func together(o options, inner gotest.Plan, cached []string, times gotest.Times) gotest.Plan {
+func together(o options, inner gotest.Plan, cached []string, times gotest.Times) (gotest.Plan, bool) {
 	loads := make([]time.Duration, max(inner.Bins, len(inner.Shards)))
+	bucketed := make([]bool, len(loads))
 	for i, sh := range inner.Shards {
 		loads[slot(inner, i)] += sh.Cost
+		bucketed[slot(inner, i)] = bucketed[slot(inner, i)] || sh.Tests != nil
 	}
 	at := -1
-	for i, sh := range inner.Shards {
-		if sh.Tests == nil && (at < 0 || loads[slot(inner, i)] < loads[slot(inner, at)]) {
+	for i := range inner.Shards {
+		if !bucketed[slot(inner, i)] && (at < 0 || loads[slot(inner, i)] < loads[slot(inner, at)]) {
 			at = i
 		}
 	}
+	if at < 0 && inner.Bins > 0 {
+		return inner, false
+	}
 	inner.Shards = slices.Clone(inner.Shards)
 	if at < 0 {
-		inner.Shards = append(inner.Shards, gotest.Shard{Bin: lightest(loads[:inner.Bins])})
+		inner.Shards = append(inner.Shards, gotest.Shard{})
 		at = len(inner.Shards) - 1
 	}
 	sh := &inner.Shards[at]
@@ -108,7 +114,7 @@ func together(o options, inner gotest.Plan, cached []string, times gotest.Times)
 	sh.Cost += recorded(cached, times)
 	sh.Command = command(o.template, strings.TrimSpace("-json "+o.flags), sh.Packages) + resultsRedirect
 	inner.Listing.Packages = slices.Concat(inner.Listing.Packages, cached)
-	return inner
+	return inner, true
 }
 
 func slot(p gotest.Plan, i int) int {
@@ -116,11 +122,4 @@ func slot(p gotest.Plan, i int) int {
 		return i
 	}
 	return p.Shards[i].Bin
-}
-
-func lightest(loads []time.Duration) int {
-	if len(loads) == 0 {
-		return 0
-	}
-	return slices.Index(loads, slices.Min(loads))
 }

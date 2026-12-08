@@ -405,7 +405,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 }
 
 func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options, cached []string) (gotest.Plan, port.SplitPlan, error) {
-	pkgs := opts.Listed
+	orig, pkgs := opts, opts.Listed
 	balanced, unknown := covered(pkgs, opts.Times)
 	note := ""
 	if !balanced {
@@ -430,8 +430,12 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 		return one, out, nil
 	}
 	if len(cached) > 0 {
-		inner = together(o, inner, cached, opts.Times)
-		measured = appendNote(replayedNote(len(cached)), measured)
+		joined, ok := together(o, inner, cached, opts.Times)
+		if !ok {
+			orig.Listed, orig.Previous = slices.Concat(pkgs, cached), req.Previous
+			return s.planPackages(ctx, g, o, req, orig, nil)
+		}
+		inner, measured = joined, appendNote(replayedNote(len(cached)), measured)
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
 	out.Shards, out.Layout = shards(inner), inner.Layout()
