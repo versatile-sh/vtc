@@ -288,6 +288,78 @@ var boolBuildFlags = []string{"race", "msan", "asan"}
 
 var valueBuildFlags = []string{"tags", "mod", "modfile", "overlay"}
 
+// CompileFlags returns BuildFlags plus the flags that change the code a test binary is built from: -ldflags, -gcflags, -asmflags, -trimpath.
+func CompileFlags(flags string) []string {
+	out := BuildFlags(flags)
+	for _, f := range parseFlags(flags) {
+		switch f.name {
+		case "ldflags", "gcflags", "asmflags":
+			if f.hasValue {
+				out = append(out, "-"+f.name+"="+f.value)
+			}
+		case "trimpath":
+			out = append(out, f.raw())
+		}
+	}
+	return out
+}
+
+// BinaryFlags returns the flags of a go test flag string that a test binary reads while it runs, as -test.name:
+// -short, -cpu, -count, -parallel, -timeout.
+func BinaryFlags(flags string) []string {
+	var out []string
+	for _, f := range parseFlags(flags) {
+		switch f.name {
+		case "short":
+			out = append(out, "-test."+f.raw()[1:])
+		case "cpu", "count", "parallel", "timeout":
+			if f.hasValue {
+				out = append(out, "-test."+f.name+"="+f.value)
+			}
+		}
+	}
+	return out
+}
+
+type flagWord struct {
+	name, value string
+	hasValue    bool
+}
+
+func (f flagWord) raw() string {
+	if f.hasValue {
+		return "-" + f.name + "=" + f.value
+	}
+	return "-" + f.name
+}
+
+var valueFlags = []string{
+	"tags", "mod", "modfile", "overlay", "ldflags", "gcflags", "asmflags", "count", "cpu", "parallel", "timeout", "shuffle",
+	"vet", "covermode", "coverpkg", "benchtime", "blockprofilerate", "memprofilerate", "mutexprofilefraction", "run", "skip",
+}
+
+func parseFlags(flags string) []flagWord {
+	var out []flagWord
+	fields := strings.Fields(flags)
+	for i := 0; i < len(fields); i++ {
+		body, ok := strings.CutPrefix(fields[i], "--")
+		if !ok {
+			body, ok = strings.CutPrefix(fields[i], "-")
+		}
+		if !ok || body == "" {
+			continue
+		}
+		name, value, hasValue := strings.Cut(body, "=")
+		name = strings.TrimPrefix(name, "test.")
+		if !hasValue && slices.Contains(valueFlags, name) && i+1 < len(fields) {
+			i++
+			value, hasValue = fields[i], true
+		}
+		out = append(out, flagWord{name: name, value: value, hasValue: hasValue})
+	}
+	return out
+}
+
 // WithBuildFlags returns a Runner that adds flags to every go list and go test -list it runs through r.
 func WithBuildFlags(r Runner, flags []string) Runner {
 	if len(flags) == 0 || r == nil {
