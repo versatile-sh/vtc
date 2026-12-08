@@ -24,7 +24,7 @@ for fixture in sorted({f for f, _ in samples}):
         out[fixture][scenario] = {t: {**med[t], "n": len(tools[t]), "exit": sorted({s["rc"] for s in tools[t]}), "samples": tools[t]} for t in names}
         for label, key, unit in ROWS:
             best = min(med[t][key] for t in names)
-            cells = [f"**{med[t][key]:.0f} {unit}**" if med[t][key] == best else f"{med[t][key]:.0f} {unit}" for t in names]
+            cells = [f"**{med[t][key]:.2f} {unit}**" if med[t][key] == best else f"{med[t][key]:.2f} {unit}" for t in names]
             print(f"| {label} | " + " | ".join(cells) + " |")
         bad = {t: out[fixture][scenario][t]["exit"] for t in names if out[fixture][scenario][t]["exit"] != [0]}
         print(f"\nn={len(tools[names[0]])}, medians, interleaved." + (f" Non-zero exits: {bad}" if bad else "") + "\n")
