@@ -85,6 +85,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - `shinsoku doctor` runs `go version` and `go env` in the project with its environment and writes nothing: a folder that does not exist yet is checked through its nearest parent. `shinsoku history -n` reads the results of the shown runs only, shows a CI shard accepted by `--flaky-pass` as `passed by flaky-pass` (`flaky-pass unchecked` when its plan is gone) and counts failed tests only, under `FAILED TESTS`. `shinsoku version` prints the VCS commit time as `committed`, not as the build date, and adds no dirty mark to a commit set with `-ldflags`.
+- `shinsoku shadow` keeps a split step UNPROVEN when its full run could not be made fresh (a wrapper command without `-count=1`), since go test may replay both sides from its cache; only a step the full run bypasses the cache for earns trust.
 - A split `go test` step with `shards: <n>` keeps its plan while the times move within noise: the times file records the layout of the plan it measured, and the next plan keeps it unless the best packing beats it by more than one invocation overhead or a tenth of the slowest shard, so the `-run` arguments stay the same and go's test cache replays an unchanged tree.
 - `shinsoku test --workers` never cuts a package that has a `TestMain` into processes that run at once on one machine.
 - On Windows a second step execution on the same log keeps the first one's output; the timing lock reports a lasting permission error instead of spinning on it.
