@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- A split `go test` step whose flags end on `-count=1` keeps its test binaries between runs by default (`binaries: link` keeps plain `go test`), and `shinsoku test --shard` runs all the commands of a shard in one `shinsoku go-test` process that lists and builds the shard's packages once. `shinsoku go-test` now writes go test's own events when a test ends the process: no failure event for the test that was running, and the framed `FAIL` line.
+
 ### Added
 
 - `shinsoku run --ui tui|stream|auto`: an interactive terminal view of a run with one row per step and shard (state, time, a progress bar of the elapsed time against the planned time, packages done, tests passed, failed and skipped), the ETA of the run from the plan, a list of failing tests as they fail, a bounded live log for the selected shard or failure, resize handling, a repaint rate of at most 10 frames a second and a final summary (wall, CPU, peak memory, slowest shard, balance spread). `auto` is the default: the view on a terminal outside CI, the unchanged start and end lines otherwise.
