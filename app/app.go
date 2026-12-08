@@ -34,6 +34,7 @@ type Env struct {
 	Now      port.Clock
 	Dir      string
 	Environ  []string
+	Shared   bool
 	CPUs     int
 	Registry Registry
 	Temp     string
@@ -70,7 +71,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "shinsoku:", err)
 		return ExitUsage
 	}
-	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), CPUs: runtime.NumCPU()}
+	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), Shared: true, CPUs: runtime.NumCPU()}
 	if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
 		env.Terminal = os.Stdin
 	}

@@ -45,3 +45,35 @@ func TestBinariesRefusesAnUnknownValueAndAWrapper(t *testing.T) {
 		}
 	}
 }
+
+func TestEngineVxtestRunsTheShardsThroughTheEngineAndTheReferenceThroughGoTest(t *testing.T) {
+	s := step(port.Split{Target: 2 * time.Minute})
+	s.Split.Options["engine"] = []string{"vxtest"}
+	p, err := gotest.Splitter{Runner: runner(), Self: "/opt/shinsoku"}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range commands(p) {
+		if !strings.HasPrefix(c, "/opt/shinsoku go-test "+gotest.EngineWord+" -json ") {
+			t.Fatalf("shard command %q does not run the vxtest engine", c)
+		}
+	}
+	whole, err := gotest.Splitter{Self: "/opt/shinsoku"}.Whole(s)
+	if err != nil || !strings.HasPrefix(whole[0], "go test ") {
+		t.Fatalf("the unsplit reference run %q (%v) must stay go test", whole, err)
+	}
+}
+
+func TestEngineRefusesAnUnknownValueAndAWrapper(t *testing.T) {
+	bad := step(port.Split{Target: time.Minute})
+	bad.Split.Options["engine"] = []string{"fast"}
+	wrapped := step(port.Split{Target: time.Minute})
+	wrapped.Split.Options["engine"] = []string{"vxtest"}
+	wrapped.Split.Options["command"] = []string{"mywrap {packages} -- {flags}"}
+	wrapped.Run = []string{"mywrap ./... -- -race -count=1 -timeout 75m"}
+	for want, s := range map[string]port.Step{"not go or vxtest": bad, "engine: vxtest with a wrapper command": wrapped} {
+		if _, err := (gotest.Splitter{}).Whole(s); !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Fatalf("err = %v, want %q", err, want)
+		}
+	}
+}

@@ -124,7 +124,7 @@ var commands = []command{
 	ciPlanCommand, testCommand, timesCommand, checkCommand,
 	inputsCommand, historyCommand, flakyCommand, explainCommand, doctorCommand, versionCommand,
 	{name: "go-test", args: "<go test flags> <package...>", summary: "Run go test -json -count=1, reusing the test binaries of unchanged packages.", example: "shinsoku go-test ./app/...",
-		about: "The shards of a split step with binaries: reuse run through it. Each package's test binary is kept under the user\ncache and linked again only when its build changes; words it cannot pass to a test binary run through go test itself."},
+		about: "The shards of a split step with binaries: reuse run through it. Each package's test binary is kept under the user\ncache and linked again only when its build changes; words it cannot pass to a test binary run through go test itself.\nWith -engine=vxtest first (engine: vxtest) the words run through the vxtest engine in process, falling back the same way."},
 	playwrightCommand,
 	jestCommand,
 }

@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `engine: vxtest` for split `go test` steps: the shards run `shinsoku go-test -engine=vxtest`, the vxtest engine in process, which takes unchanged test binaries from its cache without starting `go test -c`, overlaps linking and running, runs the longest recorded package first and answers steps without `-count=1` from its result cache, with go test's events and exit code; any word, environment or start failure it cannot handle runs `go test`.
 - `shinsoku test --junit <file> --summary <file>` writes the JUnit XML and the Markdown summary of one CI shard, so each matrix job shows its own result; `check` still writes the merged ones.
 - A test proves that `shinsoku compare` holds a split Playwright step against its serial run test by test: SAME for the same 20 tests, `DIFF` when the serial run lost one.
 - `shinsoku plan --shards n` moves the tests of a cut package out of a shard into the other shards that already run it whenever the predicted slowest shard does not grow, so each cut package is linked and started in as few shards as its tests need; a cut package that ends in one shard is planned whole.

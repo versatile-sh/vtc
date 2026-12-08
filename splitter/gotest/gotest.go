@@ -88,7 +88,11 @@ type options struct {
 	min      *time.Duration
 	overhead time.Duration
 	reuse    bool
+	vxtest   bool
 }
+
+// EngineWord is the first go-test word of a shard of a split step with engine: vxtest.
+const EngineWord = "-engine=vxtest"
 
 // DefaultCommand is the command template of a split step without command: in its split options.
 const DefaultCommand = "go test {flags} {packages}"
@@ -142,13 +146,18 @@ func parseOptions(step port.Step) (options, string, error) {
 				return options{}, "", invalid(step.ID, "has binaries that is not reuse or link", "set binaries: reuse to keep each package's test binary between runs, or remove it")
 			}
 			o.reuse = vals[0] == "reuse"
+		case "engine":
+			if len(vals) != 1 || (vals[0] != "go" && vals[0] != "vxtest") {
+				return options{}, "", invalid(step.ID, "has an engine that is not go or vxtest", "set engine: vxtest to run the shards through the vxtest engine, or remove it")
+			}
+			o.vxtest = vals[0] == "vxtest"
 		case "command":
 			if len(vals) != 1 || !strings.Contains(vals[0], "{flags}") || !strings.Contains(vals[0], "{packages}") {
 				return options{}, "", invalid(step.ID, "has a command without both {flags} and {packages}", "write a template such as "+DefaultCommand+"; the command must accept -json, -run and -skip where {flags} stands")
 			}
 			o.template = strings.Join(strings.Fields(vals[0]), " ")
 		default:
-			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries and allow-cached")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries, engine and allow-cached")
 		}
 	}
 	prefix, wrapper, err := checkTemplate(step.ID, templateFields(o.template), o.cutTests)
@@ -162,6 +171,9 @@ func parseOptions(step port.Step) (options, string, error) {
 	o.wrapper = wrapper
 	if o.reuse && wrapper {
 		return options{}, "", invalid(step.ID, "has binaries: reuse with a wrapper command", "remove binaries: reuse, or run go test directly")
+	}
+	if o.vxtest && wrapper {
+		return options{}, "", invalid(step.ID, "has engine: vxtest with a wrapper command", "remove engine: vxtest, or run go test directly")
 	}
 	if err := checkFlags(step.ID, o); err != nil {
 		return options{}, "", err
@@ -341,8 +353,8 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if o.wrapper {
 		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, patterns(o, req))}}, Note: wrapperNote, Whole: true}, nil
 	}
-	if o.reuse && s.Self != "" {
-		o.template = strings.Replace(o.template, "go test", quote(s.Self)+" go-test", 1)
+	if (o.reuse || o.vxtest) && s.Self != "" {
+		o.template = strings.Replace(o.template, "go test", shardCommand(s.Self, o.vxtest), 1)
 	}
 	g, err := s.gotest(o.flags, req.Step.Env)
 	if err != nil {
@@ -779,6 +791,13 @@ func unflatten(m map[string]time.Duration) gotest.Times {
 }
 
 var safeWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
+
+func shardCommand(self string, vxtest bool) string {
+	if vxtest {
+		return quote(self) + " go-test " + EngineWord
+	}
+	return quote(self) + " go-test"
+}
 
 func quote(s string) string {
 	if safeWord.MatchString(s) {
