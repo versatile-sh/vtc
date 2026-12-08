@@ -502,8 +502,9 @@ func TestPlanReadsTheVersionToChooseTheSelection(t *testing.T) {
 		mode    playwright.Mode
 	}{{"Version 1.56.1\n", playwright.ModeList}, {"Version 1.49.1\n", playwright.ModeGrep}, {"Version 2.0.0\n", playwright.ModeList}}
 	l := serialListing(t)
+	unversioned := strings.Replace(fixture(t, "list-serial.json"), `"version": "1.56.1",`, "", 1)
 	for _, c := range cases {
-		p, err := newTests(t, fixture(t, "list-serial.json"), c.version).Plan(context.Background(), playwright.Options{Dir: "/repo", Count: 2, Times: timesAll(l, time.Second)})
+		p, err := newTests(t, unversioned, c.version).Plan(context.Background(), playwright.Options{Dir: "/repo", Count: 2, Times: timesAll(l, time.Second)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -511,7 +512,7 @@ func TestPlanReadsTheVersionToChooseTheSelection(t *testing.T) {
 			t.Fatalf("%q planned %s want %s", c.version, p.Mode, c.mode)
 		}
 	}
-	withoutFlag, err := playwright.New(fakeRunner{list: fixture(t, "list-serial.json"), version: "garbled", help: fixture(t, "help-without.txt")})
+	withoutFlag, err := playwright.New(fakeRunner{list: unversioned, version: "garbled", help: fixture(t, "help-without.txt")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,6 +525,26 @@ func TestPlanReadsTheVersionToChooseTheSelection(t *testing.T) {
 	}
 	if !playwright.AtLeast("1.56.1", 1, 56) || playwright.AtLeast("1.55.9", 1, 56) || playwright.AtLeast("", 1, 56) {
 		t.Fatal("AtLeast")
+	}
+}
+
+func TestPlanStartsNpxOnceWhenTheListingCarriesTheVersion(t *testing.T) {
+	var calls [][]string
+	pw, err := playwright.New(fakeRunner{list: strings.Replace(fixture(t, "list-serial.json"), `"version": "1.56.1"`, `"version": "1.49.1"`, 1), version: "Version 1.56.1", calls: &calls})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := serialListing(t)
+	p, err := pw.Plan(context.Background(), playwright.Options{Dir: "/repo", Count: 2, Times: timesAll(l, time.Second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || !slices.Contains(calls[0], "--list") || p.Mode != playwright.ModeGrep {
+		t.Fatalf("npx calls %q, mode %s: want one listing whose version 1.49.1 picks grep", calls, p.Mode)
+	}
+	listing, err := pw.List(context.Background(), "/repo", nil)
+	if err != nil || listing.Version != "1.49.1" {
+		t.Fatalf("listing version %q %v", listing.Version, err)
 	}
 }
 
