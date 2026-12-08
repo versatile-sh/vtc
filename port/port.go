@@ -23,7 +23,7 @@ type Clock func() time.Time
 const IsolateWorktree = "worktree"
 
 // Step is one unit of a gate, run through sh in Dir; Inputs and Select say what reaches it, Split shards it, SplitOf, Splitter and
-// Estimate mark a shard, Outputs (when OutputsSet) are the globs of the files it makes for others, and NoCache keeps it out of the cache.
+// Estimate mark a shard.
 type Step struct {
 	ID       string
 	Run      []string
@@ -39,10 +39,6 @@ type Step struct {
 	SplitOf  string
 	Splitter string
 	Estimate time.Duration
-
-	Outputs    []string
-	OutputsSet bool
-	NoCache    bool
 }
 
 // Select names the selector that maps changed files to the units of a step, with the selector's own options.
@@ -157,20 +153,17 @@ type SourceOptions struct {
 }
 
 // Gate is a named list of steps in file order; a changed file matching Always reaches every step, Trust is the streak a selection
-// needs before it narrows (0 never), Cache turns the result cache on and Tools are commands whose output joins every cache key.
+// needs before it narrows (0 never).
 type Gate struct {
 	Name   string
 	Steps  []Step
 	Always []string
 	Trust  int
-	Cache  *CacheConfig
-	Tools  []string
 }
 
-// Config is a whole configuration file, whatever its format: its gates in file order and the run view (UI) it asks for.
+// Config is a whole configuration file, whatever its format: its gates in file order.
 type Config struct {
 	Gates []Gate
-	UI    string
 }
 
 // ConfigFormat reads and writes one configuration file format into Config; File is the name it has at the project root.
@@ -241,14 +234,12 @@ type SplitSummary struct {
 	Note     string
 }
 
-// PlanView is what shinsoku run --dry shows: the waves of the expanded gate, how each split step was sharded and, with --affected and a cache,
-// the selection and the cache.
+// PlanView is what shinsoku plan shows: the waves of the expanded gate, how each split step was sharded and, with --affected, the selection.
 type PlanView struct {
 	Gate      string
 	Waves     []Wave
 	Splits    []SplitSummary
 	Selection *schema.Selection
-	Cache     *schema.CachePlan
 }
 
 // Reporter renders a run, a plan and a comparison.

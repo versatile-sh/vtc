@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/config/jsonfile"
 	"github.com/versatile-sh/shinsoku/core/plan"
 	"github.com/versatile-sh/shinsoku/port"
 )
@@ -18,7 +17,6 @@ func initCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writ
 	c, _ := findCommand("init")
 	fs := flagSet(c)
 	from := fs.String("from", "", "")
-	format := fs.String("format", "", "")
 	force := fs.Bool("force", false, "")
 	expand := fs.String("expand", "", "")
 	independent := fs.String("independent", "", "")
@@ -33,14 +31,9 @@ func initCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writ
 	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
-	f, err := initFormat(env, *format)
-	if err != nil {
-		return err
-	}
-	for _, other := range env.Registry.Formats {
-		if other.File() != f.File() && exists(filepath.Join(env.Dir, other.File())) {
-			return badUsage(fmt.Sprintf("%s already exists, and shinsoku reads one configuration (fix: remove it, or run shinsoku init --format %s)", other.File(), formatName(other)))
-		}
+	f := env.Registry.Formats[0]
+	if exists(filepath.Join(env.Dir, runnerConfig)) {
+		return badUsage(runnerConfigMessage)
 	}
 	path := filepath.Join(env.Dir, f.File())
 	if exists(path) && !*force {
@@ -57,39 +50,13 @@ func initCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writ
 	if err := ignoreStateDir(env.Dir); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "next: shinsoku run --dry, then shinsoku run --serial --label reference, then shinsoku run, then shinsoku compare")
+	fmt.Fprintln(stdout, "next: shinsoku plan, then shinsoku run --serial --label reference, then shinsoku run, then shinsoku compare")
 	return nil
 }
 
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
-}
-
-func formatName(f port.ConfigFormat) string {
-	return strings.TrimPrefix(filepath.Ext(f.File()), ".")
-}
-
-func initFormat(env Env, name string) (port.ConfigFormat, error) {
-	if name == "yaml" {
-		name = "yml"
-	}
-	if name == "" {
-		name = "yml"
-		if exists(filepath.Join(env.Dir, jsonfile.Name)) || exists(filepath.Join(env.Dir, "turbo.json")) {
-			name = "json"
-		}
-	}
-	for _, f := range env.Registry.Formats {
-		if formatName(f) == name {
-			return f, nil
-		}
-	}
-	known := make([]string, len(env.Registry.Formats))
-	for i, f := range env.Registry.Formats {
-		known[i] = formatName(f)
-	}
-	return nil, badUsage(fmt.Sprintf("--format %q: use one of %s", name, strings.Join(known, ", ")))
 }
 
 func initContent(ctx context.Context, env Env, f port.ConfigFormat, from string, opts port.SourceOptions, stderr io.Writer) ([]byte, string, error) {
@@ -126,11 +93,8 @@ func fromSource(ctx context.Context, env Env, f port.ConfigFormat, source port.S
 		return nil, "", err
 	}
 	summary := fmt.Sprintf("gate %s, %d steps from %s", g.Name, len(g.Steps), spec)
-	if formatName(f) == "json" && g.Name != jsonfile.Gate {
-		summary += fmt.Sprintf(" (named %s in %s, which holds one gate)", jsonfile.Gate, f.File())
-	}
 	if chains := chained(g); len(chains) > 0 {
-		summary += fmt.Sprintf("\nchained in file order, as the task runner runs them: %s\nto let the commands of a task run in parallel: shinsoku init --from %s --independent <task>|all --force", strings.Join(chains, ", "), spec)
+		summary += fmt.Sprintf("\nchained in file order, as mise runs them: %s\nto let the commands of a task run in parallel: shinsoku init --from %s --independent <task>|all --force", strings.Join(chains, ", "), spec)
 	}
 	return data, summary, nil
 }

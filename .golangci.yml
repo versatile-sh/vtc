@@ -113,8 +113,8 @@ linters:
       - path: '^(exec/local/local|source/mise/mise|gitrepo/gitrepo|splitter/gotest/gotest|flaky/run)\.go$'
         linters: [gosec]
         text: 'G204'
-      # Paths come from the project root the operator runs shinsoku in: shinsoku.yml, shinsoku.json, .gitignore, the run folders, step logs, the files a cache key hashes and the cache under the user cache folder.
-      - path: '^(app/commands|app/init|app/split|app/step|app/cache|store/fs/fs|store/fs/times|store/fs/lines|exec/local/local|cache/fs/fs|fingerprint/fingerprint)\.go$'
+      # Paths come from the project root the operator runs shinsoku in: shinsoku.yml, .gitignore, the run folders, step logs and the kept worktrees under the user cache folder.
+      - path: '^(app/commands|app/init|app/split|app/step|store/fs/fs|store/fs/times|store/fs/lines|exec/local/local)\.go$'
         linters: [gosec]
         text: 'G(301|302|304|306|703)'
       - path: '^timing/.+\.go$'
