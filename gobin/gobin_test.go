@@ -234,7 +234,8 @@ func TestRunKeepsBinariesWithoutDebugInfoLikeGoTest(t *testing.T) {
 func binaries(t *testing.T, cache string) map[string]os.FileInfo {
 	t.Helper()
 	out := map[string]os.FileInfo{}
-	paths, err := filepath.Glob(filepath.Join(cache, "*", "*.test"))
+	suffix := testSuffix()
+	paths, err := filepath.Glob(filepath.Join(cache, "*", "*"+suffix))
 	if err != nil {
 		t.Fatal(err)
 	}

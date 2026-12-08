@@ -162,6 +162,10 @@ gates:
         split: {by: playwright, shards: 3, args: ["--project", "alpha", "--project", "beta"]}
 `
 
+func shQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 func playwrightEnv(t *testing.T, extra ...string) app.Env {
 	t.Helper()
 	dir := t.TempDir()
@@ -174,15 +178,18 @@ func playwrightEnv(t *testing.T, extra ...string) app.Env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\n" + fakeNpxEnv + "=1 exec " + self + ` "$@"` + "\n"
+	script := "#!/bin/sh\nexport " + fakeNpxEnv + "=1\nexec " + shQuote(self) + ` "$@"` + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "npx"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNpxCmd(bin, self); err != nil {
 		t.Fatal(err)
 	}
 	list, err := filepath.Abs(filepath.Join("..", "split", "playwright", "testdata", "list-serial.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	extra = append([]string{"PATH=" + bin + ":" + os.Getenv("PATH"), "FAKE_LIST=" + list}, extra...)
+	extra = append([]string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "FAKE_LIST=" + list}, extra...)
 	return newEnv(t, dir, extra...)
 }
 
