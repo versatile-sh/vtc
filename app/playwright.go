@@ -34,7 +34,7 @@ const (
 )
 
 var playwrightCommand = command{
-	name: "playwright", args: "plan|test|check|times ...",
+	name: "playwright", args: "plan|test|check|times ...", example: "shinsoku playwright plan e2e --shards 4",
 	summary: "Shard a split: playwright task across CI machines: plan, run one shard, check, merge timings.",
 	about: "shinsoku playwright plan <task> --shards n   lists the suite with npx playwright test --list (no browser starts), packs it into\n" +
 		"n shards by recorded time, keeping every serial group whole, and writes the plan.\n" +

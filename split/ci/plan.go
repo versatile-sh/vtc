@@ -12,6 +12,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,9 +93,11 @@ type Plan struct {
 	Unknown     []string         `json:"unknown,omitempty"`
 	OverheadMS  int64            `json:"overhead_ms"`
 	EstimatesMS map[string]int64 `json:"estimates_ms,omitempty"`
-	PredictedMS int64            `json:"predicted_ms"`
-	IdealMS     int64            `json:"ideal_ms"`
-	Shards      []Shard          `json:"shards"`
+	// TestEstimatesMS is the estimated milliseconds of each top-level test of a package the plan left whole.
+	TestEstimatesMS map[string]map[string]int64 `json:"test_estimates_ms,omitempty"`
+	PredictedMS     int64                       `json:"predicted_ms"`
+	IdealMS         int64                       `json:"ideal_ms"`
+	Shards          []Shard                     `json:"shards"`
 }
 
 // Input is what Build plans from: the task, its packages, what each one's test files declare, the timings, the shard
@@ -186,6 +189,7 @@ func Build(in Input) (Plan, error) {
 		p.Shards[i].EstimateMS = shardCost(p.Shards[i].Units, best.weights, overhead).Milliseconds()
 		p.PredictedMS = max(p.PredictedMS, p.Shards[i].EstimateMS)
 	}
+	p.TestEstimatesMS = l.testEstimates(best.cut, p.WholeTests)
 	return p, nil
 }
 
@@ -265,6 +269,35 @@ func (l layouter) final(whole, cut layout) (layout, error) {
 		}
 	}
 	return best, nil
+}
+
+func (l layouter) testEstimates(cut []string, whole bool) map[string]map[string]int64 {
+	if l.even || !whole || !l.in.CutTests {
+		return nil
+	}
+	out := map[string]map[string]int64{}
+	for _, pkg := range l.pkgs {
+		if slices.Contains(cut, pkg) {
+			continue
+		}
+		tests := l.tests[pkg]
+		if len(tests) < 2 || len(gotest.RunPattern(tests)) > gotest.PatternBudget {
+			continue
+		}
+		if _, timed := l.est.estimate(pkg); !timed {
+			continue
+		}
+		m := make(map[string]int64, len(tests))
+		for _, test := range tests {
+			d, _ := l.est.estimate(pkg + " " + test)
+			m[test] = d.Milliseconds()
+		}
+		out[pkg] = m
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func (l layouter) candidates() []string {
@@ -542,6 +575,8 @@ func (p Plan) units() []string {
 type Invocation struct {
 	Packages []string
 	Run      string
+	Tests    []string
+	P        int
 }
 
 // Invocations returns the go test commands that run shard i: its whole packages in one, then one per cut package.
@@ -564,7 +599,7 @@ func (p Plan) Invocations(i int) ([]Invocation, error) {
 		out = append(out, Invocation{Packages: whole})
 	}
 	for _, pkg := range slices.Sorted(maps.Keys(tests)) {
-		out = append(out, Invocation{Packages: []string{pkg}, Run: gotest.RunPattern(tests[pkg])})
+		out = append(out, Invocation{Packages: []string{pkg}, Run: gotest.RunPattern(tests[pkg]), Tests: tests[pkg]})
 	}
 	return out, nil
 }
@@ -573,6 +608,9 @@ func (p Plan) Invocations(i int) ([]Invocation, error) {
 // every word quoted for sh.
 func (inv Invocation) Command(flags string, extra ...string) string {
 	words := append([]string{"go", "test", "-json"}, strings.Fields(flags)...)
+	if inv.P > 0 && !hasPFlag(words) {
+		words = append(words, "-p", strconv.Itoa(inv.P))
+	}
 	if inv.Run != "" {
 		words = append(words, "-run", inv.Run)
 	}
@@ -581,6 +619,16 @@ func (inv Invocation) Command(flags string, extra ...string) string {
 		words[i] = Quote(w)
 	}
 	return strings.Join(words, " ")
+}
+
+func hasPFlag(words []string) bool {
+	for _, w := range words[3:] {
+		name, _, _ := strings.Cut(strings.TrimLeft(w, "-"), "=")
+		if strings.HasPrefix(w, "-") && name == "p" {
+			return true
+		}
+	}
+	return false
 }
 
 var safeWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)

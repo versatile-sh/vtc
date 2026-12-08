@@ -48,7 +48,7 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) ([]File, er
 	if err != nil {
 		return nil, err
 	}
-	abs, err := filepath.Abs(dir)
+	abs, err := roots(dir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
@@ -82,10 +82,23 @@ func decodeList(raw []byte) ([]string, error) {
 	return nil, fmt.Errorf("%w: jest --listTests json", ErrInvalidInput)
 }
 
-func relative(absDir, p string) string {
-	rel, err := filepath.Rel(absDir, p)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return filepath.ToSlash(p)
+func roots(dir string) ([]string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
 	}
-	return filepath.ToSlash(rel)
+	if real, err := filepath.EvalSymlinks(abs); err == nil && real != abs {
+		return []string{abs, real}, nil
+	}
+	return []string{abs}, nil
+}
+
+func relative(dirs []string, p string) string {
+	for _, d := range dirs {
+		rel, err := filepath.Rel(d, p)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return filepath.ToSlash(p)
 }

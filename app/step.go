@@ -78,17 +78,19 @@ type stepRunner struct {
 	splits    map[string]port.Step
 	prefix    string
 	only      map[string][]string
+	onlyTests map[string]map[string][]string
 	reuse     *reuse
 	reused    map[string]schema.StepRun
 	slotBases map[string]bool
 	scripted  map[string]bool
+	units     map[string]int
 }
 
 func newStepRunner(env Env, executor port.Executor, dir port.RunDir) *stepRunner {
 	return &stepRunner{
 		env: env, executor: executor, dir: dir, collect: newCollector(env), live: io.Discard, worktrees: map[string]string{},
 		groups: map[string]*splitGroup{}, wholes: map[string][]string{}, reused: map[string]schema.StepRun{}, slotBases: map[string]bool{},
-		scripted: map[string]bool{},
+		scripted: map[string]bool{}, units: map[string]int{},
 	}
 }
 
@@ -158,6 +160,12 @@ func (r *stepRunner) replay(step port.Step, prior schema.StepRun, inv port.Invoc
 
 func (r *stepRunner) log(id string) string {
 	return filepath.Join(r.dir.Path, "steps", id+".log")
+}
+
+func (r *stepRunner) unitCount(id string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.units[id]
 }
 
 func (r *stepRunner) results(id string) string {
@@ -418,7 +426,7 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		}
 		root = r.inTree(g.tree)
 	}
-	if g.req, err = r.env.request(step, r.jobs, r.only[step.ID], r.live); err != nil {
+	if g.req, err = r.env.request(step, r.jobs, r.only[step.ID], r.onlyTests[step.ID], r.live); err != nil {
 		r.drop(ctx, g)
 		return nil, err
 	}
@@ -437,9 +445,12 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 	g.req.Cut, g.req.Units, g.fallback = p.Cut, p.Units, g.fallback || p.Whole
 	shards, sum := shard.Of(step, p)
 	g.timeout = step.Timeout
+	r.mu.Lock()
 	for i := range shards {
 		shards[i].Timeout = 0
+		r.units[shards[i].ID] = len(p.Shards[i].Units)
 	}
+	r.mu.Unlock()
 	if err := r.scripts(shards); err != nil {
 		r.drop(ctx, g)
 		return nil, err

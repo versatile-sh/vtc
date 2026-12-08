@@ -14,7 +14,9 @@ import (
 
 	"github.com/versatile-sh/shinsoku/core/plan"
 	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/report/term"
 	"github.com/versatile-sh/shinsoku/schema"
+	uiterm "github.com/versatile-sh/shinsoku/tui/term"
 )
 
 type runOptions struct {
@@ -37,6 +39,8 @@ type runOptions struct {
 	asJSON         bool
 	executor       string
 	cwd            string
+	ui             string
+	units          bool
 }
 
 func parseRun(c command, args []string, cpus int) (runOptions, error) {
@@ -53,6 +57,9 @@ func parseRun(c command, args []string, cpus int) (runOptions, error) {
 	fs.StringVar(&jobs, "concurrency", jobs, "")
 	fs.StringVar(&jobs, "jobs", jobs, "")
 	cpusText, memText := "0", ""
+	if o.plan {
+		fs.BoolVar(&o.units, "units", false, "")
+	}
 	if !o.plan {
 		fs.StringVar(&cpusText, "cpus", cpusText, "")
 		fs.StringVar(&memText, "mem", "", "")
@@ -60,6 +67,7 @@ func parseRun(c command, args []string, cpus int) (runOptions, error) {
 		fs.BoolVar(&o.allowDirty, "allow-dirty", false, "")
 		fs.BoolVar(&o.keepTmp, "keep-tmp", false, "")
 		fs.StringVar(&o.executor, "executor", "local", "")
+		fs.StringVar(&o.ui, "ui", "", "")
 	}
 	fs.BoolVar(&o.serial, "serial", false, "")
 	fs.StringVar(&o.gate, "gate", "", "")
@@ -121,6 +129,8 @@ func (o runOptions) check() error {
 		return badUsage("--base needs --affected (or use --since <rev>, which is both)")
 	case o.serial && o.affected:
 		return badUsage("--serial is the full reference run and takes no --affected")
+	case o.ui != "" && !slices.Contains([]string{uiterm.UIAuto, uiterm.UIStream, uiterm.UITUI}, o.ui):
+		return badUsage(fmt.Sprintf("--ui %q: use auto, tui or stream", o.ui))
 	case o.serial && len(o.filters) > 0:
 		return badUsage("--serial is the full reference run and takes no --filter: its unsplit commands would ignore the filter")
 	}
@@ -186,9 +196,9 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 		return badUsage(fmt.Sprintf("unknown executor %q, known: %s", o.executor, strings.Join(slices.Sorted(maps.Keys(env.Registry.Executors)), ", ")))
 	}
 	spec := runSpec{
-		gate: work.gate, inputs: scoped, order: ids(scoped), only: work.only, unaffected: work.skipped, selection: work.selection,
+		gate: work.gate, inputs: scoped, order: ids(scoped), only: work.only, onlyTests: work.onlyTests, unaffected: work.skipped, selection: work.selection,
 		serial: o.serial, jobs: o.jobs, cpus: o.cpus, memKiB: o.memKiB, keepTmp: o.keepTmp, label: o.label, asJSON: o.asJSON,
-		allowDirty: o.allowDirty, executor: executor,
+		allowDirty: o.allowDirty, executor: executor, ui: chooseUI(env, o, stderr),
 	}
 	if work.last != nil {
 		spec.start = &gitState{git: work.last.git, ok: true}
@@ -209,6 +219,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 type narrowed struct {
 	gate      port.Gate
 	only      map[string][]string
+	onlyTests map[string]map[string][]string
 	skipped   []schema.StepRun
 	selection *schema.Selection
 	filtered  []filterLine
@@ -239,7 +250,7 @@ func narrow(ctx context.Context, env Env, g port.Gate, cfg port.Config, o runOpt
 			return narrowed{}, err
 		}
 		if sel.selection != nil {
-			out.gate, out.only, out.skipped, out.selection = sel.gate, sel.only, sel.unaffected(), sel.selection
+			out.gate, out.only, out.onlyTests, out.skipped, out.selection = sel.gate, sel.only, sel.onlyTests, sel.unaffected(), sel.selection
 		}
 		out.whole = sel.whole
 		return out, nil
@@ -398,6 +409,7 @@ func dryRun(ctx context.Context, env Env, work narrowed, o runOptions, stdout, s
 	g := work.gate
 	var (
 		splits []port.SplitSummary
+		plans  map[string]port.SplitPlan
 		err    error
 	)
 	switch {
@@ -405,7 +417,7 @@ func dryRun(ctx context.Context, env Env, work narrowed, o runOptions, stdout, s
 	case o.serial:
 		g, err = wholeGate(ctx, env, g)
 	default:
-		g, splits, err = expandGate(ctx, env, g, o.jobs, work.only, nil, stderr)
+		g, splits, plans, err = expandPlans(ctx, env, g, o.jobs, work.only, work.onlyTests, nil, stderr)
 	}
 	if err != nil {
 		return err
@@ -414,11 +426,15 @@ func dryRun(ctx context.Context, env Env, work narrowed, o runOptions, stdout, s
 	if !asJSON {
 		printFiltered(stdout, work.filtered)
 	}
-	view := port.PlanView{Gate: g.Name, Splits: splits, Selection: work.selection}
+	view := port.PlanView{Gate: g.Name, Splits: splits, Shards: shardViews(g, plans), Selection: work.selection}
 	if len(g.Steps) > 0 {
 		view.Waves = plan.Waves(g)
 	}
-	return env.Registry.reporter(asJSON).Plan(stdout, view)
+	if err := env.Registry.reporter(asJSON).Plan(stdout, view); err != nil || asJSON {
+		return err
+	}
+	renderShards(stdout, term.PaletteFor(stdout, env.Environ), view, o.units)
+	return nil
 }
 
 func parseCPUs(text string) (float64, error) {

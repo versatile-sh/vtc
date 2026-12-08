@@ -69,7 +69,7 @@ func TestShardTimesMarksEveryPlannedUnitSeenAndRecordsTheOverhead(t *testing.T) 
 		t.Fatal(err)
 	}
 	at := time.Unix(5000, 0)
-	f, err := s.ShardTimes(p, i, at, false, 1500*time.Millisecond)
+	f, err := s.ShardTimes(p, i, at, false, 1500*time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestPlansRebalanceAsDurationsShiftAndAreDeterministic(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f, err := stream.ShardTimes(p, i, time.Unix(int64(10000+run), 0), false, time.Duration(wall)*time.Millisecond)
+			f, err := stream.ShardTimes(p, i, time.Unix(int64(10000+run), 0), false, time.Duration(wall)*time.Millisecond, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
