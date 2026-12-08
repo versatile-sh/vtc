@@ -101,6 +101,8 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		}
 	case "playwright":
 		err = playwrightCmd(ctx, env, args[1:], stdout)
+	case "jest":
+		err = jestCmd(ctx, env, args[1:], stdout)
 	case "test":
 		err = ciTestCmd(ctx, env, args[1:], stdout, stderr)
 	case "times":

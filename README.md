@@ -38,7 +38,7 @@ A faster path is only worth having if it fails and passes exactly where the full
 | **A team with a slow Go test step** | Shards balanced by recorded time, on one machine or [across a CI matrix](#ci-sharding), and a check that no package or test was dropped or run twice | [Split steps](#split-steps) |
 | **A team with a Playwright suite in CI** | One plan, one shard per machine, merged times and JUnit, and a check that every test ran exactly once | [Split steps](#split-steps) |
 | **A team that wants to run only what a change reaches** | Selection by Go imports, earned in shadow runs before it narrows anything | [Selection and trust](#selection-and-how-it-earns-trust) |
-| **A team with a Jest suite** | A library that plans, runs, checks and merges Jest shards by recorded time; the commands are not wired yet | [Being wired](#being-wired) |
+| **A team with a Jest suite** | `shinsoku jest run` shards a Jest suite by recorded time across workers on one machine or as a CI shard, merges JUnit and checks that every test file ran exactly once | [Split steps](#split-steps) |
 
 It does not build, lint or test anything itself: a step is a shell command run with `sh -c`, and the splitters and selectors understand test runners. Caching results and scheduling a whole repository are the work of a task runner, which is being moved to [versatile-sh/shinsoku](https://github.com/versatile-sh/shinsoku).
 
@@ -57,15 +57,15 @@ vtc is new. This is what is proven and what is not.
 | The race-enabled test suite of this repository passes: unit tests of every package, and command tests that run real shell steps. | No benchmark against plain `go test` is published, so this README states no speed for Go. |
 | End-to-end runs of the quick start, `--filter`, `--affected` and `shadow` against a two-package Go module with real `go test`. | A selection has not earned trust on a real commit history. |
 | The Playwright flow passes an end-to-end test with real chromium in CI (the `ci` workflow, in `.github/workflows/ci.yml`). | The Playwright shards have not run in a real project's CI matrix. |
-| Jest shards on a real suite (93 files, 775 tests): the plan is 7% faster than Jest's own `--shard` at 2 shards and 4% at 4. At 8 shards it is 18% slower with the same maximum work, which the measurement attributes to noise and process warm-up; no speed claim is made over Jest's split. | Jest is a library; no command or `split` option runs it yet. |
+| Jest shards on a real suite (93 files, 775 tests): the plan is 7% faster than Jest's own `--shard` at 2 shards and 4% at 4. At 8 shards it is 18% slower with the same maximum work, which the measurement attributes to noise and process warm-up; no speed claim is made over Jest's split. | `shinsoku jest run` and `check` run it; no `split` option does yet. |
 | | Only Linux has run it. macOS is not supported yet (issue #62: tests fail) and neither is Windows (issue #60: it does not build). |
 
 Each feature has one state:
 
 | State | Features |
 |---|---|
-| **In `main` today** | Parallel steps with `needs`, `locks` and a per-step `TMPDIR`, stable across runs for `go test`; run records; split `go test` steps with the completeness check and the parity proof (`compare`, `verify`), packed by recorded time or into exactly `shards` shards with a learned per-package overhead; `shadow` and the selectors with their trust ledger; `--affected` and `--filter`; a trusted `go test` step running only what changed since its last pass, with `--all` and `affected: false`; `--cpus` and `--mem` budgets; `plan`; `ls`; `init --from mise`; `isolate: worktree`; split Playwright steps and `playwright plan`, `test`, `check` and `times merge` for a CI matrix; [CI sharding](#ci-sharding) of split `go test` steps across machines (`plan --shards`, `test --shard`, `times merge`, `check` with merged JUnit, summary and coverage, `--flaky`); `inputs` for a result-caching task runner, with `--plan` and `--shard` for one CI shard; the `split/jest` library; the flaky recheck, timing, JUnit, coverage and partition libraries |
-| **Not wired** | Jest as a `split` option and as commands |
+| **In `main` today** | Parallel steps with `needs`, `locks` and a per-step `TMPDIR`, stable across runs for `go test`; run records; split `go test` steps with the completeness check and the parity proof (`compare`, `verify`), packed by recorded time or into exactly `shards` shards with a learned per-package overhead; `shadow` and the selectors with their trust ledger; `--affected` and `--filter`; a trusted `go test` step running only what changed since its last pass, with `--all` and `affected: false`; `--cpus` and `--mem` budgets; `plan`; `ls`; `init --from mise`; `isolate: worktree`; split Playwright steps and `playwright plan`, `test`, `check` and `times merge` for a CI matrix; [CI sharding](#ci-sharding) of split `go test` steps across machines (`plan --shards`, `test --shard`, `times merge`, `check` with merged JUnit, summary and coverage, `--flaky`); `inputs` for a result-caching task runner, with `--plan` and `--shard` for one CI shard; `jest run`, `check` and `times merge` for a Jest suite on one machine or a CI matrix; the flaky recheck, timing, JUnit, coverage and partition libraries |
+| **Not wired** | Jest as a `split` option |
 
 "Not wired" is not available in `main`: [Being wired](#being-wired) describes it, and its names may change.
 
@@ -195,6 +195,7 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `shinsoku compare [runA] [runB]` | `SAME` or `DIFF` per step; a split step is one row, compared package by package and test by test. With no run named, it compares the newest serial run with the newest parallel run that selected nothing; with one, that run with the newest other run. `--allow-different-tree` accepts runs of different trees and says so in the output ([Proving a parallel gate](#proving-a-parallel-gate)) |
 | `shinsoku inputs <step> [--format list\|turbo\|shinsoku] [--hash] [--plan <file> --shard <i>]` | Prints what a step reads, repo-relative and sorted ([Under a task runner](#usage)): for a `go test` step, every file of the project packages its tests build (the Go files of every dependency, embeds, `testdata`, every file in a package folder and in its subfolders that hold no other package, except files git ignores), `go.mod`, `go.sum`, the configuration and the files its `inputs` select, then the variables that change the result as `$NAME`; for another step, the files its `inputs` select. `--format turbo` prints the `inputs` and `env` of a `turbo.json` task, `--format shinsoku` the `go` and `inputs` keys of a task runner step. `--hash` prints one digest of the files, the values of those variables, the Go version and the vtc version. With `--plan` and `--shard`, it prints what that shard of a [CI sharding](#ci-sharding) plan reads |
 | `shinsoku playwright plan\|test\|check\|times` | The CI flow of a split Playwright step ([Split steps](#split-steps)) |
+| `shinsoku jest run\|check\|times` | Shards a Jest suite by recorded time, on one machine (`--workers k`) or as one CI shard (`--shard i/n`), checks and merges ([Split steps](#split-steps)) |
 | `shinsoku explain <package\|package.TestName> [--affected] [--base <rev>]` | Why a package or test runs, or is left out, in the next run: the step, the decision and its rule (the same selection `run` takes), the last pass of the step and the last result recorded |
 | `shinsoku flaky [--top <n>]` | Tests that failed and then passed on one tree across runs, and the tests a shard rerun labelled flaky or passes-alone |
 | `shinsoku doctor` | Go, `GOFLAGS`, `GOCACHE`, `TMPDIR`, the state folder, cgroup limits, CPUs, the configuration and git, each ok, warn or fail with a fix line; exit 1 when a check fails |
@@ -449,7 +450,7 @@ Not available in `main` yet. The names of commands, options and variables below 
 
 | Feature | State | What it does |
 |---|---|---|
-| **Jest** | Library merged, not wired | `split: {by: jest}` shards a Jest suite like a Go one: files come from `jest --listTests --json`, times from the `--json` report or jest-junit into the same store (p75 of the last five), a file with no time costs its size, and exactly the asked number of shards are packed by `split/partition` with a per-file overhead. A shard runs its files through `--runTestsByPath`; a check proves every listed file ran exactly once and names a file added after planning; JUnit XML and Istanbul `coverage-final.json` merge, and a Markdown summary is written. The `split/jest` package does all of it today; the step option and the commands are not wired. Cutting a slow file by test (`--testNamePattern` groups) is opt in, keeps names that JavaScript folds together in one group, runs a file whole (and says so in the plan notes) when a name pattern would pass 24 KiB, and adds one module load per extra process to the coverage counts of the modules it requires. |
+| **Jest** | Commands merged, step option not wired | `split: {by: jest}` shards a Jest suite like a Go one: files come from `jest --listTests --json`, times from the `--json` report or jest-junit into the same store (p75 of the last five), a file with no time costs its size, and exactly the asked number of shards are packed by `split/partition` with a per-file overhead. A shard runs its files through `--runTestsByPath`; a check proves every listed file ran exactly once and names a file added after planning; JUnit XML and Istanbul `coverage-final.json` merge, and a Markdown summary is written. The `split/jest` package does all of it and `shinsoku jest` drives it; the step option is not wired. Cutting a slow file by test (`--testNamePattern` groups) is opt in, keeps names that JavaScript folds together in one group, runs a file whole (and says so in the plan notes) when a name pattern would pass 24 KiB, and adds one module load per extra process to the coverage counts of the modules it requires. |
 
 <a id="split-steps"></a>
 
@@ -713,6 +714,18 @@ jobs:
       - run: shinsoku playwright check .shinsoku/playwright-plan.json .shinsoku/playwright/shard-* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY"
       - run: shinsoku playwright times merge .shinsoku/playwright/shard-* --out .shinsoku/playwright-times.json
 ```
+
+**Jest.** `shinsoku jest` shards a Jest suite by recorded time, on one machine or across CI jobs:
+
+```sh
+shinsoku jest run --junit junit.xml --summary summary.md -- --ci   # one machine: one Jest process, then the report check, JUnit merge and times
+shinsoku jest run --workers 4                                      # one machine, 4 shards at once (each with cores/4 Jest workers): only when it measures faster
+shinsoku jest run --shard 2/4                                                  # one CI job per shard, from 1: writes .shinsoku/jest/2
+shinsoku jest check .shinsoku/jest/* --junit junit.xml --summary summary.md    # one job: exactly-once proof, merged JUnit, Markdown summary
+shinsoku jest times merge .shinsoku/jest/* --out .shinsoku/jest-times.json     # cache this file for the next plan
+```
+
+With no `--workers` or `--shard`, one Jest process runs the whole suite and nothing else starts a node process, so the run costs what Jest alone costs. `check` then proves the report is whole (Jest's own suite count equals the files it reported, and no process exited nonzero); the proof against a separate listing is made by the sharded runs, which need one. Files come from `jest --listTests --json`, and each shard runs its files through `--runTestsByPath`. Jest flags go after `--`; `--junit` adds the `jest-junit` reporter, which the project must have installed. Every shard writes a record (reports, JUnit, the plan, exit codes, wall, CPU and peak RSS). `check` fails when a planned file never ran or ran twice, when a record is missing or belongs to another plan, or when a Jest process exited nonzero. A CI matrix plans on each job from the same listing and the same `--times` file, so the plans are identical and the check proves it. Each run prints `resources`, the wall time, the CPU time summed over every Jest process and the largest process's peak RSS. Cutting by test is opt in with `--level test`.
 
 **What was run.** The Playwright flow was proven against a real `npx playwright test --list` of a fixture project, against a stand-in `npx` that writes reports shaped like Playwright's reporters, and by an end-to-end test with real chromium (`SHINSOKU_PLAYWRIGHT_E2E=1`) that passes in the `ci` workflow. The Actions matrix above has not run on GitHub: run it once on a runner that has browsers before relying on it. The JUnit reader and the JSON report fixtures follow the reporters' source, not a recorded run.
 
