@@ -139,12 +139,15 @@ func (r *resolver) located(files []string) resolution {
 	if len(files) == 0 {
 		return resolution{unresolved: true}
 	}
+	var res resolution
 	for _, f := range files {
 		if r.vendored(f) {
-			return resolution{pkg: "file:" + filepath.ToSlash(f)}
+			res.pkg = "file:" + filepath.ToSlash(f)
+		} else {
+			res.files = append(res.files, f)
 		}
 	}
-	return resolution{files: files}
+	return res
 }
 
 func (r *resolver) vendored(p string) bool {

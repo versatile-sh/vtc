@@ -305,6 +305,68 @@ func TestSplitPackage(t *testing.T) {
 	}
 }
 
+func TestInputsIsTheForwardClosure(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"node_modules/lib/index.js": "module.exports = 1\n",
+		"src/a.ts":                  "import './b'\nimport 'lib'\n",
+		"src/b.ts":                  "import data from './data.json'\n",
+		"src/data.json":             "{}\n",
+		"src/c.ts":                  "export {}\n",
+		"src/a.test.ts":             "import './a'\n",
+		"src/opaque.ts":             "export const load = (n) => require(n)\n",
+		"src/opaque.test.ts":        "import './opaque'\n",
+		"src/missing.test.ts":       "import './gone'\n",
+		"src/deep.test.ts":          "import './a'\nimport './opaque'\n",
+	}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, complete := g.Inputs(filepath.Join(root, "src", "a.test.ts"))
+	if !complete || !slices.Equal(files, []string{"src/a.ts", "src/b.ts", "src/data.json"}) {
+		t.Fatalf("Inputs = %v complete=%v", files, complete)
+	}
+	for _, f := range []string{"src/opaque.test.ts", "src/missing.test.ts", "src/deep.test.ts", "src/opaque.ts", "src/data.json", "src/unknown.test.ts"} {
+		if _, complete := g.Inputs(f); complete {
+			t.Errorf("Inputs(%s) complete, want incomplete", f)
+		}
+	}
+}
+
+func TestInputsIsIncompleteOutsideTheRootAndOnABrokenConfig(t *testing.T) {
+	repo := materialize(t, map[string]string{
+		"shared/util.ts":         "export {}\n",
+		"apps/web/src/a.test.ts": "import '../../../shared/util'\n",
+	}, nil)
+	g, err := Build(filepath.Join(repo, "apps", "web"), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, complete := g.Inputs("src/a.test.ts"); complete {
+		t.Error("a test importing outside the root has complete inputs")
+	}
+	broken, err := Build(filepath.Join(repo, "apps", "web"), Config{ModuleNameMapper: []Mapping{{Pattern: `(?=x)`, Targets: []string{"y"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, complete := broken.Inputs("src/a.test.ts"); complete {
+		t.Error("a graph with an unsupported mapper has complete inputs")
+	}
+}
+
+func TestToolConfigsAreKnownByName(t *testing.T) {
+	for rel, want := range map[string]bool{
+		"jest.config.ts": true, "apps/web/jest.config.mjs": true, ".babelrc": true, ".babelrc.json": true,
+		"babel.config.cjs": true, "playwright.config.ts": true, "vitest.config.mts": true, "vite.config.js": true,
+		"tsconfig.app.json": true, "jsconfig.json": true, ".swcrc": true,
+		"src/jest.setup.ts": false, "src/config.ts": false, "src/babel.ts": false,
+	} {
+		if got := isToolConfig(rel); got != want {
+			t.Errorf("isToolConfig(%q) = %v, want %v", rel, got, want)
+		}
+	}
+}
+
 func TestIgnoredGlobs(t *testing.T) {
 	s := settings{ignore: []string{"*.md", "docs/**", "e2e/*.txt"}}
 	for rel, want := range map[string]bool{

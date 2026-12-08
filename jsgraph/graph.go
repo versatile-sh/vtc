@@ -1,5 +1,5 @@
-// Package jsgraph builds the import graph of a JavaScript or TypeScript project and
-// answers which test files a change reaches, failing closed whenever it cannot prove that.
+// Package jsgraph builds the import graph of a JS or TS project and the tests a change reaches, failing closed;
+// browser specs reach the app through no import, so a change under Config.AppRoots that no test imports runs all.
 package jsgraph
 
 import (
@@ -292,10 +292,31 @@ func (g *Graph) globalReason(rel string) string {
 		return "lockfile or package manifest changed: " + rel
 	case g.configs[rel]:
 		return "tsconfig changed: " + rel
+	case isToolConfig(rel):
+		return "runner or tool config changed: " + rel
 	case slices.Contains(g.s.global, rel):
 		return "global input changed: " + rel
 	case slices.Contains(strings.Split(rel, "/"), "__mocks__"):
 		return "mock changed: " + rel
+	}
+	return ""
+}
+
+func (g *Graph) unreachedAppFile(seeds []int, tests []string) string {
+	var ids []int
+	for _, t := range tests {
+		if id, ok := g.index[g.rel(t)]; ok {
+			ids = append(ids, id)
+		}
+	}
+	for _, seed := range seeds {
+		if !g.s.inAppRoot(g.files[seed]) {
+			continue
+		}
+		hit := g.closure([]int{seed}, g.rdeps)
+		if !slices.ContainsFunc(ids, func(id int) bool { return hit[id] }) {
+			return g.files[seed]
+		}
 	}
 	return ""
 }
@@ -323,6 +344,9 @@ func (g *Graph) Affected(changed, tests []string) (affected []string, all bool, 
 		return nil, false, "no change reaches the import graph"
 	}
 	reached := g.closure(v.seeds, g.rdeps)
+	if file := g.unreachedAppFile(v.seeds, tests); file != "" {
+		return slices.Clone(tests), true, "app file " + file + " reaches no test through imports"
+	}
 	var globals []int
 	for _, f := range g.s.global {
 		if id, ok := g.index[f]; ok {
