@@ -45,7 +45,7 @@ func New(r Runner) (*Go, error) {
 }
 
 // Options describes what to plan: packages, recorded times, one of Target or Count, the command, whether a package may
-// be cut by test (CutTests) and the cost of one invocation for Count; Listed, when not nil, is the package list resolved.
+// be cut by test (CutTests), the cost of one invocation and the Previous layout for Count; Listed, when not nil, is the package list resolved.
 type Options struct {
 	Dir      string
 	Patterns []string
@@ -57,6 +57,7 @@ type Options struct {
 	Flags    string
 	CutTests bool
 	Overhead time.Duration
+	Previous [][]string
 }
 
 // PatternBudget is the longest -run or -skip pattern a bucket may carry; a package whose cut needs more stays whole.

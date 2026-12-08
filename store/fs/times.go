@@ -30,6 +30,7 @@ type timesFile struct {
 	Splitter   string           `json:"splitter"`
 	UnitsMS    map[string]int64 `json:"units_ms"`
 	OverheadMS []int64          `json:"overhead_ms,omitempty"`
+	Layout     [][]string       `json:"layout,omitempty"`
 }
 
 // KeepOverhead is how many of the latest per-package overhead samples a times file keeps.
@@ -58,6 +59,15 @@ func (t Times) Overhead(step, splitter string) (time.Duration, bool) {
 	return time.Duration(ms[(3*len(ms)+3)/4-1]) * time.Millisecond, true
 }
 
+// Layout returns the layout of the last plan recorded for step, nil when none.
+func (t Times) Layout(step, splitter string) [][]string {
+	f, ok, err := t.read(step, splitter)
+	if err != nil || !ok {
+		return nil
+	}
+	return f.Layout
+}
+
 func (t Times) read(step, splitter string) (timesFile, bool, error) {
 	var f timesFile
 	data, err := os.ReadFile(t.path(step))
@@ -76,13 +86,17 @@ func (t Times) read(step, splitter string) (timesFile, bool, error) {
 	return f, true, nil
 }
 
-// Merge writes the units of fresh over those already recorded for step and appends the overhead samples, keeping the
-// latest KeepOverhead, through a unique temporary file, and returns the file path.
-func (t Times) Merge(step, splitter string, fresh map[string]time.Duration, overhead ...time.Duration) (string, error) {
+// Merge writes the units of fresh over those recorded for step, the plan layout unless nil, and appends the overhead
+// samples, keeping the latest KeepOverhead, through a unique temporary file, and returns the file path.
+func (t Times) Merge(step, splitter string, fresh map[string]time.Duration, layout [][]string, overhead ...time.Duration) (string, error) {
 	prev, _, _ := t.read(step, splitter)
 	f := timesFile{Schema: TimesSchema, Step: step, Splitter: splitter, UnitsMS: make(map[string]int64, len(prev.UnitsMS)+len(fresh))}
 	maps.Copy(f.UnitsMS, prev.UnitsMS)
 	f.OverheadMS = slices.Clone(prev.OverheadMS)
+	f.Layout = prev.Layout
+	if layout != nil {
+		f.Layout = layout
+	}
 	for _, d := range overhead {
 		f.OverheadMS = append(f.OverheadMS, d.Milliseconds())
 	}

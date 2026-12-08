@@ -142,10 +142,26 @@ func discover(dir string) (location, error) {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return location{}, fallback(".git cannot be read")
 		}
+		if looksLikeGitDir(d) {
+			return location{}, fallback("%s looks like a repository folder", d)
+		}
 		if d == filepath.Dir(d) {
 			return location{}, fallback("no repository was found")
 		}
 	}
+}
+
+func looksLikeGitDir(dir string) bool {
+	head, err := os.Lstat(filepath.Join(dir, "HEAD"))
+	if err != nil || head.IsDir() {
+		return false
+	}
+	for _, sub := range []string{"objects", "refs"} {
+		if fi, err := os.Stat(filepath.Join(dir, sub)); err != nil || !fi.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 func locate(top, dotGit string, fi fs.FileInfo) (location, error) {
