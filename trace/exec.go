@@ -97,10 +97,14 @@ func (m Mark) record(path string, args []string, ps *os.ProcessState, err error,
 
 func command(path string, args []string) string {
 	name := strings.TrimSuffix(filepath.Base(path), ".exe")
-	if len(args) >= 3 && args[1] == "-c" {
-		if fields := strings.Fields(args[2]); len(fields) > 0 {
-			return name + " -c " + strings.TrimSuffix(filepath.Base(fields[0]), ".exe")
+	if len(args) >= 3 && scriptFlag(args[1]) {
+		for _, field := range strings.Fields(args[2]) {
+			if n, _, ok := strings.Cut(field, "="); ok && isIdentifier(n) {
+				continue
+			}
+			return name + " " + args[1] + " " + strings.TrimSuffix(filepath.Base(redactURL(field)), ".exe")
 		}
+		return name + " " + args[1]
 	}
 	return name
 }
@@ -109,7 +113,7 @@ func summary(args []string) string {
 	if len(args) < 2 {
 		return ""
 	}
-	s := strings.Join(args[1:], " ")
+	s := strings.Join(Redact(args)[1:], " ")
 	if len(s) <= argsLimit {
 		return s
 	}
