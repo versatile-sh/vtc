@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/versatile-sh/shinsoku/split/gotest"
 )
 
 type safeFlag struct {
@@ -277,37 +279,12 @@ func checkGoTest(id string, fields []string, cutTests bool) ([]string, error) {
 }
 
 func checkGOFLAGS(id, where, text string, cutTests bool) error {
-	fields, err := splitQuoted(text)
+	fields, err := gotest.SplitQuoted(text)
 	if err != nil {
 		return invalid(id, fmt.Sprintf("has %s that go cannot parse: %v", where, err), "fix the quoting of GOFLAGS")
 	}
 	s := scan{id: id, where: where, cutTests: cutTests}
 	return s.fields(fields)
-}
-
-func splitQuoted(s string) ([]string, error) {
-	var out []string
-	for {
-		s = strings.TrimLeft(s, " \t\n\r")
-		if s == "" {
-			return out, nil
-		}
-		if q := s[0]; q == '"' || q == '\'' {
-			end := strings.IndexByte(s[1:], q)
-			if end < 0 {
-				return nil, fmt.Errorf("unterminated %c string", q)
-			}
-			out = append(out, s[1:end+1])
-			s = s[end+2:]
-			continue
-		}
-		end := strings.IndexAny(s, " \t\n\r")
-		if end < 0 {
-			end = len(s)
-		}
-		out = append(out, s[:end])
-		s = s[end:]
-	}
 }
 
 func checkFlags(id string, o options) error {
