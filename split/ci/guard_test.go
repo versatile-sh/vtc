@@ -2,10 +2,13 @@ package ci_test
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -217,7 +220,7 @@ func elapsed(t *testing.T, limit time.Duration, f func()) time.Duration {
 	return d
 }
 
-func TestBuildStaysFastOnAHardExactInstance(t *testing.T) {
+func TestBuildIsByteIdenticalForTheSameInputOnEveryShardCount(t *testing.T) {
 	ms := map[string]int64{"m/p00": 1370, "m/p01": 447, "m/p02": 1690, "m/p03": 1516, "m/p04": 1303, "m/p05": 858, "m/p06": 734,
 		"m/p07": 2262, "m/p08": 1356, "m/p09": 641, "m/p10": 1535, "m/p11": 1249, "m/p12": 850, "m/p13": 1150, "m/p14": 882,
 		"m/p15": 939, "m/p16": 1453, "m/p17": 842, "m/p18": 829, "m/p19": 1268}
@@ -225,17 +228,38 @@ func TestBuildStaysFastOnAHardExactInstance(t *testing.T) {
 	for p := range ms {
 		pkgs = append(pkgs, p)
 	}
-	in := ci.Input{Task: "test", Identity: identity, Packages: pkgs, Times: times(t, ms), Shards: 8, Now: time.Now}
-	var p ci.Plan
-	d := elapsed(t, 300*time.Millisecond, func() {
-		var err error
-		if p, err = ci.Build(in); err != nil {
-			t.Fatal(err)
+	var stop atomic.Bool
+	defer stop.Store(true)
+	for range 4 {
+		go func() {
+			for !stop.Load() {
+				runtime.Gosched()
+			}
+		}()
+	}
+	for k := 2; k <= 8; k++ {
+		in := ci.Input{Task: "test", Identity: identity, Packages: pkgs, Times: times(t, ms), Shards: k}
+		var first []byte
+		for run := range 3 {
+			start := time.Now()
+			p, err := ci.Build(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := p.Bytes()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if run == 0 {
+				first = data
+				t.Logf("k=%d: %v by %s, predicted %dms, ideal %dms", k, time.Since(start), p.Method, p.PredictedMS, p.IdealMS)
+				if float64(p.PredictedMS) > 1.10*float64(p.IdealMS) {
+					t.Fatalf("k=%d: predicted %d against ideal %d", k, p.PredictedMS, p.IdealMS)
+				}
+			} else if string(data) != string(first) {
+				t.Fatalf("k=%d: the same input gave another plan on run %d", k, run)
+			}
 		}
-	})
-	t.Logf("20 packages into 8 shards in %v by %s, predicted %dms, ideal %dms", d, p.Method, p.PredictedMS, p.IdealMS)
-	if float64(p.PredictedMS) > 1.10*float64(p.IdealMS) {
-		t.Fatalf("predicted %d against ideal %d", p.PredictedMS, p.IdealMS)
 	}
 }
 
@@ -244,7 +268,7 @@ func TestBuildStaysFastWith20000UntimedTests(t *testing.T) {
 	for i := range 20000 {
 		names = append(names, fmt.Sprintf("Test%d", i))
 	}
-	in := ci.Input{Task: "test", Identity: identity, Packages: []string{"m/big", "m/a", "m/b", "m/c"}, Shards: 4, CutTests: true, Now: time.Now,
+	in := ci.Input{Task: "test", Identity: identity, Packages: []string{"m/big", "m/a", "m/b", "m/c"}, Shards: 4, CutTests: true,
 		Declared: decl(map[string][]string{"m/big": names, "m/a": {"TestX"}, "m/b": {"TestX"}, "m/c": {"TestX"}}),
 		Times:    times(t, map[string]int64{"m/a": 100, "m/b": 100, "m/c": 100, "m/a TestX": 100, "m/big Test0": 5, "m/big Test1": 7})}
 	d := elapsed(t, 300*time.Millisecond, func() {
@@ -262,14 +286,120 @@ func TestScanFindsTestsFuzzExamplesAndTestMain(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "p_test.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := ci.Scan([]ci.TestFiles{{ImportPath: "m/p", Dir: dir, TestGoFiles: []string{"p_test.go"}}, {ImportPath: "m/none", Dir: dir}})
+	dot := "package d\n\nimport . \"testing\"\n\nfunc TestMain(m *M) { m.Run() }\n\nfunc TestA(t *T) {}\n"
+	if err := os.WriteFile(filepath.Join(dir, "d_test.go"), []byte(dot), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ci.Scan([]ci.TestFiles{{ImportPath: "m/p", Dir: dir, TestGoFiles: []string{"p_test.go"}}, {ImportPath: "m/none", Dir: dir},
+		{ImportPath: "m/dot", Dir: dir, TestGoFiles: []string{"d_test.go"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d := got["m/p"]; !d.TestMain || !slices.Equal(d.Tests, []string{"ExampleE", "FuzzF", "TestA"}) || d.Bytes != int64(len(src)) {
 		t.Fatalf("declared %+v", d)
 	}
+	if d := got["m/dot"]; !d.TestMain || !slices.Equal(d.Tests, []string{"TestA"}) {
+		t.Fatalf("a dot import of testing: %+v", d)
+	}
 	if d, ok := got["m/none"]; !ok || len(d.Tests) != 0 {
 		t.Fatalf("a package without test files: %+v %v", d, ok)
+	}
+}
+
+func TestAcceptedRefusesADeadBinaryAndAnUnconfirmedTestMainFailure(t *testing.T) {
+	p := wholePlan(t, map[string][]string{"m/p": {"TestA", "TestZ"}, "m/q": {"TestQ"}}, "m/q")
+	died := ranRecord(p, map[string]string{"m/p": "fail", "m/q": "pass"}, map[string][]string{"m/p": {"TestA", "!TestZ"}, "m/q": {"TestQ"}})
+	died.Flaky = &flaky.Report{Verdict: flaky.VerdictFail, Tests: []flaky.Item{{Package: "m/p", Name: "TestZ", Label: flaky.LabelPassesAlone}}}
+	died.FlakyPass, died.Died = true, []string{"m/p"}
+	if ok, why := ci.Accepted(p, died); ok || !strings.Contains(why, "died") {
+		t.Fatalf("a panic in the last test: accepted %v (%s)", ok, why)
+	}
+	main := ranRecord(p, map[string]string{"m/p": "pass", "m/q": "fail"}, map[string][]string{"m/p": {"TestA", "TestZ"}, "m/q": {"!TestQ"}})
+	main.Flaky = &flaky.Report{Verdict: flaky.VerdictFail, Tests: []flaky.Item{{Package: "m/q", Name: "TestQ", Label: flaky.LabelFlaky}}}
+	main.FlakyPass = true
+	for reran, want := range map[string]bool{"": false, "fail": false, "pass": true} {
+		main.Reran = map[string]string{"m/q": reran}
+		if ok, why := ci.Accepted(p, main); ok != want {
+			t.Fatalf("a TestMain package whose whole rerun gave %q: accepted %v (%s)", reran, ok, why)
+		}
+	}
+}
+
+func TestReadStreamMarksAPackageWhoseBinaryDied(t *testing.T) {
+	ev := func(action, pkg, test, out string) string {
+		return fmt.Sprintf(`{"Action":%q,"Package":%q,"Test":%q,"Output":%q}`, action, pkg, test, out) + "\n"
+	}
+	stream := ev("run", "m/a", "TestZ", "") + ev("output", "m/a", "TestZ", "panic: boom [recovered]\n") + ev("fail", "m/a", "TestZ", "") +
+		ev("fail", "m/a", "", "") + ev("run", "m/b", "TestZ", "") + ev("output", "m/b", "", "FAIL\tm/b\t0.01s\n") + ev("fail", "m/b", "", "") +
+		ev("run", "m/c", "TestA", "") + ev("fail", "m/c", "TestA", "") + ev("fail", "m/c", "", "")
+	s, err := ci.ReadStream([]byte(stream))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.Died, []string{"m/a", "m/b"}) {
+		t.Fatalf("died %v, want m/a (panic) and m/b (a test that never ended)", s.Died)
+	}
+}
+
+func TestCoverageRefusesACutPackageThatSkippedInOneShardAndRanInAnother(t *testing.T) {
+	in := ci.Input{Task: "test", Identity: identity, Shards: 2, CutTests: true, Packages: []string{"m/db"},
+		Declared: map[string]ci.Declared{"m/db": {Tests: []string{"TestA", "TestB"}, TestMain: true}},
+		Times:    times(t, map[string]int64{"m/db TestA": 3000, "m/db TestB": 3000})}
+	p, err := ci.Build(in)
+	if err != nil || len(p.Cut) != 1 {
+		t.Fatalf("cut %v, err %v", p.Cut, err)
+	}
+	var recs []ci.Record
+	for i := range p.Shards {
+		tests := map[string][]string{}
+		if i == 0 {
+			tests["m/db"] = p.Expected(i)["m/db"]
+		}
+		r := ranRecord(p, map[string]string{"m/db": "pass"}, tests)
+		r.Shard = i
+		recs = append(recs, r)
+	}
+	if v := ci.Check(p, "id", recs); v.Complete {
+		t.Fatal("a cut package that skipped m.Run in one shard and ran tests in another passed the check")
+	}
+}
+
+func TestBuildFinalPlanIsNeverSlowerThanTheUncutPlan(t *testing.T) {
+	for seed := range 3000 {
+		r := rand.New(rand.NewPCG(uint64(seed), 7))
+		k := 2 + r.IntN(5)
+		ms := map[string]int64{}
+		d := map[string]ci.Declared{}
+		var pkgs []string
+		for i := range 2 + r.IntN(6) {
+			pkg := fmt.Sprintf("m/p%02d", i)
+			pkgs = append(pkgs, pkg)
+			var names []string
+			var sum int64
+			for j := range 1 + r.IntN(10) {
+				name := fmt.Sprintf("Test%02d", j)
+				names = append(names, name)
+				v := int64(1 + r.IntN(3000))
+				ms[pkg+" "+name] = v
+				sum += v
+			}
+			ms[pkg] = sum
+			d[pkg] = ci.Declared{Tests: names}
+		}
+		tf := times(t, ms)
+		tf.Overhead = []timing.Sample{{Milliseconds: int64(100 + r.IntN(3000)), At: time.Unix(1, 0).UTC(), Pass: true}}
+		in := ci.Input{Task: "test", Identity: identity, Packages: pkgs, Declared: d, Times: tf, Shards: k, CutTests: true}
+		cut, err := ci.Build(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.CutTests = false
+		whole, err := ci.Build(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cut.PredictedMS > whole.PredictedMS {
+			t.Fatalf("seed %d: the final plan with cuts %v predicts %dms, the uncut plan %dms", seed, cut.Cut, cut.PredictedMS, whole.PredictedMS)
+		}
 	}
 }

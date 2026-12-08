@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/shinsoku/split/ci"
 	"github.com/versatile-sh/shinsoku/timing"
 )
 
@@ -103,8 +105,77 @@ func TestFailOnce(t *testing.T) {
 }
 `
 
+func dieLast(call string) string {
+	return "package p\n\nimport (\n\t\"log\"\n\t\"os\"\n\t\"testing\"\n)\n\nvar _ = log.Print\n\nfunc TestA(t *testing.T) {}\n\n" +
+		"func TestZ(t *testing.T) {\n\tmark := os.Getenv(\"SKEW_MARK\")\n\tif _, err := os.Stat(mark); err != nil {\n\t\t_ = os.WriteFile(mark, nil, 0o644)\n\t\t" +
+		call + "\n\t}\n}\n"
+}
+
+const testMainLeak = `package p
+
+import (
+	"os"
+	"testing"
+)
+
+var leaked bool
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if leaked {
+		os.Exit(1)
+	}
+	os.Exit(code)
+}
+
+func TestA(t *testing.T) {
+	mark := os.Getenv("SKEW_MARK")
+	if _, err := os.Stat(mark); err != nil {
+		_ = os.WriteFile(mark, nil, 0o644)
+		t.Fatal("flaky first run")
+	}
+}
+
+func TestB(t *testing.T) { leaked = true }
+`
+
+const testMainFlaky = `package p
+
+import (
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) { os.Exit(m.Run()) }
+
+func TestA(t *testing.T) {
+	mark := os.Getenv("SKEW_MARK")
+	if _, err := os.Stat(mark); err != nil {
+		_ = os.WriteFile(mark, nil, 0o644)
+		t.Fatal("flaky first run")
+	}
+}
+
+func TestB(t *testing.T) {}
+`
+
+func TestCIFlakyPassAcceptsAFlakyTestInAPackageWithATestMainThatPassesWhole(t *testing.T) {
+	dir := guardRepo(t, false, map[string]string{"p/p_test.go": testMainFlaky})
+	env := newEnv(t, dir, "SKEW_MARK="+filepath.Join(t.TempDir(), "mark"))
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "1")
+	r := mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--flaky", "2", "--flaky-pass")
+	if !strings.Contains(r.stdout, "PASS by --flaky-pass") {
+		t.Fatalf("stdout:\n%s", r.stdout)
+	}
+	mustCLI(t, env, app.ExitOK, "check", ".shinsoku/plan.json", ciShardDirs(1)[0])
+}
+
 func TestCIFlakyPassNeverHidesACrashOrAFailingTestMain(t *testing.T) {
-	for name, src := range map[string]string{"a panic kills the binary": panicOnce, "TestMain exits 1": testMainFails} {
+	for name, src := range map[string]string{
+		"a panic kills the binary": panicOnce, "TestMain exits 1": testMainFails, "TestMain fails after a flaky test": testMainLeak,
+		"a panic in the last test": dieLast(`panic("boom")`), "os.Exit in the last test": dieLast("os.Exit(1)"),
+		"log.Fatal in the last test": dieLast(`log.Fatal("boom")`),
+	} {
 		t.Run(name, func(t *testing.T) {
 			dir := guardRepo(t, false, map[string]string{"p/p_test.go": src})
 			env := newEnv(t, dir, "SKEW_MARK="+filepath.Join(t.TempDir(), "mark"))
@@ -147,6 +218,29 @@ func TestCIPassesACutPackageWhoseTestMainSkipsTheRun(t *testing.T) {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", fmt.Sprint(i))
 	}
 	mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, ciShardDirs(3)...)...)
+
+	p := readPlan(t, dir)
+	skipped := shardOfUnit(p, "example.com/guard/slow TestC")
+	for i := range 3 {
+		e := newEnv(t, dir, "SKEW_DB=1")
+		if i == skipped {
+			e = env
+		}
+		mustCLI(t, e, app.ExitOK, "test", "--shard", fmt.Sprint(i))
+	}
+	c := mustCLI(t, env, app.ExitFail, append([]string{"check", ".shinsoku/plan.json"}, ciShardDirs(3)...)...)
+	if !strings.Contains(c.stdout, "skipped m.Run in one shard and ran tests in another") {
+		t.Fatalf("a cut package that ran its tests in some shards only passed the check:\n%s", c.stdout)
+	}
+}
+
+func shardOfUnit(p ci.Plan, unit string) int {
+	for _, s := range p.Shards {
+		if slices.Contains(s.Units, unit) {
+			return s.Index
+		}
+	}
+	return -1
 }
 
 func TestCITimesMergeSkipsInputsItCannotUse(t *testing.T) {

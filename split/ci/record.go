@@ -51,6 +51,8 @@ type Record struct {
 	Cover     bool                `json:"cover,omitempty"`
 	Flaky     *flaky.Report       `json:"flaky,omitempty"`
 	FlakyPass bool                `json:"flaky_pass,omitempty"`
+	Died      []string            `json:"died,omitempty"`
+	Reran     map[string]string   `json:"reran,omitempty"`
 }
 
 // Ran returns what the record says ran, in the shape the completeness check reads.
@@ -121,12 +123,15 @@ type Stream struct {
 	Packages []Result
 	Tests    map[string][]Result
 	Failed   []string
+	Died     []string
 	times    map[string]time.Duration
 }
 
 // ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
 func ReadStream(data []byte) (Stream, error) {
 	s := Stream{Tests: map[string][]Result{}, times: map[string]time.Duration{}}
+	running := map[string]map[string]bool{}
+	died := map[string]bool{}
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
 	for sc.Scan() {
@@ -134,6 +139,20 @@ func ReadStream(data []byte) (Stream, error) {
 		var e event
 		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &e) != nil {
 			continue
+		}
+		top := e.Package != "" && e.Test != "" && !strings.Contains(e.Test, "/")
+		switch {
+		case e.Action == "output" && e.Package != "" && deathLine(e.Output):
+			died[e.Package] = true
+		case e.Action == "run" && top:
+			if running[e.Package] == nil {
+				running[e.Package] = map[string]bool{}
+			}
+			running[e.Package][e.Test] = true
+		case top && (e.Action == "pass" || e.Action == "fail" || e.Action == "skip"):
+			delete(running[e.Package], e.Test)
+		case e.Package != "" && e.Test == "" && e.Action != "output" && len(running[e.Package]) > 0:
+			died[e.Package] = true
 		}
 		if e.Action != "pass" && e.Action != "fail" && e.Action != "skip" {
 			continue
@@ -165,7 +184,17 @@ func ReadStream(data []byte) (Stream, error) {
 	if err := sc.Err(); err != nil {
 		return Stream{}, fmt.Errorf("read test stream: %w", err)
 	}
+	s.Died = slices.Sorted(maps.Keys(died))
 	return s, nil
+}
+
+func deathLine(out string) bool {
+	for _, prefix := range []string{"panic: ", "fatal error: ", "signal: ", "SIGQUIT: "} {
+		if strings.HasPrefix(out, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // Timing returns the timing run of the units of shard i: a whole package by its package time, a test of a cut

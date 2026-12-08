@@ -140,7 +140,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		pkgs[i] = p.ImportPath
 	}
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
-		Packages: pkgs, Declared: declared, CutTests: t.cutTests, Times: times, Shards: *shards, Now: env.Now})
+		Packages: pkgs, Declared: declared, CutTests: t.cutTests, Times: times, Shards: *shards})
 	if err != nil {
 		return err
 	}
@@ -423,7 +423,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
-	rec.Packages, rec.Tests, rec.Failed = parsed.Packages, parsed.Tests, parsed.Failed
+	rec.Packages, rec.Tests, rec.Failed, rec.Died = parsed.Packages, parsed.Tests, parsed.Failed, parsed.Died
 	rec.Passed = len(parsed.Failed) == 0 && !slices.ContainsFunc(rec.ExitCodes, func(c int) bool { return c != 0 })
 	if *withCover {
 		if err := mergeParts(ctx, parts, filepath.Join(dir, ci.CoverFile)); err != nil {
@@ -445,6 +445,11 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		}
 		rec.Flaky = &rep
 		fmt.Fprint(stdout, rep.Text())
+		if *flakyPass && ci.FlakyOnly(&rep) {
+			if rec.Reran, err = rerunTestMains(ctx, env, t, plan, invs, rec, shard); err != nil {
+				return err
+			}
+		}
 	}
 	encoded, err := rec.Bytes()
 	if err != nil {
@@ -538,6 +543,47 @@ func runShard(ctx context.Context, env Env, t ciTarget, invs []ci.Invocation, di
 	return all.Bytes(), parts, nil
 }
 
+func rerunTestMains(ctx context.Context, env Env, t ciTarget, plan ci.Plan, invs []ci.Invocation, rec ci.Record, shard int) (map[string]string, error) {
+	var again []ci.Invocation
+	for _, res := range rec.Packages {
+		if res.Result == "pass" || res.Result == "skip" || !slices.Contains(plan.TestMain, res.Name) {
+			continue
+		}
+		for _, inv := range invs {
+			if slices.Contains(inv.Packages, res.Name) {
+				again = append(again, ci.Invocation{Packages: []string{res.Name}, Run: inv.Run})
+			}
+		}
+	}
+	if len(again) == 0 {
+		return nil, nil
+	}
+	tmp, err := os.MkdirTemp(env.temp(), "shinsoku-rerun-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	var scratch ci.Record
+	stream, _, err := runShard(ctx, env, t, again, tmp, shard, false, &scratch)
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := ci.ReadStream(stream)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, res := range parsed.Packages {
+		out[res.Name] = res.Result
+	}
+	for i, inv := range again {
+		if scratch.ExitCodes[i] != 0 || slices.Contains(parsed.Died, inv.Packages[0]) {
+			out[inv.Packages[0]] = "fail"
+		}
+	}
+	return out, nil
+}
+
 func mergeParts(ctx context.Context, parts []string, out string) error {
 	var found []string
 	for _, p := range parts {
@@ -562,19 +608,19 @@ func mergeParts(ctx context.Context, parts []string, out string) error {
 	return writeFile(out, buf.Bytes())
 }
 
-func usableTimes(paths, args []string, task string, stderr io.Writer) []string {
+func usableTimes(paths, args []string, task string, stderr io.Writer) ([]string, error) {
 	type input struct {
-		path, arg, step string
+		arg, path, step string
 		record          bool
 	}
 	var ok []input
 	for i, p := range paths {
-		f, err := timing.Read(p)
+		step, err := timing.ReadStep(p)
 		if err != nil {
 			fmt.Fprintf(stderr, "shinsoku: warning: skipped %s: %v\n", args[i], err)
 			continue
 		}
-		ok = append(ok, input{path: p, arg: args[i], step: f.Step, record: filepath.Base(p) == ci.TimesFile && filepath.Base(args[i]) != ci.TimesFile})
+		ok = append(ok, input{arg: args[i], path: p, step: step, record: filepath.Base(p) == ci.TimesFile && filepath.Base(args[i]) != ci.TimesFile})
 	}
 	if task == "" {
 		count := map[string]int{}
@@ -587,21 +633,28 @@ func usableTimes(paths, args []string, task string, stderr io.Writer) []string {
 				count[in.step] += weight
 			}
 		}
+		tie := false
 		for _, step := range slices.Sorted(maps.Keys(count)) {
-			if task == "" || count[step] > count[task] {
-				task = step
+			switch {
+			case task == "" || count[step] > count[task]:
+				task, tie = step, false
+			case count[step] == count[task]:
+				tie = true
 			}
+		}
+		if tie {
+			return nil, badUsage("the inputs hold the timings of several tasks equally; name the one to merge with --task")
 		}
 	}
 	var out []string
 	for _, in := range ok {
-		if in.step != "" && task != "" && in.step != task {
+		if task != "" && in.step != task {
 			fmt.Fprintf(stderr, "shinsoku: warning: skipped %s: timings of task %q, merging task %q\n", in.arg, in.step, task)
 			continue
 		}
 		out = append(out, in.path)
 	}
-	return out
+	return out, nil
 }
 
 func timesCmd(env Env, args []string, stdout, stderr io.Writer) error {
@@ -637,22 +690,30 @@ func timesCmd(env Env, args []string, stdout, stderr io.Writer) error {
 			paths[i] = filepath.Join(paths[i], ci.TimesFile)
 		}
 	}
-	usable := usableTimes(paths, positional, *task, stderr)
-	if len(usable) == 0 {
-		fmt.Fprintln(stderr, "shinsoku: warning: no readable timing file among the inputs; nothing written")
-		return nil
-	}
-	merged, err := timing.Merge(usable...)
-	if err != nil {
-		return err
-	}
-	pruned := merged.Prune(*keepPlans)
 	path := env.path(*out)
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	if err := timing.Write(path, merged); err != nil {
+	var usable []string
+	var merged timing.File
+	var pruned []string
+	err = timing.Update(path, func() (timing.File, bool, error) {
+		var err error
+		if usable, err = usableTimes(paths, positional, *task, stderr); err != nil || len(usable) == 0 {
+			return timing.File{}, false, err
+		}
+		if merged, err = timing.Merge(usable...); err != nil {
+			return timing.File{}, false, err
+		}
+		pruned = merged.Prune(*keepPlans)
+		return merged, true, nil
+	})
+	if err != nil {
 		return err
+	}
+	if len(usable) == 0 {
+		fmt.Fprintln(stderr, "shinsoku: warning: no readable timing file among the inputs; nothing written")
+		return nil
 	}
 	fmt.Fprintf(stdout, "times    %d units from %s written to %s\n", len(merged.Units), plural(len(usable), "file"), path)
 	if len(pruned) > 0 {

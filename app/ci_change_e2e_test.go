@@ -317,13 +317,17 @@ func TestCITestChangesBetweenRunsArePlannedRunOnceAndForgotten(t *testing.T) {
 				}
 			})
 			sixth := runCycle(t, dir, "CHG_G1=1")
+			seventh := runCycle(t, dir, "CHG_G1=1")
+			eighth := runCycle(t, dir, "CHG_G1=1")
 			mustCLI(t, newEnv(t, dir), app.ExitOK, "plan", "test", "--shards", strconv.Itoa(changeShards))
-			t.Run("a 10x shrink waits for one confirming run, then replaces the history", func(t *testing.T) {
-				if got := sixth.plan.EstimatesMS[chg+"gamma"]; got < 800 {
-					t.Fatalf("gamma estimated at %d after one fast run: a drop must be confirmed first", got)
+			t.Run("a 10x shrink is planned once it holds in 4 of the last 5 runs", func(t *testing.T) {
+				for runs, p := range map[int]ci.Plan{1: sixth.plan, 2: seventh.plan, 3: eighth.plan} {
+					if got := p.EstimatesMS[chg+"gamma"]; got < 800 {
+						t.Fatalf("gamma estimated at %d after %d fast runs: a drop must hold in most recent runs first", got, runs)
+					}
 				}
 				if got := readPlan(t, dir).EstimatesMS[chg+"gamma"]; got > 500 {
-					t.Fatalf("gamma estimated at %d after two runs 10x faster", got)
+					t.Fatalf("gamma estimated at %d after four runs 10x faster", got)
 				}
 			})
 		})

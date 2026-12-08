@@ -111,8 +111,13 @@ func takesM(fn *ast.FuncDecl) bool {
 	if !ok {
 		return false
 	}
-	sel, ok := star.X.(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "M"
+	switch x := star.X.(type) {
+	case *ast.SelectorExpr:
+		return x.Sel.Name == "M"
+	case *ast.Ident:
+		return x.Name == "M"
+	}
+	return false
 }
 
 func testName(name, prefix string) bool {

@@ -30,8 +30,8 @@ const Splitter = "gotest"
 var ErrInvalid = errors.New("invalid plan or record")
 
 const (
-	exactItems = 64
-	exactNodes = 2_000_000
+	exactItems   = 64
+	exactNodeCap = 2_000_000
 )
 
 // DefaultOverhead is the per-package compile, link and start cost a plan assumes before any shard has recorded one.
@@ -118,11 +118,7 @@ type Input struct {
 	CutTests bool
 	Times    timing.File
 	Shards   int
-	Now      func() time.Time
 }
-
-// ExactLimit bounds the exact search of one plan; past it the plan keeps the best packing found by local search.
-const ExactLimit = 150 * time.Millisecond
 
 // Build assigns the units of in to in.Shards shards, minimizing the slowest one with each package's overhead counted
 // once per shard it runs in. A package is cut by test only when that lowers the predicted slowest shard.
@@ -151,10 +147,11 @@ func Build(in Input) (Plan, error) {
 		overhead = d
 	}
 	l := layouter{in: in, pkgs: pkgs, tests: listing.Tests, est: est, overhead: overhead, even: est.none()}
-	best, err := l.layout(nil, false)
+	whole, err := l.layout(nil, false)
 	if err != nil {
 		return Plan{}, err
 	}
+	best := whole
 	if !l.even && in.CutTests && in.Shards > 1 {
 		for _, c := range l.candidates() {
 			try, err := l.layout(append(slices.Clone(best.cut), c), false)
@@ -166,7 +163,7 @@ func Build(in Input) (Plan, error) {
 			}
 		}
 	}
-	if best, err = l.layout(best.cut, true); err != nil {
+	if best, err = l.final(whole, best); err != nil {
 		return Plan{}, err
 	}
 	p := Plan{Schema: Schema, Gate: in.Gate, Task: in.Task, Dir: in.Dir, Patterns: slices.Clone(in.Patterns), Identity: in.Identity,
@@ -242,6 +239,30 @@ type layout struct {
 	predicted time.Duration
 }
 
+func (l layouter) final(whole, cut layout) (layout, error) {
+	tries := []layout{whole}
+	for _, c := range [][]string{nil, cut.cut} {
+		exact, err := l.layout(slices.Clone(c), true)
+		if err != nil {
+			return layout{}, err
+		}
+		tries = append(tries, exact)
+		if len(cut.cut) == 0 {
+			break
+		}
+	}
+	if len(cut.cut) > 0 {
+		tries = append(tries, cut)
+	}
+	best := tries[0]
+	for _, t := range tries[1:] {
+		if t.predicted < best.predicted {
+			best = t
+		}
+	}
+	return best, nil
+}
+
 func (l layouter) candidates() []string {
 	type cand struct {
 		pkg string
@@ -308,7 +329,7 @@ func (l layouter) layout(cut []string, exact bool) (layout, error) {
 		}
 		items = append(items, partition.Item{ID: u, Weight: w})
 	}
-	bins, method, err := pack(items, l.in.Shards, exact, l.in.Now)
+	bins, method, err := pack(items, l.in.Shards, exact)
 	if err != nil {
 		return layout{}, fmt.Errorf("partition %d units into %d shards: %w", len(items), l.in.Shards, err)
 	}

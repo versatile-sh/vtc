@@ -12,6 +12,8 @@ import (
 const (
 	swapItems  = 2000
 	searchWork = 20_000_000
+	exactWork  = 500_000
+	exactFloor = 1000
 )
 
 type bin struct {
@@ -19,7 +21,7 @@ type bin struct {
 	sum time.Duration
 }
 
-func pack(items []partition.Item, k int, exact bool, now func() time.Time) ([][]string, string, error) {
+func pack(items []partition.Item, k int, exact bool) ([][]string, string, error) {
 	lpt, err := partition.Split(items, k, partition.Budget{})
 	if err != nil {
 		return nil, "", err
@@ -34,8 +36,8 @@ func pack(items []partition.Item, k int, exact bool, now func() time.Time) ([][]
 	}
 	method := "lpt+search"
 	improve(bins, weight, len(items) <= swapItems)
-	if exact && len(items) <= exactItems && now != nil {
-		res, err := partition.Split(items, k, partition.Budget{MaxItems: exactItems, MaxNodes: exactNodes, MaxTime: ExactLimit, Now: now})
+	if nodes := exactNodes(k, len(items)); exact && len(items) <= exactItems && nodes > 0 {
+		res, err := partition.Split(items, k, partition.Budget{MaxItems: exactItems, MaxNodes: nodes})
 		if err != nil {
 			return nil, "", err
 		}
@@ -47,6 +49,18 @@ func pack(items []partition.Item, k int, exact bool, now func() time.Time) ([][]
 		}
 	}
 	return arrange(bins), method, nil
+}
+
+func exactNodes(k, n int) int {
+	cost := k * ((n + 63) / 64)
+	for i := 2; i <= k && cost <= exactWork; i++ {
+		cost *= i
+	}
+	nodes := min(exactWork/max(cost, 1), exactNodeCap)
+	if nodes < exactFloor {
+		return 0
+	}
+	return nodes
 }
 
 func heaviest(bins []bin) time.Duration {

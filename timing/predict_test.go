@@ -54,11 +54,14 @@ func TestPredictFollowsALargeChangeOnTheNextPlan(t *testing.T) {
 	if got := predicted(t, append(slow, 100)...); got != 1000 {
 		t.Fatalf("an unconfirmed 10x shrink predicts %d, want 1000: a drop waits for a second run", got)
 	}
-	if got := predicted(t, append(slow, 100, 100)...); got != 100 {
-		t.Fatalf("a confirmed 10x shrink predicts %d, want 100: the old level must be replaced, not smoothed", got)
+	if got := predicted(t, append(slow, 100, 100, 100)...); got != 1000 {
+		t.Fatalf("a 10x shrink in 3 of the last 5 runs predicts %d, want 1000: a fall waits for the recent p75", got)
 	}
-	if got := predicted(t, append(slow, 100, 100, 110)...); got != 110 {
-		t.Fatalf("after a confirmed shrink the estimate is %d, want 110 from the new level only", got)
+	if got := predicted(t, append(slow, 100, 100, 100, 100)...); got != 100 {
+		t.Fatalf("a 10x shrink in 4 of the last 5 runs predicts %d, want 100: the old level must be replaced, not smoothed", got)
+	}
+	if got := predicted(t, append(slow, 100, 100, 100, 100, 110)...); got < 100 || got > 110 {
+		t.Fatalf("after a shrink the estimate is %d, want 100 to 110 from the new level only", got)
 	}
 }
 
@@ -83,7 +86,7 @@ func TestPredictIsMovedByOneNoisySampleForOnePlanOnly(t *testing.T) {
 	}
 }
 
-func TestPredictFollowsSmallDriftWithinThreeRuns(t *testing.T) {
+func TestPredictFollowsSmallDriftUpWithinTwoRunsAndDownWithinFour(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		from, to  int64
@@ -91,10 +94,10 @@ func TestPredictFollowsSmallDriftWithinThreeRuns(t *testing.T) {
 		maxRuns   int
 		samePrior int
 	}{
-		{"2.9x up", 100, 290, 2, 3, 5},
-		{"2.9x down", 1000, 345, 3, 3, 5},
-		{"1.5x up", 200, 300, 2, 3, 5},
-		{"1.5x down", 300, 200, 3, 3, 5},
+		{"2.9x up", 100, 290, 2, 2, 5},
+		{"2.9x down", 1000, 345, 4, 4, 5},
+		{"1.5x up", 200, 300, 2, 2, 5},
+		{"1.5x down", 300, 200, 4, 4, 5},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			base := make([]int64, c.samePrior)
@@ -191,5 +194,40 @@ func TestPredictNeverChasesTheWrongPhaseOfAnAlternatingUnit(t *testing.T) {
 func TestPredictDropsALoneSpikeEvenOnAShortHistory(t *testing.T) {
 	if got := predicted(t, 100, 100, 1000, 100); got != 100 {
 		t.Fatalf("one spike between steady runs predicts %d, want 100", got)
+	}
+}
+
+func TestPredictUnderPredictsNoMoreThanPlainP75OnAnyTwoLevelSequence(t *testing.T) {
+	const runs = 16
+	lo, hi := int64(300), int64(3000)
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	rule, plain := 0, 0
+	for mask := range 1 << runs {
+		f := timing.File{Schema: timing.Schema}
+		var hist []int64
+		for i := range runs {
+			actual := lo
+			if mask>>i&1 == 1 {
+				actual = hi
+			}
+			if i >= 5 {
+				d, _ := f.Predict("u")
+				if d.Milliseconds()*2 < actual {
+					rule++
+				}
+				last := slices.Sorted(slices.Values(hist[len(hist)-5:]))
+				if last[3]*2 < actual {
+					plain++
+				}
+			}
+			if err := f.Record(timing.Run{At: t0.Add(time.Duration(i) * time.Hour), Units: []timing.Result{{Unit: "u", Milliseconds: actual, Pass: true}}}); err != nil {
+				t.Fatal(err)
+			}
+			hist = append(hist, actual)
+		}
+	}
+	t.Logf("under-predictions over 2x on all %d sequences: rule %d, plain p75 of the last 5 %d", 1<<runs, rule, plain)
+	if rule > plain {
+		t.Fatalf("the jump rule under-predicts %d times, plain p75 %d: it chases the wrong phase", rule, plain)
 	}
 }

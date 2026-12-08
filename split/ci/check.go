@@ -117,6 +117,8 @@ func Coverage(p Plan, records []Record) error {
 	var missing, doubled, unexpected []string
 	seenPkg := map[string]int{}
 	seenTest := map[string]int{}
+	skipped := map[string]bool{}
+	ranTests := map[string]bool{}
 	for _, r := range records {
 		want := p.Expected(r.Shard)
 		results := map[string]string{}
@@ -140,11 +142,15 @@ func Coverage(p Plan, records []Record) error {
 			for name := range ran {
 				seenTest[pkg+"."+name]++
 			}
+			if len(ran) > 0 {
+				ranTests[pkg] = true
+			}
 			tests := want[pkg]
 			switch {
 			case res == "fail" || res == "build-failed":
 				continue
 			case res == "pass" && len(ran) == 0 && slices.Contains(p.TestMain, pkg):
+				skipped[pkg] = true
 				for _, t := range tests {
 					seenTest[pkg+"."+t]++
 				}
@@ -168,6 +174,11 @@ func Coverage(p Plan, records []Record) error {
 	for _, pkg := range p.Listing.Packages {
 		if !slices.Contains(p.Cut, pkg) && seenPkg[pkg] > 1 {
 			doubled = append(doubled, pkg)
+		}
+	}
+	for pkg := range skipped {
+		if ranTests[pkg] {
+			missing = append(missing, pkg+" (its TestMain skipped m.Run in one shard and ran tests in another)")
 		}
 	}
 	for id, n := range seenTest {
@@ -195,6 +206,11 @@ func Accepted(p Plan, r Record) (bool, string) {
 		labelled[it.Package+"."+it.Name] = true
 	}
 	want := p.Expected(r.Shard)
+	for _, pkg := range r.Died {
+		if _, ok := want[pkg]; ok {
+			return false, fmt.Sprintf("package %s died (panic, fatal error, os.Exit or a signal), which ends the binary", pkg)
+		}
+	}
 	failedTests := map[string]int{}
 	for _, f := range r.Failed {
 		if pkg, ok := packageOf(f, want); ok {
@@ -210,6 +226,9 @@ func Accepted(p Plan, r Record) (bool, string) {
 		}
 		if failedTests[res.Name] == 0 {
 			return false, fmt.Sprintf("package %s failed with no failing test (TestMain, init or the binary itself)", res.Name)
+		}
+		if slices.Contains(p.TestMain, res.Name) && r.Reran[res.Name] != "pass" {
+			return false, fmt.Sprintf("package %s has a TestMain and did not pass when rerun whole, so its failure may not be the flaky test's", res.Name)
 		}
 		tests := want[res.Name]
 		if tests == nil {

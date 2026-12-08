@@ -16,8 +16,8 @@ const (
 // DefaultKeepPlans is how many recent plan generations keep a unit's timing alive when Prune is given no count.
 const DefaultKeepPlans = 5
 
-// Predict returns the p75 of unit's last Window samples since its last confirmed jump, without a lone spike that the
-// next run did not repeat. An unconfirmed jump up raises the estimate for one plan; a jump down waits to be confirmed.
+// Predict returns the p75 of unit's last Window+1 samples, raised at once to a jump up or a level confirmed since the
+// last jump; it falls only as that p75 falls. A unit that jumped twice lately gets that p75 alone.
 func (f File) Predict(unit string) (time.Duration, bool) {
 	u, ok := f.Units[unit]
 	if !ok || len(u.Samples) == 0 {
@@ -38,6 +38,15 @@ func (f File) Predict(unit string) (time.Duration, bool) {
 }
 
 func predict(ms []int64) int64 {
+	tail := ms[max(len(ms)-Window-1, 0):]
+	floor := nearest(slices.Sorted(slices.Values(tail)), 3, 4)
+	if jumps(tail) >= 2 {
+		return floor
+	}
+	return max(floor, byLevel(ms))
+}
+
+func byLevel(ms []int64) int64 {
 	start := 0
 	spikes := map[int]bool{}
 	for i := 1; i+1 < len(ms); i++ {
@@ -86,6 +95,16 @@ func level(ms []int64) int64 {
 	}
 	sorted := slices.Sorted(slices.Values(ms))
 	return nearest(sorted, 3, 4)
+}
+
+func jumps(ms []int64) int {
+	n := 0
+	for i := 1; i < len(ms); i++ {
+		if jump(ms[i-1], ms[i]) != 0 {
+			n++
+		}
+	}
+	return n
 }
 
 func jump(base, v int64) int {
