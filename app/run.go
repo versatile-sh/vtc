@@ -15,6 +15,7 @@ import (
 	"github.com/versatile-sh/shinsoku/core/plan"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/tui/term"
 )
 
 type runOptions struct {
@@ -37,6 +38,7 @@ type runOptions struct {
 	asJSON         bool
 	executor       string
 	cwd            string
+	ui             string
 }
 
 func parseRun(c command, args []string, cpus int) (runOptions, error) {
@@ -60,6 +62,7 @@ func parseRun(c command, args []string, cpus int) (runOptions, error) {
 		fs.BoolVar(&o.allowDirty, "allow-dirty", false, "")
 		fs.BoolVar(&o.keepTmp, "keep-tmp", false, "")
 		fs.StringVar(&o.executor, "executor", "local", "")
+		fs.StringVar(&o.ui, "ui", "", "")
 	}
 	fs.BoolVar(&o.serial, "serial", false, "")
 	fs.StringVar(&o.gate, "gate", "", "")
@@ -121,6 +124,8 @@ func (o runOptions) check() error {
 		return badUsage("--base needs --affected (or use --since <rev>, which is both)")
 	case o.serial && o.affected:
 		return badUsage("--serial is the full reference run and takes no --affected")
+	case o.ui != "" && !slices.Contains([]string{term.UIAuto, term.UIStream, term.UITUI}, o.ui):
+		return badUsage(fmt.Sprintf("--ui %q: use auto, tui or stream", o.ui))
 	case o.serial && len(o.filters) > 0:
 		return badUsage("--serial is the full reference run and takes no --filter: its unsplit commands would ignore the filter")
 	}
@@ -188,7 +193,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	spec := runSpec{
 		gate: work.gate, inputs: scoped, order: ids(scoped), only: work.only, unaffected: work.skipped, selection: work.selection,
 		serial: o.serial, jobs: o.jobs, cpus: o.cpus, memKiB: o.memKiB, keepTmp: o.keepTmp, label: o.label, asJSON: o.asJSON,
-		allowDirty: o.allowDirty, executor: executor,
+		allowDirty: o.allowDirty, executor: executor, ui: chooseUI(env, o, stderr),
 	}
 	if work.last != nil {
 		spec.start = &gitState{git: work.last.git, ok: true}

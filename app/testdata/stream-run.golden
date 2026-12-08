@@ -1,0 +1,12 @@
+stdout:
+check: 4 steps, parallel, 1 jobs, run <run>
+start    build
+ok       build  <t>
+start    unit
+ok       unit  <t>
+start    lint
+ok       lint  <t>
+start    docs
+ok       docs  <t>
+PASSED in <t>: shinsoku <run>
+stderr:

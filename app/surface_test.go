@@ -58,7 +58,7 @@ func TestStepsNamedRunWithTheirNeeds(t *testing.T) {
 
 func TestRunTakesNoRunnerFlag(t *testing.T) {
 	env := newEnv(t, setup(t))
-	for _, flag := range []string{"--only", "--continue", "--fail-fast", "--output-logs=none", "--ui=stream", "--summarize", "--no-cache", "--graph", "--dry"} {
+	for _, flag := range []string{"--only", "--continue", "--fail-fast", "--output-logs=none", "--summarize", "--no-cache", "--graph", "--dry"} {
 		if r := cli(t, env, "run", flag); r.code != app.ExitUsage {
 			t.Fatalf("%s: %d", flag, r.code)
 		}

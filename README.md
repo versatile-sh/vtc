@@ -20,7 +20,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-vtc, the Versatile Test Coordinator, plans, runs and proves the tests of a project. It cuts a Go test step into shards balanced by recorded time, runs only what a change reaches, shards Playwright suites across the machines of a CI matrix, keeps a run inside a CPU and memory budget, and compares every faster run with the serial run, test by test. It is for teams whose test step is the slowest part of the check. **It is new: read [Status](#status) before you rely on it.** The task-runner features that are still in this repository (the result cache, `graph`, `watch`, `prune` and the terminal view) are moving to [versatile-sh/shinsoku](https://github.com/versatile-sh/shinsoku) and are not documented here.
+vtc, the Versatile Test Coordinator, plans, runs and proves the tests of a project. It cuts a Go test step into shards balanced by recorded time, runs only what a change reaches, shards Playwright suites across the machines of a CI matrix, keeps a run inside a CPU and memory budget, and compares every faster run with the serial run, test by test. It is for teams whose test step is the slowest part of the check. **It is new: read [Status](#status) before you rely on it.** The task-runner features that are still in this repository (the result cache, `graph`, `watch` and `prune`) are moving to [versatile-sh/shinsoku](https://github.com/versatile-sh/shinsoku) and are not documented here.
 
 <a id="what-it-is"></a>
 
@@ -141,6 +141,30 @@ shinsoku verify                            # every package and test of a split s
 `shinsoku run` without a flag runs a trusted `go test` step only on the packages that changed since that step last passed on this machine; `--all` runs every package. `--affected` narrows a step only when its selection is trusted. Trust is earned by `shinsoku shadow`, which runs the selection and the full check on one tree and compares them (see [Selection and trust](#selection-and-how-it-earns-trust)). Until then `--affected` says why a step still runs whole.
 
 `shinsoku` with no arguments, `shinsoku --help` and `shinsoku <command> --help` print the help on standard output and exit 0. `run`, `plan`, `ls`, `report`, `compare` and `shadow status` take `--json`. A usage error prints one line and `(see shinsoku <command> --help)`.
+
+**Watching a run.** On a terminal `shinsoku run` opens an interactive view; `--ui tui|stream|auto` chooses it (default `auto`: the view when stdin and stdout are terminals and `CI` is not set, otherwise the plain start and end lines, which are unchanged). `--ui tui` where the view cannot run falls back to the stream with one warning, and `--json` always streams. The view shows one row per step and per shard (state, time, a bar of the elapsed time against the planned time, packages done of planned, tests passed, failed and skipped), the ETA of the run from the planned times of the shards, and the tests that fail, as they fail; the log of a shard is the output of its `go test -json` stream. It repaints at most 10 times a second from what the run has written, reads each log by offset into a bounded buffer and never blocks the run. Up and down select a shard or a failure, tab moves between the two lists, enter opens the log, `?` lists the keys, `c` then `y` cancels the run and `q` quits (a running run is cancelled first). A passed run closes the view; a failed one stays on its summary until `q`. Either way the summary (wall time, CPU time, the peak memory of the largest step, the slowest shard and the spread between the slowest and the fastest) is printed on the normal screen, and the exit status is the one `--ui stream` gives. The terminal is restored when the run ends, on a panic and on an interrupt, and the view follows a resize.
+
+```text
+shinsoku  24.0s  eta 39.0s  running 2  passed 3  failed 0  tests ✓1210 ✗2 ○4
+─ shards 3/6 done ──────────────────────────────────────────────────────────────────────────
+    build                             passed        2.8s [██████]
+    lint                              passed        3.5s [██████]
+  ▾ test 1/4                          running      21.0s [███···]    29/50 ✓1210 ✗2 ○4
+    test#1                            running      21.0s [███···]     9/14 ✓412 ✗0 ○3
+>   test#2                            running      21.0s [███···]     7/12 ✓268 ✗2 ○1
+    test#3                            passed       31.0s [██████]    13/13 ✓530 ✗0 ○0
+    test#4                            pending            [······]     0/11
+─ failures 2 ───────────────────────────────────────────────────────────────────────────────
+  example.com/shop/store TestSaveOrder  order_test.go:41: want 3 rows, got 2
+  example.com/shop/store TestLoadOrder  order_test.go:77: record is nil
+test#2  running 21.0s
+full log: .shinsoku/runs/20261208T101500Z-4f3a9c1-parallel/steps/test#2.log
+=== RUN   TestSaveOrder
+    order_test.go:41: want 3 rows, got 2
+--- FAIL: TestSaveOrder (0.01s)
+=== RUN   TestListOrders
+up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q quit
+```
 
 **Exit status.**
 
