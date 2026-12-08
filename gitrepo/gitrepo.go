@@ -186,6 +186,7 @@ const nestedDepth = 8
 var neutral = []string{
 	"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.autocrlf=false",
 	"-c", "core.safecrlf=false", "-c", "core.symlinks=true", "-c", "core.fileMode=true", "-c", "core.ignorecase=false",
+	"-c", "gc.auto=0", "-c", "maintenance.auto=false",
 }
 
 func neutralGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
