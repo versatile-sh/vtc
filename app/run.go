@@ -23,6 +23,7 @@ type runOptions struct {
 	gate           string
 	filters        []string
 	affected       bool
+	all            bool
 	base           string
 	dry            string
 	graph          bool
@@ -58,6 +59,7 @@ func parseRun(args []string, cpus int) (runOptions, error) {
 	fs := flagSet(runCommand)
 	fs.Var((*stringsValue)(&o.filters), "filter", "")
 	fs.BoolVar(&o.affected, "affected", false, "")
+	fs.BoolVar(&o.all, "all", false, "")
 	fs.StringVar(&o.base, "base", "", "")
 	fs.Var(sinceValue{base: &o.base, affected: &o.affected}, "since", "")
 	fs.Var(dryValue{mode: &o.dry}, "dry", "")
@@ -113,6 +115,8 @@ func (o runOptions) check() error {
 		return badUsage(fmt.Sprintf("--output-logs %q: use full, errors-only or none", o.outputLogs))
 	case o.forceSelection && !o.affected:
 		return badUsage("--force-selection needs --affected")
+	case o.all && o.affected:
+		return badUsage("--all runs every package and --affected only what a change reaches: use one of them")
 	case o.base != "" && !o.affected:
 		return badUsage("--base needs --affected (or use --since <rev>, which is both)")
 	case o.serial && o.affected:
@@ -177,7 +181,7 @@ func runCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Write
 	if _, err := validateSplits(ctx, env, scoped); err != nil {
 		return err
 	}
-	work, err := narrow(ctx, env, scoped, o)
+	work, err := narrow(ctx, env, scoped, cfg, o)
 	if err != nil {
 		return err
 	}
@@ -196,12 +200,17 @@ func runCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Write
 		serial: o.serial, jobs: o.jobs, cpus: o.cpus, memKiB: o.memKiB, failFast: o.failFast, keepTmp: o.keepTmp, label: o.label, asJSON: o.asJSON,
 		allowDirty: o.allowDirty, executor: executor, logs: o.outputLogs, summarize: o.summarize, cache: newCacheSpec(g, o),
 	}
+	if work.last != nil {
+		spec.start = &gitState{git: work.last.git, ok: true}
+	}
 	spec.ui = chooseUI(env, o, cfg, stderr)
 	printFiltered(liveOut(o.asJSON, stdout, stderr), work.filtered, o.outputLogs)
+	printWhole(liveOut(o.asJSON, stdout, stderr), work.whole, o.outputLogs)
 	report, _, err := execute(ctx, env, spec, stdout, stderr)
 	if err != nil {
 		return err
 	}
+	work.last.record(env, report, stderr)
 	if !report.Succeeded() {
 		return errFailed
 	}
@@ -247,13 +256,15 @@ type narrowed struct {
 	skipped   []schema.StepRun
 	selection *schema.Selection
 	filtered  []filterLine
+	whole     []filterLine
+	last      *lastPass
 }
 
 type filterLine struct {
 	id, text string
 }
 
-func narrow(ctx context.Context, env Env, g port.Gate, o runOptions) (narrowed, error) {
+func narrow(ctx context.Context, env Env, g port.Gate, cfg port.Config, o runOptions) (narrowed, error) {
 	out := narrowed{gate: g}
 	var filterOnly map[string][]string
 	if len(o.filters) > 0 {
@@ -261,6 +272,21 @@ func narrow(ctx context.Context, env Env, g port.Gate, o runOptions) (narrowed, 
 		if out.gate, filterOnly, out.filtered, err = filterSteps(ctx, env, g, o); err != nil {
 			return narrowed{}, err
 		}
+	}
+	if !o.affected && len(o.filters) == 0 {
+		out.last = snapshotFor(ctx, env, g)
+		if out.last == nil || o.all || o.force || o.serial || cfg.NoAffected {
+			return out, nil
+		}
+		sel, err := selectSinceLastPass(ctx, env, g, out.last)
+		if err != nil {
+			return narrowed{}, err
+		}
+		if sel.selection != nil {
+			out.gate, out.only, out.skipped, out.selection = sel.gate, sel.only, sel.unaffected(), sel.selection
+		}
+		out.whole = sel.whole
+		return out, nil
 	}
 	if !o.affected {
 		out.only = filterOnly
@@ -406,6 +432,15 @@ func printFiltered(w io.Writer, lines []filterLine, logs string) {
 	}
 	for _, l := range lines {
 		fmt.Fprintf(w, "filter   %s  %s\n", l.id, l.text)
+	}
+}
+
+func printWhole(w io.Writer, lines []filterLine, logs string) {
+	if logs != logsFull {
+		return
+	}
+	for _, l := range lines {
+		fmt.Fprintf(w, "whole    %s  %s\n", l.id, l.text)
 	}
 }
 

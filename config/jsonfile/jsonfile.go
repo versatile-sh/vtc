@@ -38,7 +38,7 @@ func (Format) Encode(cfg port.Config) ([]byte, error) { return Encode(cfg) }
 // Starter implements port.ConfigFormat.
 func (Format) Starter() []byte { return Starter() }
 
-var topKeys = []string{"$schema", "tasks", "globalDependencies", "globalEnv", "env", "trust", "cache", "tools", "ui"}
+var topKeys = []string{"$schema", "tasks", "globalDependencies", "globalEnv", "env", "trust", "cache", "tools", "ui", "affected"}
 
 var taskKeys = []string{"command", "dependsOn", "inputs", "outputs", "cache", "env", "dir", "locks", "isolate", "timeout", "split", "select"}
 
@@ -48,11 +48,16 @@ func Parse(path string, data []byte) (port.Config, error) {
 	if err != nil {
 		return port.Config{}, fmt.Errorf("%s: %w", path, invalidError{err})
 	}
-	return port.Config{Gates: []port.Gate{g}, UI: ui}, nil
+	affected := true
+	top, _, _ := object(data, "the file", topKeys, "")
+	if err := decode(top["affected"], &affected, "affected", "true or false"); err != nil {
+		return port.Config{}, fmt.Errorf("%s: %w", path, invalidError{err})
+	}
+	return port.Config{Gates: []port.Gate{g}, UI: ui, NoAffected: !affected}, nil
 }
 
 func parse(data []byte) (port.Gate, string, error) {
-	top, _, err := object(data, "the file", topKeys, "the file takes $schema, tasks, globalDependencies, globalEnv (or env), trust, cache, tools and ui")
+	top, _, err := object(data, "the file", topKeys, "the file takes $schema, tasks, globalDependencies, globalEnv (or env), trust, cache, tools, ui and affected")
 	if err != nil {
 		return port.Gate{}, "", err
 	}
@@ -448,6 +453,9 @@ func Encode(cfg port.Config) ([]byte, error) {
 	var doc ordered
 	if cfg.UI != "" {
 		doc = append(doc, pair{"ui", cfg.UI})
+	}
+	if cfg.NoAffected {
+		doc = append(doc, pair{"affected", false})
 	}
 	if len(g.Always) > 0 {
 		doc = append(doc, pair{"globalDependencies", g.Always})
