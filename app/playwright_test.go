@@ -99,12 +99,12 @@ func fakeNpx(args []string) int {
 	} else {
 		picked = listing.Tests
 	}
+	if drop := os.Getenv("FAKE_DROP"); drop != "" {
+		picked = slices.DeleteFunc(slices.Clone(picked), func(t playwright.Test) bool { return strings.Contains(t.ID, drop) })
+	}
 	files := map[string]*fakeNode{}
 	var order []string
 	for k, t := range picked {
-		if drop := os.Getenv("FAKE_DROP"); drop != "" && strings.Contains(t.ID, drop) {
-			continue
-		}
 		root := files[t.File]
 		if root == nil {
 			root = &fakeNode{Title: t.File, File: t.File}
@@ -259,7 +259,8 @@ func TestASplitPlaywrightRunComparesSameWithTheSerialRunTestByTest(t *testing.T)
 		t.Fatalf("serial run that loses a test: %d\n%s%s", short.code, short.stdout, short.stderr)
 	}
 	diff := cli(t, env, "compare", runReport(t, short).Name, par.Name)
-	if diff.code != app.ExitFail || !strings.Contains(diff.stdout, "DIFF") {
+	lost := []string{"DIFF  e2e: only in " + par.Name + ": ", "alpha › serial.spec.ts:5 › checkout flow › pays [card]", "beta › serial.spec.ts:5 › checkout flow › pays [card]"}
+	if diff.code != app.ExitFail || slices.ContainsFunc(lost, func(s string) bool { return !strings.Contains(diff.stdout, s) }) {
 		t.Fatalf("compare with a lost test: %d\n%s%s", diff.code, diff.stdout, diff.stderr)
 	}
 }
