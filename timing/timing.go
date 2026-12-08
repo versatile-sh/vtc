@@ -27,20 +27,25 @@ type File struct {
 	Keep     int             `json:"keep"`
 	Step     string          `json:"step,omitempty"`
 	Splitter string          `json:"splitter,omitempty"`
+	Plans    int             `json:"plans,omitempty"`
 	Units    map[string]Unit `json:"units"`
 	Build    map[string]Cost `json:"build,omitempty"`
+	Overhead []Sample        `json:"overhead,omitempty"`
 }
 
-// Unit is the sample history of one test unit.
+// Unit is the sample history of one test unit and Seen, the last plan generation that listed it.
 type Unit struct {
 	Samples []Sample `json:"samples"`
+	Seen    int      `json:"seen,omitempty"`
 }
 
-// Sample is one measured run of a unit: duration in milliseconds, when it ran, and whether it passed.
+// Sample is one measured run of a unit: duration in milliseconds, when it ran, whether it passed, and the plan
+// generation it ran under, which orders samples before the clock does.
 type Sample struct {
 	Milliseconds int64     `json:"ms"`
 	At           time.Time `json:"at"`
 	Pass         bool      `json:"pass"`
+	Gen          int       `json:"gen,omitempty"`
 }
 
 // Cost is one package's compile and link time in seconds, apart from test time, measured at At.
@@ -57,8 +62,9 @@ type Store struct {
 	Noise float64
 }
 
-// Run is one execution's unit results and optional per-package build costs.
+// Run is one execution's unit results and optional per-package build costs; Gen is its plan generation, if any.
 type Run struct {
+	Gen   int
 	At    time.Time
 	Units []Result
 	Build map[string]Cost
@@ -136,6 +142,7 @@ func (f *File) Record(run Run) error {
 			Milliseconds: result.Milliseconds,
 			At:           at,
 			Pass:         result.Pass,
+			Gen:          run.Gen,
 		})
 		unit.Samples = trimSamples(unit.Samples, f.Keep)
 		f.Units[result.Unit] = unit
@@ -231,6 +238,12 @@ func trimSamples(samples []Sample, keep int) []Sample {
 }
 
 func compareSamples(a, b Sample) int {
+	if a.Gen != b.Gen {
+		if a.Gen < b.Gen {
+			return -1
+		}
+		return 1
+	}
 	if c := a.At.Compare(b.At); c != 0 {
 		return c
 	}

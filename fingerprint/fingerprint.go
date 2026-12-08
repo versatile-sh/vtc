@@ -322,15 +322,13 @@ type definition struct {
 	Inputs  []string          `json:"inputs"`
 	Select  *port.Select      `json:"select"`
 	Split   *port.Split       `json:"split"`
-	Outputs []string          `json:"outputs"`
-	Known   bool              `json:"outputs_known"`
 }
 
 // Definition is the digest of a step as the configuration defines it, before it is split or narrowed.
 func Definition(s port.Step) string {
 	data, err := json.Marshal(definition{
 		ID: s.ID, Run: s.Run, Dir: s.Dir, Env: s.Env, Needs: s.Needs, Locks: s.Locks, Timeout: int64(s.Timeout),
-		Isolate: s.Isolate, Inputs: s.Inputs, Select: s.Select, Split: s.Split, Outputs: s.Outputs, Known: s.OutputsSet,
+		Isolate: s.Isolate, Inputs: s.Inputs, Select: s.Select, Split: s.Split,
 	})
 	if err != nil {
 		return ""
