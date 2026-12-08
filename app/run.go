@@ -169,6 +169,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if env, err = env.at(o.cwd); err != nil {
 		return err
 	}
+	ctx = withGoEnvMemo(ctx)
 	cfg, err := loadConfig(env)
 	if err != nil {
 		return err

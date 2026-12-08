@@ -72,6 +72,34 @@ single_cached() {
   fi
 }
 
+trusted_setup() {
+  local fixture=$1 src dst file
+  src=$D/$fixture dst=$D/$fixture-trusted
+  rm -rf "$dst"; cp -a "$src" "$dst"; cd "$dst" || return 1
+  printf 'version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test ./...\n        select: gotest\n        split:\n          by: gotest\n          shards: 4\n          tests: true\n' > shinsoku.yml
+  git add shinsoku.yml
+  git -c user.email=bench@example.invalid -c user.name=bench commit -qm trusted
+  go test ./... >/dev/null 2>&1
+  reset; rm -rf .shinsoku/passed .shinsoku/shadow
+  "$VTC" run >/dev/null 2>&1
+  file=$(git ls-files '*.go' | grep -v _test | head -n 1)
+  printf '\nvar _ = 1\n' >> "$file"
+  "$VTC" shadow --base HEAD >/dev/null 2>&1
+  git checkout -q -- "$file"
+  "$VTC" run >/dev/null 2>&1
+  if "$VTC" run 2>&1 | grep -q 'NOTHING AFFECTED'; then TRUSTED[$fixture]=1; else echo "trust not earned on $fixture" >&2; fi
+  cd "$D/$fixture" || return 1
+}
+
+trusted_cached() {
+  local rep=$1 fixture=$2
+  [ "${TRUSTED[$fixture]:-}" = 1 ] || return 0
+  cd "$D/$fixture-trusted" || return 1
+  report "$fixture" "single machine, nothing changed, trusted" "go test" "$rep" "$(timed go test ./...)"
+  report "$fixture" "single machine, nothing changed, trusted" "vtc trusted skip" "$rep" "$(timed "$VTC" run)"
+  cd "$D/$fixture" || return 1
+}
+
 shards() {
   local rep=$1 fixture=$2 k=$3 i times=() parts
   yml split "-count=1" "$k"
@@ -92,8 +120,10 @@ warm_shards() {
   "$VTC" times merge .shinsoku/shards/* --out .shinsoku/times.json >/dev/null 2>&1
 }
 
+declare -A TRUSTED
 for fixture in echo cobra synth; do
   (cd "$D/$fixture" && go test -count=1 ./... >/dev/null 2>&1)
+  trusted_setup "$fixture"
 done
 
 for rep in $(seq 1 "$N"); do
@@ -104,6 +134,7 @@ for rep in $(seq 1 "$N"); do
       warm_shards 8
     fi
     single_cached "$rep" "$fixture"
+    trusted_cached "$rep" "$fixture"
     if [ "$fixture" = synth ] && [ "$rep" -gt "$NLARGE" ]; then continue; fi
     single_off "$rep" "$fixture"
     base=$(timed go test -count=1 ./...)
