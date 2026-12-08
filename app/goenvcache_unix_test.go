@@ -92,8 +92,10 @@ func TestAGoLinkedIntoPathIsCachedOnItsRealToolchain(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := shimEnv(t, links)
-	if goEnvVersion(t, env) != "go1.27.3" || goEnvVersion(t, env) != "go1.27.3" {
-		t.Fatal("wrong version")
+	for range 2 {
+		if got := goEnvVersion(t, env); got != "go1.27.3" {
+			t.Fatalf("version %s", got)
+		}
 	}
 	if n := runsOf(t, counter); n != 1 {
 		t.Fatalf("go ran %d times; the second answer must come from the cache", n)
