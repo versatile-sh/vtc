@@ -206,3 +206,114 @@ func TestBuildWritesAManifestBoundToThePlan(t *testing.T) {
 		}
 	}
 }
+
+var durations = regexp.MustCompile(`[0-9]+\.[0-9]+s`)
+
+func exact(t *testing.T, data []byte) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
+	for line := range strings.Lines(string(data)) {
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatalf("not a JSON event: %q", line)
+		}
+		if _, ok := ev["Time"]; !ok {
+			t.Fatalf("event without Time: %q", line)
+		}
+		delete(ev, "Time")
+		if _, ok := ev["Elapsed"]; ok {
+			ev["Elapsed"] = "#"
+		}
+		if o, ok := ev["Output"].(string); ok {
+			ev["Output"] = volatile.ReplaceAllString(durations.ReplaceAllString(o, "#s"), "#")
+		}
+		b, err := json.Marshal(ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg, _ := ev["Package"].(string)
+		out[pkg] = append(out[pkg], string(b))
+	}
+	return out
+}
+
+func TestRunWritesEachPackagesEventsInGoTestsOrder(t *testing.T) {
+	dir := module(t, suite)
+	out, _ := build(t, dir, "-count=1", suitePackages)
+	for _, flags := range [][]string{
+		{"-json", "-count=1"},
+		{"-json", "-count=1", "-run", "^TestNone$"},
+		{"-json", "-count=1", "-short", "-timeout=0"},
+	} {
+		t.Run(strings.Join(flags, " "), func(t *testing.T) {
+			c := exec.Command("go", slices.Concat([]string{"test"}, flags, suitePackages)...)
+			c.Dir = dir
+			ref, _ := c.Output()
+			var stdout, stderr bytes.Buffer
+			prebuilt.Run(context.Background(), prebuilt.RunRequest{Dir: dir, Build: out, Args: slices.Concat(flags, suitePackages), Environ: os.Environ(), Now: time.Now, Stdout: &stdout, Stderr: &stderr})
+			want, got := exact(t, ref), exact(t, stdout.Bytes())
+			for pkg := range mergedKeys(want, got) {
+				if !slices.Equal(want[pkg], got[pkg]) {
+					t.Errorf("events of %q differ from go test's\ngot:\n%s\nwant:\n%s", pkg, strings.Join(got[pkg], "\n"), strings.Join(want[pkg], "\n"))
+				}
+			}
+		})
+	}
+}
+
+func mergedKeys(a, b map[string][]string) map[string]bool {
+	keys := map[string]bool{}
+	for k := range a {
+		keys[k] = true
+	}
+	for k := range b {
+		keys[k] = true
+	}
+	return keys
+}
+
+func TestRunLeavesTestFlagsInGOFLAGSToGoTest(t *testing.T) {
+	dir := module(t, suite)
+	out, _ := build(t, dir, "-count=1", []string{"m/a"})
+	environ := append(os.Environ(), "GOFLAGS=-short")
+	flags := []string{"-json", "-count=1"}
+	c := exec.Command("go", slices.Concat([]string{"test"}, flags, []string{"m/a"})...)
+	c.Dir, c.Env = dir, environ
+	ref, _ := c.Output()
+	got := run(t, dir, out, environ, []string{"m/a"}, flags)
+	if want := events(t, ref); !slices.Equal(want, got.events) {
+		t.Fatalf("got %q\nwant %q", got.events, want)
+	}
+}
+
+func TestRunLeavesAShardWithOtherBuildSettingsToGoTest(t *testing.T) {
+	dir := module(t, map[string]string{
+		"g/g.go":            "package g\n",
+		"g/g_test.go":       "package g\n\nimport \"testing\"\n\nfunc TestAlways(t *testing.T) {}\n",
+		"g/g_extra_test.go": "//go:build extra\n\npackage g\n\nimport \"testing\"\n\nfunc TestTagged(t *testing.T) { t.Fatal(\"the tagged test ran\") }\n",
+	})
+	out, _ := build(t, dir, "-count=1", []string{"m/g"})
+	m, err := prebuilt.Load(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Env["GOFLAGS"] != "" || m.Env["GOVERSION"] != m.Version {
+		t.Fatalf("manifest env %v must hold the build's go env values", m.Env)
+	}
+	flags := []string{"-json", "-count=1"}
+	for _, setting := range []string{"GOFLAGS=-tags=extra", "GOFLAGS=-tags=extra -gcflags=-N"} {
+		t.Run(setting, func(t *testing.T) {
+			environ := append(os.Environ(), setting)
+			c := exec.Command("go", slices.Concat([]string{"test"}, flags, []string{"m/g"})...)
+			c.Dir, c.Env = dir, environ
+			ref, err := c.Output()
+			code := 0
+			var e *exec.ExitError
+			if errors.As(err, &e) {
+				code = e.ExitCode()
+			}
+			got := run(t, dir, out, environ, []string{"m/g"}, flags)
+			same(t, outcome{code, events(t, ref)}, got)
+		})
+	}
+}

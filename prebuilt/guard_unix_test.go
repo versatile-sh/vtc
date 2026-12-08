@@ -45,7 +45,7 @@ func compiles(lines []string) []string {
 	})
 }
 
-func TestTheBuildCompilesEveryGroupOnceAndAShardRunsNoGoCommand(t *testing.T) {
+func TestTheBuildCompilesEveryGroupOnceAndAShardRunsOnlyGoEnv(t *testing.T) {
 	dir := module(t, suite)
 	log := countingGo(t)
 	out, _ := build(t, dir, "-count=1", suitePackages)
@@ -57,8 +57,8 @@ func TestTheBuildCompilesEveryGroupOnceAndAShardRunsNoGoCommand(t *testing.T) {
 	}
 	flags := []string{"-json", "-count=1"}
 	run(t, dir, out, os.Environ(), suitePackages, flags)
-	if got := calls(t, log); len(got) != 0 {
-		t.Fatalf("a shard with a matching build ran the go command, which compiles test2json on demand in a fresh cache: %q", got)
+	if got := calls(t, log); len(got) != 1 || !strings.HasPrefix(got[0], "env -json ") {
+		t.Fatalf("a shard with a matching build must run one go env, to check it builds as the plan did, and nothing else: %q", got)
 	}
 }
 
