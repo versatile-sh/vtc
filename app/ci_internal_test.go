@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,5 +40,21 @@ func TestAShardCommandOverTheArgumentLimitRunsFromAScript(t *testing.T) {
 	script, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(script), names[2999]) || !strings.HasPrefix(path, dir) {
 		t.Fatalf("script %s: %v", path, err)
+	}
+}
+
+func TestInputsReadsTheTaskDirAndShardUnitsOfARealCIPlan(t *testing.T) {
+	plan := ci.Plan{Schema: ci.Schema, Task: "test", Dir: "sub", Shards: []ci.Shard{{Index: 0, Units: []string{"m/b", "m/a"}}, {Index: 1, Units: []string{"m/c TestX"}}}}
+	data, err := plan.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got planShard
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Task != "test" || got.Dir != "sub" || len(got.Shards) != 2 || got.Shards[1].Index != 1 ||
+		!slices.Equal(got.Shards[0].Units, []string{"m/b", "m/a"}) || !slices.Equal(got.Shards[1].Units, []string{"m/c TestX"}) {
+		t.Fatalf("inputs read %+v from the plan file %s", got, data)
 	}
 }

@@ -115,6 +115,7 @@ var commands = []command{
 	watchCommand,
 	pruneCommand,
 	ciPlanCommand, testCommand, timesCommand, checkCommand,
+	inputsCommand,
 	playwrightCommand,
 }
 

@@ -333,14 +333,14 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 		commit = strings.TrimSpace(string(full))
 	}
 	t.identity = ci.Identity{Commit: commit, Tree: git.Tree, Flags: flags, GOFLAGS: strings.Join(strings.Fields(goenv["GOFLAGS"]), " "),
-		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: buildEnv(goenv), Tool: toolVersion()}
+		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: ciBuildEnv(goenv), Tool: toolVersion()}
 	return t, nil
 }
 
 var archLevel = map[string]string{"amd64": "GOAMD64", "arm": "GOARM", "386": "GO386", "arm64": "GOARM64", "ppc64": "GOPPC64",
 	"ppc64le": "GOPPC64", "mips": "GOMIPS", "mipsle": "GOMIPS", "mips64": "GOMIPS64", "mips64le": "GOMIPS64", "riscv64": "GORISCV64"}
 
-func buildEnv(goenv map[string]string) string {
+func ciBuildEnv(goenv map[string]string) string {
 	parts := []string{"CGO_ENABLED=" + goenv["CGO_ENABLED"], "GOEXPERIMENT=" + goenv["GOEXPERIMENT"]}
 	if level, ok := archLevel[goenv["GOARCH"]]; ok {
 		parts = append(parts, level+"="+goenv[level])
@@ -769,7 +769,7 @@ func ciCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	var read []shardFiles
 	var unreadable []string
 	for _, p := range positional[1:] {
-		s, err := readShard(env.path(p))
+		s, err := ciReadShard(env.path(p))
 		if err != nil {
 			unreadable = append(unreadable, err.Error())
 			continue
@@ -825,7 +825,7 @@ func ciCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	return nil
 }
 
-func readShard(path string) (shardFiles, error) {
+func ciReadShard(path string) (shardFiles, error) {
 	dir := path
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
 		dir = filepath.Dir(path)
