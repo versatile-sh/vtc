@@ -4,8 +4,10 @@ package app_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,19 +66,79 @@ func (r trustedRepo) rerun(t *testing.T) (string, []string) {
 	return got.stdout, r.goStarts(t)
 }
 
-func TestATrustedUnchangedRunStartsNoGoTestAndNoPackageListing(t *testing.T) {
+func TestATrustedUnchangedRunLetsGoTestsCacheDecide(t *testing.T) {
 	r := newTrustedRepo(t)
 	out, starts := r.rerun(t)
-	if !strings.Contains(out, "NOTHING AFFECTED") {
-		t.Fatalf("a trusted run of an unchanged tree must skip the step:\n%s", out)
+	if strings.Contains(out, "NOTHING AFFECTED") || !slicesHasPrefix(starts, "test ") || !strings.Contains(out, "nothing changed since the last pass of test") {
+		t.Fatalf("a trusted run of an unchanged tree must start go test and say why: %q\n%s", starts, out)
 	}
-	for _, s := range starts {
-		if strings.HasPrefix(s, "test ") || strings.HasPrefix(s, "list ") || strings.HasPrefix(s, "version") {
-			t.Fatalf("a trusted unchanged run started go %q: %q", s, starts)
-		}
+}
+
+func TestATrustedUnchangedRunGivesWhatGoTestGives(t *testing.T) {
+	cases := map[string]struct {
+		goflags string
+		mutate  func(t *testing.T, r *trustedRepo, outside string)
+	}{
+		"a file outside the repository the test reads": {mutate: func(t *testing.T, r *trustedRepo, outside string) {
+			t.Helper()
+			writeFiles(t, filepath.Dir(outside), map[string]string{filepath.Base(outside): "bad"})
+		}},
+		"a terminal variable the test reads": {mutate: func(t *testing.T, r *trustedRepo, outside string) {
+			t.Helper()
+			r.env.Environ = append(slices.Clone(r.env.Environ), "TERM=dumb-parity")
+			r.env.Registry = app.DefaultRegistry(r.env.Environ)
+		}},
+		"GOFLAGS asks for -count=1": {goflags: "GOFLAGS=-count=1", mutate: func(t *testing.T, r *trustedRepo, outside string) {
+			t.Helper()
+			writeFiles(t, filepath.Dir(outside), map[string]string{filepath.Base(outside): "bad"})
+		}},
 	}
-	if len(starts) > 2 {
-		t.Fatalf("a trusted unchanged run started go %d times, want at most 2 (GOFLAGS check and one env -json): %q", len(starts), starts)
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			outside := filepath.Join(t.TempDir(), "fixture")
+			writeFiles(t, filepath.Dir(outside), map[string]string{filepath.Base(outside): "ok"})
+			t.Setenv("TERM", "xterm-parity")
+			log := spawnLog(t)
+			dir := t.TempDir()
+			test := "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestReads(t *testing.T) {\n\tdata, err := os.ReadFile(" + strconv.Quote(outside) + ")\n\tif err != nil || string(data) != \"ok\" {\n\t\tt.Fatalf(\"fixture %q %v\", data, err)\n\t}\n\tif os.Getenv(\"TERM\") != \"xterm-parity\" {\n\t\tt.Fatal(os.Getenv(\"TERM\"))\n\t}\n}\n"
+			writeFiles(t, dir, map[string]string{
+				"go.mod": "module example.com/parity\n\ngo 1.21\n", "shinsoku.yml": trustedProject,
+				"a/a.go": "package a\n", "a/a_test.go": test,
+				"b/b.go": "package b\n", "b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+			})
+			commitAll(t, dir, ".shinsoku/\n")
+			env := goCacheEnv(t, dir)
+			if c.goflags != "" {
+				env.Environ = append(env.Environ, c.goflags)
+				env.Registry = app.DefaultRegistry(env.Environ)
+			}
+			r := trustedRepo{dir: dir, env: env, log: log}
+			if got := cli(t, env, "run"); got.code != app.ExitOK {
+				t.Fatalf("first run: %d\n%s%s", got.code, got.stdout, got.stderr)
+			}
+			writeFiles(t, dir, map[string]string{"a/extra.go": "package a\n\nconst Extra = 1\n"})
+			if got := cli(t, env, "shadow"); got.code != app.ExitOK {
+				t.Fatalf("shadow: %d\n%s%s", got.code, got.stdout, got.stderr)
+			}
+			if err := os.Remove(filepath.Join(dir, "a", "extra.go")); err != nil {
+				t.Fatal(err)
+			}
+			cli(t, env, "run")
+			plainGoTest := func() ([]byte, error) {
+				plain := exec.CommandContext(t.Context(), "go", "test", "./...")
+				plain.Dir, plain.Env = dir, r.env.Environ
+				return plain.CombinedOutput()
+			}
+			if out, err := plainGoTest(); err != nil {
+				t.Fatalf("go test before the change: %v\n%s", err, out)
+			}
+			c.mutate(t, &r, outside)
+			goOut, goErr := plainGoTest()
+			got := cli(t, r.env, "run")
+			if (goErr == nil) != (got.code == app.ExitOK) {
+				t.Fatalf("go test ./... exits %v, shinsoku run %d: a trusted run must give what go test gives\n%s\n%s%s", goErr, got.code, goOut, got.stdout, got.stderr)
+			}
+		})
 	}
 }
 
