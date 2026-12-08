@@ -47,7 +47,13 @@ func (c goEnvCLI) answer(ctx context.Context, dir, name string, args []string) (
 			return nil, false
 		}
 	}
-	out, err := goEnvOutput(ctx, Env{Dir: dir, Environ: c.cli.Environ, Cache: c.cache}, nil)
+	env := Env{Dir: dir, Environ: c.cli.Environ, Cache: c.cache}
+	if _, memo := ctx.Value(goEnvMemoKey{}).(*goEnvMemo); !memo {
+		if _, cacheable := goEnvKey(env, nil); !cacheable {
+			return nil, false
+		}
+	}
+	out, err := goEnvOutput(ctx, env, nil)
 	if err != nil {
 		return nil, false
 	}

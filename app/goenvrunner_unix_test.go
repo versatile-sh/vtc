@@ -3,6 +3,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -59,6 +60,33 @@ func TestGoEnvQueriesGoCannotAnswerFromTheCacheStillRunGo(t *testing.T) {
 	}
 	if n := runsOf(t, counter); n != 5 {
 		t.Fatalf("go ran %d times, want 5: one to fill the cache and one for each query the cache cannot answer", n)
+	}
+}
+
+func TestAnUncacheableToolchainAsksGoEnvAsItWasAskedUnlessTheRunMemoizes(t *testing.T) {
+	counter := filepath.Join(t.TempDir(), "runs")
+	root := fakeToolchain(t, "go1.27.3", counter)
+	shims := t.TempDir()
+	shim := "#!/bin/sh\nexec '" + filepath.Join(root, "bin", "go") + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(shims, "go"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := shimEnv(t, shims)
+	cli := goEnvCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache}
+	if _, ok := cli.answer(t.Context(), env.Dir, "go", []string{"env", "GOVERSION"}); ok {
+		t.Fatal("a shim toolchain cannot be cached, so without a run memo go env GOVERSION must not turn into a full go env -json")
+	}
+	if n := runsOf(t, counter); n != 0 {
+		t.Fatalf("declining started go %d times", n)
+	}
+	ctx := withGoEnvMemo(t.Context())
+	for range 3 {
+		if _, ok := cli.answer(ctx, env.Dir, "go", []string{"env", "GOVERSION"}); !ok {
+			t.Fatal("within a run the memoized go env -json answers")
+		}
+	}
+	if n := runsOf(t, counter); n != 1 {
+		t.Fatalf("three queries in one run started go %d times, want 1", n)
 	}
 }
 
