@@ -26,7 +26,7 @@ const DefaultRate = 8 * time.Microsecond
 
 const (
 	exactItems = 64
-	exactNodes = 2_000_000
+	exactNodes = 8_000_000
 )
 
 // Options is the suite to plan. Level defaults to LevelFile and a zero Overhead to DefaultOverhead.
