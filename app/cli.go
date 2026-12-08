@@ -49,6 +49,7 @@ var runCommand = command{
 		{[]string{"keep-tmp"}, "", "keep the TMPDIR of every step after it ends"},
 		{[]string{"json"}, "", "print the report as JSON at the end; live lines go to stderr"},
 		{[]string{"executor"}, "<name>", "where steps run (default local)"},
+		{[]string{"ui"}, "<auto|tui|stream>", "what the run shows: tui, an interactive view of the shards, their test counts, the failures and their live logs, or stream, the start and\nend lines; auto (default) is tui when stdin and stdout are terminals and CI is not set, otherwise stream;\n--ui=tui where it cannot run falls back to stream with one warning; --json always streams"},
 		cwdOption,
 	},
 }

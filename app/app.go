@@ -15,6 +15,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/gitrepo"
 	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/tui/term"
 )
 
 // Version is the shinsoku version written into every report.
@@ -28,7 +29,7 @@ const (
 )
 
 // Env is everything shinsoku reads from the process; tests build their own. Temp and Cache are the folders for step
-// temporaries and kept worktrees, Build and Probes replace what the binary reads of itself and of the machine.
+// temporaries and kept worktrees, Build and Probes replace what the binary reads of itself and of the machine; Terminal is what --ui=tui takes over.
 type Env struct {
 	Now      port.Clock
 	Dir      string
@@ -39,6 +40,7 @@ type Env struct {
 	Cache    string
 	Build    *BuildInfo
 	Probes   *Probes
+	Terminal *os.File
 }
 
 func (env Env) temp() string {
@@ -68,6 +70,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return ExitUsage
 	}
 	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), CPUs: runtime.NumCPU()}
+	if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
+		env.Terminal = os.Stdin
+	}
 	env.Registry = DefaultRegistry(env.Environ)
 	env.Registry.Repo = gitrepo.Repo{Now: env.Now}
 	return Run(ctx, env, args, stdout, stderr)
