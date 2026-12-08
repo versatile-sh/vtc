@@ -94,6 +94,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The shards of a split `go test` step share one `TMPDIR`, named after the step instead of the shard, so a package that reads `TMPDIR` (`t.TempDir`, `os.CreateTemp("", …)`) still replays from go's test cache after it moves to another shard; concurrent shards see one `TMPDIR` as the packages of one `go test ./...` do, emptied when the first shard takes it and removed when the last one ends.
 - The `go env -json` cache runs the `go` that the step's own `PATH` resolves, the one its key is made of, instead of the `go` on shinsoku's `PATH`, so a step whose env puts another toolchain first gets that toolchain's answer; `XDG_CACHE_HOME` and `LocalAppData`, the base of the default `GOCACHE`, are part of the key, so a step that moves them no longer gets the old `GOCACHE`.
 - The `go env -json` cache keys the `go.mod` and `go.work` files above the directory, `$GOROOT/go.env` and the user `go/env` file on their content instead of their size and mtime, so a fresh clone or CI checkout with the same files hits a restored cache instead of asking go again and writing one more key file.
 

@@ -759,10 +759,10 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 					return
 				}
 				sctx, stepping := trace.Start(ctx, "step", steps[k].ID)
-				o := ex.Execute(sctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Results: results[k]})
+				o := ex.Execute(sctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Shared: tmp.base != "", Results: results[k]})
 				stepping.Int("exit", int64(o.ExitCode))
 				stepping.End()
-				tmp.release()
+				runner.dropTmp(tmp, tmp.base != "" && o.Status == schema.StatusPassed)
 				code := o.ExitCode
 				if o.Status != schema.StatusPassed && code == 0 {
 					code = -1

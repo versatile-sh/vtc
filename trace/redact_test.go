@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,8 +39,8 @@ func TestRedactHidesSecretShapedArguments(t *testing.T) {
 }
 
 func TestTraceOfASecretShapedStepNeverHoldsTheSecret(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("no sh on this machine")
+	if runtime.GOOS == "windows" {
+		t.Skip("the shell step needs sh")
 	}
 	path := filepath.Join(t.TempDir(), "trace.jsonl")
 	rec, err := trace.Open(path, time.Now)
