@@ -401,7 +401,7 @@ func shadowStatusCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(map[string]any{"gate": g.Name, "trust": g.Trust, "ledger": shownPath(env, ledger.Path), "steps": out})
+		return enc.Encode(shadowStatusDoc{Gate: g.Name, Trust: g.Trust, Ledger: shownPath(env, ledger.Path), Steps: out})
 	}
 	trust := "never trusted (no trust in the configuration)"
 	if g.Trust > 0 {

@@ -102,6 +102,9 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 	if args[0] == "go-test" {
 		return goTestCmd(ctx, env, args[1:], stdout, stderr)
 	}
+	if args[0] == goTestBuiltCmd {
+		return goTestBuilt(ctx, env, args[1:], stdout, stderr)
+	}
 	if args[0] == "learn-impact" {
 		if err := learnCmd(ctx, env, args[1:], stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, "shinsoku:", err)
@@ -159,6 +162,8 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		err = flakyCmd(env, args[1:], stdout)
 	case "explain":
 		err = explainCmd(ctx, env, args[1:], stdout)
+	case "schema":
+		err = schemaCmd(args[1:], stdout)
 	case "--version", "-v":
 		fmt.Fprintln(stdout, "shinsoku", Version)
 	case "help", "-h", "--help":
