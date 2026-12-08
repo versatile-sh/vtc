@@ -1,0 +1,341 @@
+{
+  "about": "Each cell is a project tree, a change and the tests it must select. When all is false, want is what `jest --listTests --findRelatedTests <changed>` lists for the same tree and config (oracle: same); oracle: superset marks a cell where jsgraph fails closed and lists more than the runner.",
+  "cells": [
+    {
+      "name": "relative imports with extensions and index files",
+      "files": {
+        "src/a.ts": "import { b } from './b'\nimport dir from './dir'\nexport const a = b + dir\n",
+        "src/b.ts": "export const b = 1\n",
+        "src/dir/index.tsx": "export default 2\n",
+        "src/c.ts": "export const c = 3\n",
+        "src/a.test.ts": "import { a } from './a'\ntest('a', () => expect(a).toBe(3))\n",
+        "src/c.test.ts": "import { c } from './c'\ntest('c', () => expect(c).toBe(3))\n"
+      },
+      "changed": ["src/dir/index.tsx"],
+      "want": ["src/a.test.ts"],
+      "oracle": "same"
+    },
+    {
+      "name": "a changed test selects itself only",
+      "files": {
+        "src/a.ts": "export const a = 1\n",
+        "src/a.test.ts": "import { a } from './a'\n",
+        "src/b.test.ts": "import { a } from './a'\n"
+      },
+      "changed": ["src/a.test.ts"],
+      "want": ["src/a.test.ts"],
+      "oracle": "same"
+    },
+    {
+      "name": "require, dynamic import, jest.mock and export from",
+      "files": {
+        "src/r.js": "module.exports = 1\n",
+        "src/d.js": "export default 1\n",
+        "src/m.js": "export default 1\n",
+        "src/e.js": "export const e = 1\n",
+        "src/barrel.js": "export * from './e'\n",
+        "src/req.test.js": "const r = require('./r')\n",
+        "src/dyn.test.js": "test('d', async () => { await import(\"./d\") })\n",
+        "src/mock.test.js": "jest.mock('./m', () => 2)\n",
+        "src/barrel.test.js": "import { e } from './barrel'\n"
+      },
+      "changed": ["src/r.js", "src/d.js", "src/m.js", "src/e.js"],
+      "want": ["src/req.test.js", "src/dyn.test.js", "src/mock.test.js", "src/barrel.test.js"],
+      "oracle": "same"
+    },
+    {
+      "name": "imports inside comments and strings are not edges",
+      "files": {
+        "src/c.js": "export const c = 1\n",
+        "src/x.test.js": "// import './c'\n/* require('./c') */\nconst s = \"import './c'\"\nconst t = 'require(\"./c\")'\n"
+      },
+      "changed": ["src/c.js"],
+      "want": [],
+      "oracle": "superset",
+      "note": "the runner's dependency extractor also skips comments but may read edges inside strings"
+    },
+    {
+      "name": "jsx apostrophe, regex with a quote and a template keep later imports",
+      "files": {
+        "src/c.js": "export const c = 1\n",
+        "src/d.js": "export const d = 1\n",
+        "src/e.js": "export const e = 1\n",
+        "src/view.test.jsx": "const v = <p>Don't stop</p>\nconst r = /'/g\nconst t = `a ${`b ${1}`} c`\nimport { c } from './c'\nconst x = a / b; const d = require('./d')\nconst y = (1) / 2 / require('./e')\n"
+      },
+      "changed": ["src/c.js", "src/d.js", "src/e.js"],
+      "want": ["src/view.test.jsx"],
+      "oracle": "same"
+    },
+    {
+      "name": "type-only imports are edges",
+      "files": {
+        "src/types.ts": "export type T = number\n",
+        "src/t.test.ts": "import type { T } from './types'\n"
+      },
+      "changed": ["src/types.ts"],
+      "want": ["src/t.test.ts"],
+      "oracle": "same"
+    },
+    {
+      "name": "a non-literal require makes every test that reaches it run",
+      "files": {
+        "src/loader.js": "module.exports = (name) => require(name)\n",
+        "src/c.js": "export const c = 1\n",
+        "src/plain.js": "export const p = 1\n",
+        "src/uses-loader.test.js": "require('./loader')\n",
+        "src/plain.test.js": "require('./plain')\n"
+      },
+      "changed": ["src/c.js"],
+      "want": ["src/uses-loader.test.js"],
+      "oracle": "superset",
+      "note": "the runner cannot follow a computed require and selects nothing"
+    },
+    {
+      "name": "an import() with a substitution is opaque",
+      "files": {
+        "src/lazy.js": "export const load = (n) => import(`./pages/${n}`)\n",
+        "src/pages/home.js": "export default 1\n",
+        "src/lazy.test.js": "import { load } from './lazy'\n"
+      },
+      "changed": ["src/pages/home.js"],
+      "want": ["src/lazy.test.js"],
+      "oracle": "superset"
+    },
+    {
+      "name": "an unresolved import fails closed for the tests that reach it",
+      "files": {
+        "src/broken.js": "import x from './missing'\n",
+        "src/c.js": "export const c = 1\n",
+        "src/broken.test.js": "import './broken'\n",
+        "src/c.test.js": "import './c'\n"
+      },
+      "changed": ["src/c.js"],
+      "want": ["src/broken.test.js", "src/c.test.js"],
+      "oracle": "superset"
+    },
+    {
+      "name": "tsconfig paths and baseUrl through extends, with comments and trailing commas",
+      "files": {
+        "tsconfig.base.json": "{\n  // shared\n  \"compilerOptions\": {\n    \"baseUrl\": \".\",\n    \"paths\": { \"@lib/*\": [\"src/lib/*\"], },\n  },\n}\n",
+        "tsconfig.json": "{ \"extends\": \"./tsconfig.base.json\", /* local */ \"include\": [\"src\"] }\n",
+        "src/lib/math.ts": "export const add = 1\n",
+        "src/util/str.ts": "export const s = 1\n",
+        "src/math.test.ts": "import { add } from '@lib/math'\n",
+        "src/str.test.ts": "import { s } from 'src/util/str'\n"
+      },
+      "changed": ["src/lib/math.ts", "src/util/str.ts"],
+      "want": ["src/math.test.ts", "src/str.test.ts"],
+      "oracle": "superset",
+      "note": "the runner reads no tsconfig; the oracle needs the same paths in moduleNameMapper and modulePaths"
+    },
+    {
+      "name": "a tsconfig change runs everything",
+      "files": {
+        "tsconfig.json": "{ \"compilerOptions\": {} }\n",
+        "src/a.test.ts": "export {}\n"
+      },
+      "changed": ["tsconfig.json"],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "moduleNameMapper is first match wins with groups and rootDir",
+      "files": {
+        "node_modules/identity-obj-proxy/index.js": "module.exports = {}\n",
+        "node_modules/identity-obj-proxy/package.json": "{ \"name\": \"identity-obj-proxy\" }\n",
+        "src/app/button.ts": "import styles from './button.css'\nexport const b = styles\n",
+        "src/app/button.css": ".b {}\n",
+        "src/app/form.ts": "export const f = 1\n",
+        "src/button.test.ts": "import { b } from '~/app/button'\n",
+        "src/form.test.ts": "import { f } from '~/app/form'\n"
+      },
+      "config": {
+        "moduleNameMapper": [
+          { "pattern": "\\.css$", "targets": ["identity-obj-proxy"] },
+          { "pattern": "^~/(.*)$", "targets": ["<rootDir>/lib/$1", "<rootDir>/src/$1"] }
+        ]
+      },
+      "changed": ["src/app/form.ts", "src/app/button.css"],
+      "all": true,
+      "oracle": "superset",
+      "note": "the css file is mapped away, so it is not in the graph and a change to it fails closed"
+    },
+    {
+      "name": "moduleNameMapper resolves the second target",
+      "files": {
+        "node_modules/identity-obj-proxy/index.js": "module.exports = {}\n",
+        "src/app/button.ts": "import styles from './button.css'\nexport const b = styles\n",
+        "src/app/form.ts": "export const f = 1\n",
+        "src/button.test.ts": "import { b } from '~/app/button'\n",
+        "src/form.test.ts": "import { f } from '~/app/form'\n"
+      },
+      "config": {
+        "moduleNameMapper": [
+          { "pattern": "\\.css$", "targets": ["identity-obj-proxy"] },
+          { "pattern": "^~/(.*)$", "targets": ["<rootDir>/lib/$1", "<rootDir>/src/$1"] }
+        ]
+      },
+      "changed": ["src/app/form.ts"],
+      "want": ["src/form.test.ts"],
+      "oracle": "same"
+    },
+    {
+      "name": "a moduleNameMapper pattern Go cannot compile runs everything",
+      "files": {
+        "src/a.test.js": "export {}\n"
+      },
+      "config": {
+        "moduleNameMapper": [{ "pattern": "^(?!x)y$", "targets": ["z"] }]
+      },
+      "changed": ["src/a.test.js"],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "a workspace package resolves locally through exports conditions",
+      "files": {
+        "packages/ui/package.json": "{ \"name\": \"@app/ui\", \"exports\": { \".\": { \"import\": \"./src/index.ts\", \"require\": \"./src/index.ts\" }, \"./button\": \"./src/button.ts\", \"./icons/*\": \"./src/icons/*.ts\" } }\n",
+        "packages/ui/src/index.ts": "export const ui = 1\n",
+        "packages/ui/src/button.ts": "export const button = 1\n",
+        "packages/ui/src/icons/star.ts": "export const star = 1\n",
+        "apps/web/index.test.ts": "import { ui } from '@app/ui'\n",
+        "apps/web/button.test.ts": "import { button } from '@app/ui/button'\n",
+        "apps/web/star.test.ts": "import { star } from '@app/ui/icons/star'\n"
+      },
+      "links": { "node_modules/@app/ui": "../../packages/ui" },
+      "changed": ["packages/ui/src/button.ts", "packages/ui/src/icons/star.ts"],
+      "want": ["apps/web/button.test.ts", "apps/web/star.test.ts"],
+      "oracle": "same"
+    },
+    {
+      "name": "package imports with a pattern",
+      "files": {
+        "package.json": "{ \"name\": \"app\", \"imports\": { \"#utils/*\": \"./src/utils/*.js\" } }\n",
+        "src/utils/date.js": "export const d = 1\n",
+        "src/date.test.js": "import { d } from '#utils/date'\n"
+      },
+      "changed": ["src/utils/date.js"],
+      "want": ["src/date.test.js"],
+      "oracle": "same"
+    },
+    {
+      "name": "node_modules packages are leaves and a lockfile change runs everything",
+      "files": {
+        "node_modules/lodash/package.json": "{ \"name\": \"lodash\", \"main\": \"lodash.js\" }\n",
+        "node_modules/lodash/lodash.js": "module.exports = {}\n",
+        "package-lock.json": "{}\n",
+        "src/a.test.js": "const _ = require('lodash')\nconst fs = require('node:fs')\nconst p = require('path')\n"
+      },
+      "changed": ["package-lock.json"],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "a missing package fails closed",
+      "files": {
+        "src/c.js": "export const c = 1\n",
+        "src/a.test.js": "import 'not-installed'\n",
+        "src/c.test.js": "import './c'\n"
+      },
+      "changed": ["src/c.js"],
+      "want": ["src/a.test.js", "src/c.test.js"],
+      "oracle": "superset"
+    },
+    {
+      "name": "a change reaching a global setup file runs everything",
+      "files": {
+        "jest.setup.ts": "import './test/helpers'\n",
+        "test/helpers.ts": "export const h = 1\n",
+        "src/a.test.ts": "export {}\n"
+      },
+      "config": { "roots": ["src"], "global": ["jest.setup.ts"] },
+      "changed": ["test/helpers.ts"],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "a mock change runs everything",
+      "files": {
+        "__mocks__/axios.js": "module.exports = {}\n",
+        "src/a.test.js": "export {}\n"
+      },
+      "changed": ["__mocks__/axios.js"],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "a snapshot change selects its test",
+      "files": {
+        "src/a.test.js": "export {}\n",
+        "src/b.test.js": "export {}\n",
+        "src/__snapshots__/a.test.js.snap": "exports[`a 1`] = `1`;\n"
+      },
+      "changed": ["src/__snapshots__/a.test.js.snap"],
+      "want": ["src/a.test.js"],
+      "oracle": "superset",
+      "note": "the runner selects no test for a snapshot change"
+    },
+    {
+      "name": "a deleted file runs everything",
+      "files": {
+        "src/a.test.js": "export {}\n"
+      },
+      "changed": ["src/gone.js"],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "a file outside the graph runs everything unless ignored",
+      "files": {
+        "fixtures/data.txt": "1\n",
+        "README.md": "# x\n",
+        "src/a.test.js": "export {}\n"
+      },
+      "config": { "ignore": ["*.md"] },
+      "changed": ["fixtures/data.txt", "README.md"],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "an ignored change selects nothing",
+      "files": {
+        "README.md": "# x\n",
+        "docs/guide.txt": "x\n",
+        "src/a.test.js": "export {}\n"
+      },
+      "config": { "ignore": ["*.md", "docs/**"] },
+      "changed": ["README.md", "docs/guide.txt"],
+      "want": [],
+      "oracle": "same"
+    },
+    {
+      "name": "triple-slash references, js-to-ts extensions and module directories",
+      "files": {
+        "src/globals.d.ts": "declare const G: number\n",
+        "src/b.ts": "export const b = 1\n",
+        "src/utils/fmt.ts": "export const fmt = 1\n",
+        "src/ref.test.ts": "/// <reference path=\"./globals.d.ts\" />\n",
+        "src/b.test.ts": "import { b } from './b.js'\n",
+        "src/fmt.test.ts": "import { fmt } from 'utils/fmt'\n"
+      },
+      "config": { "moduleDirectories": ["node_modules", "src"] },
+      "changed": ["src/globals.d.ts", "src/b.ts", "src/utils/fmt.ts"],
+      "want": ["src/ref.test.ts", "src/b.test.ts", "src/fmt.test.ts"],
+      "oracle": "superset",
+      "note": "the runner ignores triple-slash references"
+    },
+    {
+      "name": "an adjacent mock is an edge of its module",
+      "files": {
+        "src/api.js": "export const get = 1\n",
+        "src/__mocks__/api.js": "import data from '../fixtures/data'\nexport const get = data\n",
+        "src/fixtures/data.js": "export default 1\n",
+        "src/api.test.js": "jest.mock('./api')\nimport { get } from './api'\n",
+        "src/other.test.js": "export {}\n"
+      },
+      "changed": ["src/fixtures/data.js"],
+      "want": ["src/api.test.js"],
+      "oracle": "same"
+    }
+  ]
+}
