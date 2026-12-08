@@ -115,7 +115,7 @@ func knownStep(g port.Gate, cfg port.Config, step string, affected bool) error {
 	if affected {
 		msg += fmt.Sprintf(" (--affected takes no value; to measure from %s use --base %s)", step, step)
 	}
-	return badUsage(msg)
+	return codedUsage(codeUnknownTarget, msg)
 }
 
 func (o runOptions) check() error {

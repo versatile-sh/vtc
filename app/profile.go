@@ -143,15 +143,6 @@ func parseProfile(args []string) (profileOptions, []string, error) {
 	return o, rest, nil
 }
 
-func wantsJSON(args []string) bool {
-	for _, a := range args {
-		if name, value, _ := strings.Cut(strings.TrimLeft(a, "-"), "="); strings.HasPrefix(a, "-") && name == "json" && value != "false" {
-			return true
-		}
-	}
-	return false
-}
-
 func writeProfile(ctx context.Context, env Env, out string, top, runs, rerun int) (string, insight.Report, error) {
 	recent, err := env.store().Recent(runs+1, func(r schema.Report) bool { return r.Status != "" })
 	if err != nil {

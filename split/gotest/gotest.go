@@ -127,12 +127,12 @@ func (g *Go) ListPackages(ctx context.Context, dir string, patterns []string) ([
 // ListTests returns the top-level tests, fuzz targets and examples with output that pkg's _test.go files declare, parsed
 // without building or running anything; only when those cannot be parsed, every Test, Fuzz or Example word go test -list prints.
 func (g *Go) ListTests(ctx context.Context, dir, pkg string) ([]string, error) {
-	names, _, err := g.listTests(ctx, dir, pkg)
+	names, _, err := g.listTests(ctx, dir, pkg, nil)
 	return names, err
 }
 
-func (g *Go) listTests(ctx context.Context, dir, pkg string) (names []string, note string, err error) {
-	names, why := g.declared(ctx, dir, pkg)
+func (g *Go) listTests(ctx context.Context, dir, pkg string, known map[string]testFiles) (names []string, note string, err error) {
+	names, why := g.declared(ctx, dir, pkg, known)
 	if why == nil {
 		return names, "", nil
 	}
@@ -188,6 +188,16 @@ func (g *Go) Plan(ctx context.Context, opts Options) (Plan, error) {
 		return Plan{}, fmt.Errorf("balance packages: %w", err)
 	}
 	plan := Plan{Dir: opts.Dir, Patterns: slices.Clone(opts.Patterns), Listing: listing}
+	var known map[string]testFiles
+	if opts.CutTests {
+		var oversized []string
+		for _, s := range split.Shards {
+			if s.Oversized {
+				oversized = append(oversized, s.IDs[0])
+			}
+		}
+		known = g.testFilesOf(ctx, opts.Dir, oversized)
+	}
 	for _, s := range split.Shards {
 		if !s.Oversized {
 			plan.Shards = append(plan.Shards, Shard{Packages: s.IDs, Cost: s.Cost})
@@ -199,7 +209,7 @@ func (g *Go) Plan(ctx context.Context, opts Options) (Plan, error) {
 			plan.Unsplit = append(plan.Unsplit, Unsplit{Package: pkg, Reason: fmt.Sprintf("over target, whole (est %s)", s.Cost.Round(time.Millisecond))})
 			continue
 		}
-		buckets, tests, reason, note := g.buckets(ctx, opts, pkg)
+		buckets, tests, reason, note := g.buckets(ctx, opts, pkg, known)
 		if note != "" {
 			plan.Notes = append(plan.Notes, pkg+": "+note)
 		}
@@ -276,6 +286,8 @@ func (g *Go) VerifyPlan(ctx context.Context, plan Plan) error {
 			unexpected = append(unexpected, p)
 		}
 	}
+	cut := slices.DeleteFunc(slices.Sorted(maps.Keys(parts)), func(p string) bool { return !listed[p] })
+	known := g.testFilesOf(ctx, plan.Dir, cut)
 	for _, p := range slices.Sorted(maps.Keys(parts)) {
 		if !listed[p] {
 			if whole[p] == 0 {
@@ -283,7 +295,7 @@ func (g *Go) VerifyPlan(ctx context.Context, plan Plan) error {
 			}
 			continue
 		}
-		m, d, u, err := g.verifyBuckets(ctx, plan.Dir, p, parts[p])
+		m, d, u, err := g.verifyBuckets(ctx, plan.Dir, p, parts[p], known)
 		if err != nil {
 			return err
 		}
@@ -292,8 +304,8 @@ func (g *Go) VerifyPlan(ctx context.Context, plan Plan) error {
 	return balance.Problem(missing, doubled, unexpected)
 }
 
-func (g *Go) verifyBuckets(ctx context.Context, dir, pkg string, buckets []Shard) (missing, doubled, unexpected []string, err error) {
-	tests, err := g.ListTests(ctx, dir, pkg)
+func (g *Go) verifyBuckets(ctx context.Context, dir, pkg string, buckets []Shard, known map[string]testFiles) (missing, doubled, unexpected []string, err error) {
+	tests, _, err := g.listTests(ctx, dir, pkg, known)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -340,8 +352,8 @@ func (g *Go) verifyBuckets(ctx context.Context, dir, pkg string, buckets []Shard
 	return missing, doubled, unexpected, nil
 }
 
-func (g *Go) buckets(ctx context.Context, opts Options, pkg string) ([]Shard, []string, string, string) {
-	tests, note, err := g.listTests(ctx, opts.Dir, pkg)
+func (g *Go) buckets(ctx context.Context, opts Options, pkg string, known map[string]testFiles) ([]Shard, []string, string, string) {
+	tests, note, err := g.listTests(ctx, opts.Dir, pkg, known)
 	if err != nil {
 		return nil, nil, err.Error(), note
 	}

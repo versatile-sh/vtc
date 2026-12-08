@@ -1,0 +1,43 @@
+package playwright_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/selector/playwright"
+)
+
+type noRun struct{}
+
+func (noRun) Run(context.Context, string, string, ...string) ([]byte, error) {
+	return nil, errors.New("no listing expected")
+}
+
+func split() port.Step {
+	return port.Step{ID: "e2e", Run: []string{"npx playwright test"}, Split: &port.Split{By: "playwright", Shards: 2}, Select: &port.Select{By: "playwright"}}
+}
+
+func TestSelectorNeedsAPlaywrightSplit(t *testing.T) {
+	step := split()
+	step.Split = nil
+	if err := (playwright.Selector{}).Validate(step); !errors.Is(err, port.ErrInvalid) {
+		t.Fatalf("unsplit step: %v", err)
+	}
+	if err := (playwright.Selector{}).Validate(split()); err != nil {
+		t.Fatalf("split step: %v", err)
+	}
+}
+
+func TestSelectorRunsEveryTestWithoutABaseToCompareWith(t *testing.T) {
+	sel := playwright.Selector{Runner: noRun{}}
+	got, err := sel.Select(context.Background(), port.SelectRequest{Step: split(), Root: "/repo", Changed: []string{"tests/a.spec.ts"}, Strict: true})
+	if err != nil || !got.All {
+		t.Fatalf("strict: %+v %v", got, err)
+	}
+	got, err = sel.Select(context.Background(), port.SelectRequest{Step: split(), Root: "/repo", Changed: []string{"tests/a.spec.ts"}})
+	if err != nil || !got.All || got.Reason == "" {
+		t.Fatalf("no base: %+v %v", got, err)
+	}
+}
