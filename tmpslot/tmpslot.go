@@ -54,6 +54,30 @@ func Acquire(base string) (*Slot, error) {
 	return nil, fmt.Errorf("all %d temporary directories under %s are held by other runs", MaxSlots, base)
 }
 
+// Keep locks the first slot under base that no live process holds, like Acquire, but returns it as the last holder left it.
+func Keep(base string) (*Slot, error) {
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return nil, fmt.Errorf("create %s: %w", base, err)
+	}
+	for n := range MaxSlots {
+		path := filepath.Join(base, strconv.Itoa(n))
+		lock, err := tryLock(path + ".lock")
+		if errors.Is(err, errBusy) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		s := &Slot{Path: path, lock: lock, name: path + ".lock"}
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			_ = s.Release()
+			return nil, err
+		}
+		return s, nil
+	}
+	return nil, fmt.Errorf("all %d directories under %s are held by other runs", MaxSlots, base)
+}
+
 func empty(path string) error {
 	if err := RemoveAll(path); err != nil {
 		return err
