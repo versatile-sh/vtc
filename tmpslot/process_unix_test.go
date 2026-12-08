@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -79,5 +80,33 @@ func TestALockLeftByADeadProcessIsReclaimed(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(ours.Path); len(entries) != 0 {
 		t.Fatalf("reclaimed slot holds %v, want it empty", entries)
+	}
+}
+
+func TestRootIsPrivateToTheUser(t *testing.T) {
+	temp := t.TempDir()
+	root, err := tmpslot.Root(temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(root)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 || filepath.Dir(root) != temp {
+		t.Fatalf("root %q mode %v (err %v), want a 0700 directory under %s", root, info.Mode(), err, temp)
+	}
+	if err := os.Chmod(root, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tmpslot.Root(temp); err == nil {
+		t.Fatal("a root other users can open must be refused")
+	}
+}
+
+func TestRootRefusesASymbolicLink(t *testing.T) {
+	temp := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(temp, "shinsoku-"+strconv.Itoa(os.Getuid()))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tmpslot.Root(temp); err == nil {
+		t.Fatal("a root that is a symbolic link must be refused")
 	}
 }

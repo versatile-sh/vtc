@@ -3,6 +3,7 @@ package tmpslot_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/versatile-sh/shinsoku/tmpslot"
@@ -89,4 +90,68 @@ func TestAllSlotsHeldIsAnError(t *testing.T) {
 	for _, s := range held {
 		release(t, s)
 	}
+}
+
+func TestAReadOnlyFolderLeftInASlotIsEmptiedOnTheNextAcquire(t *testing.T) {
+	base := t.TempDir()
+	s := acquire(t, base)
+	rod := filepath.Join(s.Path, "rod")
+	if err := os.MkdirAll(filepath.Join(rod, "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rod, "deep", "f"), []byte("z"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{filepath.Join(rod, "deep"), rod} {
+		if err := os.Chmod(d, 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release(t, s)
+	again := acquire(t, base)
+	defer release(t, again)
+	if entries, err := os.ReadDir(again.Path); again.Path != s.Path || err != nil || len(entries) != 0 {
+		t.Fatalf("got %q holding %v (err %v), want %q emptied", again.Path, entries, err, s.Path)
+	}
+}
+
+func TestRemoveAllNeverFollowsASymbolicLink(t *testing.T) {
+	outside := t.TempDir()
+	if err := os.Chmod(outside, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(outside, 0o755) }()
+	dir := filepath.Join(t.TempDir(), "d")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tmpslot.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(outside)
+	if err != nil || info.Mode().Perm() != 0o555 {
+		t.Fatalf("the link's target %v (err %v) must stay as it was", info.Mode(), err)
+	}
+}
+
+func TestPruneRemovesFreeEmptySlotsAboveZero(t *testing.T) {
+	base := t.TempDir()
+	held := []*tmpslot.Slot{acquire(t, base), acquire(t, base), acquire(t, base), acquire(t, base)}
+	if err := os.WriteFile(filepath.Join(held[2].Path, "f"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range held[:3] {
+		release(t, s)
+	}
+	tmpslot.Prune(base)
+	for n, want := range []bool{true, false, true, true} {
+		_, err := os.Stat(filepath.Join(base, strconv.Itoa(n)+".lock"))
+		if (err == nil) != want {
+			t.Fatalf("slot %d lock present %v, want %v (0 stays, a free empty one goes, a non-empty or held one stays)", n, err == nil, want)
+		}
+	}
+	release(t, held[3])
 }

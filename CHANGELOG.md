@@ -55,7 +55,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The project is named `shinsoku`: module `github.com/versatile-sh/shinsoku`, command `cmd/shinsoku`, configuration `shinsoku.yml`, records under `.shinsoku/`, scratch folders under `shinsoku/`, results variable `SHINSOKU_RESULTS`.
 - `run` takes task names as arguments instead of a gate name (`--gate` names a gate); `--only` drops the dependencies of the named tasks; `--help` exits 0 and prints to standard output; a usage error prints one line and the command's help hint.
 - `plan` and `run` print `<gate>: N steps` without the word `gate`.
-- A step's `TMPDIR` keeps one path from run to run, `<system temp>/shinsoku/tmp/<project>/<gate>/<id>/<slot>`, emptied before the step and held under an exclusive lock, so go test replays packages whose tests read `$TMPDIR`; a second live run takes the next free slot; a `TMPDIR` kept by `--keep-tmp` lasts until the next run of that step.
+- Step `TMPDIR`s live under `<system temp>/shinsoku-<uid>` (mode `0700`; refused when it is a symbolic link, another user's or open to others). The commands shinsoku builds as a plain `go test` (split shards, the unsplit run) keep one `TMPDIR` path from run to run, `…/slots/<project>/<gate>/<id>/<slot>`, emptied before the step and held by a lock every process of the step inherits, so go test replays packages whose tests read `$TMPDIR`; a second live run takes the next free slot; a `TMPDIR` kept by `--keep-tmp` lasts until the next run of that step. Every other step keeps a new `TMPDIR` per run, because go never hashes the files under `$TMPDIR` and such a step could prepare inputs there. A read-only folder left in a `TMPDIR` no longer stops its removal.
 
 ### Fixed
 
