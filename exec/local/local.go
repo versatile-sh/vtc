@@ -16,6 +16,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/tmpslot"
 )
 
 const killGrace = 2 * time.Second
@@ -46,7 +47,7 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 	env := e.env(inv)
 	for _, command := range inv.Step.Run {
 		fmt.Fprintf(log, "$ %s\n", command)
-		usage, code, runErr := e.run(ctx, inv.Dir, env, command, log)
+		usage, code, runErr := e.run(ctx, inv, env, command, log)
 		out.UserCPU += usage.user
 		out.SystemCPU += usage.sys
 		out.PeakRSSKiB = max(out.PeakRSSKiB, usage.rssKiB)
@@ -67,7 +68,7 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 			return out
 		}
 	}
-	if err := os.RemoveAll(inv.TmpDir); err != nil {
+	if err := tmpslot.RemoveAll(inv.TmpDir); err != nil {
 		fmt.Fprintf(log, "shinsoku: remove TMPDIR: %v\n", err)
 	}
 	return out
@@ -80,13 +81,16 @@ type rusage struct {
 	rssKiB    int64
 }
 
-func (e Executor) run(ctx context.Context, dir string, env []string, command string, log *os.File) (rusage, int, error) {
+func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, command string, log *os.File) (rusage, int, error) {
 	shell := e.Shell
 	if shell == "" {
 		shell = "/bin/sh"
 	}
 	cmd := exec.CommandContext(ctx, shell, "-c", command)
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, log, log
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = inv.Dir, env, log, log
+	if inv.Hold != nil {
+		cmd.ExtraFiles = []*os.File{inv.Hold}
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	dieWithGate(cmd.SysProcAttr)
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

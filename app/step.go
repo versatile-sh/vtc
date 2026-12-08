@@ -17,6 +17,7 @@ import (
 	"github.com/versatile-sh/shinsoku/core/shard"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/tmpslot"
 )
 
 const exitNotFound = 127
@@ -63,6 +64,7 @@ type stepRunner struct {
 	env       Env
 	executor  port.Executor
 	dir       port.RunDir
+	gate      string
 	collect   *collector
 	jobs      int
 	keepTmp   bool
@@ -78,12 +80,13 @@ type stepRunner struct {
 	reuse     *reuse
 	reused    map[string]schema.StepRun
 	cache     *resultCache
+	slotBases map[string]bool
 }
 
 func newStepRunner(env Env, executor port.Executor, dir port.RunDir) *stepRunner {
 	return &stepRunner{
 		env: env, executor: executor, dir: dir, collect: newCollector(env), live: io.Discard, worktrees: map[string]string{},
-		groups: map[string]*splitGroup{}, wholes: map[string][]string{}, reused: map[string]schema.StepRun{},
+		groups: map[string]*splitGroup{}, wholes: map[string][]string{}, reused: map[string]schema.StepRun{}, slotBases: map[string]bool{},
 	}
 }
 
@@ -172,8 +175,58 @@ func (r *stepRunner) scratch(root, kind, id string) string {
 	return filepath.Join(root, "shinsoku", kind, projectKey(r.env.Dir), r.dir.Name, id)
 }
 
-func (r *stepRunner) tmpDir(id string) string {
-	return r.scratch(r.env.temp(), "tmp", id)
+type stepTmp struct {
+	path string
+	slot *tmpslot.Slot
+}
+
+func (t stepTmp) hold() *os.File {
+	if t.slot == nil {
+		return nil
+	}
+	return t.slot.Hold()
+}
+
+func (t stepTmp) release() {
+	if t.slot != nil {
+		_ = t.slot.Release()
+	}
+}
+
+func (r *stepRunner) takeTmp(step port.Step, id string) (stepTmp, error) {
+	root, err := tmpslot.Root(r.env.temp())
+	if err != nil {
+		return stepTmp{}, err
+	}
+	if pureGoTest(step) {
+		base := filepath.Join(root, "slots", projectKey(r.env.Dir), r.gate, id)
+		if slot, err := tmpslot.Acquire(base); err == nil {
+			r.mu.Lock()
+			r.slotBases[base] = true
+			r.mu.Unlock()
+			return stepTmp{path: slot.Path, slot: slot}, nil
+		}
+	}
+	path := filepath.Join(root, "tmp", projectKey(r.env.Dir), r.dir.Name, id)
+	if err := tmpslot.RemoveAll(path); err != nil {
+		return stepTmp{}, err
+	}
+	return stepTmp{path: path}, os.MkdirAll(path, 0o700)
+}
+
+const resultsRedirect = ` > "$SHINSOKU_RESULTS"`
+
+const shellSyntax = "$`;|&<>()'\"\\*?[]{}~#\n"
+
+func pureGoTest(step port.Step) bool {
+	if step.Splitter != "gotest" || len(step.Run) != 1 {
+		return false
+	}
+	c := step.Run[0]
+	if !strings.HasPrefix(c, "go test -json ") || !strings.HasSuffix(c, resultsRedirect) {
+		return false
+	}
+	return !strings.ContainsAny(strings.TrimSuffix(c, resultsRedirect), shellSyntax)
 }
 
 func (r *stepRunner) treePath(id string) string {
@@ -213,7 +266,7 @@ func (r *stepRunner) removeTree(ctx context.Context, tree string) error {
 }
 
 func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
-	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(step.ID), TmpDir: r.tmpDir(step.ID)}
+	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(step.ID)}
 	if step.Splitter != "" {
 		inv.Results = r.results(step.ID)
 	}
@@ -284,12 +337,20 @@ func (r *stepRunner) stopped(step port.Step) {
 }
 
 func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invocation, groupTimeout time.Duration) port.Outcome {
+	tmp, err := r.takeTmp(step, step.ID)
+	if err != nil {
+		reason := fmt.Sprintf("create TMPDIR: %v", err)
+		r.note(inv.Log, reason)
+		return port.Outcome{Status: schema.StatusFailed, ExitCode: schema.NoExit, Reason: reason}
+	}
+	inv.TmpDir, inv.Hold = tmp.path, tmp.hold()
 	var tree string
 	if step.Isolate == port.IsolateWorktree {
-		var err error
 		if tree, err = r.addTree(ctx, step.ID); err != nil {
 			reason := fmt.Sprintf("create worktree: %v", err)
 			r.note(inv.Log, reason)
+			_ = tmpslot.RemoveAll(inv.TmpDir)
+			tmp.release()
 			return port.Outcome{Status: schema.StatusFailed, ExitCode: schema.NoExit, Reason: reason}
 		}
 		inv.Dir = filepath.Join(r.inTree(tree), step.Dir)
@@ -310,8 +371,9 @@ func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invoc
 		}
 	}
 	if !r.keepTmp {
-		_ = os.RemoveAll(inv.TmpDir)
+		_ = tmpslot.RemoveAll(inv.TmpDir)
 	}
+	tmp.release()
 	if tree != "" {
 		r.release(context.WithoutCancel(ctx), step.ID, tree, out.Status, inv.Log)
 	}
@@ -506,14 +568,16 @@ func (r *stepRunner) note(log, msg string) {
 }
 
 func (r *stepRunner) finish(steps []schema.StepRun) {
-	for _, kind := range []string{"tmp", "worktrees"} {
-		root := r.env.temp()
-		if kind == "worktrees" {
-			root = r.env.cache()
-		}
-		run := filepath.Dir(r.scratch(root, kind, "x"))
-		_ = os.Remove(run)
-		_ = os.Remove(filepath.Dir(run))
+	run := filepath.Dir(r.treePath("x"))
+	_ = os.Remove(run)
+	_ = os.Remove(filepath.Dir(run))
+	if root, err := tmpslot.Root(r.env.temp()); err == nil {
+		fresh := filepath.Join(root, "tmp", projectKey(r.env.Dir), r.dir.Name)
+		_ = os.Remove(fresh)
+		_ = os.Remove(filepath.Dir(fresh))
+	}
+	for base := range r.slotBases {
+		tmpslot.Prune(base)
 	}
 	for i := range steps {
 		id := steps[i].ID

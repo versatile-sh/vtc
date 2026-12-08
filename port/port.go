@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"time"
 
 	"github.com/versatile-sh/shinsoku/schema"
@@ -187,12 +188,14 @@ type StepSource interface {
 }
 
 // Invocation is one step to execute, with the absolute paths it runs in and writes to; Results, when set, is $SHINSOKU_RESULTS.
+// Hold, when set, is a file every process of the step inherits, so a lock on it lasts as long as any of them lives.
 type Invocation struct {
 	Step    Step
 	Dir     string
 	Log     string
 	TmpDir  string
 	Results string
+	Hold    *os.File
 }
 
 // Outcome is how one execution ended and what the kernel accounted for it.
