@@ -71,6 +71,7 @@ jobs:
           "run exit $LASTEXITCODE"
           Get-ChildItem -Recurse .shinsoku -Filter *.log | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName }
           Pop-Location
+      - run: go test -count=1 -run 'TestSerialAndParallel|TestInit|TestReports|TestOnlyRuns|TestInjected' ./app/ ./exec/...
 
   e2e-browsers:
     runs-on: ubuntu-24.04
