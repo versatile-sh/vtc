@@ -2,6 +2,7 @@ package impact
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,8 @@ type LearnOptions struct {
 	Packages []string
 	// Flags are the go build flags of the step, placed on go test -c.
 	Flags []string
+	// TestFlags are the step's test binary flags (-test.short…), placed on every single-test run.
+	TestFlags []string
 	// Env holds extra KEY=VAL pairs for the commands.
 	Env []string
 	// Parallel is how many single-test runs happen at once. Zero means 4.
@@ -63,13 +66,24 @@ func Learn(ctx context.Context, r gotest.Runner, o LearnOptions) (Map, error) {
 	if err != nil {
 		return Map{}, err
 	}
-	listed, err := listModule(ctx, r, o.Dir, o.Flags)
+	testFlags, err := goflagsTestFlags(ctx, r, o.Dir)
+	if err != nil {
+		return Map{}, err
+	}
+	testFlags = append(testFlags, o.TestFlags...)
+	listed, closure, deps, err := listModule(ctx, r, o.Dir, o.Flags)
 	if err != nil {
 		return Map{}, err
 	}
 	files, byImport, err := readTree(root, o.Dir, listed)
 	if err != nil {
 		return Map{}, err
+	}
+	spawning := spawningPackages(listed, files)
+	for _, d := range deps {
+		if dependencySpawns(d) {
+			spawning[d.ImportPath] = true
+		}
 	}
 	m := Map{
 		GoVersion: version,
@@ -96,8 +110,8 @@ func Learn(ctx context.Context, r gotest.Runner, o LearnOptions) (Map, error) {
 	defer os.RemoveAll(tmp)
 	for i, pkg := range o.Packages {
 		st, err := learnPackage(ctx, r, learnIn{
-			dir: o.Dir, root: root, pkg: pkg, flags: o.Flags, tmp: tmp, index: i,
-			parallel: parallel, twice: o.Twice, files: files, listed: byImport[pkg],
+			dir: o.Dir, root: root, pkg: pkg, flags: o.Flags, testFlags: testFlags, tmp: tmp, index: i,
+			parallel: parallel, twice: o.Twice, files: files, listed: byImport[pkg], why: closureOpaque(closure[pkg], spawning),
 		})
 		if err != nil {
 			return Map{}, err
@@ -109,7 +123,8 @@ func Learn(ctx context.Context, r gotest.Runner, o LearnOptions) (Map, error) {
 
 type learnIn struct {
 	dir, root, pkg, tmp string
-	flags               []string
+	flags, testFlags    []string
+	why                 string
 	index, parallel     int
 	twice               bool
 	files               []fileInfo
@@ -133,7 +148,7 @@ func learnPackage(ctx context.Context, r gotest.Runner, in learnIn) (*pkgState, 
 		return st, nil
 	}
 	st.dir = rel
-	if why = packageOpaque(in.listed, in.files); why != "" {
+	if why = cmp.Or(packageOpaque(in.listed, in.files), in.why); why != "" {
 		st.opaque = true
 		st.why = why
 		st.tests = declaredTests(in.files, rel)
@@ -163,7 +178,7 @@ func learnPackage(ctx context.Context, r gotest.Runner, in learnIn) (*pkgState, 
 		return st, nil
 	}
 	st.tests = names
-	covered, seen, failed, err := runTests(ctx, r, in, bin, names)
+	covered, seen, skipped, failed, err := runTests(ctx, r, in, bin, names)
 	if err != nil {
 		return nil, err
 	}
@@ -173,9 +188,9 @@ func learnPackage(ctx context.Context, r gotest.Runner, in learnIn) (*pkgState, 
 		st.funcs = hashesFor(in.files, rel, nil, nil)
 		return st, nil
 	}
-	var always []string
+	always := slices.Clone(skipped)
 	if in.twice {
-		second, _, again, err := runTests(ctx, r, in, bin, names)
+		second, _, skippedAgain, again, err := runTests(ctx, r, in, bin, names)
 		if err != nil {
 			return nil, err
 		}
@@ -186,7 +201,7 @@ func learnPackage(ctx context.Context, r gotest.Runner, in learnIn) (*pkgState, 
 			return st, nil
 		}
 		for _, name := range names {
-			if !sameSet(covered[name], second[name]) {
+			if !sameSet(covered[name], second[name]) || slices.Contains(skippedAgain, name) {
 				always = append(always, name)
 			}
 			covered[name] = unionSet(covered[name], second[name])
@@ -200,16 +215,18 @@ func learnPackage(ctx context.Context, r gotest.Runner, in learnIn) (*pkgState, 
 		st.always = append(st.always, idx[name])
 	}
 	slices.Sort(st.always)
+	st.always = slices.Compact(st.always)
 	st.funcs = hashesFor(in.files, rel, seen, invert(covered, idx))
 	return st, nil
 }
 
-func runTests(ctx context.Context, r gotest.Runner, in learnIn, bin string, names []string) (map[string]map[string]bool, map[string]bool, string, error) {
+func runTests(ctx context.Context, r gotest.Runner, in learnIn, bin string, names []string) (map[string]map[string]bool, map[string]bool, []string, string, error) {
 	type one struct {
-		name  string
-		funcs map[string]bool
-		files map[string]bool
-		err   error
+		name    string
+		funcs   map[string]bool
+		files   map[string]bool
+		skipped bool
+		err     error
 	}
 	out := make([]one, len(names))
 	pctx, cancel := context.WithCancel(ctx)
@@ -231,9 +248,9 @@ func runTests(ctx context.Context, r gotest.Runner, in learnIn, bin string, name
 		go func(i int, name string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			funcs, files, err := runOne(pctx, r, in.listed.Dir, bin, name, filepath.Join(in.tmp, fmt.Sprintf("%d-%d.out", in.index, i)), in.files)
+			run, err := runOne(pctx, r, in, bin, name, filepath.Join(in.tmp, fmt.Sprintf("%d-%d.out", in.index, i)))
 			mu.Lock()
-			out[i] = one{name: name, funcs: funcs, files: files, err: err}
+			out[i] = one{name: name, funcs: run.funcs, files: run.files, skipped: run.skipped, err: err}
 			if err != nil && failed == "" && pctx.Err() == nil {
 				failed = "test failed while learning: " + name + ": " + oneLine(err)
 				cancel()
@@ -243,46 +260,69 @@ func runTests(ctx context.Context, r gotest.Runner, in learnIn, bin string, name
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
 	if failed != "" {
-		return nil, nil, failed, nil
+		return nil, nil, nil, failed, nil
 	}
 	covered := map[string]map[string]bool{}
 	seen := map[string]bool{}
+	var skipped []string
 	for _, item := range out {
 		if item.name == "" {
 			continue
 		}
 		if item.err != nil {
-			return nil, nil, "test failed while learning: " + item.name + ": " + oneLine(item.err), nil
+			return nil, nil, nil, "test failed while learning: " + item.name + ": " + oneLine(item.err), nil
 		}
 		covered[item.name] = item.funcs
 		for f := range item.files {
 			seen[f] = true
 		}
+		if item.skipped {
+			skipped = append(skipped, item.name)
+		}
 	}
-	return covered, seen, "", nil
+	return covered, seen, skipped, "", nil
 }
 
-func runOne(ctx context.Context, r gotest.Runner, dir, bin, name, profile string, files []fileInfo) (map[string]bool, map[string]bool, error) {
+type oneRun struct {
+	funcs, files map[string]bool
+	skipped      bool
+}
+
+func runOne(ctx context.Context, r gotest.Runner, in learnIn, bin, name, profile string) (oneRun, error) {
 	defer os.Remove(profile)
-	_, err := r.Run(ctx, dir, bin, "-test.run", "^"+regexp.QuoteMeta(name)+"$", "-test.coverprofile="+profile)
+	args := slices.Concat(in.testFlags, []string{"-test.v", "-test.run", "^" + regexp.QuoteMeta(name) + "$", "-test.coverprofile=" + profile})
+	out, err := r.Run(ctx, in.listed.Dir, bin, args...)
 	if ctx.Err() != nil {
-		return nil, nil, ctx.Err()
+		return oneRun{}, ctx.Err()
 	}
 	if err != nil {
-		return nil, nil, err
+		return oneRun{}, err
 	}
 	data, err := os.ReadFile(filepath.Clean(profile))
 	if err != nil {
-		return nil, nil, err
+		return oneRun{}, err
 	}
 	blocks, err := parseProfile(bytes.NewReader(data))
 	if err != nil {
-		return nil, nil, err
+		return oneRun{}, err
 	}
-	return blocksToFuncs(blocks, files)
+	funcs, files, err := blocksToFuncs(blocks, in.files)
+	if err != nil {
+		return oneRun{}, err
+	}
+	return oneRun{funcs: funcs, files: files, skipped: skipLine(out)}, nil
+}
+
+func skipLine(out []byte) bool {
+	for line := range strings.Lines(string(out)) {
+		if strings.HasPrefix(strings.TrimSpace(line), "--- SKIP: ") {
+			return true
+		}
+	}
+	return false
 }
 
 func blocksToFuncs(blocks []block, files []fileInfo) (map[string]bool, map[string]bool, error) {
@@ -435,6 +475,18 @@ func packageOpaque(pkg *listedPackage, files []fileInfo) string {
 	return ""
 }
 
+func goflagsTestFlags(ctx context.Context, r gotest.Runner, dir string) ([]string, error) {
+	out, err := r.Run(ctx, dir, "go", "env", "GOFLAGS")
+	if err != nil {
+		return nil, fmt.Errorf("learn impact: go env GOFLAGS: %w", err)
+	}
+	flags, err := gotest.GOFLAGSBinaryFlags(strings.TrimSpace(string(out)))
+	if err != nil {
+		return nil, fmt.Errorf("learn impact: %w", err)
+	}
+	return flags, nil
+}
+
 func goVersion(ctx context.Context, r gotest.Runner, dir string) (string, error) {
 	out, err := r.Run(ctx, dir, "go", "env", "GOVERSION")
 	if err != nil {
@@ -449,9 +501,12 @@ func goVersion(ctx context.Context, r gotest.Runner, dir string) (string, error)
 
 type listedPackage struct {
 	ImportPath      string
+	Name            string
 	Dir             string
 	ForTest         string
 	Standard        bool
+	DepOnly         bool
+	Deps            []string
 	GoFiles         []string
 	CgoFiles        []string
 	CFiles          []string
@@ -478,29 +533,84 @@ type listedPackage struct {
 	}
 }
 
-func listModule(ctx context.Context, r gotest.Runner, dir string, flags []string) ([]listedPackage, error) {
-	args := append([]string{"list", "-json"}, flags...)
+func listModule(ctx context.Context, r gotest.Runner, dir string, flags []string) ([]listedPackage, map[string][]string, []listedPackage, error) {
+	args := append([]string{"list", "-json", "-deps", "-test"}, flags...)
 	args = append(args, "./...")
 	out, err := r.Run(ctx, dir, "go", args...)
 	if err != nil {
-		return nil, fmt.Errorf("learn impact: go list: %w", err)
+		return nil, nil, nil, fmt.Errorf("learn impact: go list: %w", err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(out))
-	var pkgs []listedPackage
+	var pkgs, deps []listedPackage
+	closure := map[string][]string{}
 	for {
 		var p listedPackage
 		err := dec.Decode(&p)
 		if errors.Is(err, io.EOF) {
-			return pkgs, nil
+			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("learn impact: go list: %w", err)
+			return nil, nil, nil, fmt.Errorf("learn impact: go list: %w", err)
 		}
-		if p.Standard || p.ForTest != "" || p.ImportPath == "" || strings.Contains(p.ImportPath, " ") {
+		if p.ForTest != "" {
+			closure[p.ForTest] = append(closure[p.ForTest], p.Deps...)
 			continue
 		}
+		if p.DepOnly && !p.Standard && p.ImportPath != "" {
+			deps = append(deps, p)
+		}
+		if p.Standard || p.DepOnly || p.ImportPath == "" || strings.Contains(p.ImportPath, " ") || (p.Name == "main" && strings.HasSuffix(p.ImportPath, ".test")) {
+			continue
+		}
+		closure[p.ImportPath] = append(closure[p.ImportPath], p.Deps...)
 		pkgs = append(pkgs, p)
 	}
+	for k, deps := range closure {
+		for i, d := range deps {
+			deps[i], _, _ = strings.Cut(d, " ")
+		}
+		slices.Sort(deps)
+		closure[k] = slices.Compact(deps)
+	}
+	return pkgs, closure, deps, nil
+}
+
+func spawningPackages(pkgs []listedPackage, files []fileInfo) map[string]bool {
+	byDir := map[string]string{}
+	for _, p := range pkgs {
+		byDir[p.Dir] = p.ImportPath
+	}
+	out := map[string]bool{}
+	for _, f := range files {
+		if pkg, ok := byDir[filepath.Dir(f.abs)]; ok && f.spawns && !f.test {
+			out[pkg] = true
+		}
+	}
+	return out
+}
+
+func dependencySpawns(p listedPackage) bool {
+	if _, wrapper := processStarters[p.ImportPath]; wrapper {
+		return false
+	}
+	for _, name := range slices.Concat(p.GoFiles, p.CgoFiles) {
+		if fileStartsProcess(filepath.Join(p.Dir, name)) {
+			return true
+		}
+	}
+	return false
+}
+
+func closureOpaque(deps []string, spawning map[string]bool) string {
+	for _, d := range deps {
+		switch {
+		case d == "os/exec":
+			return "depends on os/exec, so a test may run code in a child process"
+		case spawning[d]:
+			return "depends on " + d + ", which starts a process"
+		}
+	}
+	return ""
 }
 
 func readTree(root, dir string, pkgs []listedPackage) ([]fileInfo, map[string]*listedPackage, error) {

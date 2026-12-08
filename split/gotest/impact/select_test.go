@@ -37,7 +37,7 @@ func TestPickSkipsAnUnmappedFunctionOwnedByAnotherPackage(t *testing.T) {
 		t.Fatalf("package a: %+v, want TestHit", gotA)
 	}
 	gotZ := m.pick(root, "example.com/im/z", changes)
-	if gotZ.All || len(gotZ.Tests) != 0 {
-		t.Fatalf("package z: %+v, want no test", gotZ)
+	if !gotZ.All {
+		t.Fatalf("package z: %+v, want every test, since no learned test covers its changed function", gotZ)
 	}
 }
