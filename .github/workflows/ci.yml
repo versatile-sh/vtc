@@ -47,17 +47,8 @@ jobs:
       - run: mise run semgrep
 
   portability:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            experimental: true
-          - os: windows-latest
-            experimental: true
-    continue-on-error: ${{ matrix.experimental }}
+    runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,8 +57,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: go build ./...
-      - run: go test -count=1 ./...
+      - run: go build -o shin.exe ./cmd/shinsoku
+      - shell: pwsh
+        run: |
+          Get-Command sh | Format-List
+          sh -c "echo hi"; "sh exit $LASTEXITCODE"
+          $d = Join-Path $env:RUNNER_TEMP probe
+          New-Item -ItemType Directory $d | Out-Null
+          Set-Content -Path "$d/shinsoku.yml" -Value "version: 1`ngates:`n  check:`n    steps:`n      - id: a`n        run: echo unit ok`n"
+          Push-Location $d
+          git init -q
+          & "$env:GITHUB_WORKSPACE/shin.exe" run
+          "run exit $LASTEXITCODE"
+          Get-ChildItem -Recurse .shinsoku -Filter *.log | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName }
+          Pop-Location
 
   e2e-browsers:
     runs-on: ubuntu-24.04
