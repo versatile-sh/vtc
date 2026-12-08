@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -97,8 +98,11 @@ func TestTheExecutableBitAndSymlinksCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := treeOf(t, dir)
-	if before == exec || exec == link {
-		t.Fatalf("trees %q, %q, %q: a mode change and a new symlink must each change the tree", before, exec, link)
+	if runtime.GOOS != "windows" && before == exec {
+		t.Fatalf("trees %q, %q, %q: a mode change must change the tree where the file mode records an executable bit", before, exec, link)
+	}
+	if exec == link {
+		t.Fatalf("trees %q, %q: a new symlink must change the tree", exec, link)
 	}
 }
 
@@ -118,6 +122,9 @@ func TestASparseCheckoutStaysUnproven(t *testing.T) {
 }
 
 func TestAnUntrackedPathEndingInCRIsHashedByItsOwnName(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file names cannot contain a carriage return")
+	}
 	dir := committed(t, map[string]string{"data": "same\n"})
 	write(t, dir, map[string]string{"data\r": "ok\n"})
 	before := treeOf(t, dir)
@@ -174,12 +181,9 @@ func TestASubmoduleSortsAsAPlainName(t *testing.T) {
 	git(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "m")
 	git(t, dir, "commit", "-q", "-m", "submodule")
 	inner := treeOf(t, filepath.Join(dir, "m"))
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	top := filepath.Clean(git(t, dir, "rev-parse", "--path-format=absolute", "--show-toplevel"))
 	field := func(s string) string { return fmt.Sprintf("%d:%s", len(s), s) }
-	sum := sha256.Sum256([]byte(field(git(t, dir, "rev-parse", "HEAD^{tree}")) + field("nested "+inner+" "+filepath.Join(real, "m"))))
+	sum := sha256.Sum256([]byte(field(git(t, dir, "rev-parse", "HEAD^{tree}")) + field("nested "+inner+" "+filepath.Join(top, "m"))))
 	if got, want := treeOf(t, dir), "nested-"+hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("tree %s, want %s: the root must be the committed tree with the submodule entry", got, want)
 	}
@@ -220,6 +224,9 @@ func TestAProjectInASubfolderSeesItsUntrackedAndIgnoredGoFiles(t *testing.T) {
 }
 
 func TestIgnoredNamesWithANewlineCannotForgeAnotherFileSet(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file names cannot contain a newline")
+	}
 	blob := func(dir, content string) string {
 		path := filepath.Join(dir, "blob.tmp")
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -241,6 +248,9 @@ func TestIgnoredNamesWithANewlineCannotForgeAnotherFileSet(t *testing.T) {
 }
 
 func TestTheExecutableBitOfAnIgnoredGoFileCounts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file modes do not record an executable bit")
+	}
 	dir := committed(t, map[string]string{".gitignore": "zz_*\n", "p/p.go": "package p\n", "p/zz_g.go": "package p\n"})
 	before := treeOf(t, dir)
 	if err := os.Chmod(filepath.Join(dir, "p", "zz_g.go"), 0o755); err != nil {

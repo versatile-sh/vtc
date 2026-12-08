@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -108,8 +109,14 @@ func TestShardsOfThousandsOfPackagesStayUnderTheArgumentLimit(t *testing.T) {
 		".bin/go":      fakeGo,
 		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n",
 	})
+	if runtime.GOOS == "windows" {
+		cmd := "@echo off\r\nsh \"%~dp0go\" %*\r\n"
+		if err := os.WriteFile(filepath.Join(bin, "go.cmd"), []byte(cmd), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	commitAll(t, dir, ".shinsoku/\n")
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	env := newEnv(t, dir)
 	serial := cli(t, env, "run", "--serial", "--json")
 	parallel := cli(t, env, "run", "--json")

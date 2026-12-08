@@ -229,7 +229,7 @@ func key(r Request, p plan) string {
 
 func name(path string) string {
 	sum := sha256.Sum256([]byte(path))
-	return hex.EncodeToString(sum[:])[:24] + ".test"
+	return hex.EncodeToString(sum[:])[:24] + testSuffix()
 }
 
 func build(ctx context.Context, r Request, p plan, pkgs []pkg) (map[string]string, error) {
@@ -246,13 +246,17 @@ func build(ctx context.Context, r Request, p plan, pkgs []pkg) (map[string]strin
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		var paths []string
+		planted := map[string]cachedPlant{}
 		for _, pk := range group {
 			paths = append(paths, pk.path)
 			kept := filepath.Join(store, name(pk.path))
+			out := filepath.Join(dir, execName(pk.path)+testSuffix())
 			if _, err := os.Stat(kept); err == nil {
-				if err := os.Symlink(kept, filepath.Join(dir, execName(pk.path)+".test")); err != nil {
+				plant, err := plantCached(kept, out)
+				if err != nil {
 					return nil, err
 				}
+				planted[pk.path] = plant
 			}
 		}
 		c := command(ctx, r, r.Dir, "go", slices.Concat([]string{"test", "-c", "-o", dir + string(filepath.Separator)}, buildFlags(r, p), paths)...)
@@ -263,14 +267,14 @@ func build(ctx context.Context, r Request, p plan, pkgs []pkg) (map[string]strin
 			return nil, fmt.Errorf("go test -c: %w: %s", err, errs.String())
 		}
 		for _, pk := range group {
-			out := filepath.Join(dir, execName(pk.path)+".test")
-			fi, err := os.Lstat(out)
+			out := filepath.Join(dir, execName(pk.path)+testSuffix())
+			kept := filepath.Join(store, name(pk.path))
+			replace, err := outputReplaced(planted[pk.path], out)
 			if err != nil {
 				return nil, err
 			}
-			kept := filepath.Join(store, name(pk.path))
-			if fi.Mode().IsRegular() {
-				if err := os.Rename(out, kept); err != nil {
+			if replace {
+				if err := replaceFile(out, kept); err != nil {
 					return nil, err
 				}
 			}
