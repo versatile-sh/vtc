@@ -64,7 +64,7 @@ func flakyCmd(env Env, args []string, stdout io.Writer) error {
 	}
 	found = found[:min(len(found), *top)]
 	if *asJSON {
-		return printJSON(stdout, map[string]any{"flaky": found})
+		return printJSON(stdout, flakyDoc{Flaky: found})
 	}
 	if len(found) == 0 {
 		fmt.Fprintln(stdout, "no flaky test recorded")

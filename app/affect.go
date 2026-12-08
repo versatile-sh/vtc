@@ -67,7 +67,7 @@ func selectSteps(ctx context.Context, env Env, g port.Gate, since string, force 
 	var invalid error
 	ask := func(step port.Step, changed []string) port.Selection {
 		sel := env.Registry.Selectors[step.Select.By]
-		answer, err := sel.Select(ctx, port.SelectRequest{Step: step, Root: env.Dir, Changed: changed})
+		answer, err := sel.Select(ctx, port.SelectRequest{Step: step, Root: env.Dir, Changed: changed, Base: ch.Base})
 		switch {
 		case errors.Is(err, port.ErrInvalid):
 			invalid = err

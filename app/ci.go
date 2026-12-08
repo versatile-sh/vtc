@@ -50,6 +50,7 @@ var ciPlanCommand = command{
 		{[]string{"out"}, "<file>", "where to write the plan (default " + defaultPlanFile + ")"},
 		{[]string{"times"}, "<file>", "the timing file of earlier shards, as shinsoku times merge writes it (default " + defaultTimesFile + ";\nwhen it does not exist, the times of local runs under .shinsoku/times)"},
 		{[]string{"build"}, "", "also build and vet every test binary once into build/ beside the plan, for shinsoku test to run\non each shard instead of compiling (-count=1 steps; ship build/ with the plan)"},
+		{[]string{"json"}, "", "print what was written as JSON"},
 		gateOption, cwdOption,
 	},
 }
@@ -97,6 +98,7 @@ var checkCommand = command{
 		{[]string{"junit"}, "<file>", "write the merged JUnit XML"},
 		{[]string{"summary"}, "<file>", "write a Markdown summary, for example to $GITHUB_STEP_SUMMARY"},
 		{[]string{"cover"}, "<file>", "write the merged coverage profile; every shard must have run with --cover"},
+		{[]string{"json"}, "", "print the verdict as JSON"},
 		cwdOption,
 	},
 }
@@ -116,6 +118,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	timesPath := fs.String("times", "", "")
 	build := fs.Bool("build", false, "")
 	gate := fs.String("gate", "", "")
+	asJSON := fs.Bool("json", false, "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
@@ -170,6 +173,12 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	if w := emptyShardWarning(*shards, units); w != "" {
 		fmt.Fprint(stderr, w)
+	}
+	if *asJSON {
+		if *build {
+			buildPlan(ctx, t, plan, path, data, stderr)
+		}
+		return printJSON(stdout, newShardPlanDoc(t.step.ID, path, source, plan))
 	}
 	fmt.Fprintf(stdout, "plan     %s: %s\n", t.step.ID, plan.Summary())
 	fmt.Fprintf(stdout, "times    %s\n", source)
@@ -977,6 +986,7 @@ func ciCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	junitOut := fs.String("junit", "", "")
 	summaryOut := fs.String("summary", "", "")
 	coverOut := fs.String("cover", "", "")
+	asJSON := fs.Bool("json", false, "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
@@ -1048,7 +1058,13 @@ func ciCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 			return err
 		}
 	}
-	fmt.Fprint(stdout, text)
+	if *asJSON {
+		if err := printJSON(stdout, newCheckDoc(plan, shards, v)); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprint(stdout, text)
+	}
 	if !v.OK() {
 		return errFailed
 	}
@@ -1131,7 +1147,16 @@ func identityRefusal(shard int, diff []string) error {
 			break
 		}
 	}
-	return coded(codeShardRefused, fmt.Errorf("shard %d refused: this machine does not match the plan: %s (%s)", shard, strings.Join(diff, "; "), fix))
+	shown := make([]string, len(diff))
+	for i, d := range diff {
+		shown[i] = d
+		if strings.HasPrefix(d, "GOFLAGS:") {
+			shown[i] = "GOFLAGS: differs from the plan (values withheld)"
+		}
+	}
+	return codedError{code: codeShardRefused,
+		err:    fmt.Errorf("shard %d refused: this machine does not match the plan: %s (%s)", shard, strings.Join(diff, "; "), fix),
+		public: fmt.Sprintf("shard %d refused: this machine does not match the plan: %s (%s)", shard, strings.Join(shown, "; "), fix)}
 }
 
 func checkGaps(v ci.Verdict) []junit.Gap {
