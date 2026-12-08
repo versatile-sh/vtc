@@ -224,6 +224,74 @@ func TestCheckFailsOnEveryWayTheShardsCanMissThePlan(t *testing.T) {
 	}
 }
 
+func TestCheckNamesBothCausesWhenAShardIndexIsRepeated(t *testing.T) {
+	p, err := ci.Build(input(t, map[string]int64{"m/slow": 900, "m/mid": 500, "m/a": 200, "m/b": 150, "m/c": 100}, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := records(p, "id")
+	again := rs[2]
+	again.WallMS++
+	v := ci.Check(p, "id", append(rs, again))
+	msg := strings.Join(v.Problems, "\n")
+	for _, want := range []string{"a retried job uploaded another result", "two jobs were given the same index"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("problems %q, want %q", msg, want)
+		}
+	}
+	if len(v.MissingShards) != 0 {
+		t.Fatalf("a repeated index is not a missing shard: %v", v.MissingShards)
+	}
+}
+
+func TestCheckRecordsTheMissingShardAndTheUnitsThatRanNowhere(t *testing.T) {
+	p, err := ci.Build(input(t, map[string]int64{"m/slow": 900, "m/mid": 500, "m/a": 200, "m/b": 150, "m/c": 100}, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := records(p, "id")
+	dropped := rs[2].Shard
+	var gone []string
+	gone = append(gone, p.Shards[dropped].Units...)
+	v := ci.Check(p, "id", rs[:2])
+	if !slices.Contains(v.MissingShards, dropped) {
+		t.Fatalf("missing shards %v, want %d", v.MissingShards, dropped)
+	}
+	for _, u := range gone {
+		id := strings.ReplaceAll(u, " ", ".")
+		if !slices.Contains(v.Missing, u) && !slices.Contains(v.Missing, id) && !slices.Contains(v.Missing, strings.Split(u, " ")[0]) {
+			t.Fatalf("missing %v, want %s", v.Missing, u)
+		}
+	}
+}
+
+func TestSummaryShowsIdealMSAndSaysWhenAShardIsEmptyOnPurpose(t *testing.T) {
+	p, err := ci.Build(input(t, map[string]int64{"m/slow": 900, "m/mid": 500, "m/a": 200, "m/b": 150, "m/c": 100}, 8))
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := 0
+	for _, s := range p.Shards {
+		if len(s.Units) == 0 {
+			empty++
+		}
+	}
+	if len(p.Shards) != 8 || empty != 3 {
+		t.Fatalf("shards %d empty %d, want 8 and 3", len(p.Shards), empty)
+	}
+	sum := p.Summary()
+	if !strings.Contains(sum, "ideal_ms") || !strings.Contains(sum, "predicted slowest shard") || !strings.Contains(sum, "3 shards are empty on purpose") {
+		t.Fatalf("summary %q", sum)
+	}
+	even, err := ci.Build(input(t, nil, 8))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(even.Summary(), "empty on purpose") || !strings.Contains(even.Summary(), "no timing is recorded") {
+		t.Fatalf("even summary %q", even.Summary())
+	}
+}
+
 func TestCheckFailsAFailedShardUnlessEveryFailureIsFlakyAndOptedIn(t *testing.T) {
 	p, err := ci.Build(input(t, map[string]int64{"m/slow": 900, "m/mid": 500}, 2))
 	if err != nil {

@@ -21,7 +21,7 @@ func (m model) markdown() string {
 	var tests, failures, skipped int
 	var elapsed float64
 	for _, s := range m.suites {
-		nt, nf, ns := tally(s.cases)
+		nt, nf, _, ns := tally(s.cases)
 		tests += nt
 		failures += nf
 		skipped += ns
