@@ -62,13 +62,9 @@ func snapshotFor(ctx context.Context, env Env, g port.Gate) *lastPass {
 }
 
 func passKey(ctx context.Context, env Env, g port.Gate, s port.Step) string {
-	var ignore []string
-	if g.Cache != nil {
-		ignore = g.Cache.IgnoreEnv
-	}
 	sum := sha256.New()
 	fmt.Fprintf(sum, "definition %s\n%s\n", fingerprint.Definition(s), inputsHash(ctx, env, port.Gate{Steps: []port.Step{s}}))
-	for _, kv := range fingerprint.Inherited(env.Environ, s.Env, ignore) {
+	for _, kv := range fingerprint.Inherited(env.Environ, s.Env, g.IgnoreEnv) {
 		fmt.Fprintf(sum, "env %q\n", kv)
 	}
 	return "sha256-" + hex.EncodeToString(sum.Sum(nil))
@@ -183,7 +179,7 @@ func passedWhole(steps []schema.StepRun, id string) bool {
 		if s.ID != id && s.SplitOf != id && !strings.HasPrefix(s.ID, id+"#") {
 			continue
 		}
-		if s.Status != schema.StatusPassed && s.Status != schema.StatusCached {
+		if s.Status != schema.StatusPassed {
 			return false
 		}
 		seen = true

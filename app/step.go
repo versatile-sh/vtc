@@ -80,7 +80,6 @@ type stepRunner struct {
 	only      map[string][]string
 	reuse     *reuse
 	reused    map[string]schema.StepRun
-	cache     *resultCache
 	slotBases map[string]bool
 	scripted  map[string]bool
 }
@@ -277,9 +276,6 @@ func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 	if prior, ok := r.reuse.find(step); ok {
 		return r.replay(step, prior, inv)
 	}
-	if out, ok := r.fromCache(ctx, step, inv); ok {
-		return out
-	}
 	if deadline, timeout, ok := r.deadline(step); ok {
 		defer r.stopped(step)
 		if !time.Now().Before(deadline) {
@@ -377,7 +373,6 @@ func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invoc
 	if tree != "" {
 		r.release(context.WithoutCancel(ctx), step.ID, tree, out.Status, inv.Log)
 	}
-	r.toCache(ctx, step, inv, out)
 	return out
 }
 
@@ -449,7 +444,6 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		r.drop(ctx, g)
 		return nil, err
 	}
-	r.cache.shards(step, shards, p)
 	r.mu.Lock()
 	r.groups[step.ID] = g
 	r.mu.Unlock()

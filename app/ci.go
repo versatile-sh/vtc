@@ -36,7 +36,7 @@ const (
 
 var ciPlanCommand = command{
 	name: "plan", args: "[task...]",
-	summary: "Same as shinsoku run --dry; with --shards, freeze a plan of n shards for n machines.",
+	summary: "Print the plan of a run (waves, shards, estimates, the selection); with --shards, freeze a plan of n shards for n machines.",
 	about: "shinsoku plan <task> --shards n lists the packages of a split go test task once (and the tests of each package\n" +
 		"it cuts, with tests: true), assigns them to n shards by recorded time and writes the plan with the tree hash, the\n" +
 		"flags and the listing digest. Unknown units are estimated at the median. Keep the plan under .shinsoku/: a file\n" +

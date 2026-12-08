@@ -140,8 +140,8 @@ func goCacheEnv(t *testing.T, dir string) app.Env {
 func TestAnUnchangedGoTestStepReplaysFromGosTestCache(t *testing.T) {
 	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n")
 	env := goCacheEnv(t, dir)
-	rep1, wall1 := timedCLI(t, env, "run", "--no-cache", "--json")
-	rep2, wall2 := timedCLI(t, env, "run", "--no-cache", "--json")
+	rep1, wall1 := timedCLI(t, env, "run", "--json")
+	rep2, wall2 := timedCLI(t, env, "run", "--json")
 	first, _ := runVerdicts(t, rep1)
 	second, _ := runVerdicts(t, rep2)
 	assertReplayed(t, "unsplit", first, second, wall1, wall2)
@@ -152,8 +152,8 @@ func TestAnUnchangedSplitGoTestStepReplaysEveryShardFromGosTestCache(t *testing.
 	dir := goCacheRepo(t, yml)
 	seedTimes(t, dir)
 	env := goCacheEnv(t, dir)
-	rep1, wall1 := timedCLI(t, env, "run", "--no-cache", "--json")
-	rep2, wall2 := timedCLI(t, env, "run", "--no-cache", "--json")
+	rep1, wall1 := timedCLI(t, env, "run", "--json")
+	rep2, wall2 := timedCLI(t, env, "run", "--json")
 	first, plan1 := runVerdicts(t, rep1)
 	second, plan2 := runVerdicts(t, rep2)
 	if !slices.ContainsFunc(plan1, func(c string) bool { return strings.Contains(c, "-run '") }) {

@@ -367,7 +367,7 @@ func TestARefusedSplitFlagFailsFilterAndPackageListingBeforeAnyListing(t *testin
 		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 -newflag ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1 -newflag\"}\n",
 	})
 	commitAll(t, dir, ".shinsoku/\n")
-	for _, args := range [][]string{{"run", "--filter", "./a"}, {"run", "--dry", "--filter", "./a"}, {"ls", "--packages"}} {
+	for _, args := range [][]string{{"run", "--filter", "./a"}, {"plan", "--filter", "./a"}, {"ls", "--packages"}} {
 		if r := cli(t, env, args...); r.code != app.ExitUsage || !strings.Contains(r.stderr, "-newflag") {
 			t.Fatalf("%v: %d, want a refusal naming -newflag\n%s%s", args, r.code, r.stdout, r.stderr)
 		}
