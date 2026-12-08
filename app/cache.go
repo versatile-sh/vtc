@@ -558,11 +558,18 @@ func (r *stepRunner) realOf(step port.Step, results string, out port.Outcome) (c
 
 func (r *stepRunner) rerun(ctx context.Context, step port.Step) cache.Real {
 	id := step.ID + ".confirm"
-	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(id), TmpDir: r.tmpDir(id)}
+	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(id)}
 	if step.Splitter != "" {
 		inv.Results = r.results(id)
 	}
 	r.note(inv.Log, "the cache entry disagreed with the real run, so the step runs once more to confirm it")
+	slot, err := r.takeTmp(id)
+	if err != nil {
+		r.note(inv.Log, fmt.Sprintf("create TMPDIR: %v", err))
+		return cache.Real{Status: schema.StatusCancelled}
+	}
+	defer func() { _ = slot.Release() }()
+	inv.TmpDir = slot.Path
 	if step.Isolate == port.IsolateWorktree {
 		tree, err := r.addTree(ctx, id)
 		if err != nil {

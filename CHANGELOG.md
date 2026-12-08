@@ -55,6 +55,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The project is named `shinsoku`: module `github.com/versatile-sh/shinsoku`, command `cmd/shinsoku`, configuration `shinsoku.yml`, records under `.shinsoku/`, scratch folders under `shinsoku/`, results variable `SHINSOKU_RESULTS`.
 - `run` takes task names as arguments instead of a gate name (`--gate` names a gate); `--only` drops the dependencies of the named tasks; `--help` exits 0 and prints to standard output; a usage error prints one line and the command's help hint.
 - `plan` and `run` print `<gate>: N steps` without the word `gate`.
+- A step's `TMPDIR` keeps one path from run to run, `<system temp>/shinsoku/tmp/<project>/<gate>/<id>/<slot>`, emptied before the step and held under an exclusive lock, so go test replays packages whose tests read `$TMPDIR`; a second live run takes the next free slot; a `TMPDIR` kept by `--keep-tmp` lasts until the next run of that step.
 
 ### Fixed
 
