@@ -498,21 +498,25 @@ func appendUnique(note, add string) string {
 
 const minFactor = 2
 
+const explicitShardFloor = time.Second
+
 func cannotPay(o options, req port.SplitRequest, inner gotest.Plan, pkgs []string, times gotest.Times, unknown []string, balanced bool) string {
 	if len(inner.Shards) == 1 || inner.Bins == 1 {
 		return "the plan has one shard"
 	}
-	if req.Step.Split.Shards > 0 {
-		return ""
-	}
 	limit := minFactor * req.Step.Split.Target
-	if o.min != nil {
+	switch {
+	case req.Step.Split.Shards > 0 && (o.min != nil || o.overhead > 0):
+		return ""
+	case req.Step.Split.Shards > 0:
+		limit = time.Duration(req.Step.Split.Shards) * explicitShardFloor
+	case o.min != nil:
 		limit = *o.min
 	}
 	if total := recorded(pkgs, times); balanced && len(unknown) == 0 && total < limit {
 		return fmt.Sprintf("its recorded total %s is under the %s a split needs to pay (min)", total.Round(time.Millisecond), limit)
 	}
-	if o.min == nil && req.Step.Split.Target > 0 && len(inner.Cut) == 0 && req.Fallback > 0 && len(pkgs) <= req.Fallback {
+	if o.min == nil && req.Step.Split.Shards == 0 && req.Step.Split.Target > 0 && len(inner.Cut) == 0 && req.Fallback > 0 && len(pkgs) <= req.Fallback {
 		return fmt.Sprintf("%s, no more than the %d jobs, and go test already runs them side by side", plural(len(pkgs), "package"), req.Fallback)
 	}
 	return ""
@@ -533,11 +537,16 @@ func shards(inner gotest.Plan) []port.Shard {
 		out[sh.Bin].Estimate += sh.Cost
 		out[sh.Bin].Units = append(out[sh.Bin].Units, units(sh)...)
 	}
+	kept := out[:0]
 	for i := range out {
+		if len(cmds[i]) == 0 {
+			continue
+		}
 		out[i].Run = []string{gotest.Commands(cmds[i], resultsRedirect)}
 		out[i].Units = slices.Compact(slices.Sorted(slices.Values(out[i].Units)))
+		kept = append(kept, out[i])
 	}
-	return out
+	return kept
 }
 
 func recorded(pkgs []string, times gotest.Times) time.Duration {
