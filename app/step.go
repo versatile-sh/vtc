@@ -431,6 +431,7 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		return nil, err
 	}
 	g.req.Root = root
+	g.req.Replayed = r.collect.lastReplay(step, g.req)
 	p, err := sp.Plan(ctx, g.req)
 	switch {
 	case err == nil:
@@ -514,14 +515,19 @@ func (r *stepRunner) Check(ctx context.Context, step port.Step, shards []schema.
 	if !passed {
 		return nil
 	}
+	ran := make([]port.ShardResults, 0, len(shards))
 	for _, s := range shards {
 		r.mu.Lock()
 		got, ok := g.results[s.ID]
 		r.mu.Unlock()
 		if ok {
+			ran = append(ran, got)
 			r.collect.record(port.Step{ID: s.ID, SplitOf: step.ID, Splitter: step.Split.By}, got)
 			r.collect.overhead(step.ID, s, got)
 		}
+	}
+	if len(ran) == len(shards) {
+		r.collect.replayed(step, g.req, ran)
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/store/fs"
 )
 
@@ -60,5 +61,27 @@ func TestLayoutIsKeptAcrossMergesUntilANewOneIsGiven(t *testing.T) {
 	}
 	if got := ts.Layout("test", "other"); got != nil {
 		t.Fatalf("another splitter read layout %q", got)
+	}
+}
+
+func TestAReplayHoldsOnlyForItsDefinitionAndTreeAndSurvivesUnitMerges(t *testing.T) {
+	ts := fs.Times{Root: t.TempDir()}
+	if got := ts.Replayed("test", "gotest", "def", "tree"); len(got.Units) != 0 || got.All {
+		t.Fatalf("replayed %+v with nothing recorded", got)
+	}
+	rep := port.Replayed{Units: []string{"m/b", "m/a"}, All: true}
+	if _, err := ts.Replay("test", "gotest", "def", "tree", rep); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.Merge("test", "gotest", map[string]time.Duration{"m/a": time.Second}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := ts.Replayed("test", "gotest", "def", "tree"); !reflect.DeepEqual(got, port.Replayed{Units: []string{"m/a", "m/b"}, All: true}) {
+		t.Fatalf("replayed %+v, want both packages and all after a merge of times", got)
+	}
+	for name, at := range map[string][2]string{"another definition": {"def2", "tree"}, "another tree": {"def", "tree2"}, "no tree": {"def", ""}} {
+		if got := ts.Replayed("test", "gotest", at[0], at[1]); len(got.Units) != 0 || got.All {
+			t.Fatalf("%s: replayed %+v, want none", name, got)
+		}
 	}
 }

@@ -88,8 +88,8 @@ type Split struct {
 	Options map[string][]string
 }
 
-// SplitRequest is one split step to plan, with recorded unit times, the learned per-package overhead (zero when none), the
-// fallback shard count and the Previous plan's Layout; Only and OnlyTests narrow it; for Check, Cut and Units hold its cut and universe.
+// SplitRequest is one split step to plan: unit times, learned per-package overhead, fallback shard count, the Previous Layout and
+// what the test cache Replayed last full run; Only and OnlyTests narrow it; for Check, Cut and Units hold its cut and universe.
 type SplitRequest struct {
 	Overhead  time.Duration
 	Step      Step
@@ -101,6 +101,14 @@ type SplitRequest struct {
 	OnlyTests map[string][]string
 	Units     Units
 	Previous  [][]string
+	Replayed  Replayed
+}
+
+// Replayed is what the test tool served from its cache, unit whole, in the last full passing run of a step on this machine:
+// those Units, and All when it served every unit that run had. A planner may run them together; the tool still decides.
+type Replayed struct {
+	Units []string
+	All   bool
 }
 
 // Units is the universe of a split step, listed once when the step became ready: every unit, and the parts listed
