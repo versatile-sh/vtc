@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -43,7 +44,7 @@ func DefaultRegistry(environ []string) Registry {
 		Sources:   map[string]port.StepSource{"mise": mise.Source{}},
 		Executors: map[string]port.Executor{"local": local.Executor{Environ: environ}},
 		Splitters: map[string]port.Splitter{
-			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}},
+			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self()},
 			playwrightsplit.Name: playwrightsplit.Splitter{Runner: playwright.ExecEnv(environ)},
 		},
 		Selectors: map[string]port.Selector{gotestselect.Name: gotestselect.Selector{Runner: gotestsplit.CLI{Environ: environ}}},
@@ -88,4 +89,12 @@ func (r Registry) reporter(asJSON bool) port.Reporter {
 		return r.Reporters["json"]
 	}
 	return r.Reporters["text"]
+}
+
+func self() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return exe
 }

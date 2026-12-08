@@ -109,8 +109,8 @@ linters:
         linters: [forbidigo]
       - path: '_test\.go'
         linters: [forbidigo, gosec, errcheck, noctx, bodyclose, godoclint]
-      # The executor runs the commands of shinsoku.yml, the mise adapter runs mise, the gotest splitter runs go and flaky reruns go test; that is their purpose (SECURITY.md).
-      - path: '^(exec/local/local|source/mise/mise|gitrepo/gitrepo|splitter/gotest/gotest|flaky/run)\.go$'
+      # The executor runs the commands of shinsoku.yml, the mise adapter runs mise, the gotest splitter runs go, flaky reruns go test and gobin runs go test and the test binaries it keeps; that is their purpose (SECURITY.md).
+      - path: '^(exec/local/local|source/mise/mise|gitrepo/gitrepo|splitter/gotest/gotest|flaky/run|gobin/gobin)\.go$'
         linters: [gosec]
         text: 'G204'
       # Paths come from the project root the operator runs shinsoku in: shinsoku.yml, shinsoku.json, .gitignore, the run folders, step logs, the files a cache key hashes and the cache under the user cache folder.
