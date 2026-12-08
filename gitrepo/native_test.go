@@ -498,3 +498,80 @@ func TestThePrefixReadInProcessEqualsGitsAtTheTopAndInASubfolder(t *testing.T) {
 		t.Fatal("a folder outside any repository was answered in process")
 	}
 }
+
+func TestThePrefixReadInProcessAgreesWithGitOrAsksGit(t *testing.T) {
+	skipUnlessNative(t)
+	cases := []struct {
+		name     string
+		fallback bool
+		setup    func(t *testing.T) string
+	}{
+		{"core.worktree points to a subfolder", true, func(t *testing.T) string {
+			t.Helper()
+			dir := repo(t, map[string]string{"sub/x/a.go": "package a\n"})
+			run(t, dir, "config", "core.worktree", filepath.Join(dir, "sub"))
+			return filepath.Join(dir, "sub", "x")
+		}},
+		{"core.bare is true", true, func(t *testing.T) string {
+			t.Helper()
+			dir := repo(t, map[string]string{"x/a.go": "package a\n"})
+			run(t, dir, "config", "core.bare", "true")
+			return filepath.Join(dir, "x")
+		}},
+		{"a bare repository inside the work tree", true, func(t *testing.T) string {
+			t.Helper()
+			dir := repo(t, map[string]string{"x/a.go": "package a\n"})
+			run(t, dir, "init", "-q", "--bare", filepath.Join(dir, "x", "inner.git"))
+			return filepath.Join(dir, "x", "inner.git", "refs")
+		}},
+		{"the folder is inside .git", true, func(t *testing.T) string {
+			t.Helper()
+			dir := repo(t, map[string]string{"x/a.go": "package a\n"})
+			return filepath.Join(dir, ".git", "refs")
+		}},
+		{"linked worktree", false, func(t *testing.T) string {
+			t.Helper()
+			dir := repo(t, map[string]string{"x/a.go": "package a\n"})
+			wt := filepath.Join(t.TempDir(), "wt")
+			run(t, dir, "worktree", "add", "-q", "--detach", wt)
+			return filepath.Join(wt, "x")
+		}},
+		{"submodule checkout", false, func(t *testing.T) string {
+			t.Helper()
+			sub := repo(t, map[string]string{"y/b.go": "package b\n"})
+			dir := repo(t, map[string]string{"top.go": "package top\n"})
+			run(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "s")
+			return filepath.Join(dir, "s", "y")
+		}},
+		{"symlinked folder", false, func(t *testing.T) string {
+			t.Helper()
+			dir := repo(t, map[string]string{"x/a.go": "package a\n"})
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(filepath.Join(dir, "x"), link); err != nil {
+				t.Fatal(err)
+			}
+			return link
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := c.setup(t)
+			got, ok := Repo{Now: time.Now, Environ: os.Environ()}.prefixInProcess(d)
+			if c.fallback {
+				if ok {
+					t.Fatalf("answered %q in process, want a fallback to git", got)
+				}
+				return
+			}
+			cmd := exec.Command("git", "rev-parse", "--show-prefix")
+			cmd.Dir = d
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("git rev-parse --show-prefix: %v", err)
+			}
+			if want := strings.TrimSpace(string(out)); ok && got != want {
+				t.Fatalf("in process %q, git %q", got, want)
+			}
+		})
+	}
+}

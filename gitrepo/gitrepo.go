@@ -869,6 +869,9 @@ func (r Repo) prefixInProcess(dir string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
+	if _, err := loadSettings(loc.common, environ(r.Environ)); err != nil {
+		return "", false
+	}
 	return loc.prefix, true
 }
 
