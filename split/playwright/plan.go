@@ -69,7 +69,7 @@ const (
 	noTimesReason = "no timings recorded yet, so Playwright's own --shard i/k splits the suite; run once and merge the timings to balance by time"
 )
 
-// Input is the listing, arguments, times and split shape; Mode is ModeList or ModeGrep, downgraded to ModeShard when it must.
+// Input is the listing, arguments, times and split shape; Mode is ModeList or ModeGrep, downgraded to ModeShard when it must, never when Narrowed.
 // Workers above 1 cuts files into tests and packs worker lanes, scheduled per file as Playwright does (per test when FullyParallel).
 type Input struct {
 	Listing       Listing
@@ -84,6 +84,7 @@ type Input struct {
 	Default       time.Duration
 	Workers       int
 	FullyParallel bool
+	Narrowed      bool
 }
 
 // Shard is one part of a plan: the tests it runs in listing order, their --test-list rows, its estimate, its files and its worker lanes.
@@ -99,7 +100,7 @@ type Shard struct {
 }
 
 // Plan is one split into exactly Count shards. Reason says why Mode is ModeShard; Method is the partition method.
-// Known counts the tests with a recorded time; Digest freezes the listing.
+// Known counts the tests with a recorded time; Digest freezes the listing; Changed is the base of a plan narrowed to what a change reaches.
 type Plan struct {
 	Dir       string   `json:"dir"`
 	Args      []string `json:"args"`
@@ -114,6 +115,7 @@ type Plan struct {
 	Digest    string   `json:"digest"`
 	Overhead  Overhead `json:"overhead"`
 	Notes     []string `json:"notes,omitempty"`
+	Changed   string   `json:"changed,omitempty"`
 }
 
 // Options is the suite to plan: the directory, the user's arguments, the times and the split.
@@ -327,7 +329,7 @@ func (p *Plan) chooseMode(in Input) error {
 		p.Reason = "chosen by the caller"
 		return nil
 	}
-	if p.Known == 0 {
+	if p.Known == 0 && !in.Narrowed {
 		p.Mode, p.Reason = ModeShard, noTimesReason
 		return nil
 	}
