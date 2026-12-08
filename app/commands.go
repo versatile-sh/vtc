@@ -104,6 +104,7 @@ type runSpec struct {
 }
 
 func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Writer) (schema.Report, port.RunDir, error) {
+	env = env.withCachedGoflags()
 	live := &lockedWriter{w: liveOut(spec.asJSON, stdout, stderr)}
 	detail := io.Writer(live)
 	g := spec.gate
@@ -163,6 +164,9 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		report.Start, report.Status, report.Steps = env.Now().UTC(), schema.StatusUnaffected, ordered(spec.order, spec.unaffected)
 	} else {
 		runner := newStepRunner(env, spec.executor, dir)
+		if report.Git != nil {
+			runner.collect.tree = report.Git.Tree
+		}
 		runner.jobs, runner.keepTmp, runner.live, runner.wholes, runner.prefix = jobs, spec.keepTmp, detail, wholes, projectPrefix(ctx, env)
 		runner.only, runner.onlyTests, runner.reuse, runner.splits = spec.only, spec.onlyTests, spec.reuse, splitSteps(spec.gate)
 		s := sched.Scheduler{
@@ -183,6 +187,9 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		if report.Git != nil {
 			end, _ := env.Registry.Repo.Head(ctx, env.Dir)
 			report.Git.EndTree = endState(end)
+			if report.Git.EndTree != report.Git.Tree {
+				runner.collect.tree = ""
+			}
 		}
 		runner.collect.save(detail, shown)
 		report.Steps = res.Steps

@@ -341,6 +341,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if o.wrapper {
 		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, patterns(o, req))}}, Note: wrapperNote, Whole: true}, nil
 	}
+	if req.Replayed.All && replayable(o, req, goflags) {
+		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, o.packages)}}, Note: allReplayedNote, Whole: true}, nil
+	}
 	if o.reuse && s.Self != "" {
 		o.template = strings.Replace(o.template, "go test", quote(s.Self)+" go-test", 1)
 	}
@@ -361,6 +364,14 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
+	cached, pkgs := replayedSplit(o, req, goflags, pkgs)
+	if len(cached) > 0 && len(pkgs) == 0 {
+		one, out := unsplit(o, gotest.Plan{Dir: opts.Dir, Patterns: opts.Patterns}, cached, opts.Times, replayedNote(len(cached)))
+		return g, one, out, nil
+	}
+	if len(cached) > 0 {
+		opts.Previous = without(opts.Previous, cached)
+	}
 	var inner gotest.Plan
 	var out port.SplitPlan
 	for _, gr := range testGroups(pkgs, req.OnlyTests) {
@@ -373,7 +384,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 			opts2.Flags = strings.TrimSpace("-json " + o2.flags)
 			opts2.Command = o2.template + resultsRedirect
 		}
-		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2)
+		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2, cached)
 		if err != nil {
 			return nil, gotest.Plan{}, port.SplitPlan{}, err
 		}
@@ -393,8 +404,8 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	return g, inner, out, nil
 }
 
-func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options) (gotest.Plan, port.SplitPlan, error) {
-	pkgs := opts.Listed
+func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options, cached []string) (gotest.Plan, port.SplitPlan, error) {
+	orig, pkgs := opts, opts.Listed
 	balanced, unknown := covered(pkgs, opts.Times)
 	note := ""
 	if !balanced {
@@ -415,8 +426,16 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 		measured = fmt.Sprintf("%s never measured, so estimated: %s (a package is measured only when its shard passes)", plural(len(unknown), "package"), listed(unknown))
 	}
 	if why := cannotPay(o, req, inner, pkgs, opts.Times, unknown, balanced); why != "" {
-		one, out := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, with go's own parallelism, because "+why, measured))
+		one, out := unsplit(o, inner, slices.Concat(pkgs, cached), opts.Times, appendNote("runs unsplit as one go test, with go's own parallelism, because "+why, measured))
 		return one, out, nil
+	}
+	if len(cached) > 0 {
+		joined, ok := together(o, inner, cached, opts.Times)
+		if !ok {
+			orig.Listed, orig.Previous = slices.Concat(pkgs, cached), req.Previous
+			return s.planPackages(ctx, g, o, req, orig, nil)
+		}
+		inner, measured = joined, appendNote(replayedNote(len(cached)), measured)
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
 	out.Shards, out.Layout = shards(inner), inner.Layout()

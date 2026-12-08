@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -84,13 +85,21 @@ type stepRunner struct {
 	slotBases map[string]bool
 	scripted  map[string]bool
 	units     map[string]int
+	slotOf    map[string]string
+	slotMu    sync.Mutex
+	shared    map[string]*sharedSlot
+}
+
+type sharedSlot struct {
+	tmp   stepTmp
+	users int
 }
 
 func newStepRunner(env Env, executor port.Executor, dir port.RunDir) *stepRunner {
 	return &stepRunner{
 		env: env, executor: executor, dir: dir, collect: newCollector(env), live: io.Discard, worktrees: map[string]string{},
 		groups: map[string]*splitGroup{}, wholes: map[string][]string{}, reused: map[string]schema.StepRun{}, slotBases: map[string]bool{},
-		scripted: map[string]bool{}, units: map[string]int{},
+		scripted: map[string]bool{}, units: map[string]int{}, slotOf: map[string]string{}, shared: map[string]*sharedSlot{},
 	}
 }
 
@@ -186,8 +195,9 @@ func (r *stepRunner) scratch(root, kind, id string) string {
 }
 
 type stepTmp struct {
-	path string
-	slot *tmpslot.Slot
+	path  string
+	slot  *tmpslot.Slot
+	group string
 }
 
 func (t stepTmp) hold() *os.File {
@@ -204,6 +214,52 @@ func (t stepTmp) release() {
 }
 
 func (r *stepRunner) takeTmp(step port.Step, id string) (stepTmp, error) {
+	r.mu.Lock()
+	group, ok := r.slotOf[id]
+	r.mu.Unlock()
+	if !ok {
+		return r.newTmp(step, id)
+	}
+	r.slotMu.Lock()
+	defer r.slotMu.Unlock()
+	s := r.shared[group]
+	if s == nil {
+		tmp, err := r.newTmp(step, group)
+		if err != nil {
+			return stepTmp{}, err
+		}
+		s = &sharedSlot{tmp: tmp}
+		r.shared[group] = s
+	}
+	s.users++
+	return stepTmp{path: s.tmp.path, slot: s.tmp.slot, group: group}, nil
+}
+
+func (r *stepRunner) putTmp(tmp stepTmp) {
+	if tmp.group == "" {
+		if !r.keepTmp {
+			_ = tmpslot.RemoveAll(tmp.path)
+		}
+		tmp.release()
+		return
+	}
+	r.slotMu.Lock()
+	defer r.slotMu.Unlock()
+	s := r.shared[tmp.group]
+	if s == nil {
+		return
+	}
+	if s.users--; s.users > 0 {
+		return
+	}
+	delete(r.shared, tmp.group)
+	if !r.keepTmp {
+		_ = tmpslot.RemoveAll(s.tmp.path)
+	}
+	s.tmp.release()
+}
+
+func (r *stepRunner) newTmp(step port.Step, id string) (stepTmp, error) {
 	root, err := tmpslot.Root(r.env.temp())
 	if err != nil {
 		return stepTmp{}, err
@@ -353,8 +409,7 @@ func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invoc
 		if tree, err = r.addTree(ctx, step.ID); err != nil {
 			reason := fmt.Sprintf("create worktree: %v", err)
 			r.note(inv.Log, reason)
-			_ = tmpslot.RemoveAll(inv.TmpDir)
-			tmp.release()
+			r.putTmp(tmp)
 			return port.Outcome{Status: schema.StatusFailed, ExitCode: schema.NoExit, Reason: reason}
 		}
 		inv.Dir = filepath.Join(r.inTree(tree), step.Dir)
@@ -374,10 +429,7 @@ func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invoc
 			r.keepResults(step, got, out.Status == schema.StatusPassed)
 		}
 	}
-	if !r.keepTmp {
-		_ = tmpslot.RemoveAll(inv.TmpDir)
-	}
-	tmp.release()
+	r.putTmp(tmp)
 	if tree != "" {
 		r.release(context.WithoutCancel(ctx), step.ID, tree, out.Status, inv.Log)
 	}
@@ -431,6 +483,7 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		return nil, err
 	}
 	g.req.Root = root
+	g.req.Replayed = r.collect.lastReplay(step, g.req)
 	p, err := sp.Plan(ctx, g.req)
 	switch {
 	case err == nil:
@@ -450,6 +503,9 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 	for i := range shards {
 		shards[i].Timeout = 0
 		r.units[shards[i].ID] = len(p.Shards[i].Units)
+		if !slices.ContainsFunc(p.Shards[i].Units, func(u string) bool { return slices.Contains(p.Cut, u) }) {
+			r.slotOf[shards[i].ID] = step.ID
+		}
 	}
 	r.mu.Unlock()
 	if err := r.scripts(shards); err != nil {
@@ -514,14 +570,19 @@ func (r *stepRunner) Check(ctx context.Context, step port.Step, shards []schema.
 	if !passed {
 		return nil
 	}
+	ran := make([]port.ShardResults, 0, len(shards))
 	for _, s := range shards {
 		r.mu.Lock()
 		got, ok := g.results[s.ID]
 		r.mu.Unlock()
 		if ok {
+			ran = append(ran, got)
 			r.collect.record(port.Step{ID: s.ID, SplitOf: step.ID, Splitter: step.Split.By}, got)
 			r.collect.overhead(step.ID, s, got)
 		}
+	}
+	if len(ran) == len(shards) {
+		r.collect.replayed(step, g.req, ran)
 	}
 	return nil
 }

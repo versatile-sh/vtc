@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/versatile-sh/shinsoku/port"
 )
 
 // TimesSchema is the version of a times file.
@@ -31,6 +33,14 @@ type timesFile struct {
 	UnitsMS    map[string]int64 `json:"units_ms"`
 	OverheadMS []int64          `json:"overhead_ms,omitempty"`
 	Layout     [][]string       `json:"layout,omitempty"`
+	Replay     *replayRecord    `json:"replay,omitempty"`
+}
+
+type replayRecord struct {
+	Definition string   `json:"definition"`
+	Tree       string   `json:"tree"`
+	Units      []string `json:"units"`
+	All        bool     `json:"all,omitempty"`
 }
 
 // KeepOverhead is how many of the latest per-package overhead samples a times file keeps.
@@ -93,7 +103,7 @@ func (t Times) Merge(step, splitter string, fresh map[string]time.Duration, layo
 	f := timesFile{Schema: TimesSchema, Step: step, Splitter: splitter, UnitsMS: make(map[string]int64, len(prev.UnitsMS)+len(fresh))}
 	maps.Copy(f.UnitsMS, prev.UnitsMS)
 	f.OverheadMS = slices.Clone(prev.OverheadMS)
-	f.Layout = prev.Layout
+	f.Layout, f.Replay = prev.Layout, prev.Replay
 	if layout != nil {
 		f.Layout = layout
 	}
@@ -106,6 +116,30 @@ func (t Times) Merge(step, splitter string, fresh map[string]time.Duration, layo
 	for k, v := range fresh {
 		f.UnitsMS[k] = v.Milliseconds()
 	}
+	return t.write(f)
+}
+
+// Replayed returns what the test cache replayed in the last full passing run of step, when that run had definition and
+// started and ended on tree; none without a tree.
+func (t Times) Replayed(step, splitter, definition, tree string) port.Replayed {
+	f, ok, err := t.read(step, splitter)
+	if err != nil || !ok || tree == "" || f.Replay == nil || f.Replay.Definition != definition || f.Replay.Tree != tree {
+		return port.Replayed{}
+	}
+	return port.Replayed{Units: slices.Clone(f.Replay.Units), All: f.Replay.All}
+}
+
+// Replay records rep as what the test cache replayed in the last full passing run of step with definition on tree.
+func (t Times) Replay(step, splitter, definition, tree string, rep port.Replayed) (string, error) {
+	f, ok, err := t.read(step, splitter)
+	if err != nil || !ok {
+		f = timesFile{Schema: TimesSchema, Step: step, Splitter: splitter, UnitsMS: map[string]int64{}}
+	}
+	f.Replay = &replayRecord{Definition: definition, Tree: tree, Units: slices.Sorted(slices.Values(rep.Units)), All: rep.All}
+	return t.write(f)
+}
+
+func (t Times) write(f timesFile) (string, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -116,7 +150,7 @@ func (t Times) Merge(step, splitter string, fresh map[string]time.Duration, layo
 	if err := os.MkdirAll(t.Root, 0o755); err != nil {
 		return "", fmt.Errorf("create %s: %w", t.Root, err)
 	}
-	path := t.path(step)
+	path := t.path(f.Step)
 	tmp, err := os.CreateTemp(t.Root, filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return "", fmt.Errorf("write times: %w", err)
