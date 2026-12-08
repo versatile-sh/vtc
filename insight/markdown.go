@@ -82,6 +82,22 @@ func WriteMarkdown(w io.Writer, r Report) error {
 	for _, g := range r.Regressions {
 		fmt.Fprintf(&b, "- %s: %s against a p75 of %s over %d runs (spread %.2f)\n", g.Name, dur(g.MS), dur(g.P75MS), g.Samples, g.Spread)
 	}
+	b.WriteString("\n## Profiles\n\n")
+	if len(r.Profiles) == 0 {
+		b.WriteString("No package was rerun with profiles.\n")
+	}
+	for _, p := range r.Profiles {
+		fmt.Fprintf(&b, "- %s: wall %s, CPU %s", p.Package, dur(p.WallMS), dur(p.CPUMS))
+		for _, f := range [][2]string{{"CPU profile", p.CPU}, {"memory profile", p.Mem}, {"top", p.Top}} {
+			if f[1] != "" {
+				fmt.Fprintf(&b, ", %s `%s`", f[0], f[1])
+			}
+		}
+		if p.Error != "" {
+			fmt.Fprintf(&b, " (%s)", p.Error)
+		}
+		b.WriteString("\n")
+	}
 	_, err := io.WriteString(w, b.String())
 	return err
 }
