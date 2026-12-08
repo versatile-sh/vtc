@@ -15,7 +15,7 @@ func (g *Go) planCount(ctx context.Context, opts Options, tmpl string, pkgs []st
 		return Plan{}, fmt.Errorf("%w: set exactly one of target and count, and no negative overhead", ErrInvalidInput)
 	}
 	plan := Plan{Dir: opts.Dir, Patterns: slices.Clone(opts.Patterns), Listing: Listing{Packages: slices.Clone(pkgs), Tests: map[string][]string{}}}
-	in := AssignInput{Packages: pkgs, Times: opts.Times, Count: opts.Count, Overhead: opts.Overhead}
+	in := AssignInput{Packages: pkgs, Times: opts.Times, Count: opts.Count, Overhead: opts.Overhead, Previous: opts.Previous}
 	if opts.CutTests {
 		in.Tests = map[string][]string{}
 		for _, p := range newModel(in).heavy(opts.Times) {

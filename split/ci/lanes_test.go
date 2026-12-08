@@ -305,6 +305,63 @@ func TestLanesKeepsAPlanCutSubsetInsideItsOwnTests(t *testing.T) {
 	}
 }
 
+func processesOf(lanes []ci.Lane, pkg string) int {
+	var n int
+	for _, lane := range lanes {
+		for _, inv := range lane.Invocations {
+			if slices.Contains(inv.Packages, pkg) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func TestLanesNeverRunAPackageWithTestMainInTwoProcesses(t *testing.T) {
+	whole := heavyPlan(t, 1000, 1)
+	whole.TestMain = []string{"m/heavy"}
+	lanes, err := whole.Lanes(0, 4, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := processesOf(lanes, "m/heavy"); n != 1 || !slices.Contains(laneUnits(lanes), "m/heavy") {
+		t.Fatalf("m/heavy has a TestMain and runs in %d processes: %v", n, commandsOf(lanes, "-count=1"))
+	}
+	if err := covered(whole, 0, lanes); err != nil {
+		t.Fatal(err)
+	}
+
+	names := []string{"TestA", "TestB", "TestC", "TestD", "TestE", "TestF"}
+	ms := map[string]int64{"m/a": 40, "m/b": 40, "m/c": 40}
+	for _, name := range names {
+		ms["m/slow "+name] = 1000
+	}
+	in := ci.Input{Task: "test", Identity: identity, Shards: 2, CutTests: true,
+		Overhead: 300 * time.Millisecond,
+		Packages: []string{"m/slow", "m/a", "m/b", "m/c"},
+		Declared: map[string]ci.Declared{"m/slow": {Tests: names, TestMain: true}},
+		Times:    times(t, ms)}
+	cut, err := ci.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cut.Cut, []string{"m/slow"}) {
+		t.Fatalf("cut %v, want m/slow cut across shards", cut.Cut)
+	}
+	for _, s := range cut.Shards {
+		lanes, err := cut.Lanes(s.Index, 4, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := processesOf(lanes, "m/slow"); n > 1 {
+			t.Fatalf("shard %d runs m/slow, which has a TestMain, in %d processes: %v", s.Index, n, commandsOf(lanes, "-count=1"))
+		}
+		if err := covered(cut, s.Index, lanes); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestLanesPacksSeveralInvocations(t *testing.T) {
 	names := []string{"TestA", "TestB", "TestC"}
 	ms := map[string]int64{"m/a": 80, "m/b": 80, "m/c": 80}
