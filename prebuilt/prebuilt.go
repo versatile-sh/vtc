@@ -16,11 +16,14 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/versatile-sh/shinsoku/prebuilt/internal/test2json"
 )
 
 // Schema is the version of the manifest format.
@@ -35,13 +38,8 @@ type Manifest struct {
 	Plan     string             `json:"plan"`
 	Flags    string             `json:"flags"`
 	Packages map[string]Package `json:"packages"`
-	Tool     *Tool              `json:"test2json,omitempty"`
-}
-
-// Tool is the test2json the build copied, which go otherwise compiles on demand into the build cache of every shard.
-type Tool struct {
-	Binary string `json:"binary"`
-	SHA256 string `json:"sha256"`
+	GOROOT   string             `json:"goroot"`
+	Version  string             `json:"go_version"`
 }
 
 // Package is how a shard runs one package without go test: its binary and digest, or no test files.
@@ -73,6 +71,11 @@ type Built struct {
 // ErrFlags reports go test flags whose binaries cannot be run the way go test runs them.
 var ErrFlags = errors.New("the go test flags need go test itself (only -count=1 runs with build and test flags go test passes on)")
 
+// ErrVersion reports a toolchain whose go test -json events the vendored converter may not reproduce byte for byte.
+var ErrVersion = errors.New("the test binaries run through the go1.27 converter of go test -json, and the toolchain is another version")
+
+const converterVersion = "go1.27"
+
 var buildBool = []string{"race", "msan", "asan", "trimpath", "modcacherw", "buildvcs"}
 
 var buildValue = []string{"tags", "vet", "mod", "modfile", "overlay", "ldflags", "gcflags", "asmflags", "p"}
@@ -88,12 +91,13 @@ type plan struct {
 	build, list, test []string
 	packages          []string
 	jobs              int
-	timeout           string
+	timeout           time.Duration
+	timeoutSet        bool
 	json              bool
 }
 
 func parse(words []string) (plan, bool) {
-	p := plan{jobs: runtime.GOMAXPROCS(0), timeout: "10m0s"}
+	p := plan{jobs: runtime.GOMAXPROCS(0), timeout: 10 * time.Minute}
 	countOne := false
 	for i := 0; i < len(words); i++ {
 		f := words[i]
@@ -120,7 +124,6 @@ func parse(words []string) (plan, bool) {
 		switch {
 		case name == "json" && !has:
 			p.json = true
-		case name == "v":
 		case slices.Contains(buildBool, name):
 			p.build = append(p.build, word)
 		case name == "p":
@@ -136,10 +139,17 @@ func parse(words []string) (plan, bool) {
 				p.list = append(p.list, word)
 			}
 		case name == "timeout":
-			p.timeout = value
+			d, err := time.ParseDuration(value)
+			if err != nil {
+				return plan{}, false
+			}
+			p.timeout, p.timeoutSet = d, true
+			p.test = append(p.test, "-test.timeout="+d.String())
 		case name == "count":
 			countOne = value == "1"
 			p.test = append(p.test, "-test."+word[1:])
+		case slices.Contains(testBool, name) && !has:
+			p.test = append(p.test, "-test."+name+"=true")
 		case slices.Contains(testBool, name), slices.Contains(testValue, name):
 			p.test = append(p.test, "-test."+word[1:])
 		default:
@@ -169,8 +179,17 @@ func Build(ctx context.Context, r BuildRequest) (Built, error) {
 	if err != nil {
 		return Built{}, err
 	}
-	m := Manifest{Schema: Schema, Plan: r.Plan, Flags: r.Flags, Packages: map[string]Package{}}
+	goenv, err := goCommand(ctx, r.Dir, r.Environ, "env", "GOROOT", "GOVERSION").Output()
+	if err != nil {
+		return Built{}, err
+	}
+	root, version, _ := strings.Cut(strings.TrimSpace(string(goenv)), "\n")
+	if version != converterVersion && !strings.HasPrefix(version, converterVersion+".") {
+		return Built{}, ErrVersion
+	}
+	m := Manifest{Schema: Schema, Plan: r.Plan, Flags: r.Flags, Packages: map[string]Package{}, GOROOT: root, Version: version}
 	built := Built{}
+	debug.FreeOSMemory()
 	for g, group := range groups(pkgs) {
 		out := filepath.Join(r.Out, "g"+strconv.Itoa(g))
 		var paths []string
@@ -211,7 +230,6 @@ func Build(ctx context.Context, r BuildRequest) (Built, error) {
 			built.Binaries++
 		}
 	}
-	m.Tool = copyTool(ctx, r)
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return Built{}, err
@@ -384,7 +402,8 @@ func Run(ctx context.Context, r RunRequest) int {
 	if err != nil {
 		return goTest(ctx, r, r.Args, r.Stdout)
 	}
-	if shippedTool(r.Build, m.Tool) != nil {
+	environ, ok := testEnviron(r.Environ, m)
+	if !ok {
 		return goTest(ctx, r, r.Args, r.Stdout)
 	}
 	flags := r.Args[:len(r.Args)-len(p.packages)]
@@ -398,7 +417,7 @@ func Run(ctx context.Context, r RunRequest) int {
 			defer close(res.done)
 			e, ok := m.Packages[path]
 			if ok && e.NoTests {
-				noTests(&res.out, path, r.Now())
+				noTests(&res.out, path, r.Now)
 				return
 			}
 			bin := ""
@@ -414,7 +433,7 @@ func Run(ctx context.Context, r RunRequest) int {
 				res.code = goTest(ctx, r, slices.Concat(flags, []string{path}), &res.out)
 				return
 			}
-			res.code = runOne(ctx, r, p, path, filepath.Join(r.Dir, filepath.FromSlash(e.Dir)), bin, &res.out)
+			res.code = runOne(ctx, p, environ, r.Now, path, filepath.Join(r.Dir, filepath.FromSlash(e.Dir)), bin, &res.out)
 		})
 	}
 	code := 0
@@ -450,117 +469,113 @@ func exitOf(err error) int {
 	return 1
 }
 
-func copyTool(ctx context.Context, r BuildRequest) *Tool {
-	out, err := goCommand(ctx, r.Dir, r.Environ, "tool", "-n", "test2json").Output()
-	if err != nil {
-		return nil
+func testEnviron(environ []string, m Manifest) ([]string, bool) {
+	for _, w := range strings.Fields(goflags(environ)) {
+		name, _, _ := strings.Cut(strings.TrimLeft(w, "-"), "=")
+		name = strings.TrimPrefix(name, "test.")
+		if name == "json" || name == "v" || slices.Contains(testBool, name) || slices.Contains(testValue, name) {
+			return nil, false
+		}
 	}
-	data, err := os.ReadFile(filepath.Clean(strings.TrimSpace(string(out))))
-	if err != nil {
-		return nil
+	if m.GOROOT == "" {
+		return nil, false
 	}
-	if err := os.WriteFile(filepath.Join(r.Out, toolName()), data, 0o600); err != nil {
-		return nil
+	bin := filepath.Join(m.GOROOT, "bin")
+	if fi, err := os.Stat(bin); err != nil || !fi.IsDir() {
+		return nil, false
 	}
-	sum := sha256.Sum256(data)
-	return &Tool{Binary: toolName(), SHA256: hex.EncodeToString(sum[:])}
+	path := ""
+	for _, kv := range environ {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v
+		}
+	}
+	if path != "" {
+		bin += string(os.PathListSeparator) + path
+	}
+	return append(slices.Clip(environ), "PATH="+bin), true
 }
 
-func toolName() string {
-	return "test2json" + strings.TrimPrefix(testSuffix(), ".test")
+var noTestsToRun = []byte("\ntesting: warning: no tests to run\n")
+
+func noTests(w io.Writer, path string, now func() time.Time) {
+	c := test2json.NewConverter(w, path, test2json.Timestamp, now)
+	_, _ = fmt.Fprintf(c, "?   \t%s\t[no test files]\n", path)
+	c.Exited(nil)
+	_ = c.Close()
 }
 
-func shippedTool(build string, t *Tool) error {
-	if t == nil || t.Binary != toolName() {
-		return errors.New("no test2json in the build")
+func (p plan) binArgs() []string {
+	args := []string{"-test.paniconexit0", "-test.v=test2json"}
+	if !p.timeoutSet && p.timeout > 0 {
+		args = append(args, "-test.timeout="+p.timeout.String())
 	}
-	name := filepath.Join(build, toolName())
-	sum, err := digest(name)
-	if err != nil {
+	return append(args, p.test...)
+}
+
+func (p plan) deadlines() (kill, wait time.Duration) {
+	if p.timeout <= 0 {
+		return 100 * 365 * 24 * time.Hour, 0
+	}
+	wait = max(p.timeout/10, 5*time.Second)
+	return p.timeout + max(wait, time.Minute), wait
+}
+
+func runOne(ctx context.Context, p plan, environ []string, now func() time.Time, path, dir, bin string, w io.Writer) int {
+	conv := test2json.NewConverter(w, path, test2json.Timestamp, now)
+	var buf bytes.Buffer
+	out := io.MultiWriter(conv, &buf)
+	kill, wait := p.deadlines()
+	ctx, cancel := context.WithTimeout(ctx, kill)
+	defer cancel()
+	c := within(exec.CommandContext(ctx, bin, p.binArgs()...), dir, environ)
+	c.Stdout, c.Stderr = out, out
+	c.WaitDelay = wait
+	signaled, killed := false, false
+	c.Cancel = func() error {
+		if traceSignal == nil {
+			err := c.Process.Kill()
+			killed = err == nil
+			return err
+		}
+		err := c.Process.Signal(traceSignal)
+		signaled = err == nil
 		return err
 	}
-	if sum != t.SHA256 {
-		return errors.New("test2json changed")
+	t0 := now()
+	err := c.Run()
+	data := buf.Bytes()
+	t := fmt.Sprintf("%.3fs", now().Sub(t0).Seconds())
+	if err == nil {
+		norun := ""
+		if bytes.HasPrefix(data, noTestsToRun[1:]) || bytes.Contains(data, noTestsToRun) {
+			norun = " [no tests to run]"
+		}
+		if len(data) > 0 && !bytes.HasSuffix(data, []byte("\n")) {
+			_, _ = out.Write([]byte("\n"))
+		}
+		_, _ = fmt.Fprintf(out, "ok  \t%s\t%s%s\n", path, t, norun)
+	} else {
+		switch {
+		case signaled:
+			_, _ = fmt.Fprintf(out, "*** Test killed with %v: ran too long (%v).\n", traceSignal, kill)
+		case killed:
+			_, _ = fmt.Fprintf(out, "*** Test killed: ran too long (%v).\n", kill)
+		case errors.Is(err, exec.ErrWaitDelay):
+			_, _ = fmt.Fprintf(out, "*** Test I/O incomplete %v after exiting.\n", wait)
+		}
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || !ee.Exited() || len(data) == 0 {
+			_, _ = fmt.Fprintf(out, "%s\n", err)
+		} else if !bytes.HasSuffix(data, []byte("\n")) {
+			_, _ = out.Write([]byte("\n"))
+		}
+		_, _ = fmt.Fprintf(out, "\x16FAIL\t%s\t%s\n", path, t)
 	}
-	return executable(name)
-}
-
-type event struct {
-	Time    time.Time `json:"Time"`
-	Action  string    `json:"Action"`
-	Package string    `json:"Package"`
-	Output  string    `json:"Output,omitempty"`
-	Elapsed *float64  `json:"Elapsed,omitempty"`
-}
-
-func noTests(w io.Writer, path string, now time.Time) {
-	zero := 0.0
-	enc := json.NewEncoder(w)
-	_ = enc.Encode(event{Time: now, Action: "start", Package: path})
-	_ = enc.Encode(event{Time: now, Action: "output", Package: path, Output: "?   \t" + path + "\t[no test files]\n"})
-	_ = enc.Encode(event{Time: now, Action: "skip", Package: path, Elapsed: &zero})
-}
-
-func runOne(ctx context.Context, r RunRequest, p plan, path, dir, bin string, w io.Writer) int {
-	args := slices.Concat([]string{"-p", path, "-t", bin, "-test.v=test2json", "-test.paniconexit0", "-test.timeout=" + p.timeout}, p.test)
-	c := within(exec.CommandContext(ctx, filepath.Join(r.Build, toolName()), args...), dir, r.Environ)
-	var out bytes.Buffer
-	c.Stdout, c.Stderr = &out, &out
-	start := r.Now()
-	code := exitOf(c.Run())
-	end := r.Now()
-	summarize(w, out.Bytes(), path, code, end.Sub(start), end)
-	if code != 0 {
+	conv.Exited(err)
+	_ = conv.Close()
+	if err != nil {
 		return 1
 	}
 	return 0
-}
-
-func summarize(w io.Writer, stream []byte, path string, code int, took time.Duration, now time.Time) {
-	type summary struct {
-		Time    time.Time
-		Action  string
-		Test    string
-		Output  string
-		Elapsed float64
-	}
-	var lines []string
-	var evs []summary
-	last := -1
-	for l := range strings.Lines(string(stream)) {
-		var ev summary
-		if json.Unmarshal([]byte(l), &ev) != nil {
-			ev = summary{}
-		}
-		if ev.Test == "" && ev.Action == "output" && strings.HasPrefix(ev.Output, "test2json: exit status ") {
-			line, _ := json.Marshal(event{Time: ev.Time, Action: "output", Package: path, Output: strings.TrimPrefix(ev.Output, "test2json: ")})
-			l = string(line)
-		}
-		if ev.Test == "" && (ev.Action == "pass" || ev.Action == "fail") {
-			last = len(lines)
-		}
-		lines = append(lines, strings.TrimSuffix(l, "\n"))
-		evs = append(evs, ev)
-	}
-	if last < 0 {
-		action, elapsed := "pass", took.Seconds()
-		if code != 0 {
-			action = "fail"
-		}
-		line, _ := json.Marshal(event{Time: now, Action: action, Package: path, Elapsed: &elapsed})
-		last = len(lines)
-		lines = append(lines, string(line))
-		evs = append(evs, summary{Time: now, Action: action, Elapsed: elapsed})
-	}
-	for i, l := range lines {
-		if i == last {
-			word := "ok  "
-			if evs[i].Action == "fail" {
-				word = "FAIL"
-			}
-			line, _ := json.Marshal(event{Time: evs[i].Time, Action: "output", Package: path, Output: fmt.Sprintf("%s\t%s\t%.3fs\n", word, path, evs[i].Elapsed)})
-			_, _ = fmt.Fprintf(w, "%s\n", line)
-		}
-		_, _ = fmt.Fprintf(w, "%s\n", l)
-	}
 }
