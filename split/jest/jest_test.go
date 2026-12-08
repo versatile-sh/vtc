@@ -827,3 +827,19 @@ func TestCheckCountsADuplicatedNameOncePerRunAndCallsACrashedGroupMissing(t *tes
 		t.Fatal("a shard that reported nothing for a cut file passed")
 	}
 }
+
+func TestParseResultsRelativizesPathsOfARootReachedThroughASymlink(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	raw := fmt.Sprintf(`{"startTime":5,"testResults":[{"name":%q,"status":"passed","startTime":1,"endTime":3,"assertionResults":[]}]}`, filepath.Join(real, "src", "a.test.js"))
+	res, err := jest.ParseResults(link, []byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Files[0].Path; got != "src/a.test.js" {
+		t.Fatalf("path %q, want src/a.test.js", got)
+	}
+}
