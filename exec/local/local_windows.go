@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -38,6 +39,9 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 		return failure(fmt.Sprintf("open log: %v", err))
 	}
 	defer log.Close()
+	if _, err := log.Seek(0, io.SeekEnd); err != nil {
+		return failure(fmt.Sprintf("open log: %v", err))
+	}
 	if err := os.MkdirAll(inv.TmpDir, 0o755); err != nil {
 		return failure(fmt.Sprintf("create TMPDIR: %v", err))
 	}
