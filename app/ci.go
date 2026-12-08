@@ -721,8 +721,8 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 					errs[li] = err
 					return
 				}
-				o := ex.Execute(ctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Results: results[k]})
-				tmp.release()
+				o := ex.Execute(ctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Shared: tmp.base != "", Results: results[k]})
+				runner.dropTmp(tmp, tmp.base != "" && o.Status == schema.StatusPassed)
 				code := o.ExitCode
 				if o.Status != schema.StatusPassed && code == 0 {
 					code = -1
