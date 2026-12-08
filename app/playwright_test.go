@@ -1,0 +1,323 @@
+package app_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/shinsoku/split/playwright"
+)
+
+const fakeNpxEnv = "SHINSOKU_FAKE_NPX"
+
+type staticList []byte
+
+func (l staticList) Run(context.Context, string, string, ...string) ([]byte, error) { return l, nil }
+
+type fakeSpec struct {
+	Title  string     `json:"title"`
+	File   string     `json:"file"`
+	Line   int        `json:"line"`
+	Column int        `json:"column"`
+	Tests  []fakeTest `json:"tests"`
+}
+
+type fakeTest struct {
+	ProjectName    string       `json:"projectName"`
+	ExpectedStatus string       `json:"expectedStatus"`
+	Results        []fakeResult `json:"results"`
+}
+
+type fakeResult struct {
+	Duration float64 `json:"duration"`
+	Retry    int     `json:"retry"`
+	Status   string  `json:"status"`
+}
+
+type fakeNode struct {
+	Title  string      `json:"title"`
+	File   string      `json:"file,omitempty"`
+	Specs  []fakeSpec  `json:"specs"`
+	Suites []*fakeNode `json:"suites,omitempty"`
+}
+
+func fakeNpx(args []string) int {
+	switch {
+	case slices.Contains(args, "--version"):
+		fmt.Println("Version 1.56.1")
+		return 0
+	case slices.Contains(args, "--list"):
+		raw, err := os.ReadFile(os.Getenv("FAKE_LIST"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		os.Stdout.Write(raw)
+		return 0
+	}
+	raw, err := os.ReadFile(os.Getenv("FAKE_LIST"))
+	if err != nil {
+		return 2
+	}
+	pw, _ := playwright.New(staticList(raw))
+	listing, err := pw.List(context.Background(), "/x", nil)
+	if err != nil {
+		return 2
+	}
+	var picked []playwright.Test
+	if i := slices.Index(args, "--test-list"); i >= 0 {
+		body, err := os.ReadFile(args[i+1])
+		if err != nil {
+			return 2
+		}
+		rows := map[string]bool{}
+		for _, row := range strings.Split(strings.TrimSpace(string(body)), "\n") {
+			rows[row] = true
+		}
+		for _, t := range listing.Tests {
+			title := strings.ReplaceAll(t.Title, "\n", " ")
+			if rows[fmt.Sprintf("[%s] › %s:%d › %s", t.Project, t.File, t.Line, title)] {
+				picked = append(picked, t)
+			}
+		}
+	} else if i := slices.Index(args, "--shard"); i >= 0 {
+		idx, count, _ := strings.Cut(args[i+1], "/")
+		n, _ := strconv.Atoi(idx)
+		c, _ := strconv.Atoi(count)
+		for k, t := range listing.Tests {
+			if k%c == n-1 {
+				picked = append(picked, t)
+			}
+		}
+	}
+	files := map[string]*fakeNode{}
+	var order []string
+	for k, t := range picked {
+		if drop := os.Getenv("FAKE_DROP"); drop != "" && strings.Contains(t.ID, drop) {
+			continue
+		}
+		root := files[t.File]
+		if root == nil {
+			root = &fakeNode{Title: t.File, File: t.File}
+			files[t.File] = root
+			order = append(order, t.File)
+		}
+		parts := strings.Split(t.Title, playwright.Sep)
+		cur := root
+		for _, part := range parts[:len(parts)-1] {
+			var next *fakeNode
+			for _, s := range cur.Suites {
+				if s.Title == part {
+					next = s
+				}
+			}
+			if next == nil {
+				next = &fakeNode{Title: part}
+				cur.Suites = append(cur.Suites, next)
+			}
+			cur = next
+		}
+		cur.Specs = append(cur.Specs, fakeSpec{Title: parts[len(parts)-1], File: t.File, Line: t.Line,
+			Tests: []fakeTest{{ProjectName: t.Project, ExpectedStatus: "passed", Results: []fakeResult{{Duration: float64(100 * (k + 1)), Status: "passed"}}}}})
+	}
+	doc := struct {
+		Suites []*fakeNode `json:"suites"`
+		Errors []string    `json:"errors"`
+	}{Errors: []string{}}
+	for _, f := range order {
+		doc.Suites = append(doc.Suites, files[f])
+	}
+	out, _ := json.Marshal(doc)
+	if err := os.WriteFile(os.Getenv("PLAYWRIGHT_JSON_OUTPUT_FILE"), out, 0o644); err != nil {
+		return 2
+	}
+	if path := os.Getenv("PLAYWRIGHT_JUNIT_OUTPUT_FILE"); path != "" {
+		var b strings.Builder
+		b.WriteString(`<testsuites id="" name="" tests="` + strconv.Itoa(len(picked)) + `" failures="0" skipped="0" errors="0" time="1">`)
+		for _, t := range picked {
+			b.WriteString(`<testsuite name="` + t.File + `" timestamp="2026-12-08T00:00:00.000Z" hostname="` + t.Project + `" tests="1" failures="0" skipped="0" time="0.1" errors="0">`)
+			b.WriteString(`<testcase name="` + strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;").Replace(t.Title) + `" classname="` + t.File + `" time="0.1"></testcase></testsuite>`)
+		}
+		b.WriteString(`</testsuites>`)
+		if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+			return 2
+		}
+	}
+	return 0
+}
+
+const playwrightProject = `version: 1
+gates:
+  check:
+    steps:
+      - id: e2e
+        run: npx playwright test --project alpha --project beta
+        split: {by: playwright, shards: 3, args: ["--project", "alpha", "--project", "beta"]}
+`
+
+func playwrightEnv(t *testing.T, extra ...string) app.Env {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(playwrightProject), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, dir, ".shinsoku/\n")
+	bin := t.TempDir()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\n" + fakeNpxEnv + "=1 exec " + self + ` "$@"` + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "npx"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	list, err := filepath.Abs(filepath.Join("..", "split", "playwright", "testdata", "list-serial.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra = append([]string{"PATH=" + bin + ":" + os.Getenv("PATH"), "FAKE_LIST=" + list}, extra...)
+	return newEnv(t, dir, extra...)
+}
+
+func TestAPlaywrightStepRunsUnsplitFirstThenBalancedByItsRecordedTimes(t *testing.T) {
+	env := playwrightEnv(t)
+	first := cli(t, env, "plan")
+	if first.code != app.ExitOK || !strings.Contains(first.stdout, "split e2e by playwright: 3 shards") || !strings.Contains(first.stdout, "no timings recorded") {
+		t.Fatalf("first plan: %d\n%s%s", first.code, first.stdout, first.stderr)
+	}
+	run := cli(t, env, "run")
+	if run.code != app.ExitOK || !strings.Contains(run.stdout, "times    e2e  20 units recorded in .shinsoku/times/e2e.json") {
+		t.Fatalf("first run: %d\n%s%s", run.code, run.stdout, run.stderr)
+	}
+	second := cli(t, env, "plan")
+	if second.code != app.ExitOK || strings.Contains(second.stdout, "no timings recorded") || !strings.Contains(second.stdout, "partitioned by") {
+		t.Fatalf("second plan: %d\n%s", second.code, second.stdout)
+	}
+	if v := cli(t, env, "verify"); v.code != app.ExitOK || !strings.Contains(v.stdout, "ok    e2e: 3 shards by playwright cover every unit exactly once") {
+		t.Fatalf("verify: %d\n%s%s", v.code, v.stdout, v.stderr)
+	}
+	again := cli(t, env, "run")
+	if again.code != app.ExitOK {
+		t.Fatalf("balanced run: %d\n%s%s", again.code, again.stdout, again.stderr)
+	}
+	rep := runReport(t, cli(t, env, "run", "--json"))
+	if len(rep.Steps) != 3 || rep.Steps[0].SplitOf != "e2e" {
+		t.Fatalf("steps %+v", rep.Steps)
+	}
+	log, err := os.ReadFile(filepath.Join(rep.Dir, rep.Steps[0].Log))
+	if err != nil || !strings.Contains(string(log), "PASSED ") {
+		t.Fatalf("shard log %q %v", log, err)
+	}
+	serial := cli(t, env, "run", "--serial")
+	if serial.code != app.ExitOK {
+		t.Fatalf("serial: %d\n%s%s", serial.code, serial.stdout, serial.stderr)
+	}
+}
+
+func TestAShardThatLosesATestFailsTheCompletenessCheck(t *testing.T) {
+	env := playwrightEnv(t)
+	if r := cli(t, env, "run"); r.code != app.ExitOK {
+		t.Fatalf("seed run: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	lossy := playwrightEnv(t, "FAKE_DROP=pays [card]")
+	if err := os.CopyFS(filepath.Join(lossy.Dir, ".shinsoku"), os.DirFS(filepath.Join(env.Dir, ".shinsoku"))); err != nil {
+		t.Fatal(err)
+	}
+	r := cli(t, lossy, "run")
+	if r.code != app.ExitFail || !strings.Contains(r.stdout+r.stderr, "missing") {
+		t.Fatalf("lossy run: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
+func shardDirs(env app.Env, n int) []string {
+	var out []string
+	for i := range n {
+		out = append(out, filepath.Join(env.Dir, ".shinsoku", "playwright", strconv.Itoa(i)))
+	}
+	return out
+}
+
+func TestPlaywrightCIFlowPlansRunsShardsChecksAndMerges(t *testing.T) {
+	env := playwrightEnv(t)
+	plan := cli(t, env, "playwright", "plan", "e2e", "--shards", "3")
+	if plan.code != app.ExitOK || !strings.Contains(plan.stdout, "20 tests in 3 shards by shard") || !strings.Contains(plan.stdout, "no timings recorded yet") {
+		t.Fatalf("first plan: %d\n%s%s", plan.code, plan.stdout, plan.stderr)
+	}
+	for i := range 3 {
+		r := cli(t, env, "playwright", "test", "--shard", strconv.Itoa(i))
+		if r.code != app.ExitOK || !strings.Contains(r.stdout, "shard "+strconv.Itoa(i)+" of 3: PASS") {
+			t.Fatalf("shard %d: %d\n%s%s", i, r.code, r.stdout, r.stderr)
+		}
+	}
+	merged := filepath.Join(env.Dir, ".shinsoku", "playwright-times.json")
+	if r := cli(t, env, append([]string{"playwright", "times", "merge", "--out", merged}, shardDirs(env, 3)...)...); r.code != app.ExitOK || !strings.Contains(r.stdout, "20 tests merged") {
+		t.Fatalf("merge: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	planFile := filepath.Join(env.Dir, ".shinsoku", "playwright-plan.json")
+	junit, summary := filepath.Join(env.Dir, "junit.xml"), filepath.Join(env.Dir, "summary.md")
+	check := cli(t, env, append([]string{"playwright", "check", planFile, "--junit", junit, "--summary", summary}, shardDirs(env, 3)...)...)
+	if check.code != app.ExitOK || !strings.Contains(check.stdout, "ok       every one of the 20 tests ran exactly once") {
+		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+	md, err := os.ReadFile(summary)
+	if err != nil || !strings.Contains(string(md), "### Playwright: PASS") || !strings.Contains(string(md), "20 tests: 20 passed") {
+		t.Fatalf("summary %q %v", md, err)
+	}
+	xml, err := os.ReadFile(junit)
+	if err != nil || !strings.Contains(string(xml), `tests="20"`) {
+		t.Fatalf("junit %q %v", xml, err)
+	}
+	second := cli(t, env, "playwright", "plan", "e2e", "--shards", "3")
+	if second.code != app.ExitOK || !strings.Contains(second.stdout, "by test-list (") || !strings.Contains(second.stdout, "20 tests timed in .shinsoku/playwright-times.json") {
+		t.Fatalf("second plan: %d\n%s%s", second.code, second.stdout, second.stderr)
+	}
+	for i := range 3 {
+		if r := cli(t, env, "playwright", "test", "--shard", strconv.Itoa(i)); r.code != app.ExitOK {
+			t.Fatalf("balanced shard %d: %d\n%s%s", i, r.code, r.stdout, r.stderr)
+		}
+	}
+	if r := cli(t, env, append([]string{"playwright", "check", planFile}, shardDirs(env, 3)...)...); r.code != app.ExitOK {
+		t.Fatalf("balanced check: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	partial := cli(t, env, append([]string{"playwright", "check", planFile}, shardDirs(env, 2)...)...)
+	if partial.code != app.ExitFail || !strings.Contains(partial.stdout, "shard 2 has no record") {
+		t.Fatalf("missing record: %d\n%s%s", partial.code, partial.stdout, partial.stderr)
+	}
+}
+
+func TestPlaywrightShardRefusesAPlanThatAddedTestsOutdated(t *testing.T) {
+	env := playwrightEnv(t)
+	if r := cli(t, env, "playwright", "plan", "e2e", "--shards", "2"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "split", "playwright", "testdata", "list-serial.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	suites, _ := doc["suites"].([]any)
+	doc["suites"] = append(suites, map[string]any{"title": "new.spec.ts", "file": "new.spec.ts", "specs": []any{map[string]any{
+		"title": "added after planning", "file": "new.spec.ts", "line": 3, "column": 5, "tests": []any{map[string]any{"projectName": "alpha", "results": []any{}}}}}})
+	changed, _ := json.Marshal(doc)
+	list := filepath.Join(t.TempDir(), "list.json")
+	if err := os.WriteFile(list, changed, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	later := env
+	later.Environ = append(slices.Clone(env.Environ), "FAKE_LIST="+list)
+	later.Registry = app.DefaultRegistry(later.Environ)
+	r := cli(t, later, "playwright", "test", "--shard", "0")
+	if r.code == app.ExitOK || !strings.Contains(r.stderr, "1 added (first: alpha › new.spec.ts:3 › added after planning)") {
+		t.Fatalf("added test: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}

@@ -1,9 +1,7 @@
 package playwright_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,18 +11,9 @@ import (
 	"time"
 
 	"github.com/versatile-sh/shinsoku/balance"
+	"github.com/versatile-sh/shinsoku/split/partition"
 	"github.com/versatile-sh/shinsoku/split/playwright"
-)
-
-const (
-	sep = " › "
-
-	alphaAdds       = "alpha" + sep + "a.spec.ts:2" + sep + "adds"
-	betaAdds        = "beta" + sep + "a.spec.ts:2" + sep + "adds"
-	alphaMultiplies = "alpha" + sep + "a.spec.ts:6" + sep + "math" + sep + "multiplies"
-	betaMultiplies  = "beta" + sep + "a.spec.ts:6" + sep + "math" + sep + "multiplies"
-	alphaHolds      = "alpha" + sep + "b.spec.ts:2" + sep + "holds"
-	betaHolds       = "beta" + sep + "b.spec.ts:4" + sep + "holds"
+	"github.com/versatile-sh/shinsoku/timing"
 )
 
 func TestIDShape(t *testing.T) {
@@ -32,7 +21,7 @@ func TestIDShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id != alphaMultiplies {
+	if want := "alpha" + sep + "a.spec.ts:6" + sep + "math" + sep + "multiplies"; id != want {
 		t.Fatalf("id %q", id)
 	}
 	if _, err := playwright.ID("a"+sep+"b", "a.spec.ts", 1, "adds"); !errors.Is(err, playwright.ErrInvalidInput) {
@@ -43,111 +32,378 @@ func TestIDShape(t *testing.T) {
 	}
 }
 
-func TestListReadsRecordedReport(t *testing.T) {
-	pw := newTests(t, fixture(t, "list.json"), fixture(t, "help-with.txt"))
-	got, err := pw.List(context.Background(), "/repo", []string{"alpha", "beta"})
+func TestListReadsARealListingWithTwoProjects(t *testing.T) {
+	l := serialListing(t)
+	if len(l.Tests) != 20 {
+		t.Fatalf("tests %d", len(l.Tests))
+	}
+	pays := find(t, l, "beta", "serial.spec.ts", "checkout flow"+sep+`pays [card] "now"`)
+	if pays.ID != "beta"+sep+"serial.spec.ts:5"+sep+"checkout flow"+sep+`pays [card] "now"` {
+		t.Fatalf("id %q", pays.ID)
+	}
+	adds := find(t, l, "alpha", "a.spec.ts", "adds")
+	if adds.Line != 3 || adds.Group != "" {
+		t.Fatalf("adds %+v", adds)
+	}
+}
+
+func TestListFindsSerialGroupsFromTheSources(t *testing.T) {
+	l := serialListing(t)
+	checkout := find(t, l, "alpha", "serial.spec.ts", "checkout flow"+sep+"adds item")
+	pays := find(t, l, "alpha", "serial.spec.ts", "checkout flow"+sep+`pays [card] "now"`)
+	first := find(t, l, "alpha", "serial.spec.ts", "configured"+sep+"first")
+	second := find(t, l, "alpha", "serial.spec.ts", "configured"+sep+"second")
+	free := find(t, l, "alpha", "serial.spec.ts", "plain"+sep+"free one")
+	if checkout.Group == "" || checkout.Group != pays.Group {
+		t.Fatalf("describe.serial group %q vs %q", checkout.Group, pays.Group)
+	}
+	if first.Group == "" || first.Group != second.Group || first.Group == checkout.Group {
+		t.Fatalf("configured serial group %q %q", first.Group, second.Group)
+	}
+	if free.Group != "" {
+		t.Fatalf("plain describe grouped: %q", free.Group)
+	}
+	beta := find(t, l, "beta", "serial.spec.ts", "checkout flow"+sep+"adds item")
+	if beta.Group == checkout.Group {
+		t.Fatal("two projects share a group")
+	}
+}
+
+func TestSerialDetectionReadsCodeNotCommentsOrStrings(t *testing.T) {
+	list := `{"suites":[{"title":"x.spec.ts","file":"x.spec.ts","specs":[],"suites":[
+	  {"title":"one","line":4,"column":6,"specs":[{"title":"a","file":"x.spec.ts","line":5,"column":7,"tests":[{"projectName":"p","results":[]}]}]},
+	  {"title":"two","line":8,"column":6,"specs":[{"title":"b","file":"x.spec.ts","line":9,"column":7,"tests":[{"projectName":"p","results":[]}]}]},
+	  {"title":"three","line":12,"column":6,"specs":[{"title":"c","file":"x.spec.ts","line":14,"column":7,"tests":[{"projectName":"p","results":[]}]}]}
+	]}]}`
+	src := "import { test } from '@playwright/test';\n" +
+		"// test.describe.configure({ mode: 'serial' });\n" +
+		"const note = \"test.describe.serial(\";\n" +
+		"test.describe('one', () => {\n" +
+		"  test('a', async () => { const s = \"{\"; });\n" +
+		"});\n" +
+		"\n" +
+		"test.describe('two', () => {\n" +
+		"  test('b', async () => {});\n" +
+		"});\n" +
+		"\n" +
+		"test.describe('three', () => {\n" +
+		"  test.describe.configure({ mode: 'serial' });\n" +
+		"  test('c', async () => {});\n" +
+		"});\n"
+	pw, err := playwright.New(fakeRunner{list: list})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ids []string
-	for _, test := range got {
-		ids = append(ids, test.ID)
-		if test.File == "" || test.Line < 1 || test.Project == "" || test.Title == "" {
-			t.Fatalf("incomplete %+v", test)
+	pw = pw.WithSources(func(string) ([]byte, error) { return []byte(src), nil })
+	l, err := pw.List(context.Background(), "/repo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, test := range l.Tests {
+		got[test.Title] = test.Group != ""
+	}
+	if got["one"+sep+"a"] || got["two"+sep+"b"] || !got["three"+sep+"c"] {
+		t.Fatalf("groups %v", got)
+	}
+}
+
+func TestSerialDetectionTreatsAFileLevelConfigureAsOneGroup(t *testing.T) {
+	list := `{"suites":[{"title":"x.spec.ts","file":"x.spec.ts","specs":[
+	  {"title":"a","file":"x.spec.ts","line":4,"column":1,"tests":[{"projectName":"p","results":[]}]},
+	  {"title":"b","file":"x.spec.ts","line":5,"column":1,"tests":[{"projectName":"p","results":[]}]}]}]}`
+	src := "import { test } from '@playwright/test';\ntest.describe.configure({ mode: 'serial' });\n\ntest('a', async () => {});\ntest('b', async () => {});\n"
+	pw, _ := playwright.New(fakeRunner{list: list})
+	l, err := pw.WithSources(func(string) ([]byte, error) { return []byte(src), nil }).List(context.Background(), "/repo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Tests[0].Group == "" || l.Tests[0].Group != l.Tests[1].Group {
+		t.Fatalf("groups %q %q", l.Tests[0].Group, l.Tests[1].Group)
+	}
+}
+
+func TestSerialDetectionKeepsAFileWholeWhenItsSourceIsUnreadable(t *testing.T) {
+	list := `{"suites":[{"title":"x.spec.ts","file":"x.spec.ts","specs":[
+	  {"title":"a","file":"x.spec.ts","line":4,"column":1,"tests":[{"projectName":"p","results":[]}]},
+	  {"title":"b","file":"x.spec.ts","line":5,"column":1,"tests":[{"projectName":"p","results":[]}]}]}]}`
+	pw, _ := playwright.New(fakeRunner{list: list})
+	missing := pw.WithSources(func(string) ([]byte, error) { return nil, os.ErrNotExist })
+	l, err := missing.List(context.Background(), "/repo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Tests[0].Group == "" || l.Tests[0].Group != l.Tests[1].Group || len(l.Notes) != 1 {
+		t.Fatalf("groups %q %q notes %q", l.Tests[0].Group, l.Tests[1].Group, l.Notes)
+	}
+	unbalanced := pw.WithSources(func(string) ([]byte, error) { return []byte("test('a', () => {"), nil })
+	l, err = unbalanced.List(context.Background(), "/repo", nil)
+	if err != nil || l.Tests[0].Group == "" {
+		t.Fatalf("unbalanced %v %+v", err, l.Tests)
+	}
+}
+
+func TestListFailsWhenASpecDoesNotLoad(t *testing.T) {
+	raw := `{"suites":[],"errors":[{"message":"Error: Cannot find module './missing'"}]}`
+	pw := newTests(t, raw, "Version 1.56.1")
+	if _, err := pw.List(context.Background(), "/repo", nil); !errors.Is(err, playwright.ErrInvalidInput) || !strings.Contains(err.Error(), "missing") {
+		t.Fatalf("load error: %v", err)
+	}
+}
+
+func TestListRejectsADuplicateID(t *testing.T) {
+	raw := `{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[
+	  {"title":"adds","file":"a.spec.ts","line":2,"tests":[{"projectName":"alpha"}]},
+	  {"title":"adds","file":"a.spec.ts","line":2,"tests":[{"projectName":"alpha"}]}]}]}`
+	if _, err := newTests(t, raw, "Version 1.56.1").List(context.Background(), "/repo", nil); !errors.Is(err, playwright.ErrInvalidInput) {
+		t.Fatalf("duplicate: %v", err)
+	}
+}
+
+func TestListPassesTheUsersArgumentsAndRefusesTheOnesAShardCannotHonour(t *testing.T) {
+	var calls [][]string
+	pw, _ := playwright.New(fakeRunner{list: fixture(t, "list-serial.json"), calls: &calls})
+	if _, err := pw.List(context.Background(), "/repo", []string{"--project", "alpha", "-c", "e2e.config.ts", "--grep=@smoke"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"playwright", "test", "--list", "--reporter=json", "--project", "alpha", "-c", "e2e.config.ts", "--grep=@smoke"}
+	if !slices.Equal(calls[0], want) {
+		t.Fatalf("argv %q", calls[0])
+	}
+	for _, bad := range []string{"--shard=1/2", "--test-list", "--reporter=line", "--repeat-each=3", "--last-failed", "--only-changed", "-x", "--max-failures=1", "--list"} {
+		if err := playwright.CheckArgs([]string{bad}); !errors.Is(err, playwright.ErrInvalidInput) {
+			t.Fatalf("%s accepted: %v", bad, err)
 		}
 	}
-	want := []string{alphaAdds, betaAdds, alphaMultiplies, betaMultiplies, alphaHolds, betaHolds}
-	if !slices.Equal(ids, want) {
-		t.Fatalf("ids %q", ids)
+	if err := playwright.CheckArgs([]string{"--workers=2", "--project", "x", "tests/a.spec.ts"}); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestPlanPacksFilesAndTests(t *testing.T) {
-	pw := newTests(t, fixture(t, "list.json"), fixture(t, "help-with.txt"))
-	plan := planOf(t, pw, playwright.LevelFile)
-	if !plan.Balanced || plan.Median != 40*time.Millisecond {
-		t.Fatalf("balanced %v median %s", plan.Balanced, plan.Median)
-	}
-	assertShards(t, plan, [][]string{
-		{alphaAdds, alphaMultiplies},
-		{alphaHolds, betaAdds, betaMultiplies, betaHolds},
-	}, []time.Duration{140 * time.Millisecond, 130 * time.Millisecond})
-
-	byTest := planOf(t, pw, playwright.LevelTest)
-	assertShards(t, byTest, [][]string{
-		{alphaAdds, betaAdds, betaMultiplies},
-		{alphaMultiplies, alphaHolds, betaHolds},
-	}, []time.Duration{140 * time.Millisecond, 130 * time.Millisecond})
-	if slices.Contains(byTest.Shards[0].IDs, alphaMultiplies) {
-		t.Fatal("file a stayed together at test level")
-	}
+func buildInput(l playwright.Listing, times playwright.Times, count int) playwright.Input {
+	return playwright.Input{Listing: l, Times: times, Count: count, Mode: playwright.ModeList, Overhead: playwright.Overhead{}, Default: time.Second}
 }
 
-func TestPlanIsStableWhenTheReportIsReversed(t *testing.T) {
-	pw := newTests(t, fixture(t, "list.json"), fixture(t, "help-with.txt"))
-	left := planOf(t, pw, playwright.LevelFile)
-	reversed := reverseReport(t, []byte(fixture(t, "list.json")))
-	pw = newTests(t, string(reversed), fixture(t, "help-with.txt"))
-	right := planOf(t, pw, playwright.LevelFile)
-	if !slices.Equal(idsOf(left), idsOf(right)) {
-		t.Fatalf("left %q right %q", idsOf(left), idsOf(right))
-	}
-}
-
-func TestPlanSpreadsEqualWeights(t *testing.T) {
-	raw := `{
-	  "suites": [{
-	    "title": "a.spec.ts",
-	    "file": "a.spec.ts",
-	    "specs": [
-	      {"title": "c", "file": "a.spec.ts", "line": 3, "tests": [{"projectName": "p", "results": []}]},
-	      {"title": "a", "file": "a.spec.ts", "line": 1, "tests": [{"projectName": "p", "results": []}]},
-	      {"title": "b", "file": "a.spec.ts", "line": 2, "tests": [{"projectName": "p", "results": []}]}
-	    ]
-	  }]
-	}`
-	pw := newTests(t, raw, fixture(t, "help-with.txt"))
-	plan := planOf(t, pw, playwright.LevelTest)
-	assertShards(t, plan, [][]string{
-		{"p" + sep + "a.spec.ts:1" + sep + "a", "p" + sep + "a.spec.ts:3" + sep + "c"},
-		{"p" + sep + "a.spec.ts:2" + sep + "b"},
-	}, []time.Duration{0, 0})
-}
-
-func TestPlanFallsBackWhenTestListIsAbsent(t *testing.T) {
-	pw := newTests(t, fixture(t, "list.json"), fixture(t, "help-without.txt"))
-	plan := planOf(t, pw, "")
-	if plan.Balanced {
-		t.Fatal("balanced without --test-list")
-	}
-	if len(plan.Shards) != 2 || len(plan.Shards[0].IDs) == 0 {
-		t.Fatalf("time plan dropped: %+v", plan.Shards)
-	}
-	cmd, err := plan.Select(2, "")
+func TestBuildBalancesTheShardsByRecordedTimeWithPartition(t *testing.T) {
+	l := serialListing(t)
+	times := timesAll(l, 100*time.Millisecond)
+	times[find(t, l, "alpha", "a.spec.ts", "adds").ID] = 3 * time.Second
+	p, err := playwright.Build(buildInput(l, times, 3))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"npx", "playwright", "test", "--shard", "2/2", "--reporter=json", "--project", "alpha", "--project", "beta"}
-	if !slices.Equal(cmd, want) {
-		t.Fatalf("command %q", cmd)
+	if p.Mode != playwright.ModeList || p.Method != partition.MethodCKK || len(p.Shards) != 3 || p.Known != 20 {
+		t.Fatalf("mode %s method %s shards %d known %d", p.Mode, p.Method, len(p.Shards), p.Known)
 	}
-	onlyInvert := newTests(t, fixture(t, "list.json"), "  --test-list-invert <file>\n")
-	if planOf(t, onlyInvert, "").Balanced {
-		t.Fatal("--test-list-invert counted as --test-list")
+	var all []string
+	for _, s := range p.Shards {
+		all = append(all, s.IDs...)
+		if len(s.Lines) != len(s.IDs) {
+			t.Fatalf("lines %d ids %d", len(s.Lines), len(s.IDs))
+		}
+	}
+	slices.Sort(all)
+	want := ids(l.Tests)
+	slices.Sort(want)
+	if !slices.Equal(all, want) {
+		t.Fatal("a test is missing or doubled across the shards")
+	}
+	if p.Digest != l.Digest() {
+		t.Fatal("digest not frozen")
 	}
 }
 
-func TestSelectWritesTheTestList(t *testing.T) {
-	pw := newTests(t, fixture(t, "list.json"), fixture(t, "help-with.txt"))
-	plan, err := pw.Plan(context.Background(), playwright.Options{
-		Dir: "/repo", Projects: []string{"alpha"}, Count: 2, Level: playwright.LevelFile, Reporters: []string{"line"},
-		Times: playwright.Times{alphaAdds: 100 * time.Millisecond},
-	})
+func TestBuildIsDeterministicWhateverTheListingOrder(t *testing.T) {
+	l := serialListing(t)
+	times := timesAll(l, 100*time.Millisecond)
+	left, err := playwright.Build(buildInput(l, times, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := l
+	rev.Tests = slices.Clone(l.Tests)
+	slices.Reverse(rev.Tests)
+	right, err := playwright.Build(buildInput(rev, times, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range left.Shards {
+		if !slices.Equal(left.Shards[i].IDs, right.Shards[i].IDs) || left.Shards[i].Cost != right.Shards[i].Cost {
+			t.Fatalf("shard %d differs", i+1)
+		}
+	}
+}
+
+func TestBuildKeepsEverySerialGroupOnOneShard(t *testing.T) {
+	l := serialListing(t)
+	times := timesAll(l, time.Second)
+	for count := 1; count <= 12; count++ {
+		in := buildInput(l, times, count)
+		in.Level = playwright.LevelTest
+		p, err := playwright.Build(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Shards) != count {
+			t.Fatalf("count %d shards %d", count, len(p.Shards))
+		}
+		home := map[string]int{}
+		for _, test := range p.Tests {
+			if test.Group == "" {
+				continue
+			}
+			at := shardOf(p, test.ID)
+			if prev, ok := home[test.Group]; ok && prev != at {
+				t.Fatalf("count %d: group split across shards %d and %d", count, prev, at)
+			}
+			home[test.Group] = at
+		}
+	}
+}
+
+func TestBuildCutsOnlyAFileHeavierThanAnEvenShare(t *testing.T) {
+	l := serialListing(t)
+	times := timesAll(l, 10*time.Millisecond)
+	for _, t2 := range l.Tests {
+		if t2.File == "a.spec.ts" && t2.Project == "alpha" {
+			times[t2.ID] = 5 * time.Second
+		}
+	}
+	in := buildInput(l, times, 2)
+	in.Overhead = playwright.Overhead{File: 100 * time.Millisecond}
+	p, err := playwright.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]map[int]bool{}
+	for _, test := range p.Tests {
+		key := test.Project + test.File
+		if files[key] == nil {
+			files[key] = map[int]bool{}
+		}
+		files[key][shardOf(p, test.ID)] = true
+	}
+	if len(files["alphaa.spec.ts"]) != 2 {
+		t.Fatalf("the heavy file stayed whole: %v", files["alphaa.spec.ts"])
+	}
+	for key, at := range files {
+		if key != "alphaa.spec.ts" && len(at) != 1 {
+			t.Fatalf("%s was cut though it is light: %v", key, at)
+		}
+	}
+	file := in
+	file.Level = playwright.LevelFile
+	whole, err := playwright.Build(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range whole.Tests {
+		if test.File == "a.spec.ts" && test.Project == "alpha" && shardOf(whole, test.ID) != shardOf(whole, find(t, l, "alpha", "a.spec.ts", "adds").ID) {
+			t.Fatal("level file cut a file")
+		}
+	}
+}
+
+func TestBuildChargesOverheadPerFileAndPerShard(t *testing.T) {
+	l := serialListing(t)
+	times := timesAll(l, time.Second)
+	in := buildInput(l, times, 2)
+	in.Overhead = playwright.Overhead{File: 200 * time.Millisecond, Worker: 3 * time.Second}
+	p, err := playwright.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range p.Shards {
+		want := time.Duration(len(s.IDs))*time.Second + time.Duration(s.Files)*200*time.Millisecond + 3*time.Second
+		if s.Cost != want {
+			t.Fatalf("shard %d cost %s want %s", s.Index, s.Cost, want)
+		}
+	}
+}
+
+func TestBuildEstimatesAnUnknownTestFromItsSiblingsThenTheDefault(t *testing.T) {
+	l := serialListing(t)
+	alphaA := []string{
+		find(t, l, "alpha", "a.spec.ts", "adds").ID,
+		find(t, l, "alpha", "a.spec.ts", "math"+sep+"multiplies").ID,
+		find(t, l, "alpha", "a.spec.ts", "math"+sep+"retries once").ID,
+	}
+	times := playwright.Times{alphaA[0]: 2 * time.Second, alphaA[1]: 4 * time.Second}
+	in := buildInput(l, times, 1)
+	in.Default = 7 * time.Second
+	p, err := playwright.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := 2*time.Second + 4*time.Second + 3*time.Second
+	unknown := 17 * 7 * time.Second
+	if got := p.Shards[0].Cost; got != known+unknown {
+		t.Fatalf("cost %s want %s: the unknown sibling takes the median of 2s and 4s, every other test the default", got, known+unknown)
+	}
+}
+
+func TestBuildFallsBackToPlaywrightsShardWhenNothingIsRecorded(t *testing.T) {
+	l := serialListing(t)
+	p, err := playwright.Build(buildInput(l, nil, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Mode != playwright.ModeShard || !strings.Contains(p.Reason, "no timings recorded") || len(p.Shards) != 3 {
+		t.Fatalf("mode %s reason %q shards %d", p.Mode, p.Reason, len(p.Shards))
+	}
+	argv, err := p.Select(2, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"npx", "playwright", "test", "--shard", "2/3", "--reporter=json"}
+	if !slices.Equal(argv, want) {
+		t.Fatalf("argv %q", argv)
+	}
+	if err := p.Check([][]byte{reportJSON(t, passed(l.Tests[0], 5))}); !errors.Is(err, balance.ErrIncomplete) {
+		t.Fatalf("a shard-mode plan must still check completeness: %v", err)
+	}
+}
+
+func TestBuildMakesExactlyKShardsAndAnEmptyOneRunsNothing(t *testing.T) {
+	l := serialListing(t)
+	l.Tests = l.Tests[:2]
+	p, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Shards) != 5 {
+		t.Fatalf("shards %d", len(p.Shards))
+	}
+	empty := 0
+	for _, s := range p.Shards {
+		if len(s.IDs) > 0 {
+			continue
+		}
+		empty++
+		argv, err := p.Select(s.Index, filepath.Join(t.TempDir(), "list.txt"))
+		if err != nil || argv != nil {
+			t.Fatalf("empty shard %d runs %q: %v", s.Index, argv, err)
+		}
+		if s.Cost != 0 {
+			t.Fatalf("empty shard costs %s", s.Cost)
+		}
+	}
+	if empty == 0 {
+		t.Fatal("no empty shard")
+	}
+}
+
+func TestSelectWritesTheTestListWithTheUsersArguments(t *testing.T) {
+	l := serialListing(t)
+	in := buildInput(l, timesAll(l, time.Second), 2)
+	in.Reporters = []string{"line"}
+	in.Args = []string{"--project", "alpha", "--workers=2"}
+	p, err := playwright.Build(in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "shard.txt")
-	cmd, err := plan.Select(1, path)
+	argv, err := p.Select(1, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,41 +411,140 @@ func TestSelectWritesTheTestList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(body) != strings.Join(plan.Shards[0].Lines, "\n")+"\n" {
+	if string(body) != strings.Join(p.Shards[0].Lines, "\n")+"\n" {
 		t.Fatalf("list %q", body)
 	}
-	for _, line := range plan.Shards[0].Lines {
-		if !strings.HasPrefix(line, "[") || strings.Contains(line, ":5 ›") {
-			t.Fatalf("line %q", line)
-		}
+	want := []string{"npx", "playwright", "test", "--test-list", path, "--reporter=json,line", "--project", "alpha", "--workers=2"}
+	if !slices.Equal(argv, want) {
+		t.Fatalf("argv %q", argv)
 	}
-	joined := strings.Join(cmd, " ")
-	if !strings.Contains(joined, "--test-list "+path) || !strings.Contains(joined, "--reporter=json,line") {
-		t.Fatalf("command %q", cmd)
+	if !strings.Contains(string(body), `[alpha] › serial.spec.ts:5 › checkout flow › pays [card] "now"`) && !strings.Contains(string(body), `[beta] › serial.spec.ts:5 › checkout flow › pays [card] "now"`) {
+		t.Fatalf("the title with brackets and quotes is not in the list verbatim: %q", body)
 	}
-	if _, err := plan.Select(9, path); !errors.Is(err, playwright.ErrInvalidInput) {
+	if _, err := p.Select(9, path); !errors.Is(err, playwright.ErrInvalidInput) {
 		t.Fatalf("missing shard: %v", err)
 	}
 }
 
-func TestPlanRejectsBadOptions(t *testing.T) {
-	pw := newTests(t, fixture(t, "list.json"), fixture(t, "help-with.txt"))
-	_, err := pw.Plan(context.Background(), playwright.Options{Dir: "/repo", Count: 0})
-	if !errors.Is(err, playwright.ErrInvalidInput) {
+func TestSelectGrepAnchorsAndEscapesTitlesOnAnOlderPlaywright(t *testing.T) {
+	l := serialListing(t)
+	in := buildInput(l, timesAll(l, time.Second), 1)
+	in.Mode = playwright.ModeGrep
+	p, err := playwright.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv, err := p.Select(1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.Index(argv, "--grep")
+	if i < 0 {
+		t.Fatalf("argv %q", argv)
+	}
+	pattern := argv[i+1]
+	if !strings.HasPrefix(pattern, "/^(?:") || !strings.HasSuffix(pattern, `)(?: @\S+)*$/`) {
+		t.Fatalf("pattern not anchored: %q", pattern)
+	}
+	if !strings.Contains(pattern, `alpha serial\.spec\.ts checkout flow pays \[card\] "now"`) {
+		t.Fatalf("title not escaped: %q", pattern)
+	}
+	args := buildInput(l, timesAll(l, time.Second), 1)
+	args.Mode, args.Args = playwright.ModeGrep, []string{"--grep", "@smoke"}
+	if _, err := playwright.Build(args); !errors.Is(err, playwright.ErrInvalidInput) {
+		t.Fatalf("user --grep with a grep plan: %v", err)
+	}
+}
+
+func TestBuildRefusesATitleATestListCannotName(t *testing.T) {
+	raw := `{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[
+	  {"title":"left › right","file":"a.spec.ts","line":2,"tests":[{"projectName":"p"}]}]}]}`
+	l, err := newTests(t, raw, "Version 1.56.1").List(context.Background(), "/repo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 1)); !errors.Is(err, playwright.ErrInvalidInput) {
+		t.Fatalf("title with the separator: %v", err)
+	}
+}
+
+func TestSharedProjectTestsJoinEveryBusyShardAndAreCheckedOncePerShard(t *testing.T) {
+	l := serialListing(t)
+	in := buildInput(l, timesAll(l, time.Second), 3)
+	in.Shared = []string{"beta"}
+	p, err := playwright.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range p.Shards {
+		count := 0
+		for _, id := range s.IDs {
+			if strings.HasPrefix(id, "beta"+sep) {
+				count++
+			}
+		}
+		if len(s.IDs) > 0 && count != 10 {
+			t.Fatalf("shard %d holds %d of the 10 shared tests", s.Index, count)
+		}
+	}
+	if err := p.Check(reportsOf(t, p, nil)); err != nil {
+		t.Fatal(err)
+	}
+	reports := reportsOf(t, p, nil)
+	if err := p.Check(reports[:2]); err == nil {
+		t.Fatal("a missing shard passed")
+	}
+}
+
+func TestPlanReadsTheVersionToChooseTheSelection(t *testing.T) {
+	cases := []struct {
+		version string
+		mode    playwright.Mode
+	}{{"Version 1.56.1\n", playwright.ModeList}, {"Version 1.49.1\n", playwright.ModeGrep}, {"Version 2.0.0\n", playwright.ModeList}}
+	l := serialListing(t)
+	for _, c := range cases {
+		p, err := newTests(t, fixture(t, "list-serial.json"), c.version).Plan(context.Background(), playwright.Options{Dir: "/repo", Count: 2, Times: timesAll(l, time.Second)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Mode != c.mode {
+			t.Fatalf("%q planned %s want %s", c.version, p.Mode, c.mode)
+		}
+	}
+	withoutFlag, err := playwright.New(fakeRunner{list: fixture(t, "list-serial.json"), version: "garbled", help: fixture(t, "help-without.txt")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := withoutFlag.Plan(context.Background(), playwright.Options{Dir: "/repo", Count: 2, Times: timesAll(l, time.Second)})
+	if err != nil || p.Mode != playwright.ModeGrep {
+		t.Fatalf("unreadable version, help without the flag: %v %v", p.Mode, err)
+	}
+	if _, err := newTests(t, "{}", "Version 1.56.1").Plan(context.Background(), playwright.Options{Dir: "/repo", Count: 0}); !errors.Is(err, playwright.ErrInvalidInput) {
 		t.Fatalf("count: %v", err)
 	}
-	_, err = pw.Plan(context.Background(), playwright.Options{Dir: "/repo", Count: 1, Level: "suite"})
-	if !errors.Is(err, playwright.ErrInvalidInput) {
+	if !playwright.AtLeast("1.56.1", 1, 56) || playwright.AtLeast("1.55.9", 1, 56) || playwright.AtLeast("", 1, 56) {
+		t.Fatal("AtLeast")
+	}
+}
+
+func TestBuildRejectsBadOptions(t *testing.T) {
+	l := serialListing(t)
+	in := buildInput(l, nil, 0)
+	if _, err := playwright.Build(in); !errors.Is(err, playwright.ErrInvalidInput) {
+		t.Fatalf("count: %v", err)
+	}
+	in = buildInput(l, nil, 1)
+	in.Level = "suite"
+	if _, err := playwright.Build(in); !errors.Is(err, playwright.ErrInvalidInput) {
 		t.Fatalf("level: %v", err)
 	}
-	_, err = pw.Plan(context.Background(), playwright.Options{
-		Dir: "/repo", Count: 1, Times: playwright.Times{alphaAdds: -time.Millisecond},
-	})
-	if !errors.Is(err, playwright.ErrInvalidInput) {
+	in = buildInput(l, playwright.Times{l.Tests[0].ID: -time.Second}, 1)
+	if _, err := playwright.Build(in); !errors.Is(err, playwright.ErrInvalidInput) {
 		t.Fatalf("negative: %v", err)
 	}
-	_, err = pw.Plan(context.Background(), playwright.Options{Dir: "/repo", Count: 1, Reporters: []string{"a,b"}})
-	if !errors.Is(err, playwright.ErrInvalidInput) {
+	in = buildInput(l, nil, 1)
+	in.Reporters = []string{"a,b"}
+	if _, err := playwright.Build(in); !errors.Is(err, playwright.ErrInvalidInput) {
 		t.Fatalf("reporter: %v", err)
 	}
 	if _, err := playwright.New(nil); !errors.Is(err, playwright.ErrInvalidInput) {
@@ -197,175 +552,79 @@ func TestPlanRejectsBadOptions(t *testing.T) {
 	}
 }
 
-func TestCheckRecordedShards(t *testing.T) {
-	planned := []string{alphaAdds, betaAdds, alphaMultiplies, betaMultiplies, alphaHolds, betaHolds}
-	one := []byte(fixture(t, "shard-1.json"))
-	two := []byte(fixture(t, "shard-2.json"))
-	if err := playwright.Check(planned, [][]byte{one, two}); err != nil {
-		t.Fatal(err)
-	}
-	err := playwright.Check(planned, [][]byte{one})
-	if !errors.Is(err, balance.ErrIncomplete) || !strings.Contains(err.Error(), "missing ") || !strings.Contains(err.Error(), betaAdds) {
-		t.Fatalf("missing: %v", err)
-	}
-	err = playwright.Check(planned, [][]byte{one, two, one})
-	if !errors.Is(err, playwright.ErrIncomplete) || !strings.Contains(err.Error(), "doubled "+alphaAdds) {
-		t.Fatalf("doubled: %v", err)
-	}
-	extra := bytes.ReplaceAll(two, []byte(`"holds"`), []byte(`"other"`))
-	err = playwright.Check(planned, [][]byte{one, extra})
-	if err == nil || !strings.Contains(err.Error(), "unexpected ") || !strings.Contains(err.Error(), "missing ") {
-		t.Fatalf("unexpected: %v", err)
-	}
-}
-
-func TestReadTimesUsesTheFinalAttempt(t *testing.T) {
-	got, err := playwright.ReadTimes([][]byte{
-		[]byte(fixture(t, "shard-1.json")),
-		[]byte(fixture(t, "shard-2.json")),
-	})
+func TestTimingsRoundTripIntoTheNextPlan(t *testing.T) {
+	l := serialListing(t)
+	first, err := playwright.Build(buildInput(l, nil, 2))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]playwright.Timing{
-		alphaAdds:       {ID: alphaAdds, Duration: 11 * time.Millisecond},
-		alphaMultiplies: {ID: alphaMultiplies, Duration: 8 * time.Millisecond, Retries: 1},
-		betaAdds:        {ID: betaAdds, Duration: 10 * time.Millisecond},
-		betaMultiplies:  {ID: betaMultiplies, Duration: 30 * time.Millisecond},
-		alphaHolds:      {ID: alphaHolds, Duration: 50 * time.Millisecond},
-		betaHolds:       {ID: betaHolds, Duration: 4500 * time.Microsecond},
+	if first.Mode != playwright.ModeShard {
+		t.Fatal("the first run has no timings")
 	}
-	if len(got) != len(want) {
-		t.Fatalf("timings %d", len(got))
+	var results []playwright.Result
+	for i, test := range l.Tests {
+		results = append(results, playwright.Result{ID: test.ID, Outcome: playwright.OutcomePassed, Duration: time.Duration(i+1) * 100 * time.Millisecond})
 	}
-	for _, timing := range got {
-		if timing != want[timing.ID] {
-			t.Fatalf("timing %+v want %+v", timing, want[timing.ID])
-		}
+	results[0].Outcome = playwright.OutcomeSkipped
+	results[1].Outcome = playwright.OutcomeDidNotRun
+	file := timing.File{Schema: timing.Schema, Splitter: playwright.Splitter}
+	if err := file.Record(playwright.TimingRun(results, time.Unix(1, 0).UTC())); err != nil {
+		t.Fatal(err)
 	}
-	reversed, err := playwright.ReadTimes([][]byte{[]byte(fixture(t, "retry.json"))})
+	times := playwright.TimesOf(file)
+	if len(times) != 18 || times[l.Tests[2].ID] != 300*time.Millisecond {
+		t.Fatalf("times %d %v", len(times), times[l.Tests[2].ID])
+	}
+	next, err := playwright.Build(buildInput(l, times, 2))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reversed) != 1 || reversed[0].Retries != 1 || reversed[0].Duration != 9*time.Millisecond {
-		t.Fatalf("reversed %+v", reversed)
-	}
-	if _, err := playwright.ReadTimes([][]byte{[]byte(fixture(t, "shard-1.json")), []byte(fixture(t, "shard-1.json"))}); err == nil {
-		t.Fatal("duplicate timing accepted")
+	if next.Mode != playwright.ModeList || next.Known != 18 {
+		t.Fatalf("mode %s known %d", next.Mode, next.Known)
 	}
 }
 
-func TestListRejectsADuplicateID(t *testing.T) {
-	raw := `{
-	  "suites": [{
-	    "title": "a.spec.ts", "file": "a.spec.ts",
-	    "specs": [
-	      {"title": "adds", "file": "a.spec.ts", "line": 2, "tests": [{"projectName": "alpha"}]},
-	      {"title": "adds", "file": "a.spec.ts", "line": 2, "tests": [{"projectName": "alpha"}]}
-	    ]
-	  }]
-	}`
-	pw := newTests(t, raw, fixture(t, "help-with.txt"))
-	if _, err := pw.List(context.Background(), "/repo", nil); !errors.Is(err, playwright.ErrInvalidInput) {
-		t.Fatalf("duplicate: %v", err)
-	}
-}
-
-type fakeRunner struct {
-	list string
-	help string
-}
-
-func (f fakeRunner) Run(_ context.Context, dir, name string, args ...string) ([]byte, error) {
-	if dir != "/repo" || name != "npx" {
-		return nil, errors.New("unexpected command")
-	}
-	if slices.Contains(args, "--help") {
-		return []byte(f.help), nil
-	}
-	if slices.Contains(args, "--list") && slices.Contains(args, "--reporter=json") {
-		return []byte(f.list), nil
-	}
-	return nil, errors.New("unexpected args")
-}
-
-func newTests(t *testing.T, list, help string) *playwright.Tests {
-	t.Helper()
-	pw, err := playwright.New(fakeRunner{list: list, help: help})
+func TestPlanFileRoundTripsAndRefusesAMangledPlan(t *testing.T) {
+	l := serialListing(t)
+	p, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 3))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return pw
-}
-
-func planOf(t *testing.T, pw *playwright.Tests, level string) playwright.Plan {
-	t.Helper()
-	plan, err := pw.Plan(context.Background(), playwright.Options{
-		Dir:      "/repo",
-		Projects: []string{"alpha", "beta"},
-		Count:    2,
-		Level:    level,
-		Times: playwright.Times{
-			alphaAdds:      100 * time.Millisecond,
-			betaAdds:       10 * time.Millisecond,
-			betaMultiplies: 30 * time.Millisecond,
-			alphaHolds:     50 * time.Millisecond,
-		},
-	})
+	data, err := playwright.File{Task: "e2e", Version: "1.56.1", Plan: p}.Bytes()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return plan
-}
-
-func assertShards(t *testing.T, plan playwright.Plan, ids [][]string, costs []time.Duration) {
-	t.Helper()
-	if len(plan.Shards) != len(ids) {
-		t.Fatalf("shards %d", len(plan.Shards))
-	}
-	for i, shard := range plan.Shards {
-		if shard.Index != i+1 || shard.Count != len(ids) || !slices.Equal(shard.IDs, ids[i]) || shard.Cost != costs[i] {
-			t.Fatalf("shard %d %+v", i, shard)
-		}
-		if len(shard.Lines) != len(shard.IDs) {
-			t.Fatalf("lines %q ids %q", shard.Lines, shard.IDs)
-		}
-	}
-}
-
-func idsOf(plan playwright.Plan) []string {
-	var out []string
-	for _, shard := range plan.Shards {
-		out = append(out, shard.IDs...)
-	}
-	return out
-}
-
-func fixture(t *testing.T, name string) string {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", name))
+	f, err := playwright.ParseFile(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	if f.Task != "e2e" || f.Plan.Digest != p.Digest || len(f.Plan.Shards) != 3 || f.Plan.Shards[2].IDs == nil && len(p.Shards[2].IDs) > 0 {
+		t.Fatalf("round trip %+v", f)
+	}
+	if id := playwright.PlanID(data); len(id) != 16 || id == playwright.PlanID(append(data, ' ')) {
+		t.Fatal("plan id")
+	}
+	bad := strings.Replace(string(data), `"index": 2`, `"index": 7`, 1)
+	if _, err := playwright.ParseFile([]byte(bad)); !errors.Is(err, playwright.ErrInvalidInput) {
+		t.Fatalf("mangled: %v", err)
+	}
+	if _, err := playwright.ParseFile([]byte(`{"schema":9}`)); !errors.Is(err, playwright.ErrInvalidInput) {
+		t.Fatalf("schema: %v", err)
+	}
 }
 
-func reverseReport(t *testing.T, raw []byte) []byte {
-	t.Helper()
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
+func TestListingDigestChangesWhenATestIsAdded(t *testing.T) {
+	l := serialListing(t)
+	before := l.Digest()
+	added := l
+	added.Tests = append(slices.Clone(l.Tests), playwright.Test{ID: "alpha" + sep + "c.spec.ts:2" + sep + "new", Project: "alpha", File: "c.spec.ts", Line: 2, Title: "new"})
+	if added.Digest() == before {
+		t.Fatal("digest ignores an added test")
 	}
-	suites, _ := doc["suites"].([]any)
-	slices.Reverse(suites)
-	for _, suite := range suites {
-		obj, _ := suite.(map[string]any)
-		specs, _ := obj["specs"].([]any)
-		slices.Reverse(specs)
+	rev := l
+	rev.Tests = slices.Clone(l.Tests)
+	slices.Reverse(rev.Tests)
+	if rev.Digest() != before {
+		t.Fatal("digest depends on order")
 	}
-	out, err := json.Marshal(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
 }

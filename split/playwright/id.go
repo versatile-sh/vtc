@@ -24,13 +24,16 @@ const LevelFile = "file"
 const LevelTest = "test"
 
 // Test is one Playwright test. ID is "project › file:line › title path".
-// Title path joins each describe title and the test title with Sep; the file suite title is not included.
+// Title path joins each describe title and the test title with Sep; Group is the serial group it belongs to, or empty.
 type Test struct {
-	ID      string
-	Project string
-	File    string
-	Line    int
-	Title   string
+	ID      string `json:"id"`
+	Project string `json:"project"`
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Title   string `json:"title"`
+	Group   string `json:"group,omitempty"`
+
+	unlistable bool
 }
 
 // ID builds "project › file:line › title path".

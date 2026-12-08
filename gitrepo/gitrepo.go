@@ -36,8 +36,19 @@ const ignoreState = ":(exclude).shinsoku"
 // Head returns the short head commit ("" before the first commit), whether the tree has changes (.shinsoku never counts)
 // and the content hash of the tree, outside symlink targets included ("" when it cannot be made); ok is false outside git.
 func (r Repo) Head(ctx context.Context, dir string) (schema.Git, bool) {
+	git, _, ok := r.head(ctx, dir, false)
+	return git, ok
+}
+
+// Snapshot is Head with the digest of every file its tree hash reads, by path relative to dir ("../" above it), from the
+// same walk, plus every other file git ignores by its mode, size and modification time; nil when either cannot be read.
+func (r Repo) Snapshot(ctx context.Context, dir string) (schema.Git, map[string]string, bool) {
+	return r.head(ctx, dir, true)
+}
+
+func (r Repo) head(ctx context.Context, dir string, collect bool) (schema.Git, map[string]string, bool) {
 	if !r.IsRepo(ctx, dir) {
-		return schema.Git{}, false
+		return schema.Git{}, nil, false
 	}
 	var out schema.Git
 	if head, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD").Output(); err == nil {
@@ -47,15 +58,51 @@ func (r Repo) Head(ctx context.Context, dir string) (schema.Git, bool) {
 	out.Dirty = err != nil || st.dirty
 	if err != nil {
 		out.TreeError = err.Error()
-		return out, true
+		return out, nil, true
 	}
-	hash, err := tree(ctx, dir, 0, st, r.now())
+	var files map[string]string
+	if collect {
+		files = map[string]string{}
+	}
+	hash, err := tree(ctx, dir, 0, st, r.now(), files)
 	if err != nil {
 		out.TreeError = err.Error()
-		return out, true
+		return out, nil, true
 	}
 	out.Tree = hash
-	return out, true
+	if collect && ignoredFiles(ctx, dir, files) != nil {
+		files = nil
+	}
+	return out, files, true
+}
+
+func ignoredFiles(ctx context.Context, dir string, files map[string]string) error {
+	top, prefix, _, err := layout(ctx, dir)
+	if err != nil {
+		return err
+	}
+	out, err := neutralGit(ctx, top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--full-name", "--", ":/").Output()
+	if err != nil {
+		return fmt.Errorf("git ls-files --ignored: %w", err)
+	}
+	name := relativeTo(top, prefix)
+	state := prefix + ".shinsoku"
+	for p := range strings.SplitSeq(string(out), "\x00") {
+		p = strings.TrimSuffix(p, "/")
+		if p == "" || p == state || strings.HasPrefix(p, state+"/") {
+			continue
+		}
+		key := name(p)
+		if _, seen := files[key]; seen {
+			continue
+		}
+		fi, err := os.Lstat(filepath.Join(top, filepath.FromSlash(p)))
+		if err != nil {
+			continue
+		}
+		files[key] = fmt.Sprintf("ignored %o %d %d", fi.Mode(), fi.Size(), fi.ModTime().UnixNano())
+	}
+	return nil
 }
 
 const nestedDepth = 8
@@ -133,7 +180,14 @@ func (r Repo) now() time.Time {
 	return r.Now()
 }
 
-func tree(ctx context.Context, dir string, depth int, st listing, since time.Time) (string, error) {
+// OutsideLinks and NestedPrefix name the Snapshot entries of the symlinks that leave the repository and of each nested
+// repository; both start above the project on purpose, so a change to them maps to no package.
+const (
+	OutsideLinks = "../(symlinks leaving the repository)"
+	NestedPrefix = "../(nested repository) "
+)
+
+func tree(ctx context.Context, dir string, depth int, st listing, since time.Time, files map[string]string) (string, error) {
 	if depth > nestedDepth {
 		return "", fmt.Errorf("repositories nested deeper than %d", nestedDepth)
 	}
@@ -151,6 +205,12 @@ func tree(ctx context.Context, dir string, depth int, st listing, since time.Tim
 	}
 	entries, ignored = all[:len(entries)], all[len(entries):]
 	root := hex.EncodeToString(writeTree(f, entries))
+	name := relativeTo(top, prefix)
+	if files != nil {
+		for _, e := range all {
+			files[name(e.path)] = fmt.Sprintf("%s %x", e.mode, e.sha)
+		}
+	}
 	for _, e := range ignored {
 		links = append(links, fmt.Sprintf("ignored %s %x %s", e.mode, e.sha, e.path))
 	}
@@ -165,11 +225,44 @@ func tree(ctx context.Context, dir string, depth int, st listing, since time.Tim
 			return "", err
 		}
 		field(sum, "nested "+hash+" "+p)
+		if files != nil {
+			files[NestedPrefix+name(repoPath(top, p))] = hash
+		}
 	}
+	outside := sha256.New()
 	for _, line := range links {
 		field(sum, line)
+		field(outside, line)
+	}
+	if files != nil && len(links) > len(ignored) {
+		files[OutsideLinks] = hex.EncodeToString(outside.Sum(nil))
 	}
 	return "nested-" + hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+func relativeTo(top, prefix string) func(string) string {
+	base := filepath.Join(top, filepath.FromSlash(prefix))
+	return func(p string) string {
+		if prefix == "" {
+			return p
+		}
+		if rest, ok := strings.CutPrefix(p, prefix); ok {
+			return rest
+		}
+		rel, err := filepath.Rel(base, filepath.Join(top, filepath.FromSlash(p)))
+		if err != nil {
+			return "../" + p
+		}
+		return filepath.ToSlash(rel)
+	}
+}
+
+func repoPath(top, full string) string {
+	rel, err := filepath.Rel(top, full)
+	if err != nil {
+		return full
+	}
+	return filepath.ToSlash(rel)
 }
 
 func field(w io.Writer, s string) {
@@ -481,7 +574,7 @@ func nestedTree(ctx context.Context, p string, depth int, since time.Time) (stri
 	if err != nil {
 		return "", err
 	}
-	return tree(ctx, p, depth+1, st, since)
+	return tree(ctx, p, depth+1, st, since, nil)
 }
 
 // AddWorktree checks HEAD of the repository at dir out into a new detached worktree at path.

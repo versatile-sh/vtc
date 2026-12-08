@@ -10,12 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/versatile-sh/shinsoku/split/playwright"
 )
 
 func TestPlaywrightEndToEnd(t *testing.T) {
-	if os.Getenv("SHINSOKU_PLAYWRIGHT_E2E") != "1" && os.Getenv("SHINSOKU_SKIP_PLAYWRIGHT_E2E") == "" {
+	if testing.Short() || os.Getenv("SHINSOKU_PLAYWRIGHT_E2E") != "1" {
 		t.Skip("SHINSOKU_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
 	}
 	dir := t.TempDir()
@@ -26,26 +27,21 @@ func TestPlaywrightEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := pw.Plan(context.Background(), playwright.Options{
-		Dir: dir, Projects: []string{"alpha", "beta"}, Count: 2, Level: playwright.LevelFile,
-	})
+	listing, err := pw.List(context.Background(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !plan.Balanced || len(plan.Tests) == 0 || len(plan.Shards) != 2 {
-		t.Fatalf("plan balanced %v tests %d shards %d", plan.Balanced, len(plan.Tests), len(plan.Shards))
+	times := playwright.Times{}
+	for _, test := range listing.Tests {
+		times[test.ID] = 10 * time.Millisecond
 	}
-	home := map[string]int{}
-	for i, shard := range plan.Shards {
-		for _, id := range shard.IDs {
-			file := fileOf(t, plan.Tests, id)
-			if prev, ok := home[file]; ok && prev != i {
-				t.Fatalf("%s split across shards", file)
-			}
-			home[file] = i
-		}
+	plan, err := pw.Plan(context.Background(), playwright.Options{Dir: dir, Count: 2, Level: playwright.LevelFile, Times: times})
+	if err != nil {
+		t.Fatal(err)
 	}
-
+	if plan.Mode != playwright.ModeList || len(plan.Tests) == 0 || len(plan.Shards) != 2 {
+		t.Fatalf("plan mode %s tests %d shards %d", plan.Mode, len(plan.Tests), len(plan.Shards))
+	}
 	var reports [][]byte
 	for _, shard := range plan.Shards {
 		path := filepath.Join(dir, "shard.txt")
@@ -62,46 +58,24 @@ func TestPlaywrightEndToEnd(t *testing.T) {
 		}
 		reports = append(reports, out)
 	}
-	planned := make([]string, len(plan.Tests))
-	for i, test := range plan.Tests {
-		planned[i] = test.ID
-	}
-	if err := playwright.Check(planned, reports); err != nil {
+	if err := plan.Check(reports); err != nil {
 		t.Fatal(err)
-	}
-	times, err := playwright.ReadTimes(reports)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(times) != len(planned) {
-		t.Fatalf("times %d planned %d", len(times), len(planned))
 	}
 	var retried int
-	for _, timing := range times {
-		if timing.Duration <= 0 {
-			t.Fatalf("duration %+v", timing)
+	for _, raw := range reports {
+		rep, err := playwright.ReadReport(raw)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if timing.Retries > 0 {
-			retried++
-			if timing.Retries != 1 {
-				t.Fatalf("retries %+v", timing)
+		for _, r := range rep.Results {
+			if r.Outcome == playwright.OutcomeFlaky {
+				retried++
 			}
 		}
 	}
 	if retried == 0 {
-		t.Fatal("no retried test")
+		t.Fatal("no flaky test")
 	}
-}
-
-func fileOf(t *testing.T, tests []playwright.Test, id string) string {
-	t.Helper()
-	for _, test := range tests {
-		if test.ID == id {
-			return test.Project + "\x00" + test.File
-		}
-	}
-	t.Fatalf("missing %s", id)
-	return ""
 }
 
 func copyProject(t *testing.T, dest string) {

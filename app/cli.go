@@ -40,9 +40,10 @@ var runCommand = command{
 		{[]string{"affected"}, "", "run only what the change since --base reaches: tasks by inputs and selectors, packages of a split;\na task narrows only once its shadow streak reaches trust (see shinsoku shadow)"},
 		{[]string{"base"}, "<rev>", "the revision whose merge base with HEAD the change is measured from (default: the default branch)"},
 		{[]string{"since"}, "<rev>", "same as --affected --base <rev>"},
+		{[]string{"all"}, "", "run every package of every go test task; without it, a trusted go test task (select and split by gotest)\nruns only the packages that changed since its last pass on this machine; affected: false in the file does the same"},
 		{[]string{"dry", "dry-run"}, "[=json]", "print the plan (waves, shards, estimates, the selection) instead of running it"},
 		{[]string{"graph"}, "[=file]", "print the task graph of the selected tasks instead of running: DOT on stdout, or written to file\nending in .dot, .mmd or .json"},
-		{[]string{"force"}, "", "read no cached result: every task runs; passing results are still stored"},
+		{[]string{"force"}, "", "read no cached result: every task runs, every package of it as with --all; passing results are still stored"},
 		{[]string{"no-cache"}, "", "neither read nor store cached results"},
 		{[]string{"force-selection"}, "", "with --affected: narrow every task the selection narrows, whatever its trust"},
 		{[]string{"concurrency", "jobs"}, "<n|N%>", "tasks and shards running at once (default half the CPUs); 1 runs one at a time, still split"},
@@ -114,6 +115,7 @@ var commands = []command{
 	watchCommand,
 	pruneCommand,
 	{name: "plan", args: "[task...]", summary: "Same as shinsoku run --dry."},
+	playwrightCommand,
 }
 
 func findCommand(name string) (command, bool) {
