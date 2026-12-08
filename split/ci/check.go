@@ -16,15 +16,29 @@ type Verdict struct {
 	Problems []string
 	Failed   []int
 	Flaky    []int
+	Kept     []int
+	Retried  []int
 }
 
 // OK reports whether the run is complete and every shard counts as passed.
 func (v Verdict) OK() bool { return v.Complete && v.Passed }
 
 // Check compares records with the plan whose file digest is planID: every shard exactly once, each with the plan's
-// identity, and every planned package and test run in exactly one shard, nothing else.
-func Check(p Plan, planID string, records []Record) Verdict {
+// identity, and every planned unit run in exactly one shard. A byte-identical repeat counts once (Kept, Retried).
+func Check(p Plan, planID string, all []Record) Verdict {
 	v := Verdict{Complete: true, Passed: true}
+	seenBytes := map[string]bool{}
+	var records []Record
+	for i, r := range all {
+		data, err := r.Bytes()
+		if err == nil && seenBytes[string(data)] {
+			v.Retried = append(v.Retried, r.Shard)
+			continue
+		}
+		seenBytes[string(data)] = true
+		records = append(records, r)
+		v.Kept = append(v.Kept, i)
+	}
 	problem := func(format string, args ...any) {
 		v.Complete = false
 		v.Problems = append(v.Problems, fmt.Sprintf(format, args...))
@@ -49,7 +63,7 @@ func Check(p Plan, planID string, records []Record) Verdict {
 		case n == 0:
 			problem("shard %d: no record", i)
 		case n > 1:
-			problem("shard %d: %d records, so its units ran %d times", i, n, n)
+			problem("shard %d: %d different records: a retried job uploaded another result, so keep exactly one", i, n)
 		}
 	}
 	ran := make([]gotest.Ran, len(records))
@@ -71,5 +85,6 @@ func Check(p Plan, planID string, records []Record) Verdict {
 	}
 	slices.Sort(v.Failed)
 	slices.Sort(v.Flaky)
+	slices.Sort(v.Retried)
 	return v
 }

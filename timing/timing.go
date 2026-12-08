@@ -27,13 +27,16 @@ type File struct {
 	Keep     int             `json:"keep"`
 	Step     string          `json:"step,omitempty"`
 	Splitter string          `json:"splitter,omitempty"`
+	Plans    int             `json:"plans,omitempty"`
 	Units    map[string]Unit `json:"units"`
 	Build    map[string]Cost `json:"build,omitempty"`
+	Overhead []Sample        `json:"overhead,omitempty"`
 }
 
-// Unit is the sample history of one test unit.
+// Unit is the sample history of one test unit and Seen, the last plan generation that listed it.
 type Unit struct {
 	Samples []Sample `json:"samples"`
+	Seen    int      `json:"seen,omitempty"`
 }
 
 // Sample is one measured run of a unit: duration in milliseconds, when it ran, and whether it passed.

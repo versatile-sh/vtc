@@ -56,7 +56,7 @@ func TestBuildPutsTheSlowPackageAloneAndPredictsTheSlowestShard(t *testing.T) {
 	if got := p.Shards[slow].Units; !slices.Equal(got, []string{"m/slow"}) {
 		t.Fatalf("slow shard holds %v, want only m/slow", got)
 	}
-	if p.PredictedMS != 900 || p.IdealMS != 616 || p.Even || len(p.Unknown) != 0 {
+	if p.PredictedMS != 1200 || p.IdealMS != 1116 || p.OverheadMS != 300 || p.Even || len(p.Unknown) != 0 {
 		t.Fatalf("predicted %d ideal %d even %v unknown %v", p.PredictedMS, p.IdealMS, p.Even, p.Unknown)
 	}
 	again, err := ci.Build(input(t, ms, 3))
@@ -75,10 +75,10 @@ func TestBuildEstimatesAnUnknownUnitAtTheMedian(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(p.Unknown, []string{"m/c"}) || p.MedianMS != 200 {
-		t.Fatalf("unknown %v median %d, want [m/c] at 200", p.Unknown, p.MedianMS)
+	if !slices.Equal(p.Unknown, []string{"m/c"}) || p.EstimatesMS["m/c"] != 200 {
+		t.Fatalf("unknown %v estimate %d, want [m/c] at 200", p.Unknown, p.EstimatesMS["m/c"])
 	}
-	if !strings.Contains(p.Summary(), "1 never timed, estimated at the median 200ms") {
+	if !strings.Contains(p.Summary(), "1 never timed, estimated from their package's tests or the median") {
 		t.Fatalf("summary %q does not name the estimate", p.Summary())
 	}
 }
@@ -91,8 +91,17 @@ func TestBuildWithoutTimingsSpreadsEvenlyAndSaysSo(t *testing.T) {
 	if !p.Even || len(p.Shards[0].Units)+len(p.Shards[1].Units) != 5 || max(len(p.Shards[0].Units), len(p.Shards[1].Units)) != 3 {
 		t.Fatalf("even %v shards %v", p.Even, p.Shards)
 	}
-	if !strings.Contains(p.Summary(), "spread evenly by count") {
-		t.Fatalf("summary %q", p.Summary())
+	if !strings.Contains(p.Summary(), "spread by the size of their test files") || p.PredictedMS != 0 || p.EstimatesMS != nil {
+		t.Fatalf("summary %q predicted %d", p.Summary(), p.PredictedMS)
+	}
+	sized := input(t, nil, 2)
+	sized.Sizes = map[string]int64{"m/slow": 9000, "m/mid": 2000, "m/a": 2000, "m/b": 2000, "m/c": 2000}
+	p, err = ci.Build(sized)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Shards[shardOf(p, "m/slow")].Units; !p.Even || !slices.Equal(got, []string{"m/slow"}) {
+		t.Fatalf("the package with the largest test files shares its shard: %v", got)
 	}
 }
 
@@ -181,8 +190,13 @@ func TestCheckFailsOnEveryWayTheShardsCanMissThePlan(t *testing.T) {
 		edit func([]ci.Record) []ci.Record
 		want string
 	}{
-		"dropped":    {func(r []ci.Record) []ci.Record { return r[:2] }, "shard 2: no record"},
-		"doubled":    {func(r []ci.Record) []ci.Record { return append(r, r[2]) }, "shard 2: 2 records"},
+		"dropped": {func(r []ci.Record) []ci.Record { return r[:2] }, "shard 2: no record"},
+		"retried with another result": {func(r []ci.Record) []ci.Record {
+			again := r[2]
+			again.WallMS++
+			return append(r, again)
+		}, "shard 2: 2 different records"},
+		"commit":     {func(r []ci.Record) []ci.Record { r[1].Identity.Commit = "other"; return r }, "commit:"},
 		"tree":       {func(r []ci.Record) []ci.Record { r[1].Identity.Tree = "tree2"; return r }, `tree: "tree1" in the plan, "tree2" here`},
 		"flags":      {func(r []ci.Record) []ci.Record { r[0].Identity.Flags = "-count=1 -race"; return r }, "flags:"},
 		"other plan": {func(r []ci.Record) []ci.Record { r[0].Plan = "other"; return r }, "made from another plan"},

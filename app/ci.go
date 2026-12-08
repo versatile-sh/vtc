@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -65,9 +66,11 @@ var testCommand = command{
 var timesCommand = command{
 	name: "times", args: "merge <file|record dir...>", summary: "Merge the timing files of many shards into one, for the next plan.",
 	about: "Each argument is a times.json or a shard record directory. Pass the previous merged file too, so the last runs of\n" +
-		"every unit are kept. The result is the file to cache between CI runs and give to shinsoku plan --times.",
+		"every unit are kept. A unit no plan listed in the last --keep-plans plans is dropped. The result is the file to cache\n" +
+		"between CI runs and give to shinsoku plan --times.",
 	options: []option{
 		{[]string{"out"}, "<file>", "where to write the merged file (default " + defaultTimesFile + ")"},
+		{[]string{"keep-plans"}, "<n>", "drop the timing of a unit that none of the last n plans listed (default 5)"},
 		cwdOption,
 	},
 }
@@ -137,8 +140,12 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) er
 			}
 		}
 	}
-	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity, Head: t.head,
-		Packages: pkgs, Tests: tests, CutTests: t.cutTests, Times: times, Shards: *shards})
+	sizes, err := testSizes(ctx, t)
+	if err != nil {
+		return fmt.Errorf("task %q: %w", t.step.ID, err)
+	}
+	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
+		Packages: pkgs, Tests: tests, Sizes: sizes, CutTests: t.cutTests, Times: times, Shards: *shards})
 	if err != nil {
 		return err
 	}
@@ -159,6 +166,32 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) er
 	return nil
 }
 
+func testSizes(ctx context.Context, t ciTarget) (map[string]int64, error) {
+	out, err := t.runner.Run(ctx, t.dir, "go", append([]string{"list", "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles"}, t.patterns...)...)
+	if err != nil {
+		return nil, fmt.Errorf("go list the test files: %w", err)
+	}
+	sizes := map[string]int64{}
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for dec.More() {
+		var p struct {
+			ImportPath   string
+			Dir          string
+			TestGoFiles  []string
+			XTestGoFiles []string
+		}
+		if err := dec.Decode(&p); err != nil {
+			return nil, fmt.Errorf("go list the test files: %w", err)
+		}
+		for _, name := range append(p.TestGoFiles, p.XTestGoFiles...) {
+			if info, err := os.Stat(filepath.Join(p.Dir, name)); err == nil {
+				sizes[p.ImportPath] += info.Size()
+			}
+		}
+	}
+	return sizes, nil
+}
+
 func (env Env) path(p string) string {
 	if filepath.IsAbs(p) {
 		return p
@@ -171,6 +204,26 @@ func writeFile(path string, data []byte) error {
 		return err
 	}
 	return os.WriteFile(path, data, 0o600)
+}
+
+func writeAtomic(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func loadTimes(env Env, task, path string) (timing.File, string, error) {
@@ -219,7 +272,6 @@ type ciTarget struct {
 	cutTests bool
 	runner   gotest.Runner
 	identity ci.Identity
-	head     string
 	environ  []string
 }
 
@@ -273,8 +325,7 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 	if !ok || git.Tree == "" {
 		return ciTarget{}, fmt.Errorf("task %q: a plan needs the content hash of a git tree, and %s has none: %s", id, env.Dir, git.TreeError)
 	}
-	t.head = git.Head
-	t.identity = ci.Identity{Tree: git.Tree, Flags: flags, GOFLAGS: lines[0], Toolchain: strings.Join(lines[1:4], " ")}
+	t.identity = ci.Identity{Commit: git.Head, Tree: git.Tree, Flags: flags, GOFLAGS: lines[0], Toolchain: strings.Join(lines[1:4], " ")}
 	return t, nil
 }
 
@@ -339,7 +390,9 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
-	rec.WallMS = env.Now().Sub(start).Milliseconds()
+	wall := env.Now().Sub(start)
+	rec.WallMS = wall.Milliseconds()
+	rec.StreamSHA = ci.StreamDigest(stream)
 	if err := writeFile(filepath.Join(dir, ci.StreamFile), stream); err != nil {
 		return err
 	}
@@ -355,8 +408,8 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 			rec.Passed = false
 		}
 	}
-	times := timing.File{Schema: timing.Schema, Step: plan.Task, Splitter: ci.Splitter}
-	if err := times.Record(parsed.Timing(plan, shard, env.Now().UTC(), t.cutTests)); err != nil {
+	times, err := parsed.ShardTimes(plan, shard, env.Now().UTC(), t.cutTests, wall)
+	if err != nil {
 		return err
 	}
 	if err := timing.Write(filepath.Join(dir, ci.TimesFile), times); err != nil {
@@ -374,7 +427,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(dir, ci.RecordFile), encoded); err != nil {
+	if err := writeAtomic(filepath.Join(dir, ci.RecordFile), encoded); err != nil {
 		return err
 	}
 	verdict := "PASS"
@@ -493,6 +546,7 @@ func timesCmd(env Env, args []string, stdout io.Writer) error {
 	}
 	fs := flagSet(c)
 	out := fs.String("out", defaultTimesFile, "")
+	keepPlans := fs.Int("keep-plans", timing.DefaultKeepPlans, "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
@@ -500,6 +554,9 @@ func timesCmd(env Env, args []string, stdout io.Writer) error {
 	}
 	if len(positional) == 0 {
 		return badUsage("times merge needs at least one timing file or shard record directory")
+	}
+	if *keepPlans < 1 {
+		return badUsage("--keep-plans must be at least 1")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -515,6 +572,7 @@ func timesCmd(env Env, args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	pruned := merged.Prune(*keepPlans)
 	path := env.path(*out)
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
@@ -523,6 +581,9 @@ func timesCmd(env Env, args []string, stdout io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(stdout, "times    %d units from %s written to %s\n", len(merged.Units), plural(len(paths), "file"), path)
+	if len(pruned) > 0 {
+		fmt.Fprintf(stdout, "pruned   %s that no plan listed in the last %d plans\n", plural(len(pruned), "unit"), *keepPlans)
+	}
 	return nil
 }
 
@@ -557,19 +618,29 @@ func ciCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	if err != nil {
 		return err
 	}
-	shards := make([]shardFiles, 0, len(positional)-1)
+	var read []shardFiles
+	var unreadable []string
 	for _, p := range positional[1:] {
 		s, err := readShard(env.path(p))
 		if err != nil {
-			return err
+			unreadable = append(unreadable, err.Error())
+			continue
 		}
-		shards = append(shards, s)
+		read = append(read, s)
 	}
-	recs := make([]ci.Record, len(shards))
-	for i, s := range shards {
+	recs := make([]ci.Record, len(read))
+	for i, s := range read {
 		recs[i] = s.rec
 	}
 	v := ci.Check(plan, ci.ID(data), recs)
+	shards := make([]shardFiles, 0, len(v.Kept))
+	for _, i := range v.Kept {
+		shards = append(shards, read[i])
+	}
+	for _, u := range unreadable {
+		v.Complete = false
+		v.Problems = append(v.Problems, u)
+	}
 	streams := func() []junit.Stream {
 		out := make([]junit.Stream, len(shards))
 		for i, s := range shards {
@@ -612,16 +683,22 @@ func readShard(path string) (shardFiles, error) {
 		dir = filepath.Dir(path)
 	}
 	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ci.RecordFile)))
-	if err != nil {
-		return shardFiles{}, err
+	if errors.Is(err, os.ErrNotExist) {
+		return shardFiles{}, fmt.Errorf("%s: no %s: the shard was killed before it finished, or its upload is incomplete", dir, ci.RecordFile)
 	}
-	rec, err := ci.ParseRecord(data)
 	if err != nil {
 		return shardFiles{}, fmt.Errorf("%s: %w", dir, err)
 	}
+	rec, err := ci.ParseRecord(data)
+	if err != nil {
+		return shardFiles{}, fmt.Errorf("%s: %s is not a complete record (truncated or corrupt): %w", dir, ci.RecordFile, err)
+	}
 	stream, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ci.StreamFile)))
 	if err != nil {
-		return shardFiles{}, err
+		return shardFiles{}, fmt.Errorf("%s: shard %d: its %s is missing: %w", dir, rec.Shard, ci.StreamFile, err)
+	}
+	if got := ci.StreamDigest(stream); got != rec.StreamSHA {
+		return shardFiles{}, fmt.Errorf("%s: shard %d: %s does not match its record (truncated or replaced)", dir, rec.Shard, ci.StreamFile)
 	}
 	return shardFiles{rec: rec, dir: dir, stream: stream}, nil
 }
@@ -678,6 +755,9 @@ func checkText(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 			state = "pass by --flaky-pass"
 		}
 		fmt.Fprintf(&b, "shard %d  %s in %s (estimate %s)\n", s.rec.Shard, state, textDuration(s.rec.WallMS), time.Duration(estimate(p, s.rec.Shard))*time.Millisecond)
+	}
+	for _, r := range v.Retried {
+		fmt.Fprintf(&b, "retried  shard %d: the same record twice, counted once\n", r)
 	}
 	for _, pr := range v.Problems {
 		fmt.Fprintf(&b, "problem  %s\n", pr)

@@ -3,6 +3,8 @@ package ci
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -42,6 +44,7 @@ type Record struct {
 	Passed    bool                `json:"passed"`
 	ExitCodes []int               `json:"exit_codes"`
 	WallMS    int64               `json:"wall_ms"`
+	StreamSHA string              `json:"stream_sha256"`
 	Packages  []Result            `json:"packages"`
 	Tests     map[string][]Result `json:"tests"`
 	Failed    []string            `json:"failed,omitempty"`
@@ -84,6 +87,12 @@ func FlakyOnly(rep *flaky.Report) bool {
 		}
 	}
 	return true
+}
+
+// StreamDigest is the digest of a shard's test.json that its record carries, so a truncated or swapped stream is caught.
+func StreamDigest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // ParseRecord reads a record file.
@@ -205,4 +214,35 @@ func testNames(rs []Result) map[string]bool {
 		out[r.Name] = true
 	}
 	return out
+}
+
+// ShardTimes is the timing file of shard i: the times of its units, every unit of the plan marked seen at the plan's
+// generation, and one per-package overhead sample, (wall - the test time of its units) / its packages, at least 0.
+func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Duration) (timing.File, error) {
+	f := timing.File{Schema: timing.Schema, Step: p.Task, Splitter: Splitter, Plans: p.Generation}
+	run := s.Timing(p, i, at, tests)
+	if err := f.Record(run); err != nil {
+		return timing.File{}, err
+	}
+	seen := p.units()
+	for _, r := range run.Units {
+		seen = append(seen, r.Unit)
+	}
+	for _, u := range seen {
+		unit := f.Units[u]
+		unit.Seen = p.Generation
+		f.Units[u] = unit
+	}
+	var spent time.Duration
+	pkgs := map[string]bool{}
+	for _, u := range p.Shards[i].Units {
+		spent += s.times[u]
+		pkg, _, _ := strings.Cut(u, " ")
+		pkgs[pkg] = true
+	}
+	if len(pkgs) > 0 {
+		per := max(wall-spent, 0) / time.Duration(len(pkgs))
+		f.Overhead = []timing.Sample{{Milliseconds: per.Milliseconds(), At: at.UTC(), Pass: true}}
+	}
+	return f, nil
 }

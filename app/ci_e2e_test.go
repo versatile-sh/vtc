@@ -140,7 +140,7 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 	}
 
 	first := mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "3")
-	if !strings.Contains(first.stdout, "spread evenly by count") || !readPlan(t, dir).Even {
+	if !strings.Contains(first.stdout, "spread by the size of their test files") || !readPlan(t, dir).Even {
 		t.Fatalf("a plan with no timings is not labelled even:\n%s", first.stdout)
 	}
 	shards := shardDirs(3)
@@ -190,15 +190,55 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 			t.Fatalf("stdout:\n%s", r.stdout)
 		}
 	})
-	t.Run("a doubled record fails", func(t *testing.T) {
-		r := mustCLI(t, env, app.ExitFail, append([]string{"check", ".shinsoku/plan.json"}, append(shards, shards[2])...)...)
-		if !strings.Contains(r.stdout, "shard 2: 2 records") || !strings.Contains(r.stdout, "doubled") {
+	t.Run("an identical record uploaded twice by a retried job counts once", func(t *testing.T) {
+		again := filepath.Join(t.TempDir(), "2")
+		copyRecord(t, filepath.Join(dir, shards[2]), again, func(*ci.Record) {})
+		r := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, append(shards, again)...)...)
+		if !strings.Contains(r.stdout, "retried  shard 2: the same record twice, counted once") {
 			t.Fatalf("stdout:\n%s", r.stdout)
 		}
 	})
+	t.Run("a retried job with another result fails", func(t *testing.T) {
+		again := filepath.Join(t.TempDir(), "2")
+		copyRecord(t, filepath.Join(dir, shards[2]), again, func(r *ci.Record) { r.WallMS++ })
+		r := mustCLI(t, env, app.ExitFail, append([]string{"check", ".shinsoku/plan.json"}, append(shards, again)...)...)
+		if !strings.Contains(r.stdout, "shard 2: 2 different records: a retried job uploaded another result") {
+			t.Fatalf("stdout:\n%s", r.stdout)
+		}
+	})
+	t.Run("a record from another plan fails", func(t *testing.T) {
+		other := filepath.Join(t.TempDir(), "1")
+		copyRecord(t, filepath.Join(dir, shards[1]), other, func(r *ci.Record) { r.Plan = "sha256:another" })
+		r := mustCLI(t, env, app.ExitFail, "check", ".shinsoku/plan.json", shards[0], other, shards[2])
+		if !strings.Contains(r.stdout, "shard 1: its record was made from another plan (sha256:another") {
+			t.Fatalf("stdout:\n%s", r.stdout)
+		}
+	})
+	for name, c := range map[string]struct {
+		edit func(t *testing.T, dir string)
+		want string
+	}{
+		"a killed shard with no record": {func(t *testing.T, d string) { t.Helper(); _ = os.Remove(filepath.Join(d, ci.RecordFile)) },
+			"no record.json: the shard was killed before it finished, or its upload is incomplete"},
+		"a truncated record": {func(t *testing.T, d string) { t.Helper(); truncate(t, filepath.Join(d, ci.RecordFile)) },
+			"record.json is not a complete record (truncated or corrupt)"},
+		"a truncated test stream": {func(t *testing.T, d string) { t.Helper(); truncate(t, filepath.Join(d, ci.StreamFile)) },
+			"shard 1: test.json does not match its record (truncated or replaced)"},
+	} {
+		t.Run(name+" fails", func(t *testing.T) {
+			partial := filepath.Join(t.TempDir(), "1")
+			copyRecord(t, filepath.Join(dir, shards[1]), partial, func(*ci.Record) {})
+			c.edit(t, partial)
+			r := mustCLI(t, env, app.ExitFail, "check", ".shinsoku/plan.json", shards[0], partial, shards[2])
+			if !strings.Contains(r.stdout, c.want) || !strings.Contains(r.stdout, "shard 1: no record") {
+				t.Fatalf("stdout:\n%s", r.stdout)
+			}
+		})
+	}
 	for field, edit := range map[string]func(*ci.Record){
-		"tree":  func(r *ci.Record) { r.Identity.Tree = "0000" },
-		"flags": func(r *ci.Record) { r.Identity.Flags += " -short" },
+		"commit": func(r *ci.Record) { r.Identity.Commit = "0000" },
+		"tree":   func(r *ci.Record) { r.Identity.Tree = "0000" },
+		"flags":  func(r *ci.Record) { r.Identity.Flags += " -short" },
 	} {
 		t.Run("a record from another "+field+" fails", func(t *testing.T) {
 			edited := filepath.Join(t.TempDir(), "1")
@@ -232,6 +272,17 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 			t.Fatalf("stderr:\n%s", r.stderr)
 		}
 	})
+}
+
+func truncate(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data[:len(data)/2], 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func copyRecord(t *testing.T, from, to string, edit func(*ci.Record)) {
