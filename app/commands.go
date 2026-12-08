@@ -172,6 +172,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		report.Start, report.Status, report.Steps = env.Now().UTC(), schema.StatusUnaffected, ordered(spec.order, spec.unaffected)
 	} else {
 		runner := newStepRunner(env, spec.executor, dir)
+		runner.gate = g.Name
 		runner.jobs, runner.keepTmp, runner.live, runner.wholes, runner.prefix = jobs, spec.keepTmp, detail, wholes, projectPrefix(ctx, env)
 		runner.only, runner.reuse, runner.splits = spec.only, spec.reuse, splitSteps(spec.gate)
 		if spec.cache != nil {
