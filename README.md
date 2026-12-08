@@ -880,7 +880,7 @@ mise run check
 go test -race -count=1 ./...
 ```
 
-`mise run check` runs gofmt, `go vet`, the lint config drift check, `vlint`, golangci-lint, the race tests and Semgrep on new findings; lefthook runs it before every push. The core tests use a fake runner and a fake clock and never wait on a sleep. Requirements and code rules: [CONTRIBUTING.md](CONTRIBUTING.md).
+`mise run check` runs gofmt, the typed govet analyzers through `vxlint`, the lint config drift check, `vlint`, `vxlint` with the golangci config, the race tests and Semgrep on new findings; lefthook runs it before every push. The core tests use a fake runner and a fake clock and never wait on a sleep. Requirements and code rules: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <a id="security"></a>
 
