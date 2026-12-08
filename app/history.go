@@ -23,7 +23,8 @@ var historyCommand = command{
 	name:    "history",
 	summary: "List past runs and CI shards: when, commit, mode, wall, CPU, memory, verdict and tests.",
 	about: "Reads .shinsoku/runs/ and the shard records under " + defaultShardDir + "; newest first. CPU is the sum over steps, memory the\n" +
-		"largest peak of any step. Tests count what the split steps recorded; a run without split results shows -.",
+		"largest peak of any step. TESTS and FAILED TESTS count the tests the split steps recorded; a run without split results shows -.\n" +
+		"A package that failed with no failing test shows only in the verdict.",
 	example: "shinsoku history -n 5",
 	options: []option{
 		{[]string{"n"}, "<count>", "how many entries to show (default " + strconv.Itoa(defaultHistory) + ")"},
@@ -66,11 +67,10 @@ func historyCmd(env Env, args []string, stdout io.Writer) error {
 	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
-	entries, err := env.history()
+	entries, err := env.history(*count)
 	if err != nil {
 		return err
 	}
-	entries = entries[:min(len(entries), *count)]
 	if *asJSON {
 		return printJSON(stdout, map[string]any{"history": entries})
 	}
@@ -82,21 +82,35 @@ func historyCmd(env Env, args []string, stdout io.Writer) error {
 	return nil
 }
 
-func (env Env) history() ([]historyEntry, error) {
+func (env Env) history(n int) ([]historyEntry, error) {
 	runs, err := env.pastRuns()
 	if err != nil {
 		return nil, err
 	}
-	var out []historyEntry
-	for _, run := range runs {
-		out = append(out, env.runEntry(run))
+	type item struct {
+		entry historyEntry
+		run   int
 	}
-	out = append(out, env.shardEntries()...)
-	slices.SortStableFunc(out, func(a, b historyEntry) int { return b.Start.Compare(a.Start) })
+	items := make([]item, 0, len(runs))
+	for i, run := range runs {
+		items = append(items, item{entry: runEntry(run), run: i})
+	}
+	for _, e := range env.shardEntries() {
+		items = append(items, item{entry: e, run: -1})
+	}
+	slices.SortStableFunc(items, func(a, b item) int { return b.entry.Start.Compare(a.entry.Start) })
+	items = items[:min(len(items), n)]
+	out := make([]historyEntry, len(items))
+	for i, it := range items {
+		out[i] = it.entry
+		if it.run >= 0 {
+			env.countTests(&out[i], runs[it.run])
+		}
+	}
 	return out, nil
 }
 
-func (env Env) runEntry(run pastRun) historyEntry {
+func runEntry(run pastRun) historyEntry {
 	r := run.report
 	e := historyEntry{Kind: "run", Name: r.Name, Start: r.Start, Mode: string(r.Mode), WallMS: r.WallMS, Verdict: string(r.Status), Tests: -1, Failed: -1}
 	if e.Verdict == "" {
@@ -111,15 +125,21 @@ func (env Env) runEntry(run pastRun) historyEntry {
 		if s.SplitOf != "" {
 			e.Shards++
 		}
-		if got, ok := run.results(env, s); ok {
-			e.Tests, e.Failed = max(e.Tests, 0)+len(got.Tests), max(e.Failed, 0)+failedCount(got.Tests)
-		}
 	}
 	return e
 }
 
+func (env Env) countTests(e *historyEntry, run pastRun) {
+	for _, s := range run.report.Steps {
+		if got, ok := run.results(env, s); ok {
+			e.Tests, e.Failed = max(e.Tests, 0)+len(got.Tests), max(e.Failed, 0)+failedCount(got.Tests)
+		}
+	}
+}
+
 func (env Env) shardEntries() []historyEntry {
 	paths, _ := filepath.Glob(filepath.Join(env.Dir, defaultShardDir, "*", ci.RecordFile))
+	plan, planID, havePlan := env.defaultPlan()
 	var out []historyEntry
 	for _, path := range paths {
 		data, err := os.ReadFile(filepath.Clean(path))
@@ -136,18 +156,46 @@ func (env Env) shardEntries() []historyEntry {
 		}
 		e := historyEntry{
 			Kind: "shard", Name: rec.Task + " " + filepath.Base(filepath.Dir(path)), Start: info.ModTime().UTC(), Ref: shortRef(rec.Identity.Commit),
-			Mode: fmt.Sprintf("shard %d/%d", rec.Shard+1, rec.Of), Shards: 1, WallMS: rec.WallMS, Verdict: string(schema.StatusFailed),
-			Failed: len(rec.Failed),
-		}
-		if rec.Passed {
-			e.Verdict = string(schema.StatusPassed)
+			Mode: fmt.Sprintf("shard %d/%d", rec.Shard+1, rec.Of), Shards: 1, WallMS: rec.WallMS, Verdict: shardVerdict(rec, plan, planID, havePlan),
 		}
 		for _, tests := range rec.Tests {
 			e.Tests += len(tests)
+			for _, t := range tests {
+				if t.Result == "fail" {
+					e.Failed++
+				}
+			}
 		}
 		out = append(out, e)
 	}
 	return out
+}
+
+func (env Env) defaultPlan() (ci.Plan, string, bool) {
+	data, err := os.ReadFile(filepath.Join(env.Dir, defaultPlanFile))
+	if err != nil {
+		return ci.Plan{}, "", false
+	}
+	plan, err := ci.ParsePlan(data)
+	if err != nil {
+		return ci.Plan{}, "", false
+	}
+	return plan, ci.ID(data), true
+}
+
+func shardVerdict(rec ci.Record, plan ci.Plan, planID string, havePlan bool) string {
+	switch {
+	case rec.Passed:
+		return string(schema.StatusPassed)
+	case !rec.FlakyPass:
+		return string(schema.StatusFailed)
+	case !havePlan || rec.Plan != planID:
+		return "flaky-pass unchecked"
+	}
+	if ok, _ := ci.Accepted(plan, rec); ok {
+		return "passed by flaky-pass"
+	}
+	return string(schema.StatusFailed)
 }
 
 func shortRef(commit string) string {
@@ -165,7 +213,7 @@ func failedCount(tests []port.TestResult) int {
 }
 
 func renderHistory(w io.Writer, p term.Palette, now time.Time, entries []historyEntry) {
-	cols := []term.Col{{Head: "WHEN"}, {Head: "REF"}, {Head: "MODE"}, {Head: "SHARDS", Right: true}, {Head: "WALL", Right: true}, {Head: "CPU", Right: true}, {Head: "MAX RSS", Right: true}, {Head: "VERDICT"}, {Head: "TESTS", Right: true}, {Head: "FAILED", Right: true}}
+	cols := []term.Col{{Head: "WHEN"}, {Head: "REF"}, {Head: "MODE"}, {Head: "SHARDS", Right: true}, {Head: "WALL", Right: true}, {Head: "CPU", Right: true}, {Head: "MAX RSS", Right: true}, {Head: "VERDICT"}, {Head: "TESTS", Right: true}, {Head: "FAILED TESTS", Right: true}}
 	rows := make([][]string, len(entries))
 	for i, e := range entries {
 		ref := e.Ref

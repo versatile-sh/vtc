@@ -198,9 +198,9 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `shinsoku jest run\|check\|times` | Shards a Jest suite by recorded time, on one machine (`--workers k`) or as one CI shard (`--shard i/n`), checks and merges ([Split steps](#split-steps)) |
 | `shinsoku explain <package\|package.TestName> [--affected] [--base <rev>]` | Why a package or test runs, or is left out, in the next run: the step, the decision and its rule (the same selection `run` takes), the last pass of the step and the last result recorded |
 | `shinsoku flaky [--top <n>]` | Tests that failed and then passed on one tree across runs, and the tests a shard rerun labelled flaky or passes-alone |
-| `shinsoku doctor` | Go, `GOFLAGS`, `GOCACHE`, `TMPDIR`, the state folder, cgroup limits, CPUs, the configuration and git, each ok, warn or fail with a fix line; exit 1 when a check fails |
-| `shinsoku history [-n <count>]` | The past runs and CI shard records, newest first: when, commit (`+` when the tree was dirty), mode, shards, wall, CPU, largest peak memory of a step, verdict, tests run and failed |
-| `shinsoku version` | The version, commit, build date, Go version and platform; set the commit and date with `-ldflags "-X github.com/versatile-sh/shinsoku/app.Commit=<sha> -X github.com/versatile-sh/shinsoku/app.Date=<UTC time>"`, or let a `go build` inside the repository stamp them |
+| `shinsoku doctor` | Go, `GOFLAGS`, `GOCACHE`, `TMPDIR`, the state folder, cgroup limits, CPUs, the configuration and git, each ok, warn or fail with a fix line; exit 1 when a check fails. It runs `go` in the project with its environment and writes nothing: a folder that does not exist yet is checked through its nearest parent |
+| `shinsoku history [-n <count>]` | The past runs and CI shard records, newest first: when, commit (`+` when the tree was dirty), mode, shards, wall, CPU, largest peak memory of a step, verdict (a CI shard accepted by `--flaky-pass` reads `passed by flaky-pass`, or `flaky-pass unchecked` when its plan is gone), tests run and failed tests; a package that failed with no failing test shows only in the verdict |
+| `shinsoku version` | The version, commit, build date, Go version and platform; set the commit and date with `-ldflags "-X github.com/versatile-sh/shinsoku/app.Commit=<sha> -X github.com/versatile-sh/shinsoku/app.Date=<UTC time>"`, or let a `go build` inside the repository stamp the commit, its dirty mark and its time (`committed`); the build date stays `unknown` without `-ldflags` |
 | `shinsoku --version` | Prints one line, the version |
 | `shinsoku help <command>` | The flags of a command and an example of it |
 
@@ -208,10 +208,10 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 
 ```
 $ shinsoku history -n 3
-WHEN    REF       MODE      SHARDS   WALL    CPU  MAX RSS  VERDICT  TESTS  FAILED
-3h ago  c3d4e5f+  parallel       1  26.0s  29.5s   300 MB  failed       3       1
-2d ago  b2c3d4e   parallel       1  21.0s  24.5s   300 MB  passed       1       0
-3d ago  a1b2c3d   parallel       1  20.0s  23.5s   300 MB  passed       1       0
+WHEN    REF       MODE      SHARDS   WALL    CPU  MAX RSS  VERDICT  TESTS  FAILED TESTS
+3h ago  c3d4e5f+  parallel       1  26.0s  29.5s   300 MB  failed       3             1
+2d ago  b2c3d4e   parallel       1  21.0s  24.5s   300 MB  passed       1             0
+3d ago  a1b2c3d   parallel       1  20.0s  23.5s   300 MB  passed       1             0
 
 $ shinsoku times --top 3
 KIND  NAME          WALL  PREV  TREND  LAST RUNS
