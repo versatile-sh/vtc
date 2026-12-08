@@ -18,7 +18,7 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 
 - Pass `--json` to every command that prints a result. Human output is for people: its wording may change, JSON keys do not.
 - Read stdout only on exit status 0 or 1. On status 2 stdout is empty and stderr holds the error.
-- With `--json`, an error is one compact JSON line on stderr (below). Other stderr lines, such as the live lines of `run --json`, never start with `{`.
+- With `--json`, an error is one compact JSON line on stderr (below), and always its last line; earlier stderr lines, such as the live lines of `run --json`, are for people.
 - Never parse colours: they appear only on a terminal and never when `NO_COLOR` is set.
 
 ## Commands that print JSON
