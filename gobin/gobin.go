@@ -1,13 +1,11 @@
-// Package gobin runs go test -json with test binaries kept between runs, so a package whose build did not change skips its
-// link; anything it cannot run the same way as go test runs through go test itself.
+// Package gobin runs go test with each package's test binary kept between runs: go itself names the binary with -o and
+// links it again only when its build ID changes; words it cannot keep binaries for run through plain go test.
 package gobin
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,269 +17,151 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
+
+	"github.com/versatile-sh/shinsoku/tmpslot"
 )
 
-// Request is one go test invocation: the directory it runs in, the words after go test, the process environment, the
-// clock, where the output goes and the directory that keeps the test binaries.
+// Request is one go test invocation: the directory it runs in, the words after go test, the process environment, where
+// the output goes and the directory that keeps the test binaries.
 type Request struct {
 	Dir     string
 	Args    []string
 	Environ []string
-	Now     func() time.Time
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Cache   string
 }
 
-var buildBool = []string{"race", "msan", "asan", "x", "work", "a", "trimpath", "modcacherw", "buildvcs"}
+var buildBool = []string{"race", "msan", "asan", "trimpath", "modcacherw", "buildvcs"}
 
-var buildValue = []string{"tags", "vet", "mod", "modfile", "overlay", "ldflags", "gcflags", "asmflags", "p"}
+var buildValue = []string{"tags", "vet", "mod", "modfile", "overlay", "gcflags", "asmflags", "p"}
 
-var listValue = []string{"tags", "mod", "modfile", "overlay"}
-
-var testBool = []string{"short", "fullpath", "benchmem"}
+var testBool = []string{"short", "fullpath", "benchmem", "json", "v"}
 
 var testValue = []string{"count", "parallel", "shuffle", "cpu", "timeout", "run", "skip", "benchtime", "blockprofilerate",
 	"memprofilerate", "mutexprofilefraction"}
 
+const argLimit = 30000
+
 type plan struct {
-	build, list, test []string
-	packages          []string
-	jobs              int
-	timeout           string
+	build    []string
+	flags    []string
+	packages []string
 }
 
 func parse(args []string) (plan, bool) {
-	p, ok := parseFlags(args)
-	if !ok || len(p.packages) == 0 || slices.ContainsFunc(p.packages, func(a string) bool { return strings.HasPrefix(a, "-") }) {
+	p := plan{}
+	countOne := false
+	for i := 0; i < len(args); i++ {
+		f := args[i]
+		if !strings.HasPrefix(f, "-") {
+			p.flags, p.packages = args[:i], args[i:]
+			break
+		}
+		name, value, has := strings.Cut(strings.TrimLeft(f, "-"), "=")
+		valued := slices.Contains(buildValue, name) || slices.Contains(testValue, name)
+		if valued && !has {
+			if i+1 >= len(args) {
+				return plan{}, false
+			}
+			i++
+			value = args[i]
+		}
+		switch {
+		case slices.Contains(buildBool, name), slices.Contains(buildValue, name):
+			p.build = append(p.build, name+"="+value)
+		case name == "count":
+			countOne = value == "1"
+		case slices.Contains(testBool, name), slices.Contains(testValue, name):
+		default:
+			return plan{}, false
+		}
+	}
+	if !countOne || len(p.packages) == 0 || slices.ContainsFunc(p.packages, pattern) {
 		return plan{}, false
 	}
 	return p, true
 }
 
-func parseFlags(flags []string) (plan, bool) {
-	p := plan{jobs: runtime.GOMAXPROCS(0), timeout: "10m0s"}
-	json, countOne := false, false
-	for i := 0; i < len(flags); i++ {
-		f := flags[i]
-		if !strings.HasPrefix(f, "-") {
-			p.packages = flags[i:]
-			break
-		}
-		if strings.HasPrefix(f, "-test.") {
-			return plan{}, false
-		}
-		name, value, has := strings.Cut(strings.TrimLeft(f, "-"), "=")
-		valued := slices.Contains(buildValue, name) || slices.Contains(testValue, name)
-		if valued && !has {
-			if i+1 >= len(flags) {
-				return plan{}, false
-			}
-			i++
-			value, has = flags[i], true
-		}
-		word := "-" + name
-		if has {
-			word += "=" + value
-		}
-		switch {
-		case name == "json" && !has:
-			json = true
-		case name == "v":
-		case slices.Contains(buildBool, name):
-			p.build = append(p.build, word)
-		case name == "p":
-			n, err := strconv.Atoi(value)
-			if err != nil || n < 1 {
-				return plan{}, false
-			}
-			p.jobs = n
-			p.build = append(p.build, word)
-		case slices.Contains(buildValue, name):
-			p.build = append(p.build, word)
-			if slices.Contains(listValue, name) {
-				p.list = append(p.list, word)
-			}
-		case name == "timeout":
-			p.timeout = value
-		case name == "count":
-			countOne = value == "1"
-			p.test = append(p.test, "-test."+word[1:])
-		case slices.Contains(testBool, name), slices.Contains(testValue, name):
-			p.test = append(p.test, "-test."+word[1:])
-		default:
-			return plan{}, false
-		}
-	}
-	return p, json && countOne
+func pattern(name string) bool {
+	return strings.Contains(name, "...") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "/") ||
+		strings.HasPrefix(name, "-") || strings.Contains(name, "@") || filepath.IsAbs(name)
 }
 
-type pkg struct {
-	path, dir string
-	tests     bool
-}
-
-// Run runs the request and returns go test's exit code: the cached binaries when every flag and package allows it, else
-// go test with the same words.
+// Run runs the request and returns go test's exit code: go test with -o keeping the binaries when every flag and package
+// allows it, else go test with the same words.
 func Run(ctx context.Context, r Request) int {
 	p, ok := parse(r.Args)
-	if !ok || r.Cache == "" || r.Now == nil {
-		return goTest(ctx, r)
+	if !ok || r.Cache == "" || !keepable(r) {
+		return goTest(ctx, r, nil, r.Args)
 	}
-	pkgs, err := list(ctx, r, p)
+	slot, err := tmpslot.Keep(filepath.Join(r.Cache, key(r, p)))
 	if err != nil {
-		return goTest(ctx, r)
+		return goTest(ctx, r, nil, r.Args)
 	}
-	bins, err := build(ctx, r, p, pkgs)
-	if err != nil {
-		return goTest(ctx, r)
-	}
-	tool, err := testJSON(ctx, r)
-	if err != nil {
-		return goTest(ctx, r)
-	}
-	return runAll(ctx, r, p, pkgs, bins, tool)
-}
-
-func command(ctx context.Context, r Request, dir, name string, args ...string) *exec.Cmd {
-	c := exec.CommandContext(ctx, name, args...)
-	c.Dir = dir
-	c.Env = slices.Clone(r.Environ)
-	if abs, err := filepath.Abs(dir); err == nil {
-		c.Env = append(slices.DeleteFunc(c.Env, func(kv string) bool { return strings.HasPrefix(kv, "PWD=") }), "PWD="+abs)
-	}
-	return c
-}
-
-func goTest(ctx context.Context, r Request) int {
-	c := command(ctx, r, r.Dir, "go", slices.Concat([]string{"test"}, r.Args)...)
-	c.Stdout, c.Stderr = r.Stdout, r.Stderr
-	return exitOf(c.Run())
-}
-
-func exitOf(err error) int {
-	var e *exec.ExitError
-	switch {
-	case err == nil:
-		return 0
-	case errors.As(err, &e) && e.ExitCode() > 0:
-		return e.ExitCode()
-	}
-	return 1
-}
-
-func list(ctx context.Context, r Request, p plan) ([]pkg, error) {
-	const format = `{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{if or .TestGoFiles .XTestGoFiles}}t{{end}}{{"\t"}}{{if or .Error .DepsErrors}}e{{end}}`
-	c := command(ctx, r, r.Dir, "go", slices.Concat([]string{"list", "-e", "-f", format}, p.list, p.packages)...)
-	out, err := c.Output()
-	if err != nil {
-		return nil, err
-	}
-	var pkgs []pkg
-	for line := range strings.Lines(string(out)) {
-		f := strings.Split(strings.TrimRight(line, "\n"), "\t")
-		if len(f) != 4 || f[3] != "" {
-			return nil, fmt.Errorf("package %s does not list cleanly", f[0])
+	defer func() { _ = slot.Release() }()
+	dirty := filepath.Join(slot.Path, "running")
+	if _, err := os.Lstat(dirty); err == nil {
+		if tmpslot.RemoveAll(slot.Path) != nil || os.Mkdir(slot.Path, 0o700) != nil {
+			return goTest(ctx, r, nil, r.Args)
 		}
-		pkgs = append(pkgs, pkg{path: f[0], dir: f[1], tests: f[2] == "t"})
 	}
-	if len(pkgs) == 0 {
-		return nil, errors.New("no package")
+	if err := os.WriteFile(dirty, nil, 0o600); err != nil {
+		return goTest(ctx, r, nil, r.Args)
 	}
-	return pkgs, nil
+	code, clean := 0, true
+	for i, group := range groups(p.packages) {
+		out := filepath.Join(slot.Path, strconv.Itoa(i))
+		if err := os.MkdirAll(out, 0o700); err != nil {
+			return goTest(ctx, r, nil, r.Args)
+		}
+		extra := []string{"-o", out + string(filepath.Separator), "-ldflags=-s -w"}
+		c, err := run(ctx, r, extra, slices.Concat(p.flags, group))
+		code = max(code, c)
+		clean = clean && exited(ctx, err)
+	}
+	if clean {
+		_ = os.Remove(dirty)
+	}
+	return code
 }
 
-func goflags(r Request) string {
+func keepable(r Request) bool {
+	if env(r, "GO111MODULE") == "off" || strings.Contains(env(r, "GOFLAGS"), "ldflags") {
+		return false
+	}
+	return runtime.GOOS != "windows" || len(strings.Join(r.Args, " "))+len(r.Cache) < argLimit
+}
+
+func env(r Request, name string) string {
 	v := ""
 	for _, kv := range r.Environ {
-		if s, ok := strings.CutPrefix(kv, "GOFLAGS="); ok {
+		if s, ok := strings.CutPrefix(kv, name+"="); ok {
 			v = s
 		}
 	}
 	return v
 }
 
-func buildFlags(r Request, p plan) []string {
-	if strings.Contains(goflags(r), "ldflags") {
-		return p.build
-	}
-	out := make([]string, 0, len(p.build)+1)
-	stripped := false
-	for _, w := range p.build {
-		if v, ok := strings.CutPrefix(w, "-ldflags="); ok {
-			w, stripped = "-ldflags=-s -w "+v, true
-		}
-		out = append(out, w)
-	}
-	if !stripped {
-		out = append(out, "-ldflags=-s -w")
-	}
-	return out
-}
-
 func key(r Request, p plan) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s", r.Dir, strings.Join(buildFlags(r, p), "\x00"), goflags(r))
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s", r.Dir, strings.Join(p.build, "\x00"), env(r, "GOFLAGS"), env(r, "TMPDIR"))
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
 
-func name(path string) string {
-	sum := sha256.Sum256([]byte(path))
-	return hex.EncodeToString(sum[:])[:24] + testSuffix()
-}
-
-func build(ctx context.Context, r Request, p plan, pkgs []pkg) (map[string]string, error) {
-	store := filepath.Join(r.Cache, key(r, p))
-	work := filepath.Join(store, "tmp")
-	if err := os.MkdirAll(work, 0o750); err != nil {
-		return nil, err
+func groups(pkgs []string) [][]string {
+	var out [][]string
+	seen := map[string]int{}
+	for _, pk := range pkgs {
+		name := execName(pk)
+		i := seen[name]
+		seen[name] = i + 1
+		if i == len(out) {
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], pk)
 	}
-	bins := map[string]string{}
-	for _, group := range groups(pkgs) {
-		dir, err := os.MkdirTemp(work, "c")
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = os.RemoveAll(dir) }()
-		var paths []string
-		planted := map[string]cachedPlant{}
-		for _, pk := range group {
-			paths = append(paths, pk.path)
-			kept := filepath.Join(store, name(pk.path))
-			out := filepath.Join(dir, execName(pk.path)+testSuffix())
-			if _, err := os.Stat(kept); err == nil {
-				plant, err := plantCached(kept, out)
-				if err != nil {
-					return nil, err
-				}
-				planted[pk.path] = plant
-			}
-		}
-		c := command(ctx, r, r.Dir, "go", slices.Concat([]string{"test", "-c", "-o", dir + string(filepath.Separator)}, buildFlags(r, p), paths)...)
-		c.Env = append(c.Env, "GOTMPDIR="+work)
-		var errs bytes.Buffer
-		c.Stdout, c.Stderr = io.Discard, &errs
-		if err := c.Run(); err != nil {
-			return nil, fmt.Errorf("go test -c: %w: %s", err, errs.String())
-		}
-		for _, pk := range group {
-			out := filepath.Join(dir, execName(pk.path)+testSuffix())
-			kept := filepath.Join(store, name(pk.path))
-			replace, err := outputReplaced(planted[pk.path], out)
-			if err != nil {
-				return nil, err
-			}
-			if replace {
-				if err := replaceFile(out, kept); err != nil {
-					return nil, err
-				}
-			}
-			bins[pk.path] = kept
-		}
-	}
-	return bins, nil
+	return out
 }
 
 func execName(importPath string) string {
@@ -299,146 +179,35 @@ func majorVersion(s string) bool {
 	return strings.Trim(s[1:], "0123456789") == ""
 }
 
-func groups(pkgs []pkg) [][]pkg {
-	var out [][]pkg
-	for _, pk := range pkgs {
-		if !pk.tests {
-			continue
-		}
-		base := execName(pk.path)
-		i := slices.IndexFunc(out, func(g []pkg) bool {
-			return !slices.ContainsFunc(g, func(o pkg) bool { return execName(o.path) == base })
-		})
-		if i < 0 {
-			out = append(out, nil)
-			i = len(out) - 1
-		}
-		out[i] = append(out[i], pk)
-	}
-	return out
-}
-
-func testJSON(ctx context.Context, r Request) (string, error) {
-	out, err := command(ctx, r, r.Dir, "go", "tool", "-n", "test2json").Output()
-	if err != nil {
-		return "", err
-	}
-	tool := strings.TrimSpace(string(out))
-	if _, err := os.Stat(tool); err != nil {
-		return "", err
-	}
-	return tool, nil
-}
-
-type result struct {
-	out  bytes.Buffer
-	code int
-	done chan struct{}
-}
-
-func runAll(ctx context.Context, r Request, p plan, pkgs []pkg, bins map[string]string, tool string) int {
-	results := make([]*result, len(pkgs))
-	slots := make(chan struct{}, p.jobs)
-	var wg sync.WaitGroup
-	for i, pk := range pkgs {
-		res := &result{done: make(chan struct{})}
-		results[i] = res
-		wg.Go(func() {
-			defer close(res.done)
-			if !pk.tests {
-				noTests(&res.out, pk.path, r.Now())
-				return
-			}
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			res.code = runOne(ctx, r, p, pk, bins[pk.path], tool, &res.out)
-		})
-	}
-	code := 0
-	for _, res := range results {
-		<-res.done
-		_, _ = r.Stdout.Write(res.out.Bytes())
-		if res.code != 0 {
-			code = 1
-		}
-	}
-	wg.Wait()
+func goTest(ctx context.Context, r Request, extra, args []string) int {
+	code, _ := run(ctx, r, extra, args)
 	return code
 }
 
-type event struct {
-	Time    time.Time `json:"Time"`
-	Action  string    `json:"Action"`
-	Package string    `json:"Package"`
-	Output  string    `json:"Output,omitempty"`
-	Elapsed *float64  `json:"Elapsed,omitempty"`
+func run(ctx context.Context, r Request, extra, args []string) (int, error) {
+	c := exec.CommandContext(ctx, "go", slices.Concat([]string{"test"}, extra, args)...)
+	c.Dir = r.Dir
+	c.Env = slices.Clone(r.Environ)
+	if abs, err := filepath.Abs(r.Dir); err == nil {
+		c.Env = append(slices.DeleteFunc(c.Env, func(kv string) bool { return strings.HasPrefix(kv, "PWD=") }), "PWD="+abs)
+	}
+	c.Stdout, c.Stderr = r.Stdout, r.Stderr
+	err := c.Run()
+	return exitOf(err), err
 }
 
-func noTests(w io.Writer, path string, now time.Time) {
-	zero := 0.0
-	enc := json.NewEncoder(w)
-	_ = enc.Encode(event{Time: now, Action: "start", Package: path})
-	_ = enc.Encode(event{Time: now, Action: "output", Package: path, Output: "?   \t" + path + "\t[no test files]\n"})
-	_ = enc.Encode(event{Time: now, Action: "skip", Package: path, Elapsed: &zero})
+func exited(ctx context.Context, err error) bool {
+	var e *exec.ExitError
+	return ctx.Err() == nil && (err == nil || errors.As(err, &e) && e.ExitCode() >= 0)
 }
 
-func runOne(ctx context.Context, r Request, p plan, pk pkg, bin, tool string, w io.Writer) int {
-	args := slices.Concat([]string{"-p", pk.path, "-t", bin, "-test.v=test2json", "-test.paniconexit0", "-test.timeout=" + p.timeout}, p.test)
-	c := command(ctx, r, pk.dir, tool, args...)
-	var out bytes.Buffer
-	c.Stdout, c.Stderr = &out, &out
-	start := r.Now()
-	code := exitOf(c.Run())
-	end := r.Now()
-	summarize(w, out.Bytes(), pk.path, code, end.Sub(start), end)
-	return code
-}
-
-func summarize(w io.Writer, stream []byte, path string, code int, took time.Duration, now time.Time) {
-	type summary struct {
-		Time    time.Time
-		Action  string
-		Test    string
-		Output  string
-		Elapsed float64
+func exitOf(err error) int {
+	var e *exec.ExitError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &e) && e.ExitCode() > 0:
+		return e.ExitCode()
 	}
-	var lines []string
-	var evs []summary
-	last := -1
-	for l := range strings.Lines(string(stream)) {
-		var ev summary
-		if json.Unmarshal([]byte(l), &ev) != nil {
-			ev = summary{}
-		}
-		if ev.Test == "" && ev.Action == "output" && strings.HasPrefix(ev.Output, "test2json: exit status ") {
-			line, _ := json.Marshal(event{Time: ev.Time, Action: "output", Package: path, Output: strings.TrimPrefix(ev.Output, "test2json: ")})
-			l = string(line)
-		}
-		if ev.Test == "" && (ev.Action == "pass" || ev.Action == "fail") {
-			last = len(lines)
-		}
-		lines = append(lines, strings.TrimSuffix(l, "\n"))
-		evs = append(evs, ev)
-	}
-	if last < 0 {
-		action, elapsed := "pass", took.Seconds()
-		if code != 0 {
-			action = "fail"
-		}
-		line, _ := json.Marshal(event{Time: now, Action: action, Package: path, Elapsed: &elapsed})
-		last = len(lines)
-		lines = append(lines, string(line))
-		evs = append(evs, summary{Time: now, Action: action, Elapsed: elapsed})
-	}
-	for i, l := range lines {
-		if i == last {
-			word := "ok  "
-			if evs[i].Action == "fail" {
-				word = "FAIL"
-			}
-			line, _ := json.Marshal(event{Time: evs[i].Time, Action: "output", Package: path, Output: fmt.Sprintf("%s\t%s\t%.3fs\n", word, path, evs[i].Elapsed)})
-			_, _ = fmt.Fprintf(w, "%s\n", line)
-		}
-		_, _ = fmt.Fprintf(w, "%s\n", l)
-	}
+	return 1
 }
