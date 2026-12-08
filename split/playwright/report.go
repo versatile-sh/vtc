@@ -12,7 +12,9 @@ import (
 
 type jsonReport struct {
 	Config struct {
-		RootDir string `json:"rootDir"`
+		RootDir       string `json:"rootDir"`
+		Workers       int    `json:"workers"`
+		FullyParallel bool   `json:"fullyParallel"`
 	} `json:"config"`
 	Suites []jsonSuite `json:"suites"`
 	Errors []struct {

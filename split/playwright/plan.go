@@ -69,30 +69,33 @@ const (
 	noTimesReason = "no timings recorded yet, so Playwright's own --shard i/k splits the suite; run once and merge the timings to balance by time"
 )
 
-// Input is everything Build needs: the listing, the user's arguments, the recorded times and the shape of the split.
-// Mode is ModeList or ModeGrep, as the Playwright version allows; Build downgrades it to ModeShard when it must.
+// Input is the listing, arguments, times and split shape; Mode is ModeList or ModeGrep, downgraded to ModeShard when it must.
+// Workers above 1 packs Count times Workers lanes, scheduled per file as Playwright does (per test when FullyParallel).
 type Input struct {
-	Listing   Listing
-	Args      []string
-	Times     Times
-	Count     int
-	Level     string
-	Mode      Mode
-	Reporters []string
-	Shared    []string
-	Overhead  Overhead
-	Default   time.Duration
+	Listing       Listing
+	Args          []string
+	Times         Times
+	Count         int
+	Level         string
+	Mode          Mode
+	Reporters     []string
+	Shared        []string
+	Overhead      Overhead
+	Default       time.Duration
+	Workers       int
+	FullyParallel bool
 }
 
-// Shard is one part of a plan: the tests it runs in listing order, their --test-list rows, its estimate and its files.
-// A shard with no IDs in ModeList or ModeGrep runs nothing.
+// Shard is one part of a plan: the tests it runs in listing order, their --test-list rows, its estimate, its files and its worker lanes.
+// A shard with no IDs in ModeList or ModeGrep runs nothing; Lanes is set only when the plan packs worker lanes.
 type Shard struct {
-	Index int           `json:"index"`
-	Count int           `json:"count"`
-	IDs   []string      `json:"ids"`
-	Lines []string      `json:"lines"`
-	Cost  time.Duration `json:"cost_ns"`
-	Files int           `json:"files"`
+	Index int             `json:"index"`
+	Count int             `json:"count"`
+	IDs   []string        `json:"ids"`
+	Lines []string        `json:"lines"`
+	Cost  time.Duration   `json:"cost_ns"`
+	Files int             `json:"files"`
+	Lanes []time.Duration `json:"lanes_ns,omitempty"`
 }
 
 // Plan is one split into exactly Count shards. Reason says why Mode is ModeShard; Method is the partition method.
@@ -155,9 +158,9 @@ func (t *Tests) Plan(ctx context.Context, opts Options) (Plan, error) {
 }
 
 type piece struct {
-	key  string
-	ids  []string
-	cost time.Duration
+	key, project, file string
+	ids                []string
+	cost               time.Duration
 }
 
 // Build packs the listing into Count shards by recorded time, with an overhead per file and per shard, keeping each serial group on one shard.
@@ -210,19 +213,10 @@ func Build(in Input) (Plan, error) {
 	}
 	shared, free := splitShared(p.Tests, in.Shared)
 	pieces := piecesOf(free, costs, level, in)
-	items := make([]partition.Item, len(pieces))
-	for i, pc := range pieces {
-		items[i] = partition.Item{ID: fmt.Sprintf("%06d", i), Weight: pc.cost}
-	}
-	budget := partition.Budget{MaxItems: maxCKKItems, MaxNodes: maxCKKNodes}
-	if in.Count > maxCKKShards {
-		budget.MaxItems = 0
-	}
-	res, err := partition.Split(items, in.Count, budget)
+	bins, lanes, err := p.pack(pieces, in)
 	if err != nil {
-		return Plan{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+		return Plan{}, err
 	}
-	p.Method = res.Method
 	order := make(map[string]int, len(p.Tests))
 	for i, t := range p.Tests {
 		order[t.ID] = i
@@ -231,10 +225,9 @@ func Build(in Input) (Plan, error) {
 	for _, t := range p.Tests {
 		byID[t.ID] = t
 	}
-	for i, bin := range res.Bins {
+	for i, bin := range bins {
 		var ids []string
-		for _, id := range bin.IDs {
-			n, _ := strconv.Atoi(id)
+		for _, n := range bin {
 			ids = append(ids, pieces[n].ids...)
 		}
 		if len(ids) > 0 {
@@ -256,8 +249,54 @@ func Build(in Input) (Plan, error) {
 		if len(ids) > 0 {
 			sh.Cost += time.Duration(len(files))*in.Overhead.File + in.Overhead.Worker
 		}
+		if lanes != nil && len(ids) > 0 {
+			sh.Lanes = lanes[i]
+			sh.Cost = slices.Max(lanes[i]) + in.Overhead.Worker
+			for _, t := range shared {
+				sh.Cost += costs[t.ID]
+			}
+		}
 	}
 	return p, nil
+}
+
+func (p *Plan) pack(pieces []piece, in Input) ([][]int, [][]time.Duration, error) {
+	if in.Workers > 1 {
+		projects := map[string]int{}
+		for _, t := range in.Listing.Tests {
+			if _, ok := projects[t.Project]; !ok {
+				projects[t.Project] = len(projects)
+			}
+		}
+		shards, lanes := packLanes(pieces, jobsOf(pieces, projects, in.FullyParallel), in.Count, in.Workers)
+		bins := make([][]int, len(shards))
+		for i, s := range shards {
+			bins[i] = s.pieces
+		}
+		p.Method = MethodLanes
+		return bins, lanes, nil
+	}
+	items := make([]partition.Item, len(pieces))
+	for i, pc := range pieces {
+		items[i] = partition.Item{ID: fmt.Sprintf("%06d", i), Weight: pc.cost}
+	}
+	budget := partition.Budget{MaxItems: maxCKKItems, MaxNodes: maxCKKNodes}
+	if in.Count > maxCKKShards {
+		budget.MaxItems = 0
+	}
+	res, err := partition.Split(items, in.Count, budget)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	}
+	p.Method = res.Method
+	bins := make([][]int, len(res.Bins))
+	for i, bin := range res.Bins {
+		for _, id := range bin.IDs {
+			n, _ := strconv.Atoi(id)
+			bins[i] = append(bins[i], n)
+		}
+	}
+	return bins, nil, nil
 }
 
 func (p *Plan) chooseMode(in Input) error {
@@ -376,14 +415,14 @@ func piecesOf(tests []Test, costs map[string]time.Duration, level string, in Inp
 		at := map[string]int{}
 		for _, t := range ts {
 			if t.Group == "" {
-				out = append(out, piece{key: t.ID, ids: []string{t.ID}, cost: costs[t.ID]})
+				out = append(out, piece{key: t.ID, project: t.Project, file: t.File, ids: []string{t.ID}, cost: costs[t.ID]})
 				continue
 			}
 			i, ok := at[t.Group]
 			if !ok {
 				i = len(out)
 				at[t.Group] = i
-				out = append(out, piece{key: t.Group})
+				out = append(out, piece{key: t.Group, project: t.Project, file: t.File})
 			}
 			out[i].ids = append(out[i].ids, t.ID)
 			out[i].cost += costs[t.ID]
@@ -391,7 +430,7 @@ func piecesOf(tests []Test, costs map[string]time.Duration, level string, in Inp
 		return out
 	}
 	whole := func(ts []Test) piece {
-		pc := piece{key: ts[0].File + "\x00" + ts[0].Project}
+		pc := piece{key: ts[0].File + "\x00" + ts[0].Project, project: ts[0].Project, file: ts[0].File}
 		for _, t := range ts {
 			pc.ids = append(pc.ids, t.ID)
 			pc.cost += costs[t.ID]
@@ -405,7 +444,7 @@ func piecesOf(tests []Test, costs map[string]time.Duration, level string, in Inp
 		total += pc.cost + in.Overhead.File
 		out = append(out, pc)
 	}
-	target := total / time.Duration(in.Count)
+	target := total / time.Duration(in.Count*max(1, in.Workers))
 	var final []piece
 	for i, f := range files {
 		cut := level == LevelTest || level == LevelAuto && out[i].cost+in.Overhead.File > target
