@@ -1,0 +1,69 @@
+name: shard-bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: repetitions per column
+        default: "5"
+  push:
+    branches: ["bench/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shard-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shard-workers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build main and this branch
+        run: |
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          git worktree add --detach "$RUNNER_TEMP/base" origin/main
+          (cd "$RUNNER_TEMP/base" && go build -o "$RUNNER_TEMP/shinsoku-main" ./cmd/shinsoku)
+          go build -o "$RUNNER_TEMP/shinsoku-pr" ./cmd/shinsoku
+      - name: Prepare the projects
+        run: |
+          mkdir -p "$RUNNER_TEMP/projects" "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/projects"
+          git clone --quiet https://github.com/labstack/echo.git echo
+          git clone --quiet https://github.com/spf13/cobra.git cobra
+          for p in echo cobra; do
+            (cd $p && echo ".shinsoku/" >> .git/info/exclude && echo "$p $(git rev-parse HEAD)" >> "$RUNNER_TEMP/out/refs.txt" && go mod download && go test -count=1 -run XXX ./... > /dev/null)
+          done
+          mkdir synth && cd synth
+          printf 'module example.com/synth\n\ngo 1.21\n' > go.mod
+          for i in $(seq -w 1 200); do
+            mkdir "p$i"
+            printf 'package p%s\n\nfunc F(n int) int { return n + 1 }\n' "$i" > "p$i/p.go"
+            printf 'package p%s\n\nimport (\n\t"testing"\n\t"time"\n)\n\nfunc TestA(t *testing.T) { time.Sleep(10 * time.Millisecond); if F(1) != 2 { t.Fatal() } }\n\nfunc TestB(t *testing.T) { time.Sleep(10 * time.Millisecond); if F(2) != 3 { t.Fatal() } }\n' "$i" > "p$i/p_test.go"
+          done
+          git init --quiet
+          echo ".shinsoku/" >> .git/info/exclude
+          go test -count=1 -run XXX ./... > /dev/null
+      - name: Bench
+        env:
+          REPS: ${{ inputs.n || '5' }}
+        run: |
+          python3 .github/bench/shard.py \
+            --main "$RUNNER_TEMP/shinsoku-main" --pr "$RUNNER_TEMP/shinsoku-pr" \
+            --project "echo=$RUNNER_TEMP/projects/echo" --project "cobra=$RUNNER_TEMP/projects/cobra" --project "synth=$RUNNER_TEMP/projects/synth" \
+            --k 4 --k 8 --n "$REPS" --out "$RUNNER_TEMP/out"
+          cat "$RUNNER_TEMP/out/refs.txt" "$RUNNER_TEMP/out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shard-bench
+          path: ${{ runner.temp }}/out

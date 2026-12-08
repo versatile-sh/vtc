@@ -52,7 +52,14 @@ type Record struct {
 	Flaky     *flaky.Report       `json:"flaky,omitempty"`
 	FlakyPass bool                `json:"flaky_pass,omitempty"`
 	Died      []string            `json:"died,omitempty"`
+	Lanes     []LaneRun           `json:"lanes,omitempty"`
 	Reran     map[string]string   `json:"reran,omitempty"`
+}
+
+// LaneRun is what one worker lane of a shard ran, by unit, and how long it took.
+type LaneRun struct {
+	Units  []string `json:"units"`
+	WallMS int64    `json:"wall_ms"`
 }
 
 // Ran returns what the record says ran, in the shape the completeness check reads.
@@ -128,10 +135,12 @@ type Stream struct {
 }
 
 // ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
+// A package reported by several processes is kept once, at its worst result, in the order first seen.
 func ReadStream(data []byte) (Stream, error) {
 	s := Stream{Tests: map[string][]Result{}, times: map[string]time.Duration{}}
 	running := map[string]map[string]bool{}
 	died := map[string]bool{}
+	pkgAt := map[string]int{}
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
 	for sc.Scan() {
@@ -168,10 +177,21 @@ func ReadStream(data []byte) (Stream, error) {
 			if e.FailedBuild != "" {
 				res = "build-failed"
 			}
-			s.Packages = append(s.Packages, Result{Name: e.Package, Result: res})
 			s.times[e.Package] += elapsed
-			if res != "pass" && res != "skip" {
-				s.Failed = append(s.Failed, e.Package)
+			if i, ok := pkgAt[e.Package]; ok {
+				prev := s.Packages[i].Result
+				if resultRank(res) > resultRank(prev) {
+					s.Packages[i].Result = res
+					if (prev == "pass" || prev == "skip") && res != "pass" && res != "skip" {
+						s.Failed = append(s.Failed, e.Package)
+					}
+				}
+			} else {
+				pkgAt[e.Package] = len(s.Packages)
+				s.Packages = append(s.Packages, Result{Name: e.Package, Result: res})
+				if res != "pass" && res != "skip" {
+					s.Failed = append(s.Failed, e.Package)
+				}
 			}
 		case !strings.Contains(e.Test, "/"):
 			s.Tests[e.Package] = append(s.Tests[e.Package], Result{Name: e.Test, Result: e.Action})
@@ -195,6 +215,21 @@ func deathLine(out string) bool {
 		}
 	}
 	return false
+}
+
+func resultRank(res string) int {
+	switch res {
+	case "skip":
+		return 0
+	case "pass":
+		return 1
+	case "fail":
+		return 2
+	case "build-failed":
+		return 3
+	default:
+		return 0
+	}
 }
 
 // Timing returns the timing run of the units of shard i: a whole package by its package time, a test of a cut
@@ -237,8 +272,8 @@ func testNames(rs []Result) map[string]bool {
 }
 
 // ShardTimes is the timing file of shard i: the times of its units, every unit of the plan marked seen at the plan's
-// generation, and one per-package overhead sample, (wall - the test time of its units) / its packages, at least 0.
-func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Duration) (timing.File, error) {
+// generation, and one per-package overhead sample from the lanes, or from the shard's own wall when there are none.
+func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Duration, lanes []LaneRun) (timing.File, error) {
 	f := timing.File{Schema: timing.Schema, Step: p.Task, Splitter: Splitter, Plans: p.Generation}
 	run := s.Timing(p, i, at, tests)
 	run.Gen = p.Generation
@@ -254,16 +289,31 @@ func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Du
 		unit.Seen = p.Generation
 		f.Units[u] = unit
 	}
+	var over time.Duration
+	var n int
+	if len(lanes) == 0 {
+		over, n = s.laneOverhead(p.Shards[i].Units, wall)
+	} else {
+		for _, lane := range lanes {
+			left, pkgs := s.laneOverhead(lane.Units, time.Duration(lane.WallMS)*time.Millisecond)
+			over += left
+			n += pkgs
+		}
+	}
+	if n > 0 {
+		per := over / time.Duration(n)
+		f.Overhead = []timing.Sample{{Milliseconds: per.Milliseconds(), At: at.UTC(), Pass: true, Gen: p.Generation}}
+	}
+	return f, nil
+}
+
+func (s Stream) laneOverhead(units []string, wall time.Duration) (time.Duration, int) {
 	var spent time.Duration
 	pkgs := map[string]bool{}
-	for _, u := range p.Shards[i].Units {
+	for _, u := range units {
 		spent += s.times[u]
 		pkg, _, _ := strings.Cut(u, " ")
 		pkgs[pkg] = true
 	}
-	if len(pkgs) > 0 {
-		per := max(wall-spent, 0) / time.Duration(len(pkgs))
-		f.Overhead = []timing.Sample{{Milliseconds: per.Milliseconds(), At: at.UTC(), Pass: true, Gen: p.Generation}}
-	}
-	return f, nil
+	return max(wall-spent, 0), len(pkgs)
 }
