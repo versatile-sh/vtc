@@ -116,7 +116,7 @@ func TestPlanBalancesByRecordedTimeAndEveryShardRunsItsListThroughTheShell(t *te
 		out := filepath.Join(t.TempDir(), "list.txt")
 		results := filepath.Join(t.TempDir(), "r.json")
 		cmd := exec.Command("sh", "-c", sh.Run[0])
-		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "OUT="+out, "SHINSOKU_RESULTS="+results)
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "OUT="+filepath.ToSlash(out), "SHINSOKU_RESULTS="+filepath.ToSlash(results))
 		err := cmd.Run()
 		var ee *exec.ExitError
 		if !errors.As(err, &ee) || ee.ExitCode() != 3 {

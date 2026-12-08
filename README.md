@@ -58,7 +58,7 @@ vtc is new. This is what is proven and what is not.
 | End-to-end runs of the quick start, `--filter`, `--affected` and `shadow` against a two-package Go module with real `go test`. | A selection has not earned trust on a real commit history. |
 | The Playwright flow passes an end-to-end test with real chromium in CI (the `ci` workflow, in `.github/workflows/ci.yml`). | The Playwright shards have not run in a real project's CI matrix. |
 | Jest shards on a real suite (93 files, 775 tests): the plan is 7% faster than Jest's own `--shard` at 2 shards and 4% at 4. At 8 shards it is 18% slower with the same maximum work, which the measurement attributes to noise and process warm-up; no speed claim is made over Jest's split. | `shinsoku jest run` and `check` run it; no `split` option does yet. |
-| | Only Linux has run it. macOS is not supported yet (issue #62: tests fail) and neither is Windows (issue #60: it does not build). |
+| | Linux, macOS and Windows run the whole test suite in CI, and a red portability job blocks a merge. On Windows `--ui=tui` is not available and falls back to the stream. |
 
 Each feature has one state:
 
@@ -94,7 +94,7 @@ Each feature has one state:
   <img src="docs/assets/section-quick-start-light.svg" alt="Quick start" width="100%">
 </picture>
 
-Needs Go 1.27 or later and [mise](https://mise.jdx.dev) for `--from mise`. Only Linux has run it: macOS and Windows are not supported yet ([#62](https://github.com/versatile-sh/vtc/issues/62), [#60](https://github.com/versatile-sh/vtc/issues/60)). The command is `vtc` (today still installed as `shinsoku`; the rename is a later change), so every command below is written as it runs today. Install from source:
+Needs Go 1.27 or later and [mise](https://mise.jdx.dev) for `--from mise`. Linux, macOS and Windows are tested in CI; on Windows `--ui=tui` is not available and falls back to the stream. The command is `vtc` (today still installed as `shinsoku`; the rename is a later change), so every command below is written as it runs today. Install from source:
 
 ```sh
 git clone https://github.com/versatile-sh/shinsoku.git && cd shinsoku

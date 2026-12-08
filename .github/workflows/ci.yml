@@ -54,26 +54,55 @@ jobs:
 
   portability:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
-            experimental: true
+            part: all
           - os: windows-latest
-            experimental: true
-    continue-on-error: ${{ matrix.experimental }}
+            part: rest
+          - os: windows-latest
+            part: app-0
+          - os: windows-latest
+            part: app-1
+          - os: windows-latest
+            part: app-2
+          - os: windows-latest
+            part: app-3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Exclude the work folders from Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP, $env:GITHUB_WORKSPACE, $env:TEMP, "$env:LOCALAPPDATA\go-build"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
       - run: go build ./...
-      - run: go test -count=1 ./...
+      - name: Test
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            all)
+              go test -count=1 -timeout 45m ./...
+              ;;
+            rest)
+              go test -count=1 -timeout 45m $(go list ./... | tr -d '\r' | grep -v '/app$')
+              ;;
+            app-*)
+              names=$(go test -list '^Test' ./app | tr -d '\r' | grep '^Test' | sort | awk -v s="${PART#app-}" 'NR % 4 == s' | paste -sd'|')
+              go test -count=1 -timeout 45m -run "^($names)\$" ./app
+              ;;
+          esac
 
   e2e-browsers:
     runs-on: ubuntu-24.04

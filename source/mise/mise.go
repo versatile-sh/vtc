@@ -335,7 +335,7 @@ func prefix(l *leaves, dir string, env map[string]string, command string) string
 		if err != nil {
 			rel = dir
 		}
-		parts = append(parts, "cd "+quote(rel))
+		parts = append(parts, "cd "+quote(filepath.ToSlash(rel)))
 	}
 	for _, k := range sortedKeys(env) {
 		if v, ok := l.env[k]; !ok || v != env[k] {

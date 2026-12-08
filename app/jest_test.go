@@ -421,7 +421,7 @@ func TestJestRunKeepsJestsCacheInTheHostTempDir(t *testing.T) {
 	if r := cli(t, env, "jest", "run"); r.code != app.ExitFail {
 		t.Fatalf("run: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	caches, err := filepath.Glob(filepath.Join(host, "jest_*"))
+	caches, err := filepath.Glob(filepath.Join(host, "jest*"))
 	if err != nil || len(caches) == 0 {
 		t.Fatalf("no Jest cache under the host temp dir %s: %v", host, err)
 	}
