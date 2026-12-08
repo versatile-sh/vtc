@@ -408,7 +408,7 @@ func executableDigest() string {
 }
 
 func digestFile(path string) string {
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return ""
 	}
