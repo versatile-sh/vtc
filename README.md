@@ -62,7 +62,7 @@ Each feature has one state:
 
 | State | Features |
 |---|---|
-| **In `main` today** | Parallel tasks with `needs`, `locks` and per-task `TMPDIR`; run records; split `go test` steps with the completeness check; `compare`; `verify`; `init --from mise`; `isolate: worktree`; the result cache and its trust (`cache`, `--force`, `--no-cache`, `shinsoku cache status` and `clear`); the interactive terminal view (`--ui=tui`); `graph` and `run --graph`; `watch`; `prune` |
+| **In `main` today** | Parallel tasks with `needs`, `locks` and per-task `TMPDIR`; run records; split `go test` steps with the completeness check; `compare`; `verify`; `init --from mise`; `isolate: worktree`; the result cache and its trust (`cache`, `--force`, `--no-cache`, `shinsoku cache status` and `clear`); the interactive terminal view (`--ui=tui`); `graph` and `run --graph`; `watch`; `prune`; [CI sharding](#ci-sharding) across machines (`plan --shards`, `test --shard`, `times merge`, `check` with merged JUnit, summary and coverage, `--flaky`) |
 | **Merged next** | `--affected`, the selectors and `shadow` with its trust ledger; the Turborepo-style command surface (`run [task...]`, `--filter`, `--dry`, `--continue`, `ls`, `plan`); `shinsoku.json` next to `shinsoku.yml` |
 | **Being wired** | Restore of a task's outputs, remote cache and its server |
 
@@ -144,8 +144,8 @@ shinsoku verify                            # every package and test of a split t
 
 | Exit status | Meaning |
 |---|---|
-| 0 | Every step that ran passed, or nothing was affected, or every result was served from the cache; `compare`: every step is the same; `verify`: every split is complete; `shadow`: the selection agreed and the full run passed |
-| 1 | A step failed, timed out, was cancelled or skipped; `compare`: a step differs; `verify`: a split drops or doubles a unit; `shadow`: a miss, a differ, an unproven step, or the full run failed; also when the runs saw different trees |
+| 0 | Every step that ran passed, or nothing was affected, or every result was served from the cache; `compare`: every step is the same; `verify`: every split is complete; `shadow`: the selection agreed and the full run passed; `test`: the shard passed; `check`: every planned unit ran exactly once and every shard passed |
+| 1 | A step failed, timed out, was cancelled or skipped; `compare`: a step differs; `verify`: a split drops or doubles a unit; `shadow`: a miss, a differ, an unproven step, or the full run failed; also when the runs saw different trees; `test`: the shard failed; `check`: a unit was dropped or doubled, a record is missing, doubled or from another tree or flags, or a shard failed |
 | 2 | Usage or configuration error, an unknown `--base` revision; nothing ran |
 
 **Commands.**
@@ -154,7 +154,11 @@ shinsoku verify                            # every package and test of a split t
 |---|---|
 | `shinsoku init [--from <source>:<arg>] [--format yml\|json] [--expand t,t\|all] [--independent t,t\|all] [--force]` | Writes `shinsoku.yml`, or `shinsoku.json` with `--format json` (the default when a `shinsoku.json` or a `turbo.json` is there). `--from mise:<task>` expands a mise task; `--expand` and `--independent` give one task per command of a nested task ([From mise](#from-mise)). Without `--from`, a `mise.toml` with a `check` task is used, otherwise a commented starter file is written. Refuses to overwrite without `--force`, and never writes one format while the other's file exists. Writes `.shinsoku/.gitignore` (`*`) so run records never show in `git status`; the project's own `.gitignore` is never edited |
 | `shinsoku run [task...]` | Runs the named tasks with the tasks they depend on, or every task ([run flags](#usage)) |
-| `shinsoku plan` | The same as `shinsoku run --dry`; takes every flag of `run` |
+| `shinsoku plan` | The same as `shinsoku run --dry`; takes every flag of `run`. With `--shards`, it writes a plan for a CI matrix instead ([CI sharding](#ci-sharding)) |
+| `shinsoku plan <task> --shards <n> [--out <file>] [--times <file>]` | Freezes the packages of a split `go test` task (and the tests of each package it cuts, with `tests: true`), assigns them to `n` shards by recorded time and writes the plan with the tree hash, the flags and the listing digest. Prints the predicted slowest shard and the ideal ([CI sharding](#ci-sharding)) |
+| `shinsoku test --shard <i> [--plan <file>] [--out <dir>] [--cover] [--flaky <n> [--flaky-pass]]` | Runs exactly shard `i` of the plan on this machine and writes its record; refuses when the tree hash, the flags, `GOFLAGS` or the go toolchain differ from the plan's |
+| `shinsoku times merge <file\|record dir...> [--out <file>]` | Merges the timing files of many shards, and the previous merged file, into one for the next plan |
+| `shinsoku check <plan> <record...> [--junit <file>] [--summary <file>] [--cover <file>]` | Fails when a planned unit ran in no shard or in two, a shard has no record or two, or a record ran on another tree or with other flags; writes the merged JUnit XML, a Markdown summary and the merged coverage. Exit 1 when the check fails or any shard failed |
 | `shinsoku ls [--packages]` | Lists the tasks with their dependencies, split, selector, folder and commands; `--packages` adds the Go packages of each `go test` task |
 | `shinsoku shadow [--base <rev>]` | Runs the selection and the full gate on the same tree, compares them task by task, package by package and test by test, and appends one line to `.shinsoku/shadow/ledger.jsonl`. `--base` defaults to the default branch (`origin/HEAD`, then `main`, then `master`); `--since` is an alias. `--independent-full` reruns every task instead of reusing identical ones; `--confirm=false` skips the rerun of a disagreement |
 | `shinsoku shadow status` | Per task: agreements in a row since the last miss, whether that reaches `trust`, agreements, misses, flaky disagreements and the time the selection saved |
@@ -508,6 +512,106 @@ Proving that split against the unsplit run (`shinsoku verify --prove <task>`) is
 To split a wrapper's tests now, call `go test` in `command` and keep the wrapper's setup in a need.
 
 `run` must be exactly the `command` with the flags and the packages filled in; shinsoku refuses the file otherwise and prints the `run` to write, so the unsplit and the split runs test the same packages with the same flags. Packages are packed whole by their recorded time; with `tests: true`, a package slower than `target` is cut by top-level test with an anchored `-run` pattern. Every command, unsplit or shard, is the `command` with `-json` in front of the flags, `> "$SHINSOKU_RESULTS"`: shinsoku keeps the stream next to the step log as `steps/<id>.json`, writes its text into `steps/<id>.log` after the step ends (so the log reads like plain `go test` output, compile errors included), and reads times and test results from it. `shinsoku plan`, `shinsoku run` and `shinsoku verify` run `go list` and build or run no test binary: with packages whole there is no test to list, and with `tests: true` the tests of a package over the target are read from its `_test.go` files (top-level `Test` and `Fuzz` functions, and the `Example` functions with an output comment, the ones `go test` runs) under the step's build flags. Only when those files cannot be parsed does shinsoku fall back to `go test -list`, which compiles the test binary and runs it, so its `init` functions and `TestMain` run during planning; the plan says so. When a listing fails, the error ends with the last lines of its stderr.
+
+<a id="ci-sharding"></a>
+
+**CI sharding.** `shinsoku run` splits a task on one machine. To spread it over the jobs of a CI matrix, one job plans, each job runs one shard, and a last job checks that together they ran the plan exactly once:
+
+```sh
+shinsoku plan test --shards 4                    # .shinsoku/plan.json: the frozen listing, the tree hash, the flags, the shards
+shinsoku test --shard 2 --cover                  # on job 2: exactly shard 2; writes .shinsoku/shards/2/
+shinsoku times merge .shinsoku/times.json .shinsoku/shards/*  # one timing file for the next plan, kept in the CI cache
+shinsoku check .shinsoku/plan.json .shinsoku/shards/* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY" --cover cover.out
+```
+
+- **The plan.** `plan` lists the task's packages once (and, with `tests: true`, the top-level tests of each package heavier than an even share, which it cuts by test) and packs them into `n` shards that minimize the slowest one: an exact search for up to 64 units, longest-processing-time first above that. A unit's time is the 75th percentile of its last recorded runs in `--times` (default `.shinsoku/times.json`, else the times of local runs under `.shinsoku/times`). A unit never timed is estimated at the median of the others; with no time at all the units are spread evenly by count, and the plan says so. The same tree and timings always give the same plan.
+- **One shard.** `test --shard i` runs the whole packages of shard `i` in one `go test -json` and each cut package in its own, with an anchored `-run`. Before it runs anything, it refuses a tree whose content hash differs from the plan's, other `flags`, another `GOFLAGS` or another go toolchain. Its record directory holds `record.json`, the `go test -json` stream (`test.json`), the shard's timings (`times.json`), the log (`test.log`) and, with `--cover`, `cover.out`. Its exit status is the shard's verdict.
+- **The check.** `check` reads the plan and every record. It fails when a planned package or test ran in no shard or in two, something ran that was not planned, a shard has no record or two, a record comes from another plan, or a record ran on another tree or with other flags. It then writes the merged JUnit XML, a Markdown summary (the verdict, the estimated and real time of each shard, the failed and the slowest tests) and the merged coverage profile. A package cut by test runs its `init` once per shard, so with `-covermode=count` or `atomic` (which `-race` implies) those counts add up across shards; with `set`, or with packages left whole, the merged profile equals the unsplit run's.
+- **Flaky tests.** `test --flaky n` reruns each failed top-level test alone up to `n` times and labels it `flaky`, `passes-alone` or `failing`; the record keeps the labels and the shard still fails. `--flaky-pass` counts the shard as passed when every failure was labelled `flaky` or `passes-alone`, and `check` applies the same rule. That is a risk you take on: a real bug that fails only sometimes, or only next to other tests, then passes the check.
+- **Keep the files under `.shinsoku/`.** The tree hash covers every file git does not ignore, except `.shinsoku/`. A plan, a record or a timing file put anywhere else in the checkout changes the hash, and every shard refuses to run.
+- **Timings need real runs.** A package `go test` replays from its cache records no time, so give the task `-count=1` when the CI restores the Go build cache.
+
+A GitHub Actions matrix: one plan job, four shard jobs, one check job, and the timing file cached between runs.
+
+```yaml
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: "1.27"}
+      - run: go install github.com/versatile-sh/shinsoku/cmd/shinsoku@latest
+      - uses: actions/cache/restore@v4
+        with: {path: .shinsoku/times.json, key: "shinsoku-times-${{ github.run_id }}", restore-keys: shinsoku-times-}
+      - run: shinsoku plan test --shards 4
+      - uses: actions/upload-artifact@v4
+        with: {name: plan, path: .shinsoku/plan.json, include-hidden-files: true}
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: {shard: [0, 1, 2, 3]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: "1.27"}
+      - run: go install github.com/versatile-sh/shinsoku/cmd/shinsoku@latest
+      - uses: actions/download-artifact@v4
+        with: {name: plan, path: .shinsoku}
+      - run: shinsoku test --shard ${{ matrix.shard }} --cover --flaky 2
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "shard-${{ matrix.shard }}", path: ".shinsoku/shards/${{ matrix.shard }}", include-hidden-files: true}
+  check:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: "1.27"}
+      - run: go install github.com/versatile-sh/shinsoku/cmd/shinsoku@latest
+      - uses: actions/download-artifact@v4
+        with: {name: plan, path: .shinsoku}
+      - uses: actions/download-artifact@v4
+        with: {pattern: shard-*, path: .shinsoku/shards}
+      - uses: actions/cache/restore@v4
+        with: {path: .shinsoku/times.json, key: "shinsoku-times-${{ github.run_id }}", restore-keys: shinsoku-times-}
+      - run: shinsoku times merge $(ls .shinsoku/times.json 2>/dev/null) .shinsoku/shards/shard-*
+      - uses: actions/cache/save@v4
+        with: {path: .shinsoku/times.json, key: "shinsoku-times-${{ github.run_id }}"}
+      - run: shinsoku check .shinsoku/plan.json .shinsoku/shards/shard-* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY" --cover cover.out
+```
+
+The check job runs even when a shard failed (`if: always()`), so a missing record fails the check instead of skipping it. A GitLab pipeline with `parallel`, where `CI_NODE_INDEX` counts from 1:
+
+```yaml
+stages: [plan, test, check]
+default:
+  image: golang:1.27
+  before_script: [go install github.com/versatile-sh/shinsoku/cmd/shinsoku@latest]
+plan:
+  stage: plan
+  cache: {key: shinsoku-times, paths: [.shinsoku/times.json], policy: pull}
+  script: [shinsoku plan test --shards 4]
+  artifacts: {paths: [.shinsoku/plan.json]}
+shard:
+  stage: test
+  parallel: 4
+  script:
+    - shinsoku test --shard $((CI_NODE_INDEX - 1)) --cover --out .shinsoku/shards/$CI_NODE_INDEX
+  artifacts: {when: always, paths: [.shinsoku/shards/]}
+check:
+  stage: check
+  when: always
+  cache: {key: shinsoku-times, paths: [.shinsoku/times.json], policy: pull-push}
+  script:
+    - shinsoku times merge $(ls .shinsoku/times.json 2>/dev/null) .shinsoku/shards/*
+    - shinsoku check .shinsoku/plan.json .shinsoku/shards/* --junit junit.xml --cover cover.out
+  artifacts: {when: always, reports: {junit: junit.xml}}
+```
 
 <a id="selection-and-how-it-earns-trust"></a>
 

@@ -113,7 +113,7 @@ var commands = []command{
 	graphCommand,
 	watchCommand,
 	pruneCommand,
-	{name: "plan", args: "[task...]", summary: "Same as shinsoku run --dry."},
+	ciPlanCommand, testCommand, timesCommand, checkCommand,
 }
 
 func findCommand(name string) (command, bool) {

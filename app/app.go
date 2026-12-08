@@ -89,7 +89,17 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 	case "run":
 		err = runCmd(ctx, env, args[1:], stdout, stderr)
 	case "plan":
-		err = planCmd(ctx, env, args[1:], stdout, stderr)
+		if hasFlag(args[1:], "shards") {
+			err = ciPlanCmd(ctx, env, args[1:], stdout)
+		} else {
+			err = planCmd(ctx, env, args[1:], stdout, stderr)
+		}
+	case "test":
+		err = ciTestCmd(ctx, env, args[1:], stdout, stderr)
+	case "times":
+		err = timesCmd(env, args[1:], stdout)
+	case "check":
+		err = ciCheckCmd(ctx, env, args[1:], stdout)
 	case "ls":
 		err = lsCmd(ctx, env, args[1:], stdout, stderr)
 	case "verify":
