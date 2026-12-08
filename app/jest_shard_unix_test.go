@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -142,4 +143,102 @@ func TestJestShardKeepsTheListingPathWhenTheProjectConfiguresASequencer(t *testi
 	if !strings.Contains(r.stdout, "files in 2 shards\n") || strings.Contains(r.stdout, "in 1 process") {
 		t.Fatalf("one-process path ran with a configured sequencer:\n%s", r.stdout)
 	}
+}
+func replays(t *testing.T, stdout string) int {
+	t.Helper()
+	line := jestLine(stdout, "cache    ")
+	if line == "" {
+		return 0
+	}
+	var shard, n int
+	if _, err := fmt.Sscanf(line, "cache    shard %d replays %d", &shard, &n); err != nil {
+		t.Fatalf("cache line %q: %v", line, err)
+	}
+	return n
+}
+
+func TestJestShardReplaysPassingFilesAndRerunsWhatAChangedImportReaches(t *testing.T) {
+	_, dir := jestProject(t)
+	bin, count := countingNode(t)
+	env := newEnv(t, dir, "CI=true", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	env.Exe = builtShinsoku(t)
+	run := func(label string) (int, string) {
+		t.Helper()
+		r := cli(t, env, "jest", "run", "--shard", "1/1", "--level", "file")
+		if r.code != app.ExitFail {
+			t.Fatalf("%s: %d\n%s%s", label, r.code, r.stdout, r.stderr)
+		}
+		if n := nodeStarts(t, count); n != 1 {
+			t.Fatalf("%s started node %d times, want 1", label, n)
+		}
+		check := cli(t, env, "jest", "check", ".shinsoku/jest/1")
+		if check.code != app.ExitFail || !strings.Contains(check.stdout, "test files ran exactly once") {
+			t.Fatalf("%s check: %d\n%s%s", label, check.code, check.stdout, check.stderr)
+		}
+		return replays(t, r.stdout), jestLine(check.stdout, "check    ")
+	}
+	cold, want := run("cold")
+	if cold != 0 {
+		t.Fatalf("the cold run replayed %d files from an empty cache", cold)
+	}
+	warm, got := run("warm")
+	if warm == 0 || got != want {
+		t.Fatalf("warm run replayed %d files; check %q, want %q", warm, got, want)
+	}
+	text := filepath.Join(dir, "src", "text.js")
+	f, err := os.OpenFile(text, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("\n// edited\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	edited, got := run("edited")
+	if edited == 0 || edited >= warm || got != want {
+		t.Fatalf("after editing src/text.js the run replayed %d files (warm %d); check %q, want %q", edited, warm, got, want)
+	}
+}
+
+func TestJestAffectedRunsOnlyTheFilesAChangedModuleReachesAndPassesWhenNoneDo(t *testing.T) {
+	env, dir := jestProject(t)
+	env.Exe = builtShinsoku(t)
+	commitAll(t, dir, "node_modules/\ncoverage/\n.shinsoku/\n")
+	none := cli(t, env, "jest", "run", "--affected", "--base", "HEAD")
+	if none.code != app.ExitOK || !strings.Contains(none.stdout, "affected 0 of 6 test files") {
+		t.Fatalf("an unchanged tree: %d\n%s%s", none.code, none.stdout, none.stderr)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "src", "text.js"), append(mustRead(t, filepath.Join(dir, "src", "text.js")), "\n// edited\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range []string{"1/2", "2/2"} {
+		r := cli(t, env, "jest", "run", "--since", "HEAD", "--shard", spec, "--level", "file")
+		if r.code != app.ExitOK || !strings.Contains(r.stdout, "affected 2 of 6 test files") {
+			t.Fatalf("shard %s after editing src/text.js: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
+		}
+	}
+	check := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2")
+	if check.code != app.ExitOK || !strings.Contains(check.stdout, "test files ran exactly once") {
+		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+	var plan struct {
+		Files []string `json:"Files"`
+	}
+	if err := json.Unmarshal(mustRead(t, filepath.Join(dir, ".shinsoku", "jest", "1", "plan.json")), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"tests/mixed.test.js", "tests/text.test.js"}; strings.Join(plan.Files, " ") != strings.Join(want, " ") {
+		t.Fatalf("planned %q, want the two files that import src/text.js: %q", plan.Files, want)
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
