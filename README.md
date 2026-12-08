@@ -58,7 +58,7 @@ vtc is new. This is what is proven and what is not.
 | End-to-end runs of the quick start, `--filter`, `--affected` and `shadow` against a two-package Go module with real `go test`. | A selection has not earned trust on a real commit history. |
 | The Playwright flow passes an end-to-end test with real chromium in CI (the `ci` workflow, in `.github/workflows/ci.yml`). | The Playwright shards have not run in a real project's CI matrix. |
 | Jest shards on a real suite (93 files, 775 tests): the plan is 7% faster than Jest's own `--shard` at 2 shards and 4% at 4. At 8 shards it is 18% slower with the same maximum work, which the measurement attributes to noise and process warm-up; no speed claim is made over Jest's split. | `shinsoku jest run` and `check` run it; no `split` option does yet. |
-| | Linux runs the whole test suite in CI on every push to `main` and every night. macOS and Windows run it before a release: on a `v*` tag, on a manual dispatch and on a pull request labelled `portability`. On Windows `--ui=tui` is not available and falls back to the stream. |
+| | Linux runs the whole test suite in CI on every push to `main` and every night, and with the race detector before a release (a `v*` tag, a manual dispatch, or a pull request labelled `race`). macOS and Windows run it before a release: on a `v*` tag, on a manual dispatch and on a pull request labelled `portability`. On Windows `--ui=tui` is not available and falls back to the stream. |
 
 Each feature has one state:
 
