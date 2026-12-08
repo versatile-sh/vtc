@@ -76,6 +76,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	}
 	env.Registry = DefaultRegistry(env.Environ)
 	env.Learn = func(dir, gate, step string) { spawnLearn(env.Environ, dir, gate, step) }
+	defer startProfiles(env.Environ)()
 	return Run(ctx, env, args, stdout, stderr)
 }
 
@@ -85,6 +86,7 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		r.Now, r.Environ = env.Now, env.Environ
 		env.Registry.Repo = r
 	}
+	env.Registry = env.Registry.withGoEnvCache(env.cache())
 	if len(args) == 0 {
 		fmt.Fprintln(stdout, usageText())
 		return ExitOK

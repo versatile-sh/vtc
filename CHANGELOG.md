@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- A `go env NAME` or `go env -json NAME…` that a split, a selector or an impact check asks is answered from the cached `go env -json` of the same directory and environment, so a warm split run starts no `go env` process (three fewer per run); a name the cache cannot answer (`GOGCCFLAGS`, `GOCACHE`, `GOMODCACHE`, `GOTMPDIR`, an unknown name, any flag) still asks go, and so does any query when the toolchain cannot be keyed (a shim or script `go`); the answer is read under the current key, never from the run's memo, so a step that ran `go env -w` is seen by the next query. `VTC_PPROF=<dir>` writes a CPU and an allocation profile of the run there.
 - `shinsoku test --junit <file> --summary <file>` writes the JUnit XML and the Markdown summary of one CI shard, so each matrix job shows its own result; `check` still writes the merged ones.
 - A test proves that `shinsoku compare` holds a split Playwright step against its serial run test by test: SAME for the same 20 tests, `DIFF` when the serial run lost one.
 - `shinsoku plan --shards n` moves the tests of a cut package out of a shard into the other shards that already run it whenever the predicted slowest shard does not grow, so each cut package is linked and started in as few shards as its tests need; a cut package that ends in one shard is planned whole.
