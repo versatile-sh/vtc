@@ -54,3 +54,31 @@ func TestPlainAcceptsEveryShardCommandAPlanBuilds(t *testing.T) {
 		}
 	}
 }
+
+func TestWithFlagAddsTheFlagToEachGoTestAndCallsReadsTheirWords(t *testing.T) {
+	group := `{ s=0; go test -json a || s=$?; go test -json -run '^(T)$' b || s=$?; exit $s; }` + redirect
+	got, ok := gotest.WithFlag(group, redirect, func(n int) string { return "-debug-actiongraph=/run/g" + string(rune('0'+n)) })
+	want := `{ s=0; go test '-debug-actiongraph=/run/g0' -json a || s=$?; go test '-debug-actiongraph=/run/g1' -json -run '^(T)$' b || s=$?; exit $s; }` + redirect
+	if !ok || got != want {
+		t.Fatalf("WithFlag = %q, %v; want %q", got, ok, want)
+	}
+	if !gotest.Plain(got, redirect) {
+		t.Fatalf("the command with the flag is no longer Plain, so its shard would lose its stable TMPDIR: %q", got)
+	}
+	calls, ok := gotest.Calls(got, redirect)
+	if !ok || len(calls) != 2 || strings.Join(calls[1], " ") != "-debug-actiongraph=/run/g1 -json -run ^(T)$ b" {
+		t.Fatalf("Calls = %q, %v", calls, ok)
+	}
+	single, ok := gotest.WithFlag(`go test -json ./a`+redirect, redirect, func(int) string { return "-x=/p" })
+	if !ok || single != `go test '-x=/p' -json ./a`+redirect {
+		t.Fatalf("WithFlag of one go test = %q, %v", single, ok)
+	}
+	for _, refused := range []string{`go vet ./...`, `sh '/tmp/run/steps/test#01.1.sh'`} {
+		if _, ok := gotest.WithFlag(refused, redirect, func(int) string { return "-x" }); ok {
+			t.Errorf("WithFlag accepted %q, which is not Plain", refused)
+		}
+	}
+	if _, ok := gotest.WithFlag(`go test ./a`, redirect, func(int) string { return "-x=/it's" }); ok {
+		t.Error("WithFlag accepted a flag with a single quote, which would break the quoting")
+	}
+}

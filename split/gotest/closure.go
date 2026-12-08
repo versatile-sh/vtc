@@ -21,14 +21,17 @@ type Module struct {
 	Replace *Module
 }
 
-// Package is one package of a dependency closure: where it is, the files that build it and its tests, and its module.
+// Package is one package of a dependency closure: where it is, go list's Root (Tree), its files, tests, C tools and module.
 // TestMain marks the main package go test generates from the test files, whose files are derived.
 type Package struct {
 	ImportPath string
 	Dir        string
 	Root       string
+	Tree       string
 	Standard   bool
 	TestMain   bool
+	Tests      bool
+	CgoTools   []string
 	Module     *Module
 	Files      []string
 	Deps       []string
@@ -36,6 +39,8 @@ type Package struct {
 
 type closurePackage struct {
 	listedPackage
+	Root              string
+	CgoPkgConfig      []string
 	Module            *Module
 	GoFiles           []string
 	CgoFiles          []string
@@ -76,8 +81,10 @@ func decodeClosure(data []byte) (Closure, error) {
 	}
 	c := Closure{byPath: map[string]int{}}
 	for _, p := range listed {
-		pkg := Package{ImportPath: p.ImportPath, Dir: p.Dir, Root: rootOf(p.listedPackage), Standard: p.Standard, Module: p.Module, Deps: p.Deps}
+		pkg := Package{ImportPath: p.ImportPath, Dir: p.Dir, Root: rootOf(p.listedPackage), Tree: p.Root, Standard: p.Standard, Module: p.Module, Deps: p.Deps}
 		pkg.TestMain = p.Name == "main" && p.ForTest == "" && strings.HasSuffix(p.ImportPath, ".test")
+		pkg.Tests = len(p.TestGoFiles)+len(p.XTestGoFiles) > 0
+		pkg.CgoTools = cgoTools(p)
 		pkg.Files = slices.Concat(p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.SwigFiles,
 			p.SwigCXXFiles, p.SysoFiles, p.IgnoredGoFiles, p.IgnoredOtherFiles, p.TestGoFiles, p.XTestGoFiles, p.EmbedFiles,
 			p.TestEmbedFiles, p.XTestEmbedFiles)
@@ -85,6 +92,26 @@ func decodeClosure(data []byte) (Closure, error) {
 		c.packages = append(c.packages, pkg)
 	}
 	return c, nil
+}
+
+func cgoTools(p closurePackage) []string {
+	var out []string
+	if len(p.CgoFiles)+len(p.SwigFiles)+len(p.SwigCXXFiles) > 0 {
+		out = append(out, "CC")
+	}
+	if len(p.CXXFiles)+len(p.SwigCXXFiles) > 0 && len(out) > 0 {
+		out = append(out, "CXX")
+	}
+	if len(p.FFiles) > 0 && len(out) > 0 {
+		out = append(out, "FC")
+	}
+	if len(p.SwigFiles)+len(p.SwigCXXFiles) > 0 {
+		out = append(out, "swig")
+	}
+	if len(p.CgoPkgConfig) > 0 {
+		out = append(out, "pkg-config")
+	}
+	return out
 }
 
 // For returns the packages that running units needs, sorted by import path: every listed package whose root is a unit,
