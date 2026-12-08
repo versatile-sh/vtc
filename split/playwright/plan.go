@@ -1,16 +1,20 @@
-// Package playwright plans, runs and checks shards of a Playwright suite by recorded time.
+// Package playwright plans, runs, checks and merges shards of a Playwright suite by recorded time.
 // It runs npx playwright as an external program and depends only on the standard library.
 package playwright
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/versatile-sh/shinsoku/split/partition"
 )
 
-// Times maps a test id to a recorded duration. An absent id is unknown and takes the median of the known durations.
+// Times maps a test id to a recorded duration. An absent id is unknown and takes a file-level estimate.
 type Times map[string]time.Duration
 
 // Runner runs a program in a directory and returns its standard output.
@@ -20,38 +24,8 @@ type Runner interface {
 
 // Tests lists and plans a Playwright suite through an injected Runner.
 type Tests struct {
-	run Runner
-}
-
-// Options is the suite to plan. Level defaults to LevelFile. Reporters are added after json on every command.
-type Options struct {
-	Dir       string
-	Projects  []string
-	Times     Times
-	Count     int
-	Level     string
-	Reporters []string
-}
-
-// Shard is one part of a plan. Lines are the --test-list rows for IDs, in the same order.
-type Shard struct {
-	Index int
-	Count int
-	IDs   []string
-	Lines []string
-	Cost  time.Duration
-}
-
-// Plan is one split. Balanced is false when commands use --shard because --test-list is unavailable.
-// Median is the duration given to every test that has no recorded time.
-type Plan struct {
-	Dir       string
-	Projects  []string
-	Reporters []string
-	Tests     []Test
-	Shards    []Shard
-	Balanced  bool
-	Median    time.Duration
+	run  Runner
+	read Sources
 }
 
 // New returns a Tests that runs Playwright through r.
@@ -62,162 +36,280 @@ func New(r Runner) (*Tests, error) {
 	return &Tests{run: r}, nil
 }
 
-// List runs npx playwright test --list --reporter=json and returns every test in the report.
-// Projects, when set, are passed as repeated --project flags.
-func (t *Tests) List(ctx context.Context, dir string, projects []string) ([]Test, error) {
-	if dir == "" {
-		return nil, fmt.Errorf("%w: empty directory", ErrInvalidInput)
-	}
-	args, err := listArgs(projects)
-	if err != nil {
-		return nil, err
-	}
-	out, err := t.run.Run(ctx, dir, "npx", args...)
-	if err != nil {
-		return nil, err
-	}
-	items, err := parse(out)
-	if err != nil {
-		return nil, err
-	}
-	tests := make([]Test, len(items))
-	for i, item := range items {
-		tests[i] = item.test
-	}
-	return tests, nil
+// Mode is how a shard selects its tests.
+type Mode string
+
+// ModeList passes --test-list, ModeGrep passes an anchored --grep, and ModeShard passes Playwright's own --shard i/k.
+const (
+	ModeList  Mode = "test-list"
+	ModeGrep  Mode = "grep"
+	ModeShard Mode = "shard"
+)
+
+// LevelAuto keeps files whole and cuts only a file heavier than an even share, along serial groups.
+const LevelAuto = "auto"
+
+// Overhead is the time a file costs each shard that runs any of its tests, and the time a shard costs to start.
+type Overhead struct {
+	File   time.Duration `json:"file_ns"`
+	Worker time.Duration `json:"worker_ns"`
 }
 
-// Plan lists the suite and packs it into Count shards, longest first into the lightest shard.
-// When npx playwright test --help has no --test-list, commands use --shard i/n and Balanced is false.
+// DefaultTest is the time given to a test with no recorded time and no timed sibling in its file.
+const DefaultTest = 5 * time.Second
+
+// DefaultOverhead is the overhead used when none is given: half a second a file and five seconds a shard.
+var DefaultOverhead = Overhead{File: 500 * time.Millisecond, Worker: 5 * time.Second}
+
+const (
+	maxGrep       = 100 << 10
+	maxCKKItems   = 500
+	maxCKKNodes   = 5_000
+	maxCKKShards  = 6
+	noTimesReason = "no timings recorded yet, so Playwright's own --shard i/k splits the suite; run once and merge the timings to balance by time"
+)
+
+// Input is everything Build needs: the listing, the user's arguments, the recorded times and the shape of the split.
+// Mode is ModeList or ModeGrep, as the Playwright version allows; Build downgrades it to ModeShard when it must.
+type Input struct {
+	Listing   Listing
+	Args      []string
+	Times     Times
+	Count     int
+	Level     string
+	Mode      Mode
+	Reporters []string
+	Shared    []string
+	Overhead  Overhead
+	Default   time.Duration
+}
+
+// Shard is one part of a plan: the tests it runs in listing order, their --test-list rows, its estimate and its files.
+// A shard with no IDs in ModeList or ModeGrep runs nothing.
+type Shard struct {
+	Index int           `json:"index"`
+	Count int           `json:"count"`
+	IDs   []string      `json:"ids"`
+	Lines []string      `json:"lines"`
+	Cost  time.Duration `json:"cost_ns"`
+	Files int           `json:"files"`
+}
+
+// Plan is one split into exactly Count shards. Reason says why Mode is ModeShard; Method is the partition method.
+// Known counts the tests with a recorded time; Digest freezes the listing.
+type Plan struct {
+	Dir       string   `json:"dir"`
+	Args      []string `json:"args"`
+	Reporters []string `json:"reporters"`
+	Tests     []Test   `json:"tests"`
+	Shards    []Shard  `json:"shards"`
+	Shared    []string `json:"shared,omitempty"`
+	Mode      Mode     `json:"mode"`
+	Reason    string   `json:"reason,omitempty"`
+	Method    string   `json:"method,omitempty"`
+	Known     int      `json:"known"`
+	Digest    string   `json:"digest"`
+	Overhead  Overhead `json:"overhead"`
+	Notes     []string `json:"notes,omitempty"`
+}
+
+// Options is the suite to plan: the directory, the user's arguments, the times and the split.
+// A nil Overhead takes DefaultOverhead; a zero Default takes DefaultTest; Level defaults to LevelAuto.
+type Options struct {
+	Dir       string
+	Args      []string
+	Times     Times
+	Count     int
+	Level     string
+	Reporters []string
+	Shared    []string
+	Overhead  *Overhead
+	Default   time.Duration
+}
+
+// Plan lists the suite, reads the Playwright version and builds the plan.
+// Playwright 1.56 and later select by --test-list; older ones by an anchored --grep.
 func (t *Tests) Plan(ctx context.Context, opts Options) (Plan, error) {
 	if opts.Dir == "" {
 		return Plan{}, fmt.Errorf("%w: empty directory", ErrInvalidInput)
 	}
-	if opts.Count < 1 {
+	listing, err := t.List(ctx, opts.Dir, opts.Args)
+	if err != nil {
+		return Plan{}, err
+	}
+	supported, err := t.TestListSupported(ctx, opts.Dir)
+	if err != nil {
+		return Plan{}, err
+	}
+	in := Input{Listing: listing, Args: opts.Args, Times: opts.Times, Count: opts.Count, Level: opts.Level, Mode: ModeGrep,
+		Reporters: opts.Reporters, Shared: opts.Shared, Overhead: DefaultOverhead, Default: opts.Default}
+	if supported {
+		in.Mode = ModeList
+	}
+	if opts.Overhead != nil {
+		in.Overhead = *opts.Overhead
+	}
+	p, err := Build(in)
+	p.Dir = opts.Dir
+	return p, err
+}
+
+type piece struct {
+	key  string
+	ids  []string
+	cost time.Duration
+}
+
+// Build packs the listing into Count shards by recorded time, with an overhead per file and per shard, keeping each serial group on one shard.
+// It is pure: the same input gives the same plan.
+func Build(in Input) (Plan, error) {
+	level, err := levelOf(in.Level)
+	if err != nil {
+		return Plan{}, err
+	}
+	if in.Count < 1 {
 		return Plan{}, fmt.Errorf("%w: count must be positive", ErrInvalidInput)
 	}
-	level, err := levelOf(opts.Level)
+	if err := checkReporters(in.Reporters); err != nil {
+		return Plan{}, err
+	}
+	if err := CheckArgs(in.Args); err != nil {
+		return Plan{}, err
+	}
+	if in.Overhead.File < 0 || in.Overhead.Worker < 0 || in.Default < 0 {
+		return Plan{}, fmt.Errorf("%w: negative overhead or default", ErrInvalidInput)
+	}
+	dflt := in.Default
+	if dflt == 0 {
+		dflt = DefaultTest
+	}
+	tests := slices.Clone(in.Listing.Tests)
+	slices.SortFunc(tests, func(a, b Test) int {
+		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), strings.Compare(a.Project, b.Project), strings.Compare(a.ID, b.ID))
+	})
+	p := Plan{Args: slices.Clone(in.Args), Reporters: slices.Clone(in.Reporters), Tests: tests,
+		Shared: slices.Clone(in.Shared), Mode: in.Mode, Overhead: in.Overhead, Digest: in.Listing.Digest(),
+		Notes: slices.Clone(in.Listing.Notes)}
+	costs, known, err := estimate(p.Tests, in.Times, dflt)
 	if err != nil {
 		return Plan{}, err
 	}
-	if err := checkReporters(opts.Reporters); err != nil {
+	p.Known = known
+	if err := p.chooseMode(in); err != nil {
 		return Plan{}, err
 	}
-	tests, err := t.List(ctx, opts.Dir, opts.Projects)
-	if err != nil {
-		return Plan{}, err
-	}
-	supported, err := t.testListSupported(ctx, opts.Dir)
-	if err != nil {
-		return Plan{}, err
-	}
-	parts, mid, err := piecesOf(tests, opts.Times, level)
-	if err != nil {
-		return Plan{}, err
-	}
-	byID := make(map[string]Test, len(tests))
-	for _, test := range tests {
-		byID[test.ID] = test
-	}
-	plan := Plan{
-		Dir:       opts.Dir,
-		Projects:  slices.Clone(opts.Projects),
-		Reporters: slices.Clone(opts.Reporters),
-		Tests:     tests,
-		Balanced:  supported,
-		Median:    mid,
-	}
-	if len(tests) == 0 {
-		return plan, nil
-	}
-	for i, b := range partition(parts, opts.Count) {
-		lines := make([]string, len(b.ids))
-		for j, id := range b.ids {
-			lines[j] = byID[id].listLine()
-		}
-		plan.Shards = append(plan.Shards, Shard{
-			Index: i + 1,
-			Count: opts.Count,
-			IDs:   b.ids,
-			Lines: lines,
-			Cost:  b.cost,
-		})
-	}
-	return plan, nil
-}
-
-// Select writes the shard's test list when the plan is balanced and returns the npx argv.
-// An unbalanced plan returns npx playwright test --shard index/count and does not write a list.
-func (p Plan) Select(index int, listPath string) ([]string, error) {
-	var shard *Shard
+	p.Shards = make([]Shard, in.Count)
 	for i := range p.Shards {
-		if p.Shards[i].Index == index {
-			shard = &p.Shards[i]
-			break
+		p.Shards[i] = Shard{Index: i + 1, Count: in.Count}
+	}
+	if p.Mode == ModeShard || len(p.Tests) == 0 {
+		if len(p.Tests) == 0 {
+			p.Notes = append(p.Notes, "the suite lists no test, so every shard runs nothing")
 		}
+		return p, nil
 	}
-	if shard == nil {
-		return nil, fmt.Errorf("%w: shard %d", ErrInvalidInput, index)
+	shared, free := splitShared(p.Tests, in.Shared)
+	pieces := piecesOf(free, costs, level, in)
+	items := make([]partition.Item, len(pieces))
+	for i, pc := range pieces {
+		items[i] = partition.Item{ID: fmt.Sprintf("%06d", i), Weight: pc.cost}
 	}
-	if !p.Balanced {
-		return command("", shard.Index, shard.Count, false, p.Reporters, p.Projects), nil
+	budget := partition.Budget{MaxItems: maxCKKItems, MaxNodes: maxCKKNodes}
+	if in.Count > maxCKKShards {
+		budget.MaxItems = 0
 	}
-	if listPath == "" {
-		return nil, fmt.Errorf("%w: empty test list path", ErrInvalidInput)
-	}
-	if err := WriteList(listPath, shard.Lines); err != nil {
-		return nil, err
-	}
-	return command(listPath, shard.Index, shard.Count, true, p.Reporters, p.Projects), nil
-}
-
-func (t *Tests) testListSupported(ctx context.Context, dir string) (bool, error) {
-	out, err := t.run.Run(ctx, dir, "npx", "playwright", "test", "--help")
+	res, err := partition.Split(items, in.Count, budget)
 	if err != nil {
-		return false, err
+		return Plan{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
-	return hasTestList(out), nil
+	p.Method = res.Method
+	order := make(map[string]int, len(p.Tests))
+	for i, t := range p.Tests {
+		order[t.ID] = i
+	}
+	byID := make(map[string]Test, len(p.Tests))
+	for _, t := range p.Tests {
+		byID[t.ID] = t
+	}
+	for i, bin := range res.Bins {
+		var ids []string
+		for _, id := range bin.IDs {
+			n, _ := strconv.Atoi(id)
+			ids = append(ids, pieces[n].ids...)
+		}
+		if len(ids) > 0 {
+			for _, t := range shared {
+				ids = append(ids, t.ID)
+			}
+		}
+		slices.SortFunc(ids, func(a, b string) int { return order[a] - order[b] })
+		sh := &p.Shards[i]
+		sh.IDs = ids
+		files := map[string]bool{}
+		for _, id := range ids {
+			t := byID[id]
+			sh.Lines = append(sh.Lines, t.listLine())
+			sh.Cost += costs[id]
+			files[t.Project+"\x00"+t.File] = true
+		}
+		sh.Files = len(files)
+		if len(ids) > 0 {
+			sh.Cost += time.Duration(len(files))*in.Overhead.File + in.Overhead.Worker
+		}
+	}
+	return p, nil
 }
 
-func hasTestList(help []byte) bool {
-	const flag = "--test-list"
-	s := string(help)
-	for {
-		i := strings.Index(s, flag)
-		if i < 0 {
-			return false
-		}
-		rest := s[i+len(flag):]
-		if rest == "" || !isFlagName(rest[0]) {
-			return true
-		}
-		s = s[i+len(flag):]
+func (p *Plan) chooseMode(in Input) error {
+	if p.Mode != ModeList && p.Mode != ModeGrep && p.Mode != ModeShard {
+		return fmt.Errorf("%w: mode %q", ErrInvalidInput, p.Mode)
 	}
+	if p.Mode == ModeShard {
+		p.Reason = "chosen by the caller"
+		return nil
+	}
+	if p.Known == 0 {
+		p.Mode, p.Reason = ModeShard, noTimesReason
+		return nil
+	}
+	for _, t := range p.Tests {
+		if t.unlistable {
+			return fmt.Errorf("%w: %s cannot be named in a test list (a title or path has a blank end or holds ›): rename it", ErrInvalidInput, t.ID)
+		}
+	}
+	if p.Mode == ModeGrep {
+		for _, a := range in.Args {
+			if n, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "="); strings.HasPrefix(a, "-") && (n == "grep" || n == "g") {
+				return fmt.Errorf("%w: --grep in the arguments conflicts with the --grep that selects a shard on this Playwright version", ErrInvalidInput)
+			}
+		}
+		if len(grepOf(p.Tests)) > maxGrep {
+			p.Mode, p.Reason = ModeShard, "the --grep that lists every test is longer than a command line allows, so Playwright's own --shard i/k splits the suite"
+		}
+	}
+	return nil
 }
 
-func isFlagName(c byte) bool {
-	return c == '-' || c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-}
-
-func listArgs(projects []string) ([]string, error) {
-	args := []string{"playwright", "test", "--list", "--reporter=json"}
-	for _, project := range projects {
-		if project == "" || strings.ContainsAny(project, "\r\n") {
-			return nil, fmt.Errorf("%w: empty project", ErrInvalidInput)
+func splitShared(tests []Test, shared []string) ([]Test, []Test) {
+	var a, b []Test
+	for _, t := range tests {
+		if slices.Contains(shared, t.Project) {
+			a = append(a, t)
+		} else {
+			b = append(b, t)
 		}
-		args = append(args, "--project", project)
 	}
-	return args, nil
+	return a, b
 }
 
 func levelOf(level string) (string, error) {
-	if level == "" {
-		return LevelFile, nil
+	switch level {
+	case "":
+		return LevelAuto, nil
+	case LevelAuto, LevelFile, LevelTest:
+		return level, nil
 	}
-	if level != LevelFile && level != LevelTest {
-		return "", fmt.Errorf("%w: level %q", ErrInvalidInput, level)
-	}
-	return level, nil
+	return "", fmt.Errorf("%w: level %q", ErrInvalidInput, level)
 }
 
 func checkReporters(reporters []string) error {
@@ -229,20 +321,176 @@ func checkReporters(reporters []string) error {
 	return nil
 }
 
-func command(listFile string, index, count int, balanced bool, reporters, projects []string) []string {
+func estimate(tests []Test, times Times, dflt time.Duration) (map[string]time.Duration, int, error) {
+	byFile := map[string][]time.Duration{}
+	known := 0
+	for _, t := range tests {
+		d, ok := times[t.ID]
+		if !ok {
+			continue
+		}
+		if d < 0 {
+			return nil, 0, fmt.Errorf("%w: negative duration for %s", ErrInvalidInput, t.ID)
+		}
+		known++
+		key := t.Project + "\x00" + t.File
+		byFile[key] = append(byFile[key], d)
+	}
+	costs := make(map[string]time.Duration, len(tests))
+	for _, t := range tests {
+		if d, ok := times[t.ID]; ok {
+			costs[t.ID] = d
+			continue
+		}
+		if sib := byFile[t.Project+"\x00"+t.File]; len(sib) > 0 {
+			costs[t.ID] = median(slices.Clone(sib))
+			continue
+		}
+		costs[t.ID] = dflt
+	}
+	return costs, known, nil
+}
+
+func median(known []time.Duration) time.Duration {
+	slices.Sort(known)
+	mid := len(known) / 2
+	if len(known)%2 == 1 {
+		return known[mid]
+	}
+	return known[mid-1] + (known[mid]-known[mid-1])/2
+}
+
+func piecesOf(tests []Test, costs map[string]time.Duration, level string, in Input) []piece {
+	var files []string
+	byFile := map[string][]Test{}
+	for _, t := range tests {
+		key := t.File + "\x00" + t.Project
+		if _, ok := byFile[key]; !ok {
+			files = append(files, key)
+		}
+		byFile[key] = append(byFile[key], t)
+	}
+	slices.Sort(files)
+	atoms := func(ts []Test) []piece {
+		var out []piece
+		at := map[string]int{}
+		for _, t := range ts {
+			if t.Group == "" {
+				out = append(out, piece{key: t.ID, ids: []string{t.ID}, cost: costs[t.ID]})
+				continue
+			}
+			i, ok := at[t.Group]
+			if !ok {
+				i = len(out)
+				at[t.Group] = i
+				out = append(out, piece{key: t.Group})
+			}
+			out[i].ids = append(out[i].ids, t.ID)
+			out[i].cost += costs[t.ID]
+		}
+		return out
+	}
+	whole := func(ts []Test) piece {
+		pc := piece{key: ts[0].File + "\x00" + ts[0].Project}
+		for _, t := range ts {
+			pc.ids = append(pc.ids, t.ID)
+			pc.cost += costs[t.ID]
+		}
+		return pc
+	}
+	var total time.Duration
+	var out []piece
+	for _, f := range files {
+		pc := whole(byFile[f])
+		total += pc.cost + in.Overhead.File
+		out = append(out, pc)
+	}
+	target := total / time.Duration(in.Count)
+	var final []piece
+	for i, f := range files {
+		cut := level == LevelTest || level == LevelAuto && out[i].cost+in.Overhead.File > target
+		if level == LevelFile || !cut {
+			final = append(final, out[i])
+			continue
+		}
+		final = append(final, atoms(byFile[f])...)
+	}
+	for i := range final {
+		final[i].cost += in.Overhead.File
+	}
+	return final
+}
+
+// Select writes the shard's test list when the plan uses --test-list and returns the npx argv.
+// It returns no argv for a shard that runs nothing; ModeShard returns npx playwright test --shard index/count.
+func (p Plan) Select(index int, listPath string) ([]string, error) {
+	argv, err := p.Command(index, listPath)
+	if err != nil || argv == nil || p.Mode != ModeList {
+		return argv, err
+	}
+	shard := p.Shards[index-1]
+	if err := WriteList(listPath, shard.Lines); err != nil {
+		return nil, err
+	}
+	return argv, nil
+}
+
+// Command returns the npx argv of a shard without writing anything; a ModeList argv names listPath, which the caller must fill with the shard's Lines.
+// It returns no argv for a shard that runs nothing.
+func (p Plan) Command(index int, listPath string) ([]string, error) {
+	if index < 1 || index > len(p.Shards) {
+		return nil, fmt.Errorf("%w: shard %d", ErrInvalidInput, index)
+	}
+	shard := p.Shards[index-1]
 	args := []string{"npx", "playwright", "test"}
-	if balanced {
-		args = append(args, "--test-list", listFile)
-	} else {
-		args = append(args, "--shard", fmt.Sprintf("%d/%d", index, count))
+	switch {
+	case p.Mode == ModeShard:
+		args = append(args, "--shard", fmt.Sprintf("%d/%d", shard.Index, shard.Count))
+	case len(shard.IDs) == 0:
+		return nil, nil
+	case p.Mode == ModeList:
+		if listPath == "" {
+			return nil, fmt.Errorf("%w: empty test list path", ErrInvalidInput)
+		}
+		args = append(args, "--test-list", listPath)
+	default:
+		byID := make(map[string]Test, len(p.Tests))
+		for _, t := range p.Tests {
+			byID[t.ID] = t
+		}
+		picked := make([]Test, len(shard.IDs))
+		for i, id := range shard.IDs {
+			picked[i] = byID[id]
+		}
+		args = append(args, "--grep", grepOf(picked))
 	}
 	flag := "json"
-	if len(reporters) > 0 {
-		flag += "," + strings.Join(reporters, ",")
+	if len(p.Reporters) > 0 {
+		flag += "," + strings.Join(p.Reporters, ",")
 	}
 	args = append(args, "--reporter="+flag)
-	for _, project := range projects {
-		args = append(args, "--project", project)
+	return append(args, p.Args...), nil
+}
+
+func grepOf(tests []Test) string {
+	alts := make([]string, len(tests))
+	for i, t := range tests {
+		parts := append([]string{t.Project, t.File}, strings.Split(t.Title, Sep)...)
+		for j, part := range parts {
+			parts[j] = escapeRegexp(part)
+		}
+		alts[i] = strings.Join(parts, " ")
 	}
-	return args
+	return `/^(?:` + strings.Join(alts, "|") + `)(?: @\S+)*$/`
+}
+
+func escapeRegexp(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune(`\^$.*+?()[]{}|/`, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
