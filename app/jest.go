@@ -1,0 +1,776 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/versatile-sh/shinsoku/exec/local"
+	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/split/jest"
+	"github.com/versatile-sh/shinsoku/timing"
+)
+
+const (
+	jestTimesFile  = ".shinsoku/jest-times.json"
+	jestShardDir   = ".shinsoku/jest"
+	jestRecordName = "record.json"
+	jestPlanFile   = "plan.json"
+	jestLog        = "log.txt"
+	jestTimesName  = "times.json"
+)
+
+var jestCommand = command{
+	name: "jest", args: "run|check|times ...",
+	summary: "Shard a Jest suite by recorded time, on one machine or across CI jobs.",
+	about: "shinsoku jest run (--workers k | --shard i/n) [--times <file>] [--level file|test] [--out <dir>]\n" +
+		"    [--junit <file>] [--summary <file>] [--cwd <dir>] [-- <jest flags>]\n" +
+		"    plans k shards, or shard i of n (1-based, like Jest's own --shard). --workers runs every shard on this\n" +
+		"    machine and then checks them. Jest flags go after --; shinsoku sets --shard, --json, --outputFile,\n" +
+		"    --listTests, --runTestsByPath and --testNamePattern itself.\n" +
+		"shinsoku jest check <record dir...> [--junit <file>] [--summary <file>] [--cwd <dir>]\n" +
+		"    proves every planned file ran exactly once and merges the JUnit and the Markdown summary.\n" +
+		"shinsoku jest times merge <file|record dir...> [--out <file>] [--cwd <dir>]\n" +
+		"    merges the timings of many shards for the next plan.",
+	options: []option{cwdOption},
+}
+
+var (
+	jestRunForm = command{name: "jest run", options: []option{
+		{[]string{"workers"}, "<k>", "plan k shards and run all of them on this machine"},
+		{[]string{"shard"}, "<i/n>", "run only shard i of a plan of n (1 <= i <= n)"},
+		{[]string{"times"}, "<file>", "timing file from earlier runs (default " + jestTimesFile + "; a missing default is no times)"},
+		{[]string{"level"}, "<file|test>", "how finely a file may be cut across shards (default file)"},
+		{[]string{"out"}, "<dir>", "where to write shard records (default " + jestShardDir + "/<i>)"},
+		{[]string{"junit"}, "<file>", "merge jest-junit XML here; the project must have jest-junit installed"},
+		{[]string{"summary"}, "<file>", "write a Markdown summary"},
+		cwdOption,
+	}}
+	jestCheckForm = command{name: "jest check", options: []option{
+		{[]string{"junit"}, "<file>", "write the merged JUnit XML"},
+		{[]string{"summary"}, "<file>", "write a Markdown summary"},
+		cwdOption,
+	}}
+	jestTimesForm = command{name: "jest times", options: []option{
+		{[]string{"out"}, "<file>", "where to write the merged file (default " + jestTimesFile + ")"},
+		cwdOption,
+	}}
+)
+
+var jestReserved = []string{
+	"--shard", "--json", "--outputFile", "--listTests", "--runTestsByPath",
+	"--testNamePattern", "-t", "--findRelatedTests", "--onlyChanged", "-o", "--changedSince",
+}
+
+type jestRecord struct {
+	Schema      int    `json:"schema"`
+	Plan        string `json:"plan"`
+	Shard       int    `json:"shard"`
+	Of          int    `json:"of"`
+	Invocations int    `json:"invocations"`
+	ExitCodes   []int  `json:"exit_codes"`
+	WallMS      int64  `json:"wall_ms"`
+	UserMS      int64  `json:"user_ms"`
+	SysMS       int64  `json:"sys_ms"`
+	PeakRSSKiB  int64  `json:"peak_rss_kib"`
+	Empty       bool   `json:"empty"`
+}
+
+func jestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
+	if len(args) == 0 {
+		return helpError{jestCommand}
+	}
+	switch args[0] {
+	case "run":
+		return jestRunCmd(ctx, env, args[1:], stdout)
+	case "check":
+		return jestCheckCmd(env, args[1:], stdout)
+	case "times":
+		return jestTimesCmd(env, args[1:], stdout)
+	case "-h", "--help", "help":
+		return helpError{jestCommand}
+	}
+	return badUsage(fmt.Sprintf("unknown jest command %q: use run, check or times", args[0]))
+}
+
+func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
+	flags, jestArgs := splitDashDash(args)
+	c := jestRunForm
+	fs := flagSet(c)
+	workersText := fs.String("workers", "", "")
+	shardText := fs.String("shard", "", "")
+	timesPath := fs.String("times", "", "")
+	level := fs.String("level", jest.LevelFile, "")
+	outDir := fs.String("out", jestShardDir, "")
+	junitOut := fs.String("junit", "", "")
+	summaryOut := fs.String("summary", "", "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, flags)
+	if err != nil {
+		return err
+	}
+	if len(positional) > 0 {
+		return badUsage("jest run takes no arguments; pass Jest flags after --")
+	}
+	if (*workersText == "") == (*shardText == "") {
+		return badUsage("jest run takes exactly one of --workers k or --shard i/n")
+	}
+	workers, shard, count, err := jestRunShape(*workersText, *shardText)
+	if err != nil {
+		return err
+	}
+	if *level != jest.LevelFile && *level != jest.LevelTest {
+		return badUsage(fmt.Sprintf("--level %q: use file or test", *level))
+	}
+	if *junitOut != "" && jestHasFlag(jestArgs, "--reporters") {
+		return badUsage("jest run --junit sets --reporters itself; drop --reporters")
+	}
+	if err := screenJestArgs(jestArgs); err != nil {
+		return err
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	times, source, err := loadJestTimes(env, *timesPath)
+	if err != nil {
+		return err
+	}
+	runArgs := slices.Clone(jestArgs)
+	if workers > 1 && !jestHasFlag(runArgs, "--maxWorkers") {
+		runArgs = append(runArgs, fmt.Sprintf("--maxWorkers=%d", max(1, env.CPUs/workers)))
+	}
+	if *junitOut != "" {
+		runArgs = append(runArgs, "--reporters=default", "--reporters=jest-junit")
+	}
+	tests, err := jest.New(jest.Exec())
+	if err != nil {
+		return err
+	}
+	plan, err := tests.Plan(ctx, jest.Options{Dir: env.Dir, Args: runArgs, Times: times, Count: count, Level: *level})
+	if err != nil {
+		return jestArgUsage(err)
+	}
+	fmt.Fprintf(stdout, "times    %s\n", source)
+	fmt.Fprintf(stdout, "plan     %s in %s\n", plural(len(plan.Files), "file"), plural(len(plan.Shards), "shard"))
+	for _, note := range plan.Notes {
+		fmt.Fprintf(stdout, "note     %s\n", note)
+	}
+	for _, shardPlan := range plan.Shards {
+		fmt.Fprintf(stdout, "shard %d  estimate %s\n", shardPlan.Index, shardPlan.Cost.Round(time.Millisecond))
+	}
+	root := env.pwPath(*outDir)
+	if shard != 0 {
+		if err := runJestShards(ctx, env, plan, root, shard, *junitOut != "", *level); err != nil {
+			return err
+		}
+		return finishJestShard(env, filepath.Join(root, strconv.Itoa(shard)), stdout)
+	}
+	start := env.Now()
+	if err := runJestShards(ctx, env, plan, root, 0, *junitOut != "", *level); err != nil {
+		return err
+	}
+	wall := env.Now().Sub(start)
+	dirs := make([]string, len(plan.Shards))
+	for i := range plan.Shards {
+		dirs[i] = filepath.Join(root, strconv.Itoa(i+1))
+	}
+	return emitJestCheck(env, dirs, *junitOut, *summaryOut, stdout, wall, true, *timesPath, *level)
+}
+
+func jestRunShape(workersText, shardText string) (workers, shard, count int, err error) {
+	if shardText == "" {
+		workers, err = strconv.Atoi(workersText)
+		if err != nil || workers < 1 {
+			return 0, 0, 0, badUsage("--workers must be a whole number of at least 1")
+		}
+		return workers, 0, workers, nil
+	}
+	shard, count, err = parseJestShard(shardText)
+	return 0, shard, count, err
+}
+
+func parseJestShard(text string) (int, int, error) {
+	left, right, ok := strings.Cut(text, "/")
+	if !ok {
+		return 0, 0, badUsage(fmt.Sprintf("--shard %q: use i/n with 1 <= i <= n", text))
+	}
+	i, errI := strconv.Atoi(left)
+	n, errN := strconv.Atoi(right)
+	if errI != nil || errN != nil || n < 1 || i < 1 || i > n {
+		return 0, 0, badUsage(fmt.Sprintf("--shard %q: use i/n with 1 <= i <= n", text))
+	}
+	return i, n, nil
+}
+
+func splitDashDash(args []string) ([]string, []string) {
+	for i, arg := range args {
+		if arg == "--" {
+			return args[:i], args[i+1:]
+		}
+	}
+	return args, nil
+}
+
+func jestFlagName(arg string) string {
+	name, _, _ := strings.Cut(arg, "=")
+	return name
+}
+
+func jestHasFlag(args []string, name string) bool {
+	for _, arg := range args {
+		if jestFlagName(arg) == name {
+			return true
+		}
+	}
+	return false
+}
+
+func screenJestArgs(args []string) error {
+	for _, arg := range args {
+		switch {
+		case !strings.HasPrefix(arg, "-"):
+			return badUsage(fmt.Sprintf("%q is not a flag; pass flags only, as --flag=value", arg))
+		case strings.ContainsAny(arg, "\r\n"):
+			return badUsage("line break in a flag")
+		}
+		name := jestFlagName(arg)
+		for _, reserved := range jestReserved {
+			if name == reserved {
+				return badUsage(fmt.Sprintf("shinsoku sets %s itself", reserved))
+			}
+		}
+	}
+	return nil
+}
+
+func jestArgUsage(err error) error {
+	if err == nil || !errors.Is(err, jest.ErrInvalidInput) {
+		return err
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "shinsoku sets") || strings.Contains(msg, "not a flag") || strings.Contains(msg, "line break") {
+		return badUsage(msg)
+	}
+	return err
+}
+
+func loadJestTimes(env Env, path string) (timing.File, string, error) {
+	explicit := path != ""
+	if !explicit {
+		path = jestTimesFile
+	}
+	f, err := timing.Read(env.pwPath(path))
+	switch {
+	case err == nil:
+		return f, fmt.Sprintf("%s timed in %s", plural(jestTimedFiles(f), "file"), path), nil
+	case explicit || !errors.Is(err, os.ErrNotExist):
+		return timing.File{}, "", fmt.Errorf("read timings: %w", err)
+	}
+	return timing.File{}, fmt.Sprintf("%s timed in %s", plural(0, "file"), path), nil
+}
+
+func jestTimedFiles(f timing.File) int {
+	n := 0
+	for id := range f.Units {
+		if !strings.Contains(id, jest.Sep) {
+			n++
+		}
+	}
+	return n
+}
+
+func jestPlanIdentity(plan jest.Plan) (string, []byte, error) {
+	plan.Dir = ""
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return "", nil, err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), data, nil
+}
+
+func runJestShards(ctx context.Context, env Env, plan jest.Plan, root string, only int, junit bool, level string) error {
+	id, raw, err := jestPlanIdentity(plan)
+	if err != nil {
+		return err
+	}
+	var shards []jest.Shard
+	for _, shard := range plan.Shards {
+		if only == 0 || shard.Index == only {
+			shards = append(shards, shard)
+		}
+	}
+	errCh := make(chan error, len(shards))
+	var wg sync.WaitGroup
+	for _, shard := range shards {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errCh <- runJestShard(ctx, env, plan, shard, filepath.Join(root, strconv.Itoa(shard.Index)), id, raw, junit, level)
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	var joined error
+	for err := range errCh {
+		joined = errors.Join(joined, err)
+	}
+	return joined
+}
+
+func runJestShard(ctx context.Context, env Env, plan jest.Plan, shard jest.Shard, dir, planID string, planJSON []byte, junit bool, level string) error {
+	if err := cleanJestRecord(dir); err != nil {
+		return err
+	}
+	if err := pwWrite(filepath.Join(dir, jestPlanFile), append(slices.Clone(planJSON), '\n')); err != nil {
+		return err
+	}
+	invocations := shard.Invocations()
+	rec := jestRecord{
+		Schema: recordSchema, Plan: planID, Shard: shard.Index, Of: shard.Count,
+		Invocations: len(invocations), ExitCodes: []int{}, Empty: len(invocations) == 0,
+	}
+	var reports []jest.Results
+	start := env.Now()
+	logPath := filepath.Join(dir, jestLog)
+	for i := range invocations {
+		output := filepath.Join(dir, fmt.Sprintf("report-%d.json", i))
+		argv, err := plan.Command(shard.Index, i, output)
+		if err != nil {
+			return err
+		}
+		stepEnv := map[string]string{}
+		if junit {
+			stepEnv["JEST_JUNIT_OUTPUT_DIR"] = dir
+			stepEnv["JEST_JUNIT_OUTPUT_NAME"] = fmt.Sprintf("junit-%d.xml", i)
+			stepEnv["JEST_JUNIT_SUITE_NAME"] = "{filepath}"
+		}
+		tmp, err := os.MkdirTemp(env.temp(), "jest-")
+		if err != nil {
+			return err
+		}
+		out := (local.Executor{Environ: env.Environ}).Execute(ctx, port.Invocation{
+			Step:    port.Step{Run: []string{quoteShell(argv)}, Env: stepEnv},
+			Dir:     env.Dir,
+			Log:     logPath,
+			TmpDir:  tmp,
+			Results: output,
+		})
+		_ = os.RemoveAll(tmp)
+		if out.ExitCode < 0 {
+			reason := out.Reason
+			if reason == "" {
+				reason = "jest did not exit"
+			}
+			return fmt.Errorf("shard %d invocation %d: %s", shard.Index, i, reason)
+		}
+		rec.ExitCodes = append(rec.ExitCodes, out.ExitCode)
+		rec.UserMS += out.UserCPU.Milliseconds()
+		rec.SysMS += out.SystemCPU.Milliseconds()
+		rec.PeakRSSKiB = max(rec.PeakRSSKiB, out.PeakRSSKiB)
+		res, ok := readJestReport(env.Dir, output)
+		if !ok {
+			res = jest.Results{}
+		}
+		reports = append(reports, res)
+	}
+	rec.WallMS = env.Now().Sub(start).Milliseconds()
+	if err := writeJestShardTimes(filepath.Join(dir, jestTimesName), env.Now().UTC(), level == jest.LevelTest, reports); err != nil {
+		return err
+	}
+	encoded, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	return pwWrite(filepath.Join(dir, jestRecordName), append(encoded, '\n'))
+}
+
+func readJestReport(dir, path string) (jest.Results, bool) {
+	raw, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return jest.Results{}, false
+	}
+	res, err := jest.ParseResults(dir, raw)
+	if err != nil {
+		return jest.Results{}, false
+	}
+	return res, true
+}
+
+func writeJestShardTimes(path string, at time.Time, tests bool, reports []jest.Results) error {
+	var f timing.File
+	if err := f.Record(jest.Timings(at, tests, reports...)); err != nil {
+		return err
+	}
+	return timing.Write(path, f)
+}
+
+func cleanJestRecord(dir string) error {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		switch {
+		case name == jestRecordName || name == jestPlanFile || name == jestTimesName || name == jestLog:
+		case strings.HasPrefix(name, "report-") && strings.HasSuffix(name, ".json"):
+		case strings.HasPrefix(name, "junit-") && strings.HasSuffix(name, ".xml"):
+		default:
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func quoteShell(words []string) string {
+	var b strings.Builder
+	for i, word := range words {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteByte('\'')
+		b.WriteString(strings.ReplaceAll(word, "'", `'"'"'`))
+		b.WriteByte('\'')
+	}
+	return b.String()
+}
+
+func finishJestShard(env Env, dir string, stdout io.Writer) error {
+	rec, err := readJestRecord(dir)
+	if err != nil {
+		return err
+	}
+	failed := false
+	var bad []string
+	for i, code := range rec.ExitCodes {
+		res, ok := readJestReport(env.Dir, filepath.Join(dir, fmt.Sprintf("report-%d.json", i)))
+		if code != 0 || !ok {
+			failed = true
+		}
+		for _, file := range res.Files {
+			if file.Status == jest.StatusFailed {
+				bad = append(bad, file.Path)
+				failed = true
+			}
+		}
+	}
+	slices.Sort(bad)
+	bad = slices.Compact(bad)
+	fmt.Fprintf(stdout, "shard %d of %d  record %s\n", rec.Shard, rec.Of, dir)
+	for _, path := range bad {
+		fmt.Fprintf(stdout, "fail     %s\n", path)
+	}
+	printJestResources(stdout, rec.WallMS, rec.UserMS+rec.SysMS, rec.PeakRSSKiB)
+	if failed {
+		return errFailed
+	}
+	return nil
+}
+
+func jestCheckCmd(env Env, args []string, stdout io.Writer) error {
+	c := jestCheckForm
+	fs := flagSet(c)
+	junitOut := fs.String("junit", "", "")
+	summaryOut := fs.String("summary", "", "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, args)
+	if err != nil {
+		return err
+	}
+	if len(positional) == 0 {
+		return badUsage("jest check takes the records of the shards: shinsoku jest check <record dir...>")
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	return emitJestCheck(env, positional, *junitOut, *summaryOut, stdout, 0, false, "", "")
+}
+
+type jestLoaded struct {
+	arg     string
+	dir     string
+	rec     jestRecord
+	reports []jest.Results
+	files   jest.Results
+	junits  [][]byte
+}
+
+func emitJestCheck(env Env, dirs []string, junitOut, summaryOut string, stdout io.Writer, wall time.Duration, haveWall bool, timesPath, level string) error {
+	loaded, plan, err := loadJestRecords(env, dirs)
+	if err != nil {
+		return err
+	}
+	var all []jest.Results
+	perShard := make([]jest.Results, len(plan.Shards))
+	var junits [][]byte
+	var userMS, sysMS, peak int64
+	var slowest int64
+	for _, item := range loaded {
+		all = append(all, item.reports...)
+		perShard[item.rec.Shard-1] = item.files
+		junits = append(junits, item.junits...)
+		userMS += item.rec.UserMS
+		sysMS += item.rec.SysMS
+		peak = max(peak, item.rec.PeakRSSKiB)
+		slowest = max(slowest, item.rec.WallMS)
+	}
+	complete := plan.Check(all, nil)
+	badExit := false
+	for _, item := range loaded {
+		for _, code := range item.rec.ExitCodes {
+			if code != 0 {
+				badExit = true
+			}
+		}
+	}
+	if junitOut != "" && len(junits) > 0 {
+		merged, err := jest.MergeJUnit(junits...)
+		if err != nil {
+			return err
+		}
+		if err := pwWrite(env.pwPath(junitOut), merged); err != nil {
+			return err
+		}
+	}
+	if summaryOut != "" {
+		if err := pwWrite(env.pwPath(summaryOut), []byte(jest.Summary(perShard...))); err != nil {
+			return err
+		}
+	}
+	var files, tests, passed, failed, skipped int
+	seen := map[string]bool{}
+	var bad []string
+	for _, shard := range perShard {
+		for _, file := range shard.Files {
+			if !seen[file.Path] {
+				seen[file.Path] = true
+				files++
+			}
+			if file.Status == jest.StatusFailed {
+				bad = append(bad, file.Path)
+			}
+			for _, test := range file.Tests {
+				tests++
+				switch test.Status {
+				case jest.StatusPassed:
+					passed++
+				case jest.StatusFailed:
+					failed++
+				default:
+					skipped++
+				}
+			}
+		}
+	}
+	slices.Sort(bad)
+	bad = slices.Compact(bad)
+	fmt.Fprintf(stdout, "check    %d files, %d tests, %d passed, %d failed, %d skipped\n", files, tests, passed, failed, skipped)
+	if complete == nil {
+		fmt.Fprintf(stdout, "ok       every one of the %d test files ran exactly once\n", len(plan.Files))
+	} else {
+		fmt.Fprintf(stdout, "FAIL     %s\n", strings.ReplaceAll(complete.Error(), "\n", "; "))
+	}
+	if badExit && len(bad) == 0 {
+		fmt.Fprintf(stdout, "FAIL     a jest process exited nonzero\n")
+	}
+	for _, path := range bad {
+		fmt.Fprintf(stdout, "fail     %s\n", path)
+	}
+	wallMS := slowest
+	if haveWall {
+		wallMS = wall.Milliseconds()
+	}
+	printJestResources(stdout, wallMS, userMS+sysMS, peak)
+	if complete == nil && haveWall {
+		path := timesPath
+		if path == "" {
+			path = jestTimesFile
+		}
+		if err := recordJestTimes(env, path, level, all); err != nil {
+			return err
+		}
+	}
+	if complete != nil || badExit || len(bad) > 0 {
+		return errFailed
+	}
+	return nil
+}
+
+func loadJestRecords(env Env, dirs []string) ([]jestLoaded, jest.Plan, error) {
+	var loaded []jestLoaded
+	seen := map[int]string{}
+	var plan jest.Plan
+	var planID string
+	for _, arg := range dirs {
+		dir := env.pwPath(arg)
+		if filepath.Base(dir) == jestRecordName {
+			dir = filepath.Dir(dir)
+		}
+		rec, err := readJestRecord(dir)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, jest.Plan{}, fmt.Errorf("%s has no record", arg)
+			}
+			return nil, jest.Plan{}, err
+		}
+		if planID == "" {
+			planID = rec.Plan
+			plan, err = readJestPlan(dir, rec.Plan)
+			if err != nil {
+				return nil, jest.Plan{}, fmt.Errorf("%s: %w", arg, err)
+			}
+		} else if rec.Plan != planID {
+			return nil, jest.Plan{}, fmt.Errorf("%s and %s ran different plans", seenPlanDir(loaded, planID), arg)
+		}
+		if rec.Of != len(plan.Shards) || rec.Shard < 1 || rec.Shard > len(plan.Shards) {
+			return nil, jest.Plan{}, fmt.Errorf("%s says shard %d of %d", arg, rec.Shard, rec.Of)
+		}
+		if prev, ok := seen[rec.Shard]; ok {
+			return nil, jest.Plan{}, fmt.Errorf("shard %d has two records: %s and %s", rec.Shard, prev, arg)
+		}
+		seen[rec.Shard] = arg
+		if rec.Invocations != len(rec.ExitCodes) {
+			return nil, jest.Plan{}, fmt.Errorf("%s record has %d invocations and %d exit codes", arg, rec.Invocations, len(rec.ExitCodes))
+		}
+		item := jestLoaded{arg: arg, dir: dir, rec: rec}
+		for i := range rec.Invocations {
+			res, ok := readJestReport(env.Dir, filepath.Join(dir, fmt.Sprintf("report-%d.json", i)))
+			if !ok {
+				res = jest.Results{}
+			}
+			item.reports = append(item.reports, res)
+			item.files.Files = append(item.files.Files, res.Files...)
+			junitPath := filepath.Join(dir, fmt.Sprintf("junit-%d.xml", i))
+			if raw, err := os.ReadFile(filepath.Clean(junitPath)); err == nil {
+				item.junits = append(item.junits, raw)
+			}
+		}
+		loaded = append(loaded, item)
+	}
+	for i := 1; i <= len(plan.Shards); i++ {
+		if _, ok := seen[i]; !ok {
+			return nil, jest.Plan{}, fmt.Errorf("shard %d has no record", i)
+		}
+	}
+	return loaded, plan, nil
+}
+
+func seenPlanDir(loaded []jestLoaded, id string) string {
+	for _, item := range loaded {
+		if item.rec.Plan == id {
+			return item.arg
+		}
+	}
+	return ""
+}
+
+func readJestRecord(dir string) (jestRecord, error) {
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, jestRecordName)))
+	if err != nil {
+		return jestRecord{}, fmt.Errorf("read record: %w", err)
+	}
+	var rec jestRecord
+	if err := json.Unmarshal(data, &rec); err != nil || rec.Schema != recordSchema {
+		return jestRecord{}, fmt.Errorf("%s is not a jest shard record of this version", filepath.Join(dir, jestRecordName))
+	}
+	if rec.ExitCodes == nil {
+		rec.ExitCodes = []int{}
+	}
+	return rec, nil
+}
+
+func readJestPlan(dir, id string) (jest.Plan, error) {
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, jestPlanFile)))
+	if err != nil {
+		return jest.Plan{}, fmt.Errorf("read plan: %w", err)
+	}
+	sum := sha256.Sum256(bytes.TrimSpace(data))
+	if hex.EncodeToString(sum[:]) != id {
+		return jest.Plan{}, fmt.Errorf("plan.json does not match record %s", id)
+	}
+	var plan jest.Plan
+	if err := json.Unmarshal(data, &plan); err != nil {
+		return jest.Plan{}, fmt.Errorf("plan.json: %w", err)
+	}
+	return plan, nil
+}
+
+func recordJestTimes(env Env, path, level string, reports []jest.Results) error {
+	full := env.pwPath(path)
+	f, err := timing.Read(full)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("read timings: %w", err)
+		}
+		f = timing.File{}
+	}
+	if err := f.Record(jest.Timings(env.Now().UTC(), level == jest.LevelTest, reports...)); err != nil {
+		return err
+	}
+	return timing.Write(full, f)
+}
+
+func jestTimesCmd(env Env, args []string, stdout io.Writer) error {
+	c := jestTimesForm
+	fs := flagSet(c)
+	out := fs.String("out", jestTimesFile, "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, args)
+	if err != nil {
+		return err
+	}
+	if len(positional) < 2 || positional[0] != "merge" {
+		return badUsage("jest times takes merge and the files to merge: shinsoku jest times merge <file|record dir...>")
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	var paths []string
+	for _, arg := range positional[1:] {
+		p := env.pwPath(arg)
+		if info, err := os.Stat(p); err == nil && info.IsDir() {
+			p = filepath.Join(p, jestTimesName)
+		}
+		paths = append(paths, p)
+	}
+	merged, err := timing.Merge(paths...)
+	if err != nil {
+		return err
+	}
+	dest := env.pwPath(*out)
+	if err := timing.Write(dest, merged); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "times    %s merged into %s\n", plural(jestTimedFiles(merged), "file"), dest)
+	return nil
+}
+
+func printJestResources(stdout io.Writer, wallMS, cpuMS, peakKiB int64) {
+	fmt.Fprintf(stdout, "resources wall %s cpu %s rss %s\n", textDuration(wallMS), textDuration(cpuMS), jestRSS(peakKiB))
+}
+
+func jestRSS(kib int64) string {
+	if kib <= 0 {
+		return "0 MiB"
+	}
+	return fmt.Sprintf("%d MiB", (kib+512)/1024)
+}
