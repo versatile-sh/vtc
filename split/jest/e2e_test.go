@@ -73,8 +73,7 @@ func copyProject(t *testing.T) string {
 
 func runIn(t *testing.T, dir string, argv []string, env ...string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
-	cmd.Dir = dir
+	cmd := jest.ExecCommand(t.Context(), dir, argv)
 	cmd.Env = append(os.Environ(), append([]string{"JEST_JUNIT_SUITE_NAME={filepath}", "CI=true"}, env...)...)
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError

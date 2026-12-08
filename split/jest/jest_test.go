@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -844,5 +845,34 @@ func TestParseResultsRelativizesPathsOfARootReachedThroughASymlink(t *testing.T)
 	}
 	if got := res.Files[0].Path; got != "src/a.test.js" {
 		t.Fatalf("path %q, want src/a.test.js", got)
+	}
+}
+
+func TestParseJUnitResolvesAFileRelativeToAnAliasOfTheProjectFolder(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(root, "real")
+	if err := os.MkdirAll(filepath.Join(real, "tests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "tests", "a.test.js"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if runtime.GOOS == "windows" {
+		t.Skip("creating a symbolic link needs a privilege on Windows")
+	}
+	if err := os.Symlink(real, alias); err != nil {
+		t.Fatal(err)
+	}
+	xml := strings.Replace(junitB, `file="tests/a.test.js"`, `file="../real/tests/a.test.js"`, 1)
+	got, err := jest.ParseJUnit(alias, []byte(xml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := got.Files[0]; f.Path != "tests/a.test.js" {
+		t.Fatalf("path %q, want tests/a.test.js", f.Path)
 	}
 }

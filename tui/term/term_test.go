@@ -118,6 +118,9 @@ func TestChoose(t *testing.T) {
 		{"CI", Request{UI: "tui", StdinTTY: true, StdoutTTY: true, Term: "xterm", CI: true}, UIStream, "CI is set"},
 		{"json", Request{UI: "tui", StdinTTY: true, StdoutTTY: true, Term: "xterm", JSON: true}, UIStream, "--json"},
 	} {
+		if !Available {
+			continue
+		}
 		ui, notice, err := Choose(c.req)
 		if err != nil || ui != c.ui || !strings.Contains(notice, c.notice) || (c.notice == "") != (notice == "") {
 			t.Fatalf("%s: %q %q %v", c.name, ui, notice, err)

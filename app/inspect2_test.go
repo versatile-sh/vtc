@@ -89,7 +89,7 @@ func TestDoctorReportsEveryCheckAndAFixPerProblem(t *testing.T) {
 	env.Registry.Repo = gitRepo{}
 	env.Probes = doctorProbes(env)
 	r := cli(t, env, "doctor")
-	got := strings.ReplaceAll(r.stdout, env.Temp, "TMP")
+	got := filepath.ToSlash(strings.ReplaceAll(r.stdout, env.Temp, "TMP"))
 	want := `CHECK    STATUS  DETAIL
 go       ok      go1.27.3 linux/amd64
 GOFLAGS  warn    -mod=vendor

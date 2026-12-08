@@ -31,7 +31,7 @@ func depsModule(t *testing.T) (string, *depsRunner) {
 			t.Fatal(err)
 		}
 	}
-	return root, &depsRunner{out: strings.ReplaceAll(fixture(t, "deps.json"), "ROOT", root)}
+	return root, &depsRunner{out: strings.ReplaceAll(fixture(t, "deps.json"), "ROOT", filepath.ToSlash(root))}
 }
 
 func TestAffectedFollowsReverseDependenciesIncludingTests(t *testing.T) {

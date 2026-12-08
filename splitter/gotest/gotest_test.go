@@ -54,7 +54,7 @@ func (r *recorder) calls() []string {
 }
 
 func (f fakeRunner) Run(_ context.Context, dir, name string, args ...string) ([]byte, error) {
-	out, ok := f[dir+"|"+name+" "+strings.Join(args, " ")]
+	out, ok := f[filepath.ToSlash(dir)+"|"+name+" "+strings.Join(args, " ")]
 	if !ok && name == "go" && strings.Join(args, " ") == "env GOFLAGS" {
 		return []byte("\n"), nil
 	}

@@ -84,9 +84,9 @@ func Prune(base string) {
 			continue
 		}
 		if entries, err := os.ReadDir(path); (err == nil && len(entries) == 0) || errors.Is(err, fs.ErrNotExist) {
-			_ = os.Remove(path)
-			_ = os.Remove(path + ".lock")
 			_ = lock.Close()
+			_ = os.Remove(path + ".lock")
+			_ = os.Remove(path)
 			continue
 		}
 		_ = unlock(lock, path+".lock")
