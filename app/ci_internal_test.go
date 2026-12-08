@@ -95,6 +95,31 @@ func TestToolVersionFallsBackFromVCSToModuleToExecutable(t *testing.T) {
 	}
 }
 
+func TestToolVersionHashesTheExecutableOnlyWithoutARevisionOrModuleVersion(t *testing.T) {
+	base := "shinsoku " + Version
+	refuse := func() string {
+		t.Fatal("hashed the executable although the build names its revision or module version")
+		return ""
+	}
+	withRev := &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}}}
+	if got := toolVersionOf(withRev, refuse); got != base+" abc" {
+		t.Fatalf("revision: %s", got)
+	}
+	if got := toolVersionOf(&debug.BuildInfo{Main: debug.Module{Version: "v0.9.0"}}, refuse); got != base+" v0.9.0" {
+		t.Fatalf("module: %s", got)
+	}
+	hashed := 0
+	digest := func() string { hashed++; return "deadbeef" }
+	for _, info := range []*debug.BuildInfo{nil, {Main: debug.Module{Version: "(devel)"}}} {
+		if got := toolVersionOf(info, digest); got != base+" deadbeef" {
+			t.Fatalf("no revision: %s", got)
+		}
+	}
+	if hashed != 2 {
+		t.Fatalf("hashed %d times for 2 builds without a revision", hashed)
+	}
+}
+
 func TestDigestFileIsTheSHA256OfTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bin")
 	body := []byte("shinsoku-identity")

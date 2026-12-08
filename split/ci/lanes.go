@@ -40,6 +40,7 @@ type laneGroup struct {
 	tests  []string
 	testMS map[string]time.Duration
 	fixed  bool
+	solo   bool
 }
 
 func (g laneGroup) score(overhead time.Duration) time.Duration {
@@ -47,7 +48,7 @@ func (g laneGroup) score(overhead time.Duration) time.Duration {
 }
 
 func (g laneGroup) cuttable() bool {
-	return len(g.tests) >= 2 && len(gotest.RunPattern(g.tests)) <= gotest.PatternBudget
+	return !g.solo && len(g.tests) >= 2 && len(gotest.RunPattern(g.tests)) <= gotest.PatternBudget
 }
 
 // Lanes splits shard i across at most workers lanes; procs is GOMAXPROCS. One worker, or a shard with nothing to
@@ -141,7 +142,7 @@ func (p Plan) shardGroups(shard int) []laneGroup {
 
 func (p Plan) wholeGroup(pkg string) laneGroup {
 	g := laneGroup{pkg: pkg, est: time.Duration(p.EstimatesMS[pkg]) * time.Millisecond}
-	if len(p.TestEstimatesMS[pkg]) == 0 || len(p.Listing.Tests[pkg]) == 0 {
+	if slices.Contains(p.TestMain, pkg) || len(p.TestEstimatesMS[pkg]) == 0 || len(p.Listing.Tests[pkg]) == 0 {
 		return g
 	}
 	g.testMS = make(map[string]time.Duration, len(p.Listing.Tests[pkg]))
@@ -153,7 +154,7 @@ func (p Plan) wholeGroup(pkg string) laneGroup {
 }
 
 func (p Plan) subsetGroup(pkg string, tests []string) laneGroup {
-	g := laneGroup{pkg: pkg, fixed: true, testMS: map[string]time.Duration{}}
+	g := laneGroup{pkg: pkg, fixed: true, solo: slices.Contains(p.TestMain, pkg), testMS: map[string]time.Duration{}}
 	g.tests = listedOrder(p.Listing.Tests[pkg], tests)
 	for _, test := range g.tests {
 		d := time.Duration(p.EstimatesMS[pkg+" "+test]) * time.Millisecond
