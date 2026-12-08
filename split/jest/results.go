@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -73,7 +72,7 @@ type rawReport struct {
 
 // ParseResults reads a Jest --json document; file paths are made relative to dir when they lie under it.
 func ParseResults(dir string, raw []byte) (Results, error) {
-	abs, err := filepath.Abs(dir)
+	abs, err := roots(dir)
 	if err != nil {
 		return Results{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
