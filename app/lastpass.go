@@ -105,6 +105,7 @@ func selectSinceLastPass(ctx context.Context, env Env, g port.Gate, lp *lastPass
 	}
 	passes := env.passes()
 	changed := map[string]bool{}
+	pending := map[string]map[string][]string{}
 	decisions := make([]schema.StepSelection, 0, len(g.Steps))
 	for _, s := range g.Steps {
 		if !lastPassTask(s) {
@@ -131,6 +132,15 @@ func selectSinceLastPass(ctx context.Context, env Env, g port.Gate, lp *lastPass
 		if err != nil {
 			return selected{}, err
 		}
+		if ok && rec.Key == lp.keys[s.ID] && len(d) == 1 && d[0].Decision == schema.DecisionNarrowed {
+			note, tests := impactOf(ctx, env, s, rec, ch.Files, d[0].Units)
+			if note != "" {
+				d[0].Rule = appendNote(d[0].Rule, note)
+			}
+			if len(tests) > 0 {
+				pending[s.ID] = tests
+			}
+		}
 		decisions = append(decisions, d...)
 	}
 	if invalid != nil {
@@ -150,9 +160,18 @@ func selectSinceLastPass(ctx context.Context, env Env, g port.Gate, lp *lastPass
 	}
 	affect.Needs(g, decisions)
 	out, skipped, only := affect.Apply(g, decisions)
+	onlyTests := map[string]map[string][]string{}
+	for id := range only {
+		if tests := pending[id]; len(tests) > 0 {
+			onlyTests[id] = tests
+		}
+	}
+	if len(onlyTests) == 0 {
+		onlyTests = nil
+	}
 	files := slices.Sorted(maps.Keys(changed))
 	return selected{
-		gate: out, skipped: skipped, only: only, changed: files,
+		gate: out, skipped: skipped, only: only, onlyTests: onlyTests, changed: files,
 		selection: &schema.Selection{Since: schema.LastPass, Changed: len(files), ChangedHash: affect.Hash(files), Trust: g.Trust, Steps: decisions},
 	}, nil
 }
@@ -169,6 +188,10 @@ func (lp *lastPass) record(env Env, r schema.Report, live io.Writer) {
 		rec := schema.Pass{Gate: lp.gate, Step: id, Run: r.Name, Tree: lp.git.Tree, Key: lp.keys[id], Files: lp.files}
 		if err := passes.Save(rec); err != nil {
 			fmt.Fprintf(live, "warning: %v; its next run takes every package\n", err)
+			continue
+		}
+		if env.Learn != nil {
+			env.Learn(env.Dir, lp.gate, id)
 		}
 	}
 }

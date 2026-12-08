@@ -393,6 +393,35 @@ func (g *growingRunner) Run(_ context.Context, _, _ string, args ...string) ([]b
 	return []byte("example.com/a\nexample.com/b\n"), nil
 }
 
+func TestCheckRanAcceptsADeliberateTestNarrowing(t *testing.T) {
+	listing := gotest.Listing{
+		Packages: []string{"m/a", "m/z"},
+		Tests:    map[string][]string{"m/a": {"TestHit"}, "m/z": {}},
+		Narrowed: []string{"m/a", "m/z"},
+	}
+	ok := []gotest.Ran{
+		{Packages: []string{"m/a"}, Tests: map[string][]string{"m/a": {"TestHit"}}},
+		{Packages: []string{"m/z"}},
+	}
+	if err := gotest.CheckRan(listing, ok, nil); err != nil {
+		t.Fatalf("a test left off the narrowed list is not missing: %v", err)
+	}
+	missed := []gotest.Ran{
+		{Packages: []string{"m/a"}, Tests: map[string][]string{"m/a": {}}},
+		{Packages: []string{"m/z"}},
+	}
+	if err := gotest.CheckRan(listing, missed, nil); err == nil || !strings.Contains(err.Error(), "missing m/a.TestHit") {
+		t.Fatalf("err = %v, want the selected test missing", err)
+	}
+	doubled := []gotest.Ran{
+		{Packages: []string{"m/a"}, Tests: map[string][]string{"m/a": {"TestHit", "TestHit"}}},
+		{Packages: []string{"m/z"}},
+	}
+	if err := gotest.CheckRan(listing, doubled, nil); err == nil || !strings.Contains(err.Error(), "doubled m/a.TestHit") {
+		t.Fatalf("err = %v, want the selected test doubled", err)
+	}
+}
+
 func TestOnePlanListsOnceAndNamesEveryListedPackage(t *testing.T) {
 	r := &growingRunner{}
 	plan, err := newGo(t, r).Plan(t.Context(), gotest.Options{Dir: "/repo", Count: 2, Command: gotest.DefaultCommand})

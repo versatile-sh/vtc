@@ -9,7 +9,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -591,25 +590,7 @@ func runnerWithEnv(r gotest.Runner, env []string) gotest.Runner {
 	if w, ok := r.(withEnv); ok {
 		return w.WithEnv(kv)
 	}
-	return envRunner{base: os.Environ(), extra: env}
-}
-
-type envRunner struct {
-	base  []string
-	extra []string
-}
-
-func (e envRunner) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	cmd.Env = append(append([]string{}, e.base...), e.extra...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return out, fmt.Errorf("%w: %s", err, oneLine(errors.New(stderr.String())))
-	}
-	return out, nil
+	return r
 }
 
 func sameSet(a, b map[string]bool) bool {

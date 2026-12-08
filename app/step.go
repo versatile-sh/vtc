@@ -77,6 +77,7 @@ type stepRunner struct {
 	splits    map[string]port.Step
 	prefix    string
 	only      map[string][]string
+	onlyTests map[string]map[string][]string
 	reuse     *reuse
 	reused    map[string]schema.StepRun
 	slotBases map[string]bool
@@ -418,7 +419,7 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		}
 		root = r.inTree(g.tree)
 	}
-	if g.req, err = r.env.request(step, r.jobs, r.only[step.ID], r.live); err != nil {
+	if g.req, err = r.env.request(step, r.jobs, r.only[step.ID], r.onlyTests[step.ID], r.live); err != nil {
 		r.drop(ctx, g)
 		return nil, err
 	}

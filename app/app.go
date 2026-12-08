@@ -37,6 +37,7 @@ type Env struct {
 	Registry Registry
 	Temp     string
 	Cache    string
+	Learn    func(dir, gate, step string)
 }
 
 func (env Env) temp() string {
@@ -68,6 +69,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), CPUs: runtime.NumCPU()}
 	env.Registry = DefaultRegistry(env.Environ)
 	env.Registry.Repo = gitrepo.Repo{Now: env.Now}
+	env.Learn = spawnLearn
 	return Run(ctx, env, args, stdout, stderr)
 }
 
@@ -79,6 +81,13 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 	}
 	if args[0] == "go-test" {
 		return goTestCmd(ctx, env, args[1:], stdout, stderr)
+	}
+	if args[0] == "learn-impact" {
+		if err := learnCmd(ctx, env, args[1:], stdout, stderr); err != nil {
+			fmt.Fprintln(stderr, "shinsoku:", err)
+			return ExitFail
+		}
+		return ExitOK
 	}
 	var err error
 	switch args[0] {

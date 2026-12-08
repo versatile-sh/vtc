@@ -186,7 +186,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 		return badUsage(fmt.Sprintf("unknown executor %q, known: %s", o.executor, strings.Join(slices.Sorted(maps.Keys(env.Registry.Executors)), ", ")))
 	}
 	spec := runSpec{
-		gate: work.gate, inputs: scoped, order: ids(scoped), only: work.only, unaffected: work.skipped, selection: work.selection,
+		gate: work.gate, inputs: scoped, order: ids(scoped), only: work.only, onlyTests: work.onlyTests, unaffected: work.skipped, selection: work.selection,
 		serial: o.serial, jobs: o.jobs, cpus: o.cpus, memKiB: o.memKiB, keepTmp: o.keepTmp, label: o.label, asJSON: o.asJSON,
 		allowDirty: o.allowDirty, executor: executor,
 	}
@@ -209,6 +209,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 type narrowed struct {
 	gate      port.Gate
 	only      map[string][]string
+	onlyTests map[string]map[string][]string
 	skipped   []schema.StepRun
 	selection *schema.Selection
 	filtered  []filterLine
@@ -239,7 +240,7 @@ func narrow(ctx context.Context, env Env, g port.Gate, cfg port.Config, o runOpt
 			return narrowed{}, err
 		}
 		if sel.selection != nil {
-			out.gate, out.only, out.skipped, out.selection = sel.gate, sel.only, sel.unaffected(), sel.selection
+			out.gate, out.only, out.onlyTests, out.skipped, out.selection = sel.gate, sel.only, sel.onlyTests, sel.unaffected(), sel.selection
 		}
 		out.whole = sel.whole
 		return out, nil
@@ -405,7 +406,7 @@ func dryRun(ctx context.Context, env Env, work narrowed, o runOptions, stdout, s
 	case o.serial:
 		g, err = wholeGate(ctx, env, g)
 	default:
-		g, splits, err = expandGate(ctx, env, g, o.jobs, work.only, nil, stderr)
+		g, splits, err = expandGate(ctx, env, g, o.jobs, work.only, work.onlyTests, nil, stderr)
 	}
 	if err != nil {
 		return err
