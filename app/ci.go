@@ -206,7 +206,7 @@ func writeFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	return os.WriteFile(filepath.Clean(path), data, 0o600)
 }
 
 func writeAtomic(path string, data []byte) error {
