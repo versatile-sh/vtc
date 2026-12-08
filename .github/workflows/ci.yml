@@ -2,20 +2,85 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && format('-label-{0}', github.event.label.name) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RACE_SHARDS: 6
 
 jobs:
-  check:
+  changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      portability: ${{ steps.diff.outputs.portability }}
+      e2e: ${{ steps.diff.outputs.e2e }}
+      race: ${{ steps.diff.outputs.race }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          PORTABILITY_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'portability') }}
+          RACE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'race') }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          portability=true e2e=true race=true range=
+          case "$EVENT" in
+            pull_request) range="$BASE...$HEAD" race=$RACE_LABEL ;;
+            push) [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && range="$BEFORE..$AFTER" ;;
+          esac
+          if [ "$EVENT" = pull_request ] && [ "$ACTION" = labeled ]; then
+            e2e=false portability=false race=false
+            [ "$LABEL" = portability ] && portability=true
+            [ "$LABEL" = race ] && race=true
+          elif [ -n "$range" ] && files=$(git diff --name-only "$range") && [ -n "$files" ]; then
+            portability=$PORTABILITY_LABEL e2e=false
+            while IFS= read -r f; do
+              case "$f" in
+                go.mod|go.sum|mise.toml|shinsoku.yml|.gitattributes|.github/workflows/ci.yml)
+                  portability=true e2e=true ;;
+              esac
+              case "$f" in
+                *_windows.go|*_windows_test.go|*_unix.go|*_unix_test.go|*_darwin.go|*_darwin_test.go|*_linux.go|*_linux_test.go|*_bsd.go|*_other.go|*_other_test.go|*_posix.go) portability=true ;;
+                exec/*|gitrepo/*|gobin/*|tmpslot/*|tui/term/*|timing/*|split/jest/*|split/playwright/*) portability=true ;;
+                .github/workflows/*) portability=true ;;
+                *.go)
+                  if [ ! -f "$f" ] || grep -qE '^//go:build .*(windows|darwin|linux|unix|bsd|plan9)|"(syscall|os/signal|os/exec)"|"golang\.org/x/sys' "$f"; then
+                    portability=true
+                  fi ;;
+              esac
+              case "$f" in
+                split/playwright/*|split/jest/*|split/partition/*|balance/*|timing/*) e2e=true ;;
+              esac
+            done <<< "$files"
+            [ "$EVENT" = push ] && e2e=true
+          fi
+          { echo "portability=$portability"; echo "e2e=$e2e"; echo "race=$race"; } | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    if: github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       MISE_DISABLE_TOOLS: go
     steps:
@@ -33,9 +98,11 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+            ~/.cache/golangci-lint
+          key: lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', '.golangci.yml') }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', '.golangci.yml') }}-
+            lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
       - id: vxlint
         run: echo "rev=$(sed -n 's/^VXLINT_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -48,29 +115,166 @@ jobs:
       - run: git fetch --no-tags origin main:refs/remotes/origin/main
       - run: go build ./...
       - run: mise run lint
-      - run: mise run test
       - run: pipx install semgrep
       - run: mise run semgrep
 
-  portability:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+  test:
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times
+          key: shinsoku-local-times-${{ runner.os }}-pr-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: shinsoku-local-times-${{ runner.os }}-pr-
+      - name: Build vtc from this commit
+        run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - name: The tests the change reaches, by vtc
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          "$RUNNER_TEMP/bin/shinsoku" plan --gate pr --affected --force-selection --base "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/bin/shinsoku" run --gate pr --affected --force-selection --base "$BASE_SHA" --ui stream
+
+  race-plan:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.race == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: shinsoku-times-race-${{ github.run_id }}
+          restore-keys: shinsoku-times-race-
+      - name: Build vtc from this commit
+        run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - name: Plan the race tests
+        run: |
+          "$RUNNER_TEMP/bin/shinsoku" plan race --gate race --shards "$RACE_SHARDS" | tee -a "$GITHUB_STEP_SUMMARY"
+          cp "$RUNNER_TEMP/bin/shinsoku" .shinsoku/shinsoku
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: race-plan
+          path: |
+            .shinsoku/plan.json
+            .shinsoku/shinsoku
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 3
+
+  race:
+    needs: race-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            part: all
-          - os: windows-latest
-            part: rest
-          - os: windows-latest
-            part: app-0
-          - os: windows-latest
-            part: app-1
-          - os: windows-latest
-            part: app-2
-          - os: windows-latest
-            part: app-3
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: race-plan
+          path: ${{ runner.temp }}/race-plan
+      - name: Run race shard ${{ matrix.shard }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          install -D -m 0644 "$RUNNER_TEMP/race-plan/plan.json" .shinsoku/plan.json
+          install -D -m 0755 "$RUNNER_TEMP/race-plan/shinsoku" "$RUNNER_TEMP/bin/shinsoku"
+          "$RUNNER_TEMP/bin/shinsoku" test --shard "$SHARD" --summary "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: race-shard-${{ matrix.shard }}
+          path: .shinsoku/shards/${{ matrix.shard }}
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 3
+
+  race-check:
+    needs: [race-plan, race]
+    if: ${{ !cancelled() && needs.race-plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: shinsoku-times-race-${{ github.run_id }}
+          restore-keys: shinsoku-times-race-
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: race-plan
+          path: ${{ runner.temp }}/race-plan
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: race-shard-*
+          path: ${{ runner.temp }}/shards
+      - name: Every package with tests passed in go test's own output
+        run: |
+          want=$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... | sed '/^$/d' | sort -u)
+          streams=$(find "$RUNNER_TEMP/shards" -type f -name test.json)
+          [ -n "$streams" ] || { echo "::error::no go test -json stream in any shard"; exit 1; }
+          got=$(cat $streams | jq -rR 'fromjson? | select(.Action == "pass" and .Test == null) | .Package' | sort -u)
+          failed=$(cat $streams | jq -rR 'fromjson? | select(.Action == "fail") | "\(.Package) \(.Test // "")"' | sort -u)
+          missing=$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$got"))
+          [ -z "$failed" ] || { printf '::error::failed in go test output:\n%s\n' "$failed"; exit 1; }
+          [ -z "$missing" ] || { printf '::error::no package pass in go test output:\n%s\n' "$missing"; exit 1; }
+          echo "$(printf '%s\n' "$want" | wc -l) packages passed in go test's own output"
+      - name: Every planned test ran exactly once and passed
+        run: |
+          install -D -m 0755 "$RUNNER_TEMP/race-plan/shinsoku" "$RUNNER_TEMP/bin/shinsoku"
+          "$RUNNER_TEMP/bin/shinsoku" check "$RUNNER_TEMP/race-plan/plan.json" "$RUNNER_TEMP"/shards/* --summary "$GITHUB_STEP_SUMMARY"
+      - name: Merge the timings for the next plan
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/bin/shinsoku" times merge .shinsoku/times.json "$RUNNER_TEMP"/shards/* --out .shinsoku/times.json
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: shinsoku-times-race-${{ github.run_id }}-${{ github.run_attempt }}
+
+  portability:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.portability == 'true') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,26 +289,23 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: go build ./...
-      - name: Test
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times
+          key: shinsoku-local-times-${{ runner.os }}-portability-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: shinsoku-local-times-${{ runner.os }}-portability-
+      - name: Build vtc from this commit
         shell: bash
-        env:
-          PART: ${{ matrix.part }}
+        run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - name: Every test, by vtc
+        shell: bash
         run: |
-          case "$PART" in
-            all)
-              go test -count=1 -timeout 45m ./...
-              ;;
-            rest)
-              go test -count=1 -timeout 45m $(go list ./... | tr -d '\r' | grep -v '/app$')
-              ;;
-            app-*)
-              names=$(go test -list '^Test' ./app | tr -d '\r' | grep '^Test' | sort | awk -v s="${PART#app-}" 'NR % 4 == s' | paste -sd'|')
-              go test -count=1 -timeout 45m -run "^($names)\$" ./app
-              ;;
-          esac
+          "$RUNNER_TEMP/bin/shinsoku" plan --gate portability --all | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/bin/shinsoku" run --gate portability --all --ui stream
 
   e2e-browsers:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -126,9 +327,7 @@ jobs:
       - name: Jest fixture
         working-directory: split/jest/testdata/project
         run: npm ci --no-fund --no-audit --ignore-scripts
-      - name: Playwright end-to-end
-        env:
-          SHINSOKU_PLAYWRIGHT_E2E: "1"
-        run: go test -count=1 -v -run TestPlaywrightEndToEnd ./split/playwright/
-      - name: Jest end-to-end
-        run: go test -count=1 -v ./split/jest/
+      - name: Build vtc from this commit
+        run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - name: Playwright and Jest end-to-end, by vtc
+        run: '"$RUNNER_TEMP/bin/shinsoku" run --gate e2e --all --ui stream'

@@ -18,19 +18,18 @@ on:
   schedule:
     - cron: "43 5 * * 1"
   pull_request:
-    paths:
-      - tools/bench/**
-      - .github/workflows/bench.yml
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
 
 concurrency:
-  group: bench-${{ github.ref }}
+  group: bench-${{ github.ref }}${{ github.event.action == 'labeled' && format('-label-{0}', github.event.label.name) || '' }}
   cancel-in-progress: true
 
 jobs:
   bench:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'bench') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'bench'))
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

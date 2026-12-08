@@ -1,0 +1,38 @@
+version: 1
+gates:
+  pr:
+    steps:
+      - id: test
+        run: go test -count=1 -timeout=0 ./...
+        select: gotest
+        split:
+          by: gotest
+          shards: 4
+          tests: true
+          flags: "-count=1 -timeout=0"
+  race:
+    steps:
+      - id: race
+        run: go test -race -count=1 -timeout=0 ./...
+        split:
+          by: gotest
+          shards: 6
+          tests: true
+          flags: "-race -count=1 -timeout=0"
+  portability:
+    steps:
+      - id: portability
+        run: go test -count=1 -timeout=0 ./...
+        split:
+          by: gotest
+          shards: 4
+          tests: true
+          flags: "-count=1 -timeout=0"
+  e2e:
+    steps:
+      - id: playwright
+        run: go test -count=1 -v -run TestPlaywrightEndToEnd ./split/playwright/
+        env:
+          SHINSOKU_PLAYWRIGHT_E2E: "1"
+      - id: jest
+        run: go test -count=1 -v ./split/jest/
