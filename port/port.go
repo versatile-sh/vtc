@@ -88,8 +88,8 @@ type Split struct {
 	Options map[string][]string
 }
 
-// SplitRequest is one split step to plan, with recorded unit times, the learned per-package overhead (zero when none) and
-// the fallback shard count; Only limits the units, OnlyTests the tests of those packages; for Check, Cut and Units hold its cut and universe.
+// SplitRequest is one split step to plan, with recorded unit times, the learned per-package overhead (zero when none), the
+// fallback shard count and the Previous plan's Layout; Only and OnlyTests narrow it; for Check, Cut and Units hold its cut and universe.
 type SplitRequest struct {
 	Overhead  time.Duration
 	Step      Step
@@ -100,6 +100,7 @@ type SplitRequest struct {
 	Only      []string
 	OnlyTests map[string][]string
 	Units     Units
+	Previous  [][]string
 }
 
 // Units is the universe of a split step, listed once when the step became ready: every unit, and the parts listed
@@ -116,8 +117,8 @@ type Shard struct {
 	Units    []string
 }
 
-// SplitPlan is the shards of a split step; Balanced is false when no recorded time guided it, Note says why, and
-// Cut and Units name the units cut further and the frozen universe, to hand back to Check; Whole marks the unsplit command.
+// SplitPlan is the shards of a split step; Balanced is false when no recorded time guided it, Note says why, Cut and Units go
+// back to Check, Whole marks the unsplit command, and Layout (each shard's units, tests included) goes to the next plan.
 type SplitPlan struct {
 	Shards   []Shard
 	Balanced bool
@@ -125,6 +126,7 @@ type SplitPlan struct {
 	Cut      []string
 	Units    Units
 	Whole    bool
+	Layout   [][]string
 }
 
 // TestResult is one test or package a shard ran and how it ended; Package is the package it belongs to, and Cached

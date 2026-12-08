@@ -101,8 +101,8 @@ func learnImpact(ctx context.Context, env Env, gate, stepID string, warn io.Writ
 		return err
 	}
 	m, err := impact.Learn(ctx, env.Registry.Commands, impact.LearnOptions{
-		Root: env.Dir, Dir: filepath.Join(env.Dir, step.Dir), Packages: pkgs, Flags: gotest.BuildFlags(flags),
-		Env: stepEnv(step), Key: rec.Key, Files: rec.Files, Twice: true,
+		Root: env.Dir, Dir: filepath.Join(env.Dir, step.Dir), Packages: pkgs, Flags: gotest.CompileFlags(flags),
+		TestFlags: gotest.BinaryFlags(flags), Env: stepEnv(step), Key: rec.Key, Files: rec.Files, Twice: true,
 	})
 	if err != nil {
 		return err

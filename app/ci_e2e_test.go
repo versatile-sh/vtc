@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -272,6 +273,49 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 			t.Fatalf("stderr:\n%s", r.stderr)
 		}
 	})
+}
+
+var junitCase = regexp.MustCompile(`<testcase classname="([^"]*)" name="([^"]*)"`)
+
+func TestCIShardWritesItsOwnJUnitAndSummaryCoveringItsPlannedTestsOnce(t *testing.T) {
+	dir := skewRepo(t, skewProject, skewFiles)
+	env := newEnv(t, dir)
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
+	plan := readPlan(t, dir)
+	out := t.TempDir()
+	seen := map[string]int{}
+	for i := range 2 {
+		junitPath, summaryPath := filepath.Join(out, strconv.Itoa(i)+".xml"), filepath.Join(out, strconv.Itoa(i)+".md")
+		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i), "--junit", junitPath, "--summary", summaryPath)
+		x, err := os.ReadFile(junitPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range junitCase.FindAllStringSubmatch(string(x), -1) {
+			if !slices.Contains(plan.Shards[i].Units, m[1]) {
+				t.Errorf("shard %d JUnit holds %s.%s, which the plan gave another shard %v", i, m[1], m[2], plan.Shards[i].Units)
+			}
+			seen[m[1]+"."+m[2]]++
+		}
+		md, err := os.ReadFile(summaryPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := "## shinsoku test: test, shard " + strconv.Itoa(i) + " of 2\n\n**PASS** in "
+		if !strings.HasPrefix(string(md), head) || !bytes.Contains(md, []byte("| shard "+strconv.Itoa(i)+" |")) {
+			t.Fatalf("shard %d summary:\n%s", i, md)
+		}
+	}
+	want := []string{"example.com/skew/fast1.TestFast", "example.com/skew/fast2.TestFast", "example.com/skew/mid.TestMidA", "example.com/skew/mid.TestMidB", "example.com/skew/slow.TestSlow"}
+	got := slices.Sorted(maps.Keys(seen))
+	if !slices.Equal(got, want) {
+		t.Fatalf("tests across the shard JUnit files %v, want %v", got, want)
+	}
+	for name, n := range seen {
+		if n != 1 {
+			t.Errorf("%s is in %d shard JUnit files", name, n)
+		}
+	}
 }
 
 func truncate(t *testing.T, path string) {

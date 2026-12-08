@@ -66,6 +66,8 @@ var testCommand = command{
 		{[]string{"cover"}, "", "write a coverage profile, cover.out, for shinsoku check --cover to merge"},
 		{[]string{"flaky"}, "<n>", "rerun each failed test alone up to n times and label it flaky, passes-alone or failing; the\nverdict stays fail"},
 		{[]string{"flaky-pass"}, "", "with --flaky: count the shard as passed when every failure was labelled flaky or passes-alone.\nRisk: a real bug that fails only sometimes, or only next to other tests, then passes the check"},
+		{[]string{"junit"}, "<file>", "write this shard's JUnit XML"},
+		{[]string{"summary"}, "<file>", "write this shard's Markdown summary, for example to $GITHUB_STEP_SUMMARY"},
 		gateOption, cwdOption,
 	},
 }
@@ -363,11 +365,15 @@ func ciBuildEnv(goenv map[string]string) string {
 }
 
 func toolVersion() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return formatToolVersion(nil, executableDigest())
+	info, _ := debug.ReadBuildInfo()
+	return toolVersionOf(info, executableDigest)
+}
+
+func toolVersionOf(info *debug.BuildInfo, digest func() string) string {
+	if v := formatToolVersion(info, ""); v != "shinsoku "+Version {
+		return v
 	}
-	return formatToolVersion(info, executableDigest())
+	return formatToolVersion(info, digest())
 }
 
 func formatToolVersion(info *debug.BuildInfo, exeHash string) string {
@@ -442,6 +448,8 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	flakyN := fs.Int("flaky", 0, "")
 	flakyPass := fs.Bool("flaky-pass", false, "")
 	workers := fs.Int("workers", 1, "")
+	junitOut := fs.String("junit", "", "")
+	summaryOut := fs.String("summary", "", "")
 	gate := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
@@ -557,6 +565,9 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	default:
 		verdict = "FAIL"
 	}
+	if err := shardReports(plan, rec, stream, verdict, reportPath(env, *junitOut), reportPath(env, *summaryOut)); err != nil {
+		return err
+	}
 	fmt.Fprintf(stdout, "shard %d of %d: %s in %s, %s; record %s\n", shard, len(plan.Shards), verdict, textDuration(rec.WallMS), plural(len(rec.Packages), "package"), dir)
 	for _, f := range rec.Failed {
 		fmt.Fprintf(stdout, "fail     %s\n", f)
@@ -568,6 +579,34 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return errFailed
 	}
 	return nil
+}
+
+func reportPath(env Env, flag string) string {
+	if flag == "" {
+		return ""
+	}
+	return env.path(flag)
+}
+
+func shardReports(p ci.Plan, rec ci.Record, stream []byte, verdict, junitPath, summaryPath string) error {
+	streams := func() []junit.Stream {
+		return []junit.Stream{{Name: fmt.Sprintf("shard %d", rec.Shard), Reader: bytes.NewReader(stream)}}
+	}
+	if junitPath != "" {
+		x, err := junit.JUnit(streams()...)
+		if err != nil {
+			return err
+		}
+		if err := writeFile(junitPath, x); err != nil {
+			return err
+		}
+	}
+	if summaryPath == "" {
+		return nil
+	}
+	md := fmt.Sprintf("## shinsoku test: %s, shard %d of %d\n\n**%s** in %s, estimate %s\n\n", p.Task, rec.Shard, rec.Of, verdict, textDuration(rec.WallMS), estimateLabel(estimate(p, rec.Shard))) +
+		junit.Summary(streams()...)
+	return writeFile(summaryPath, []byte(md))
 }
 
 func cleanRecord(dir string) error {

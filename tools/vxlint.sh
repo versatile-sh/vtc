@@ -15,6 +15,8 @@ if [ ! -x "$bin" ]; then
   git -C "$src" checkout -q FETCH_HEAD
   (cd "$src" && env -u GOFLAGS go build -o "$dir/vxlint.$$" ./lint/cmd/vxlint)
   mv -f "$dir/vxlint.$$" "$bin"
+  rm -rf "$src"
+  trap - EXIT
 fi
 
 exec "$bin" "$@"

@@ -373,6 +373,12 @@ func (l layouter) layout(cut []string, exact bool) (layout, error) {
 	if err != nil {
 		return layout{}, fmt.Errorf("partition %d units into %d shards: %w", len(items), l.in.Shards, err)
 	}
+	if len(cut) > 0 && !l.even {
+		consolidate(bins, out.weights, l.overhead)
+		if whole := alone(bins, cut); len(whole) > 0 {
+			return l.layout(slices.DeleteFunc(slices.Clone(cut), func(p string) bool { return slices.Contains(whole, p) }), exact)
+		}
+	}
 	out.bins, out.method = bins, method
 	for _, b := range bins {
 		out.predicted = max(out.predicted, shardCost(b, out.weights, l.overhead))

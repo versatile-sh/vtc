@@ -211,6 +211,9 @@ func (m Map) pick(root, importPath string, changes []fileChange) Pick {
 				}
 				continue
 			}
+			if !slices.ContainsFunc(fn.tests, func(n int) bool { return n >= 0 && n < len(pkg.tests) }) {
+				return Pick{All: true, Reason: "no learned test of " + importPath + " covers " + id + ", so every test runs"}
+			}
 			for _, n := range fn.tests {
 				if n >= 0 && n < len(pkg.tests) {
 					names[pkg.tests[n]] = true
@@ -223,7 +226,7 @@ func (m Map) pick(root, importPath string, changes []fileChange) Pick {
 		tests = append(tests, n)
 	}
 	slices.Sort(tests)
-	reason := "no learned test covers the changed functions"
+	reason := "no changed code is linked into its tests"
 	if len(tests) > 0 {
 		reason = "learned tests that can reach the change"
 	}

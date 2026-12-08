@@ -8,7 +8,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -38,6 +41,7 @@ type fileInfo struct {
 	opaque  string
 	fset    *token.FileSet
 	test    bool
+	spawns  bool
 }
 
 func analyze(abs, relRoot, relMod string, src []byte) (fileInfo, error) {
@@ -54,6 +58,7 @@ func analyze(abs, relRoot, relMod string, src []byte) (fileInfo, error) {
 		opaque:  fileOpaque(src, f),
 		fset:    fset,
 		test:    strings.HasSuffix(relRoot, "_test.go"),
+		spawns:  startsProcess(f),
 	}
 	seen := map[string]int{}
 	for _, d := range f.Decls {
@@ -165,7 +170,74 @@ func fileOpaque(src []byte, f *ast.File) string {
 			return "imports " + p
 		}
 	}
+	if startsProcess(f) {
+		return "starts a process"
+	}
 	return ""
+}
+
+var processStarters = map[string][]string{
+	"os":                       {"StartProcess"},
+	"syscall":                  {"Exec", "ForkExec", "StartProcess", "CreateProcess", "CreateProcessAsUser"},
+	"golang.org/x/sys/unix":    {"Exec", "ForkExec"},
+	"golang.org/x/sys/windows": {"CreateProcess", "CreateProcessAsUser"},
+}
+
+func fileStartsProcess(abs string) bool {
+	src, err := os.ReadFile(filepath.Clean(abs))
+	if err != nil {
+		return true
+	}
+	fset := token.NewFileSet()
+	head, err := parser.ParseFile(fset, abs, src, parser.ImportsOnly)
+	if err != nil {
+		return true
+	}
+	if !slices.ContainsFunc(head.Imports, func(imp *ast.ImportSpec) bool {
+		_, ok := processStarters[strings.Trim(imp.Path.Value, `"`)]
+		return ok
+	}) {
+		return false
+	}
+	f, err := parser.ParseFile(fset, abs, src, parser.SkipObjectResolution)
+	return err != nil || startsProcess(f)
+}
+
+func startsProcess(f *ast.File) bool {
+	if f == nil {
+		return false
+	}
+	names := map[string][]string{}
+	for _, imp := range f.Imports {
+		p := strings.Trim(imp.Path.Value, `"`)
+		funcs, ok := processStarters[p]
+		if !ok {
+			continue
+		}
+		name := path.Base(p)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name == "." {
+			return true
+		}
+		names[name] = funcs
+	}
+	if len(names) == 0 {
+		return false
+	}
+	found := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok || found {
+			return !found
+		}
+		if x, ok := sel.X.(*ast.Ident); ok && slices.Contains(names[x.Name], sel.Sel.Name) {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 func forbiddenImport(p string) bool {
