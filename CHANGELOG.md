@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- A split `go test` step whose flags end on `-count=1` keeps its test binaries between runs by default (`binaries: link` keeps plain `go test`), and `shinsoku test --shard` runs all the commands of a shard in one `shinsoku go-test` process that lists and builds the shard's packages once. A `go-test` run with no kept binary is `go test` itself, keeping the binaries it builds through `-exec shinsoku go-keep`. `shinsoku go-test` now writes go test's own events when a test ends the process: no failure event for the test that was running, and the framed `FAIL` line.
+
 ### Added
 
 - An unchanged tree is read in process, from `.git/index`, the object store and a per-file stat cache, with no `git status` or `git ls-files`; an unsupported layout, an unreadable index or any doubt falls back to git. Stale-answer tests cover a same-size edit, an mtime-preserving edit, a new untracked file and an index change.
