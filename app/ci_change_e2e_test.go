@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,6 +79,68 @@ type cycleResult struct {
 	records []ci.Record
 }
 
+var sleepCall = regexp.MustCompile(`func (Test\w+)\(t \*testing\.T\) \{ Sleep\("(\w+)", (\d+)\) \}`)
+
+func declaredSleeps(t *testing.T, dir string, envs []string) map[string]int64 {
+	t.Helper()
+	factor := map[string]float64{}
+	for _, e := range envs {
+		if name, v, ok := strings.Cut(strings.TrimPrefix(e, "CHG_"), "="); ok && strings.HasPrefix(e, "CHG_") {
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			factor[name] = f
+		}
+	}
+	out := map[string]int64{}
+	files, err := filepath.Glob(filepath.Join(dir, "*", "*_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg := chg + filepath.Base(filepath.Dir(file))
+		for _, m := range sleepCall.FindAllStringSubmatch(string(src), -1) {
+			ms, _ := strconv.ParseFloat(m[3], 64)
+			if f, ok := factor[m[2]]; ok {
+				ms *= f
+			}
+			out[pkg+" "+m[1]] = int64(ms)
+			out[pkg] += int64(ms)
+		}
+	}
+	return out
+}
+
+func pinShardTimes(t *testing.T, dir, path string, envs []string) {
+	t.Helper()
+	sleeps := declaredSleeps(t, dir, envs)
+	f, err := timing.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, unit := range f.Units {
+		ms, ok := sleeps[name]
+		if !ok {
+			continue
+		}
+		for i := range unit.Samples {
+			unit.Samples[i].Milliseconds = ms
+		}
+	}
+	for i := range f.Overhead {
+		f.Overhead[i].Milliseconds = 20
+	}
+	f.Build = nil
+	if err := timing.Write(path, f); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func runCycle(t *testing.T, dir string, envs ...string) cycleResult {
 	t.Helper()
 	env := newEnv(t, dir, envs...)
@@ -89,6 +152,7 @@ func runCycle(t *testing.T, dir string, envs ...string) cycleResult {
 	shards := ciShardDirs(changeShards)
 	for i := range shards {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
+		pinShardTimes(t, dir, filepath.Join(dir, shards[i], ci.TimesFile), envs)
 	}
 	args := []string{"times", "merge", "--keep-plans", "2"}
 	if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "times.json")); err == nil {
