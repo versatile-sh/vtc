@@ -41,7 +41,6 @@ type plan struct {
 	Waves     [][]planStep      `json:"waves"`
 	Splits    []planSplit       `json:"splits"`
 	Selection *schema.Selection `json:"selection,omitempty"`
-	Cache     *schema.CachePlan `json:"cache,omitempty"`
 }
 
 type row struct {
@@ -71,7 +70,7 @@ func (Reporter) Run(w io.Writer, dir port.RunDir, r schema.Report) error {
 
 // Plan writes the waves of a gate, the balance of each split step and, with --since, the selection.
 func (Reporter) Plan(w io.Writer, v port.PlanView) error {
-	p := plan{Gate: v.Gate, Waves: make([][]planStep, len(v.Waves)), Splits: []planSplit{}, Selection: v.Selection, Cache: v.Cache}
+	p := plan{Gate: v.Gate, Waves: make([][]planStep, len(v.Waves)), Splits: []planSplit{}, Selection: v.Selection}
 	for i, wave := range v.Waves {
 		p.Waves[i] = []planStep{}
 		for _, s := range wave.Steps {

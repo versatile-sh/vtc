@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	cachefs "github.com/versatile-sh/shinsoku/cache/fs"
-	"github.com/versatile-sh/shinsoku/config/jsonfile"
 	"github.com/versatile-sh/shinsoku/config/yamlfile"
 	"github.com/versatile-sh/shinsoku/exec/local"
 	"github.com/versatile-sh/shinsoku/gitrepo"
@@ -23,8 +21,8 @@ import (
 	"github.com/versatile-sh/shinsoku/store/fs"
 )
 
-// Registry holds the adapters by name: a new step source, executor, splitter, selector, reporter, configuration format or cache store is one entry here.
-// Commands runs the go listings and tool commands a cache key reads.
+// Registry holds the adapters by name: a new step source, executor, splitter, selector, reporter or configuration format is one entry here.
+// Commands runs the go listings and tool commands an inputs digest reads.
 type Registry struct {
 	Sources   map[string]port.StepSource
 	Executors map[string]port.Executor
@@ -33,7 +31,6 @@ type Registry struct {
 	Reporters map[string]port.Reporter
 	Repo      port.Repo
 	Formats   []port.ConfigFormat
-	Caches    map[string]func(root string) port.Cache
 	Commands  gotest.Runner
 }
 
@@ -49,8 +46,7 @@ func DefaultRegistry(environ []string) Registry {
 		Selectors: map[string]port.Selector{gotestselect.Name: gotestselect.Selector{Runner: gotestsplit.CLI{Environ: environ}}},
 		Reporters: map[string]port.Reporter{"text": textreport.Reporter{Tail: fs.Tail, Lines: 20}, "json": jsonreport.Reporter{}},
 		Repo:      gitrepo.Repo{},
-		Formats:   []port.ConfigFormat{yamlfile.Format{}, jsonfile.Format{}},
-		Caches:    map[string]func(root string) port.Cache{cachefs.Name: func(root string) port.Cache { return cachefs.Cache{Root: root} }},
+		Formats:   []port.ConfigFormat{yamlfile.Format{}},
 		Commands:  gotestsplit.CLI{Environ: environ},
 	}
 }

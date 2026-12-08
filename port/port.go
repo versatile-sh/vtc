@@ -24,7 +24,7 @@ type Clock func() time.Time
 const IsolateWorktree = "worktree"
 
 // Step is one unit of a gate, run through sh in Dir; Inputs and Select say what reaches it, Split shards it, SplitOf, Splitter and
-// Estimate mark a shard, Outputs (when OutputsSet) are the globs of the files it makes for others, and NoCache keeps it out of the cache.
+// Estimate mark a shard.
 type Step struct {
 	ID       string
 	Run      []string
@@ -40,10 +40,6 @@ type Step struct {
 	SplitOf  string
 	Splitter string
 	Estimate time.Duration
-
-	Outputs    []string
-	OutputsSet bool
-	NoCache    bool
 }
 
 // Select names the selector that maps changed files to the units of a step, with the selector's own options.
@@ -162,22 +158,21 @@ type SourceOptions struct {
 	Independent []string
 }
 
-// Gate is a named list of steps in file order; a changed file matching Always reaches every step, Trust is the streak a selection
-// needs before it narrows (0 never), Cache turns the result cache on and Tools are commands whose output joins every cache key.
+// Gate is a named list of steps in file order; Always reaches every step, Trust is the streak a selection needs, and
+// IgnoreEnv and Tools shape the inputs digest.
 type Gate struct {
-	Name   string
-	Steps  []Step
-	Always []string
-	Trust  int
-	Cache  *CacheConfig
-	Tools  []string
+	Name      string
+	Steps     []Step
+	Always    []string
+	Trust     int
+	IgnoreEnv []string
+	Tools     []string
 }
 
-// Config is a whole configuration file, whatever its format: its gates in file order, the run view (UI) it asks for and
-// NoAffected, set by affected: false, which makes every run take every package of its go test tasks.
+// Config is a whole configuration file, whatever its format: its gates in file order and NoAffected, set by
+// affected: false, which makes every run take every package of its go test steps.
 type Config struct {
 	Gates      []Gate
-	UI         string
 	NoAffected bool
 }
 
@@ -253,14 +248,12 @@ type SplitSummary struct {
 	Note     string
 }
 
-// PlanView is what shinsoku run --dry shows: the waves of the expanded gate, how each split step was sharded and, with --affected and a cache,
-// the selection and the cache.
+// PlanView is what shinsoku plan shows: the waves of the expanded gate, how each split step was sharded and, with --affected, the selection.
 type PlanView struct {
 	Gate      string
 	Waves     []Wave
 	Splits    []SplitSummary
 	Selection *schema.Selection
-	Cache     *schema.CachePlan
 }
 
 // Reporter renders a run, a plan and a comparison.
