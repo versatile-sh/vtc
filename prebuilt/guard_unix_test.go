@@ -80,3 +80,22 @@ func TestAShardRunsGoTestForABinaryThatChanged(t *testing.T) {
 		t.Fatalf("only the changed binary of m/a may run through go test: %q", got)
 	}
 }
+
+func TestAShardRunsABinaryWhoseModeAnArtifactUploadDropped(t *testing.T) {
+	dir := module(t, suite)
+	out, _ := build(t, dir, "-count=1", []string{"m/a"})
+	m, err := prebuilt.Load(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(out, filepath.FromSlash(m.Packages["m/a"].Binary)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	flags := []string{"-json", "-count=1"}
+	want := goTest(t, dir, []string{"m/a"}, flags)
+	log := countingGo(t)
+	same(t, want, run(t, dir, out, os.Environ(), []string{"m/a"}, flags))
+	if got := compiles(calls(t, log)); len(got) != 0 {
+		t.Fatalf("a binary without its execute bit ran through go test: %q", got)
+	}
+}

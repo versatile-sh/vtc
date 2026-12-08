@@ -304,6 +304,14 @@ func digest(name string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+func executable(name string) error {
+	fi, err := os.Stat(name)
+	if err != nil || runtime.GOOS == "windows" || fi.Mode()&0o100 != 0 {
+		return err
+	}
+	return os.Chmod(name, fi.Mode()|0o700)
+}
+
 func goflags(environ []string) string {
 	v := ""
 	for _, kv := range environ {
@@ -386,7 +394,7 @@ func Run(ctx context.Context, r RunRequest) int {
 			bin := ""
 			if ok && e.Binary != "" {
 				bin = filepath.Join(r.Build, filepath.FromSlash(e.Binary))
-				if sum, err := digest(bin); err != nil || sum != e.SHA256 {
+				if sum, err := digest(bin); err != nil || sum != e.SHA256 || executable(bin) != nil {
 					bin = ""
 				}
 			}
