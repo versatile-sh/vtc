@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `shinsoku test --junit <file> --summary <file>` writes the JUnit XML and the Markdown summary of one CI shard, so each matrix job shows its own result; `check` still writes the merged ones.
 - A test proves that `shinsoku compare` holds a split Playwright step against its serial run test by test: SAME for the same 20 tests, `DIFF` when the serial run lost one.
 - `shinsoku plan --shards n` moves the tests of a cut package out of a shard into the other shards that already run it whenever the predicted slowest shard does not grow, so each cut package is linked and started in as few shards as its tests need; a cut package that ends in one shard is planned whole.
 - On Linux the project prefix (`rev-parse --show-prefix`) is answered in process from the same repository discovery as the tree read, so a warm unsplit nothing-changed run starts no git process; any doubt asks git, including a config the tree read refuses (`core.worktree`, `core.bare`) and a folder inside a bare repository nested in the work tree.
