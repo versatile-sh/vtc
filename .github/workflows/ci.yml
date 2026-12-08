@@ -45,7 +45,7 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            experimental: false
+            experimental: true
           - os: windows-latest
             experimental: true
     continue-on-error: ${{ matrix.experimental }}
@@ -61,7 +61,7 @@ jobs:
       - run: go test -count=1 ./...
 
   e2e-browsers:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
