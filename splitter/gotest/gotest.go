@@ -216,8 +216,8 @@ func whole(o options, packages []string) []string {
 	return []string{command(o.template, strings.TrimSpace("-json "+o.flags), packages) + resultsRedirect}
 }
 
-// Plan packs the listed packages, or only req.Only, into shards by recorded time; with none recorded it spreads them over Fallback shards.
-// Listing uses the build flags of flags (-tags, -race, -mod…), so it sees the files the shards compile.
+// Plan packs the listed packages, or only req.Only, into shards by recorded time; req.OnlyTests adds an anchored -run per package.
+// With none recorded it spreads them over Fallback shards. Listing uses the build flags of flags (-tags, -race, -mod…), so it sees the files the shards compile.
 func (s Splitter) Plan(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
 	_, _, out, err := s.plan(ctx, req)
 	return out, err
@@ -337,7 +337,40 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
-	opts.Listed = append([]string{}, pkgs...)
+	var inner gotest.Plan
+	var out port.SplitPlan
+	for _, gr := range testGroups(pkgs, req.OnlyTests) {
+		o2, opts2 := o, opts
+		opts2.Listed = append([]string(nil), gr.pkgs...)
+		if gr.pattern != "" {
+			o2.cutTests = false
+			o2.flags = strings.TrimSpace(o.flags + " -run " + quote(gr.pattern))
+			opts2.CutTests = false
+			opts2.Flags = strings.TrimSpace("-json " + o2.flags)
+			opts2.Command = o2.template + resultsRedirect
+		}
+		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2)
+		if err != nil {
+			return nil, gotest.Plan{}, port.SplitPlan{}, err
+		}
+		inner = mergeInner(inner, partInner)
+		out = mergePlans(out, partOut)
+	}
+	if len(req.OnlyTests) > 0 {
+		if out.Units.Parts == nil {
+			out.Units.Parts = map[string][]string{}
+		}
+		for _, pkg := range slices.Sorted(maps.Keys(req.OnlyTests)) {
+			if slices.Contains(out.Units.All, pkg) && !slices.Contains(out.Cut, pkg) {
+				out.Units.Parts[pkg] = append([]string(nil), req.OnlyTests[pkg]...)
+			}
+		}
+	}
+	return g, inner, out, nil
+}
+
+func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options) (gotest.Plan, port.SplitPlan, error) {
+	pkgs := opts.Listed
 	balanced, unknown := covered(pkgs, opts.Times)
 	note := ""
 	if !balanced {
@@ -348,10 +381,10 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	}
 	inner, err := g.Plan(ctx, opts)
 	if err != nil {
-		return nil, gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
+		return gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	if len(inner.Shards) == 0 {
-		return g, inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, o.packages)}}, Note: emptyNote, Whole: true}, nil
+		return inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, o.packages)}}, Note: emptyNote, Whole: true}, nil
 	}
 	measured := ""
 	if balanced && len(unknown) > 0 {
@@ -359,7 +392,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	}
 	if why := cannotPay(o, req, inner, pkgs, opts.Times, unknown, balanced); why != "" {
 		one, out := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, with go's own parallelism, because "+why, measured))
-		return g, one, out, nil
+		return one, out, nil
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
 	out.Shards = shards(inner)
@@ -373,7 +406,94 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if len(inner.Cut) > 0 {
 		out.Note = appendNote(out.Note, cutNote)
 	}
-	return g, inner, out, nil
+	return inner, out, nil
+}
+
+type testGroup struct {
+	pattern string
+	pkgs    []string
+}
+
+func testGroups(pkgs []string, only map[string][]string) []testGroup {
+	if len(pkgs) == 0 || len(only) == 0 {
+		return []testGroup{{pkgs: append([]string(nil), pkgs...)}}
+	}
+	var order []string
+	by := map[string][]string{}
+	for _, p := range pkgs {
+		pattern := ""
+		if tests, ok := only[p]; ok {
+			pattern = "^$"
+			if len(tests) > 0 {
+				names := append([]string(nil), tests...)
+				slices.Sort(names)
+				pattern = gotest.RunPattern(names)
+			}
+		}
+		if _, seen := by[pattern]; !seen {
+			order = append(order, pattern)
+		}
+		by[pattern] = append(by[pattern], p)
+	}
+	out := make([]testGroup, len(order))
+	for i, pattern := range order {
+		out[i] = testGroup{pattern: pattern, pkgs: by[pattern]}
+	}
+	return out
+}
+
+func mergeInner(dst, src gotest.Plan) gotest.Plan {
+	if len(dst.Shards) == 0 && len(dst.Listing.Packages) == 0 && dst.Dir == "" {
+		dst = src
+		dst.Shards = append([]gotest.Shard(nil), src.Shards...)
+		dst.Listing.Packages = append([]string(nil), src.Listing.Packages...)
+		dst.Listing.Tests = maps.Clone(src.Listing.Tests)
+		dst.Cut = append([]string(nil), src.Cut...)
+		dst.Notes = append([]string(nil), src.Notes...)
+		dst.Unsplit = append([]gotest.Unsplit(nil), src.Unsplit...)
+		return dst
+	}
+	if dst.Dir == "" {
+		dst.Dir = src.Dir
+	}
+	dst.Shards = append(dst.Shards, src.Shards...)
+	dst.Listing.Packages = append(dst.Listing.Packages, src.Listing.Packages...)
+	if dst.Listing.Tests == nil {
+		dst.Listing.Tests = map[string][]string{}
+	}
+	for pkg, tests := range src.Listing.Tests {
+		dst.Listing.Tests[pkg] = tests
+	}
+	dst.Cut = append(dst.Cut, src.Cut...)
+	dst.Notes = append(dst.Notes, src.Notes...)
+	dst.Unsplit = append(dst.Unsplit, src.Unsplit...)
+	return dst
+}
+
+func mergePlans(dst, src port.SplitPlan) port.SplitPlan {
+	if len(dst.Shards) == 0 && len(dst.Units.All) == 0 && dst.Note == "" {
+		return src
+	}
+	dst.Shards = append(dst.Shards, src.Shards...)
+	dst.Balanced = dst.Balanced && src.Balanced
+	dst.Note = appendUnique(dst.Note, src.Note)
+	dst.Cut = append(dst.Cut, src.Cut...)
+	dst.Units.All = append(dst.Units.All, src.Units.All...)
+	if dst.Units.Parts == nil {
+		dst.Units.Parts = map[string][]string{}
+	}
+	for pkg, tests := range src.Units.Parts {
+		dst.Units.Parts[pkg] = tests
+	}
+	dst.Whole = dst.Whole && src.Whole
+	return dst
+}
+
+func appendUnique(note, add string) string {
+	if add == "" || note == add || strings.Contains(note, add) {
+		return note
+	}
+	return appendNote(note, add)
 }
 
 const minFactor = 2
@@ -510,7 +630,7 @@ func packageResult(e event) string {
 }
 
 // Check fails unless each package of req.Units, the listing frozen when the step became ready, ran in exactly one
-// shard, no shard ran another, and each listed top-level test of a package in req.Cut ran once.
+// shard, no shard ran another, and each listed test of a cut package, or of req.OnlyTests, ran once.
 func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.ShardResults) error {
 	if _, err := parse(req.Step); err != nil {
 		return err
@@ -529,7 +649,18 @@ func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.Shard
 			shards[i].Tests[t.Package] = append(shards[i].Tests[t.Package], name)
 		}
 	}
-	if err := gotest.CheckRan(gotest.Listing{Packages: req.Units.All, Tests: req.Units.Parts}, shards, req.Cut); err != nil {
+	listing := gotest.Listing{Packages: req.Units.All, Tests: maps.Clone(req.Units.Parts)}
+	if listing.Tests == nil {
+		listing.Tests = map[string][]string{}
+	}
+	for _, pkg := range slices.Sorted(maps.Keys(req.OnlyTests)) {
+		if !slices.Contains(listing.Packages, pkg) || slices.Contains(req.Cut, pkg) {
+			continue
+		}
+		listing.Tests[pkg] = append([]string(nil), req.OnlyTests[pkg]...)
+		listing.Narrowed = append(listing.Narrowed, pkg)
+	}
+	if err := gotest.CheckRan(listing, shards, req.Cut); err != nil {
 		return fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	return nil

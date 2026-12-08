@@ -23,7 +23,7 @@ func (env Env) times() fs.Times {
 	return fs.Times{Root: filepath.Join(env.Dir, ".shinsoku", "times")}
 }
 
-func (env Env) request(step port.Step, jobs int, only []string, warn io.Writer) (port.SplitRequest, error) {
+func (env Env) request(step port.Step, jobs int, only []string, tests map[string][]string, warn io.Writer) (port.SplitRequest, error) {
 	times, err := env.times().Load(step.ID, step.Split.By)
 	if errors.Is(err, fs.ErrCorruptTimes) {
 		fmt.Fprintf(warn, "shinsoku: %v; planning %s as if no time were recorded\n", err, step.ID)
@@ -33,7 +33,7 @@ func (env Env) request(step port.Step, jobs int, only []string, warn io.Writer) 
 		return port.SplitRequest{}, err
 	}
 	overhead, _ := env.times().Overhead(step.ID, step.Split.By)
-	return port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, Only: only, Overhead: overhead}, nil
+	return port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, Only: only, OnlyTests: tests, Overhead: overhead}, nil
 }
 
 const estimateNote = "estimate: planned before its needs ran; shinsoku run plans it again once they pass"
@@ -80,7 +80,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-func expandPlans(ctx context.Context, env Env, g port.Gate, jobs int, only map[string][]string, lenient, warn io.Writer) (port.Gate, []port.SplitSummary, map[string]port.SplitPlan, error) {
+func expandPlans(ctx context.Context, env Env, g port.Gate, jobs int, only map[string][]string, tests map[string]map[string][]string, lenient, warn io.Writer) (port.Gate, []port.SplitSummary, map[string]port.SplitPlan, error) {
 	steps := shard.Steps(g)
 	if len(steps) == 0 {
 		return g, nil, nil, nil
@@ -95,7 +95,7 @@ func expandPlans(ctx context.Context, env Env, g port.Gate, jobs int, only map[s
 		if err != nil {
 			return port.Gate{}, nil, nil, err
 		}
-		req, err := env.request(s, jobs, only[s.ID], warn)
+		req, err := env.request(s, jobs, only[s.ID], tests[s.ID], warn)
 		if err != nil {
 			return port.Gate{}, nil, nil, err
 		}
@@ -339,7 +339,7 @@ func verifyStep(ctx context.Context, env Env, s port.Step, jobs int, stdout io.W
 	if _, err := sp.Whole(s); err != nil {
 		return err
 	}
-	req, err := env.request(s, jobs, nil, stdout)
+	req, err := env.request(s, jobs, nil, nil, stdout)
 	if err != nil {
 		return err
 	}
