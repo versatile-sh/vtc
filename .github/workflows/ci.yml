@@ -138,6 +138,28 @@ jobs:
           fi
           "$RUNNER_TEMP/bin/shinsoku" plan --gate pr "${scope[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           "$RUNNER_TEMP/bin/shinsoku" run --gate pr "${scope[@]}" --ui stream
+      - name: Failed tests and panics from the vtc step logs
+        if: failure()
+        run: |
+          shopt -s nullglob globstar
+          logs=(.shinsoku/runs/**/steps/*.log)
+          [ ${#logs[@]} -gt 0 ] || { echo "no vtc step log under .shinsoku/runs"; exit 0; }
+          {
+            echo "## Failed tests and panics"
+            for f in "${logs[@]}"; do
+              out=$(jq -jR '. as $l | try (fromjson | .Output // empty) catch ($l + "\n")' "$f" | tr -d '\r' | grep -E -A 30 -- '--- FAIL|^panic:|^\s*panic:' | head -n 400 || true)
+              [ -z "$out" ] && continue
+              printf '\n### %s\n\n```\n%s\n```\n' "$f" "$out"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vtc-runs-test
+          path: .shinsoku/runs
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 3
 
   race-plan:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'race') }}
@@ -411,3 +433,25 @@ jobs:
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
       - name: Playwright and Jest end-to-end, by vtc
         run: '"$RUNNER_TEMP/bin/shinsoku" run --gate e2e --all --ui stream'
+      - name: Failed tests and panics from the vtc step logs
+        if: failure()
+        run: |
+          shopt -s nullglob globstar
+          logs=(.shinsoku/runs/**/steps/*.log)
+          [ ${#logs[@]} -gt 0 ] || { echo "no vtc step log under .shinsoku/runs"; exit 0; }
+          {
+            echo "## Failed tests and panics"
+            for f in "${logs[@]}"; do
+              out=$(jq -jR '. as $l | try (fromjson | .Output // empty) catch ($l + "\n")' "$f" | tr -d '\r' | grep -E -A 30 -- '--- FAIL|^panic:|^\s*panic:' | head -n 400 || true)
+              [ -z "$out" ] && continue
+              printf '\n### %s\n\n```\n%s\n```\n' "$f" "$out"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vtc-runs-e2e
+          path: .shinsoku/runs
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 3
