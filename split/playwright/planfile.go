@@ -10,12 +10,13 @@ import (
 // PlanSchema is the plan file version.
 const PlanSchema = 1
 
-// File is a plan on disk: the plan, the task it came from and the Playwright version that listed it.
+// File is a plan on disk: the plan, the task it came from, the Playwright version that listed it and the tree it listed.
 type File struct {
 	Schema  int    `json:"schema"`
 	Gate    string `json:"gate,omitempty"`
 	Task    string `json:"task"`
 	Version string `json:"version,omitempty"`
+	Tree    *Tree  `json:"tree,omitempty"`
 	Plan    Plan   `json:"plan"`
 }
 

@@ -2,6 +2,9 @@ package playwright
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -18,21 +21,49 @@ func (t *Tests) Version(ctx context.Context, dir string) (string, error) {
 	return versionPattern.FindString(string(out)), nil
 }
 
-// TestListSupported reports whether the installed Playwright takes --test-list, which it has from 1.56.
-// When the version cannot be read it looks for the flag in npx playwright test --help.
-func (t *Tests) TestListSupported(ctx context.Context, dir string) (bool, error) {
-	v, err := t.Version(ctx, dir)
-	if err != nil {
-		return false, err
+// Support returns the Playwright version and whether it takes --test-list (from 1.56), reading the version from the listing.
+// Only a listing without a version starts npx again: npx playwright --version, then npx playwright test --help.
+func (t *Tests) Support(ctx context.Context, dir string, l Listing) (string, bool, error) {
+	v := l.Version
+	if v == "" {
+		var err error
+		if v, err = t.Version(ctx, dir); err != nil {
+			return "", false, err
+		}
 	}
 	if v != "" {
-		return AtLeast(v, 1, 56), nil
+		return v, AtLeast(v, 1, 56), nil
 	}
 	out, err := t.run.Run(ctx, dir, "npx", "playwright", "test", "--help")
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	return hasTestList(out), nil
+	return "", hasTestList(out), nil
+}
+
+// Installed returns the version of the installed @playwright/test, read from its package.json up the tree from dir.
+// It falls back to npx playwright --version when no package.json is found.
+func (t *Tests) Installed(ctx context.Context, dir string) (string, error) {
+	for d := dir; ; {
+		for _, pkg := range []string{"@playwright/test", "playwright"} {
+			raw, err := os.ReadFile(filepath.Clean(filepath.Join(d, "node_modules", pkg, "package.json")))
+			if err != nil {
+				continue
+			}
+			var meta struct {
+				Version string `json:"version"`
+			}
+			if json.Unmarshal(raw, &meta) == nil && versionPattern.MatchString(meta.Version) {
+				return versionPattern.FindString(meta.Version), nil
+			}
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			break
+		}
+		d = up
+	}
+	return t.Version(ctx, dir)
 }
 
 // AtLeast reports whether a version such as 1.56.1 is at least major.minor.

@@ -49,6 +49,14 @@ type fakeNode struct {
 }
 
 func fakeNpx(args []string) int {
+	if path := os.Getenv("FAKE_NPX_LOG"); path != "" {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return 2
+		}
+		fmt.Fprintln(f, strings.Join(args, " "))
+		_ = f.Close()
+	}
 	switch {
 	case slices.Contains(args, "--version"):
 		fmt.Println("Version 1.56.1")
@@ -357,11 +365,43 @@ func TestPlaywrightShardRefusesAPlanThatAddedTestsOutdated(t *testing.T) {
 	if err := os.WriteFile(list, changed, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(env.Dir, "new.spec.ts"), []byte("test('added after planning')"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	later := env
 	later.Environ = append(slices.Clone(env.Environ), "FAKE_LIST="+list)
 	later.Registry = app.DefaultRegistry(later.Environ)
 	r := cli(t, later, "playwright", "test", "--shard", "0")
-	if r.code == app.ExitOK || !strings.Contains(r.stderr, "1 added (first: alpha › new.spec.ts:3 › added after planning)") {
+	if r.code == app.ExitOK || !strings.Contains(r.stderr, "1 added (first: alpha › new.spec.ts:3 › added after planning)") || !strings.Contains(r.stdout, "the tree changed since the plan") {
 		t.Fatalf("added test: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
+func TestPlaywrightShardOnAnUnchangedTreeStartsNpxOnce(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "npx.log")
+	env := playwrightEnv(t, "FAKE_NPX_LOG="+log)
+	pkg := filepath.Join(env.Dir, "node_modules", "@playwright", "test")
+	if err := os.MkdirAll(pkg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"version":"1.56.1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := cli(t, env, "playwright", "plan", "e2e", "--shards", "2"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	planned, err := os.ReadFile(log)
+	if err != nil || strings.Count(string(planned), "\n") != 1 || !strings.Contains(string(planned), "--list") {
+		t.Fatalf("plan npx calls %q %v, want one listing", planned, err)
+	}
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	if r := cli(t, env, "playwright", "test", "--shard", "0"); r.code != app.ExitOK {
+		t.Fatalf("shard: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	ran, err := os.ReadFile(log)
+	if err != nil || strings.Count(string(ran), "\n") != 1 || strings.Contains(string(ran), "--list") || strings.Contains(string(ran), "--version") {
+		t.Fatalf("shard npx calls %q %v, want only the run itself", ran, err)
 	}
 }
