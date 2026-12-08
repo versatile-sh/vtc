@@ -80,9 +80,11 @@ func lookPath(name string, environ []string) (string, bool) {
 		return "", false
 	}
 	for _, d := range filepath.SplitList(path) {
-		p := filepath.Join(d, name)
-		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return p, true
+		for _, p := range pathCandidates(d, name) {
+			info, err := os.Stat(p)
+			if err == nil && executable(info) {
+				return p, true
+			}
 		}
 	}
 	return "", false

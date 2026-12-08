@@ -5,7 +5,6 @@ package jest_test
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -27,8 +26,7 @@ func benchRun(t *testing.T, dir string, argv []string, env []string) timed {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "r.json")
 	full := slices.Insert(slices.Clone(argv), 2, "--json", "--outputFile="+out)
-	cmd := exec.CommandContext(t.Context(), full[0], full[1:]...)
-	cmd.Dir = dir
+	cmd := jest.ExecCommand(t.Context(), dir, full)
 	cmd.Env = append(os.Environ(), env...)
 	start := time.Now()
 	runErr := cmd.Run()

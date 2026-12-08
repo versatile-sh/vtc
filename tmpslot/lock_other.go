@@ -13,23 +13,31 @@ var started = time.Now()
 
 func tryLock(name string) (*os.File, error) {
 	f, err := os.OpenFile(filepath.Clean(name), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
-	if !errors.Is(err, os.ErrExist) {
-		return f, err
+	if err == nil {
+		return f, nil
+	}
+	if !lockHeld(err) {
+		return nil, err
 	}
 	info, serr := os.Stat(name)
 	if serr != nil || !info.ModTime().Before(started) || os.Remove(name) != nil {
 		return nil, errBusy
 	}
 	f, err = os.OpenFile(filepath.Clean(name), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
-	if errors.Is(err, os.ErrExist) {
+	if lockHeld(err) {
 		return nil, errBusy
 	}
 	return f, err
 }
 
+func lockHeld(err error) bool {
+	return errors.Is(err, os.ErrExist) || os.IsPermission(err)
+}
+
 func unlock(f *os.File, name string) error {
 	cerr := f.Close()
-	if err := os.Remove(name); err != nil {
+	old := time.Unix(1, 0)
+	if err := os.Chtimes(name, old, old); err != nil {
 		return err
 	}
 	return cerr

@@ -93,6 +93,21 @@ func TestRendererDiffsLinesAndLimitsTheRate(t *testing.T) {
 	}
 }
 
+func TestChooseWithoutAnInteractiveInterfaceFallsBackToStream(t *testing.T) {
+	t.Parallel()
+	if Available {
+		t.Skip("this platform has the interactive interface")
+	}
+	tty := Request{StdinTTY: true, StdoutTTY: true, Term: "xterm-256color"}
+	if ui, notice, err := Choose(tty); err != nil || ui != UIStream || notice != "" {
+		t.Fatalf("auto: %q %q %v", ui, notice, err)
+	}
+	tty.UI = UITUI
+	if ui, notice, err := Choose(tty); err != nil || ui != UIStream || !strings.Contains(notice, "no interactive interface") {
+		t.Fatalf("tui: %q %q %v", ui, notice, err)
+	}
+}
+
 func TestChoose(t *testing.T) {
 	t.Parallel()
 	tty := Request{UI: "tui", StdinTTY: true, StdoutTTY: true, Term: "xterm-256color"}
@@ -118,6 +133,9 @@ func TestChoose(t *testing.T) {
 		{"CI", Request{UI: "tui", StdinTTY: true, StdoutTTY: true, Term: "xterm", CI: true}, UIStream, "CI is set"},
 		{"json", Request{UI: "tui", StdinTTY: true, StdoutTTY: true, Term: "xterm", JSON: true}, UIStream, "--json"},
 	} {
+		if !Available && c.ui == UITUI {
+			continue
+		}
 		ui, notice, err := Choose(c.req)
 		if err != nil || ui != c.ui || !strings.Contains(notice, c.notice) || (c.notice == "") != (notice == "") {
 			t.Fatalf("%s: %q %q %v", c.name, ui, notice, err)

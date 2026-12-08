@@ -846,3 +846,23 @@ func TestParseResultsRelativizesPathsOfARootReachedThroughASymlink(t *testing.T)
 		t.Fatalf("path %q, want src/a.test.js", got)
 	}
 }
+
+func TestParseJUnitResolvesAFileRelativeToAnAliasOfTheProjectFolder(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	xml := strings.Replace(junitB, `file="tests/a.test.js"`, `file="../real/tests/a.test.js"`, 1)
+	got, err := jest.ParseJUnit(alias, []byte(xml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := got.Files[0]; f.Path != "tests/a.test.js" {
+		t.Fatalf("path %q, want tests/a.test.js", f.Path)
+	}
+}

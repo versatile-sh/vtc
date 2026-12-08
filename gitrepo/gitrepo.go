@@ -374,7 +374,30 @@ func under(leaves map[string]bool, p string) bool {
 
 func isTop(ctx context.Context, dir string) bool {
 	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel").Output()
-	return err == nil && filepath.Clean(strings.TrimSpace(string(out))) == filepath.Clean(dir)
+	return err == nil && samePath(strings.TrimSpace(string(out)), dir)
+}
+
+var resolvedPaths sync.Map
+
+func resolvedPath(p string) (string, bool) {
+	if v, ok := resolvedPaths.Load(p); ok {
+		return v.(string), true
+	}
+	r, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", false
+	}
+	resolvedPaths.Store(p, r)
+	return r, true
+}
+
+func samePath(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ar, aok := resolvedPath(a)
+	br, bok := resolvedPath(b)
+	return aok && bok && filepath.Clean(ar) == filepath.Clean(br)
 }
 
 func listed(ctx context.Context, top string) ([]string, map[string]string, error) {
@@ -567,7 +590,7 @@ func nestedTree(ctx context.Context, p string, depth int, since time.Time) (stri
 	if out, err := exec.CommandContext(ctx, "git", "-C", p, "rev-parse", "--show-toplevel").Output(); err == nil {
 		top = filepath.Clean(strings.TrimSpace(string(out)))
 	}
-	if top != filepath.Clean(p) {
+	if !samePath(top, p) {
 		return "unchecked-out", nil
 	}
 	st, err := status(ctx, p)

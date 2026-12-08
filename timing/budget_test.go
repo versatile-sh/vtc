@@ -1,33 +1,38 @@
-//go:build !race
-
 package timing
 
 import (
-	"slices"
+	"runtime"
 	"testing"
-	"time"
 )
 
-func TestEstimate10000Under5ms(t *testing.T) {
-	f, names := manyUnits(10000)
-	elapsed := make([]time.Duration, 5)
-	for i := range elapsed {
-		start := time.Now()
-		var total time.Duration
-		for _, name := range names {
-			d, ok := f.Estimate(name)
-			if !ok {
-				t.Fatal("unknown")
-			}
-			total += d
+func estimateMallocs(t *testing.T, units int) uint64 {
+	t.Helper()
+	f, names := manyUnits(units)
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	var total int64
+	for _, name := range names {
+		d, ok := f.Estimate(name)
+		if !ok {
+			t.Fatal("unknown")
 		}
-		if total == 0 {
-			t.Fatal("zero")
-		}
-		elapsed[i] = time.Since(start)
+		total += d.Milliseconds()
 	}
-	slices.Sort(elapsed)
-	if elapsed[len(elapsed)/2] > 5*time.Millisecond {
-		t.Fatalf("median %s over 5ms (%v)", elapsed[2], elapsed)
+	runtime.ReadMemStats(&after)
+	if total == 0 {
+		t.Fatal("zero")
+	}
+	return after.Mallocs - before.Mallocs
+}
+
+func TestEstimateOf10000UnitsAllocatesLinearlyWithinBudget(t *testing.T) {
+	small, large := estimateMallocs(t, 1000), estimateMallocs(t, 10000)
+	t.Logf("1000 units: %d mallocs; 10000 units: %d mallocs", small, large)
+	if limit := uint64(10_500); large > limit {
+		t.Fatalf("estimating 10,000 units made %d allocations, the budget is %d", large, limit)
+	}
+	if large > 11*small {
+		t.Fatalf("10x the units cost %.1fx the allocations, want at most 11x", float64(large)/float64(small))
 	}
 }

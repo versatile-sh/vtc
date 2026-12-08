@@ -210,15 +210,13 @@ func TestBuildCutsOnlyWhenItLowersThePredictedSlowestShard(t *testing.T) {
 	}
 }
 
-func elapsed(t *testing.T, limit time.Duration, f func()) time.Duration {
-	t.Helper()
-	start := time.Now()
+func mallocsOf(f func()) uint64 {
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
 	f()
-	d := time.Since(start)
-	if d > limit {
-		t.Fatalf("took %v, the budget is %v", d, limit)
-	}
-	return d
+	runtime.ReadMemStats(&after)
+	return after.Mallocs - before.Mallocs
 }
 
 func TestBuildIsByteIdenticalForTheSameInputOnEveryShardCount(t *testing.T) {
@@ -264,20 +262,31 @@ func TestBuildIsByteIdenticalForTheSameInputOnEveryShardCount(t *testing.T) {
 	}
 }
 
-func TestBuildStaysFastWith20000UntimedTests(t *testing.T) {
+func buildMallocs(t *testing.T, untimed int) uint64 {
+	t.Helper()
 	var names []string
-	for i := range 20000 {
+	for i := range untimed {
 		names = append(names, fmt.Sprintf("Test%d", i))
 	}
 	in := ci.Input{Task: "test", Identity: identity, Packages: []string{"m/big", "m/a", "m/b", "m/c"}, Shards: 4, CutTests: true,
 		Declared: decl(map[string][]string{"m/big": names, "m/a": {"TestX"}, "m/b": {"TestX"}, "m/c": {"TestX"}}),
 		Times:    times(t, map[string]int64{"m/a": 100, "m/b": 100, "m/c": 100, "m/a TestX": 100, "m/big Test0": 5, "m/big Test1": 7})}
-	d := elapsed(t, 300*time.Millisecond, func() {
+	return mallocsOf(func() {
 		if _, err := ci.Build(in); err != nil {
 			t.Fatal(err)
 		}
 	})
-	t.Logf("20,000 untimed tests planned in %v", d)
+}
+
+func TestBuildOf20000UntimedTestsAllocatesLinearlyWithinBudget(t *testing.T) {
+	small, large := buildMallocs(t, 2000), buildMallocs(t, 20000)
+	t.Logf("2000 untimed tests: %d mallocs; 20000: %d mallocs", small, large)
+	if limit := uint64(200_000); large > limit {
+		t.Fatalf("planning 20,000 untimed tests made %d allocations, the budget is %d", large, limit)
+	}
+	if large > 12*small {
+		t.Fatalf("10x the tests cost %.1fx the allocations, want at most 12x", float64(large)/float64(small))
+	}
 }
 
 func TestScanFindsTestsFuzzExamplesAndTestMain(t *testing.T) {
