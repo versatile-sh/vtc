@@ -122,7 +122,7 @@ func (env Env) shardEntries() []historyEntry {
 	paths, _ := filepath.Glob(filepath.Join(env.Dir, defaultShardDir, "*", ci.RecordFile))
 	var out []historyEntry
 	for _, path := range paths {
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(filepath.Clean(path))
 		if err != nil {
 			continue
 		}
