@@ -53,6 +53,7 @@ var (
 		{[]string{"out"}, "<file>", "where to write the plan (default " + playwrightPlanFile + ")"},
 		{[]string{"times"}, "<file>", "the timing file merged from earlier shards (default " + playwrightTimesFile + ")"},
 		{[]string{"level"}, "<auto|file|test>", "how finely a file may be cut across shards (default the step's level, else auto)"},
+		{[]string{"since"}, "<rev>", "plan only the tests whose specs import a file changed since rev; every test when unsure"},
 		gateOption, cwdOption,
 	}}
 	playwrightTestForm = command{name: "playwright test", options: []option{
@@ -183,6 +184,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	out := fs.String("out", playwrightPlanFile, "")
 	timesPath := fs.String("times", "", "")
 	level := fs.String("level", "", "")
+	since := fs.String("since", "", "")
 	gate := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
@@ -206,7 +208,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	if err != nil {
 		return err
 	}
-	listing, err := t.tests.List(ctx, t.dir, t.opts.Args)
+	listing, base, why, err := playwrightListing(ctx, env, t, *since)
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
@@ -220,7 +222,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	in := playwright.Input{Listing: listing, Args: t.opts.Args, Times: times, Count: *shards, Level: cmpOr(*level, t.opts.Level), Mode: playwright.ModeGrep,
 		Reporters: []string{"junit", "line"}, Shared: t.opts.Shared, Overhead: t.opts.Overhead, Default: t.opts.Default,
-		Workers: listing.Workers, FullyParallel: listing.FullyParallel}
+		Workers: listing.Workers, FullyParallel: listing.FullyParallel, Narrowed: base != ""}
 	if supported {
 		in.Mode = playwright.ModeList
 	}
@@ -229,6 +231,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
 	plan.Dir = t.step.Dir
+	plan.Changed = base
 	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Tree: &tree, Plan: plan}.Bytes()
 	if err != nil {
 		return err
@@ -239,6 +242,9 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	fmt.Fprintf(stdout, "plan     %s: %s in %s by %s%s\n", t.step.ID, plural(len(plan.Tests), "test"), plural(len(plan.Shards), "shard"), plan.Mode, methodText(plan))
 	fmt.Fprintf(stdout, "times    %s\n", source)
+	if why != "" {
+		fmt.Fprintf(stdout, "changed  %s\n", why)
+	}
 	if plan.Mode == playwright.ModeShard {
 		fmt.Fprintf(stdout, "note     %s\n", plan.Reason)
 	}
@@ -254,6 +260,37 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	fmt.Fprintf(stdout, "written  %s\n", path)
 	return nil
+}
+
+func playwrightListing(ctx context.Context, env Env, t playwrightTarget, since string) (playwright.Listing, string, string, error) {
+	if since == "" {
+		listing, err := t.tests.List(ctx, t.dir, t.opts.Args)
+		return listing, "", "", err
+	}
+	ch, err := env.Registry.Repo.Changes(ctx, env.Dir, since)
+	if err != nil {
+		return playwright.Listing{}, "", "", err
+	}
+	reach := playwright.Reach{All: true, Reason: ch.Unknown}
+	if len(t.opts.Shared) > 0 {
+		reach.Reason = "shared projects run in every shard"
+	}
+	if reach.Reason == "" {
+		changed := make([]string, 0, len(ch.Files))
+		for _, f := range ch.Files {
+			if f != stateDir && !strings.HasPrefix(f, stateDir+"/") {
+				changed = append(changed, filepath.Join(env.Dir, filepath.FromSlash(f)))
+			}
+		}
+		if reach, err = t.tests.Reached(ctx, t.dir, t.opts.Args, ch.Base, changed); err != nil {
+			return playwright.Listing{}, "", "", err
+		}
+	}
+	if reach.All {
+		listing, err := t.tests.List(ctx, t.dir, t.opts.Args)
+		return listing, "", "every test, since " + reach.Reason, err
+	}
+	return reach.Listing, ch.Base, fmt.Sprintf("%s import a file changed since %s", plural(len(reach.Listing.Tests), "test"), short(ch.Base)), nil
 }
 
 func methodText(p playwright.Plan) string {
@@ -437,6 +474,9 @@ func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.Fi
 		fmt.Fprintf(stdout, "note     the tree changed since the plan, so the suite is listed again to check it\n")
 	}
 	listing, err := t.tests.List(ctx, t.dir, file.Plan.Args)
+	if file.Plan.Changed != "" {
+		listing, err = t.tests.ListChanged(ctx, t.dir, file.Plan.Args, file.Plan.Changed)
+	}
 	if err != nil {
 		return err
 	}

@@ -20,6 +20,7 @@ type Listing struct {
 	Notes         []string
 	inputs        []string
 	outputs       []string
+	reach         reachConfig
 }
 
 // Digest returns a hash of the sorted test ids, to freeze a listing in a plan and detect a test added or moved since.
@@ -66,13 +67,25 @@ func listArgs(args []string) []string {
 // List runs npx playwright test --list --reporter=json with the user's arguments and returns every test it reports.
 // It fails when Playwright reports a load error, because a spec that does not load drops out of the list.
 func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, error) {
+	return t.list(ctx, dir, args, nil)
+}
+
+// ListChanged is List narrowed by Playwright's own --only-changed=base: the tests whose spec imports reach a file changed since base.
+func (t *Tests) ListChanged(ctx context.Context, dir string, args []string, base string) (Listing, error) {
+	if base == "" || strings.HasPrefix(base, "-") {
+		return Listing{}, fmt.Errorf("%w: base revision %q", ErrInvalidInput, base)
+	}
+	return t.list(ctx, dir, args, []string{"--only-changed=" + base})
+}
+
+func (t *Tests) list(ctx context.Context, dir string, args, extra []string) (Listing, error) {
 	if dir == "" {
 		return Listing{}, fmt.Errorf("%w: empty directory", ErrInvalidInput)
 	}
 	if err := CheckArgs(args); err != nil {
 		return Listing{}, err
 	}
-	out, err := t.run.Run(ctx, dir, "npx", listArgs(args)...)
+	out, err := t.run.Run(ctx, dir, "npx", append(listArgs(args), extra...)...)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -85,9 +98,14 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, e
 	}
 	l := Listing{Root: rep.Config.RootDir, Version: versionPattern.FindString(rep.Config.Version),
 		Workers: rep.Config.Workers, FullyParallel: rep.Config.FullyParallel, Tests: make([]Test, len(items))}
+	l.reach = reachConfig{config: rep.Config.ConfigFile, setup: scripts(rep.Config.GlobalSetup, rep.Config.GlobalTeardown), needed: map[string]bool{}}
 	for _, p := range rep.Config.Projects {
 		l.inputs = append(l.inputs, p.TestDir)
 		l.outputs = append(l.outputs, p.OutputDir)
+		l.reach.testDirs = append(l.reach.testDirs, p.TestDir)
+		for _, d := range p.Dependencies {
+			l.reach.needed[d] = true
+		}
 	}
 	l.inputs = append(l.inputs, rep.Config.ConfigFile)
 	groups, notes := t.serialGroups(items, rep.Config.RootDir)

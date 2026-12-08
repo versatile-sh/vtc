@@ -14,6 +14,7 @@ import (
 	jsonreport "github.com/versatile-sh/shinsoku/report/json"
 	textreport "github.com/versatile-sh/shinsoku/report/text"
 	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
+	playwrightselect "github.com/versatile-sh/shinsoku/selector/playwright"
 	"github.com/versatile-sh/shinsoku/source/mise"
 	"github.com/versatile-sh/shinsoku/split/gotest"
 	"github.com/versatile-sh/shinsoku/split/playwright"
@@ -44,7 +45,10 @@ func DefaultRegistry(environ []string) Registry {
 			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self()},
 			playwrightsplit.Name: playwrightsplit.Splitter{Runner: playwright.ExecEnv(environ)},
 		},
-		Selectors: map[string]port.Selector{gotestselect.Name: gotestselect.Selector{Runner: gotestsplit.CLI{Environ: environ}}},
+		Selectors: map[string]port.Selector{
+			gotestselect.Name:     gotestselect.Selector{Runner: gotestsplit.CLI{Environ: environ}},
+			playwrightselect.Name: playwrightselect.Selector{Runner: playwright.ExecEnv(environ)},
+		},
 		Reporters: map[string]port.Reporter{"text": textreport.Reporter{Tail: fs.Tail, Lines: 20}, "json": jsonreport.Reporter{}},
 		Repo:      gitrepo.Repo{},
 		Formats:   []port.ConfigFormat{yamlfile.Format{}},
