@@ -1,13 +1,17 @@
 package timing
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	iofs "io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -21,51 +25,133 @@ func Read(path string) (File, error) {
 	return Parse(data)
 }
 
-// Parse parses a timing file.
+// ReadStep returns the task a timing file at path holds, reading no unit, so its validity is known before a merge.
+func ReadStep(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	var head struct {
+		Schema int    `json:"schema"`
+		Step   string `json:"step"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(data), &head); err != nil {
+		return "", fmt.Errorf("parse timing: %w", err)
+	}
+	if head.Schema != Schema && head.Schema != 0 && head.Schema != 1 {
+		return "", fmt.Errorf("timing schema %d", head.Schema)
+	}
+	return head.Step, nil
+}
+
+// Parse parses a timing file in one pass.
 // Schema 1, a unit-to-milliseconds map, becomes one passing sample per unit at the Unix epoch.
 func Parse(data []byte) (File, error) {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 {
 		return File{}, errors.New("timing: empty file")
 	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
+	var in struct {
+		File
+		UnitsMS map[string]int64 `json:"units_ms"`
+	}
+	if err := json.Unmarshal(data, &in); err != nil {
 		return File{}, fmt.Errorf("parse timing: %w", err)
 	}
-	var schema int
-	if v, ok := raw["schema"]; ok {
-		if err := json.Unmarshal(v, &schema); err != nil {
-			return File{}, fmt.Errorf("parse timing: %w", err)
-		}
-	}
-	if _, legacy := raw["units_ms"]; legacy && schema != Schema {
+	schema := in.Schema
+	if in.UnitsMS != nil && schema != Schema {
 		if schema != 0 && schema != 1 {
 			return File{}, fmt.Errorf("timing schema %d", schema)
 		}
-		return parseLegacy(data)
+		return legacy(in.Step, in.Splitter, in.UnitsMS)
 	}
 	if schema != Schema {
 		return File{}, fmt.Errorf("timing schema %d", schema)
 	}
-	var f File
-	if err := json.Unmarshal(data, &f); err != nil {
-		return File{}, fmt.Errorf("parse timing: %w", err)
-	}
+	f := in.File
 	normalizeLoaded(&f)
 	return f, nil
 }
 
-// Bytes encodes f as canonical JSON. The same contents always produce the same bytes.
+// Bytes encodes f as canonical JSON, one unit per line. The same contents always produce the same bytes.
 func (f File) Bytes() ([]byte, error) {
-	body := f.canon()
 	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(body); err != nil {
-		return nil, fmt.Errorf("encode timing: %w", err)
+	if err := f.encode(&buf); err != nil {
+		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func (f File) encode(w io.Writer) error {
+	g := f.canonHead()
+	bw := bufio.NewWriterSize(w, 1<<16)
+	var val bytes.Buffer
+	enc := json.NewEncoder(&val)
+	enc.SetEscapeHTML(false)
+	put := func(v any) error {
+		val.Reset()
+		if err := enc.Encode(v); err != nil {
+			return fmt.Errorf("encode timing: %w", err)
+		}
+		_, err := bw.Write(bytes.TrimSuffix(val.Bytes(), []byte("\n")))
+		return err
+	}
+	field := func(name string, v any) error {
+		if _, err := fmt.Fprintf(bw, ",\n  %q: ", name); err != nil {
+			return err
+		}
+		return put(v)
+	}
+	fmt.Fprintf(bw, "{\n  \"schema\": %d,\n  \"keep\": %d", g.Schema, g.Keep)
+	if g.Step != "" {
+		if err := field("step", g.Step); err != nil {
+			return err
+		}
+	}
+	if g.Splitter != "" {
+		if err := field("splitter", g.Splitter); err != nil {
+			return err
+		}
+	}
+	if g.Plans != 0 {
+		if err := field("plans", g.Plans); err != nil {
+			return err
+		}
+	}
+	_, _ = bw.WriteString(",\n  \"units\": {")
+	sep := "\n    "
+	for _, name := range slices.Sorted(maps.Keys(f.Units)) {
+		unit, ok := canonUnit(f.Units[name], g.Keep)
+		if !ok {
+			continue
+		}
+		_, _ = bw.WriteString(sep)
+		sep = ",\n    "
+		if err := put(name); err != nil {
+			return err
+		}
+		_, _ = bw.WriteString(": ")
+		if err := put(unit); err != nil {
+			return err
+		}
+	}
+	if sep == "\n    " {
+		_, _ = bw.WriteString("}")
+	} else {
+		_, _ = bw.WriteString("\n  }")
+	}
+	if g.Build != nil {
+		if err := field("build", g.Build); err != nil {
+			return err
+		}
+	}
+	if g.Overhead != nil {
+		if err := field("overhead", g.Overhead); err != nil {
+			return err
+		}
+	}
+	_, _ = bw.WriteString("\n}\n")
+	return bw.Flush()
 }
 
 // Write stores f at path by writing a temporary file in the same directory and renaming it into place.
@@ -75,6 +161,18 @@ func Write(path string, f File) error {
 		return errors.New("timing: empty path")
 	}
 	return withLock(path, func() error {
+		return writeAtomic(path, f)
+	})
+}
+
+// Update holds the lock of path while fn builds the file from its inputs, then writes it there atomically when fn
+// returns ok; nothing is written otherwise.
+func Update(path string, fn func() (File, bool, error)) error {
+	return withLock(path, func() error {
+		f, ok, err := fn()
+		if err != nil || !ok {
+			return err
+		}
 		return writeAtomic(path, f)
 	})
 }
@@ -120,10 +218,6 @@ func loadOptional(path string) (File, error) {
 }
 
 func writeAtomic(path string, f File) error {
-	data, err := f.Bytes()
-	if err != nil {
-		return err
-	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create timing dir: %w", err)
@@ -139,7 +233,7 @@ func writeAtomic(path string, f File) error {
 			_ = os.Remove(name)
 		}
 	}()
-	if _, err := tmp.Write(data); err != nil {
+	if err := f.encode(tmp); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("write timing temp: %w", err)
 	}
@@ -160,24 +254,16 @@ func writeAtomic(path string, f File) error {
 	return nil
 }
 
-func parseLegacy(data []byte) (File, error) {
-	var old struct {
-		Step     string           `json:"step"`
-		Splitter string           `json:"splitter"`
-		UnitsMS  map[string]int64 `json:"units_ms"`
-	}
-	if err := json.Unmarshal(data, &old); err != nil {
-		return File{}, fmt.Errorf("parse timing: %w", err)
-	}
+func legacy(step, splitter string, unitsMS map[string]int64) (File, error) {
 	f := File{
 		Schema:   Schema,
 		Keep:     DefaultKeep,
-		Step:     old.Step,
-		Splitter: old.Splitter,
+		Step:     step,
+		Splitter: splitter,
 		Units:    map[string]Unit{},
 	}
 	at := time.Unix(0, 0).UTC()
-	for name, ms := range old.UnitsMS {
+	for name, ms := range unitsMS {
 		if name == "" {
 			return File{}, errors.New("timing: empty unit")
 		}
@@ -212,29 +298,43 @@ func normalizeLoaded(f *File) {
 	if len(f.Build) == 0 {
 		f.Build = nil
 	}
+	if len(f.Overhead) == 0 {
+		f.Overhead = nil
+	} else {
+		f.Overhead = utcSamples(f.Overhead, f.Keep)
+	}
 }
 
-func (f File) canon() File {
-	g := File{
-		Schema:   Schema,
-		Keep:     f.Keep,
-		Step:     f.Step,
-		Splitter: f.Splitter,
-		Units:    map[string]Unit{},
+func utcSamples(in []Sample, keep int) []Sample {
+	out := append([]Sample(nil), in...)
+	for i := range out {
+		out[i].At = out[i].At.UTC()
 	}
+	return trimSamples(out, keep)
+}
+
+func canonUnit(unit Unit, keep int) (Unit, bool) {
+	samples := append([]Sample(nil), unit.Samples...)
+	for i := range samples {
+		samples[i].At = samples[i].At.UTC()
+	}
+	samples = trimSamples(samples, keep)
+	if len(samples) == 0 && unit.Seen == 0 {
+		return Unit{}, false
+	}
+	if samples == nil {
+		samples = []Sample{}
+	}
+	return Unit{Samples: samples, Seen: unit.Seen}, true
+}
+
+func (f File) canonHead() File {
+	g := File{Schema: Schema, Keep: f.Keep, Step: f.Step, Splitter: f.Splitter, Plans: f.Plans}
 	if g.Keep <= 0 {
 		g.Keep = DefaultKeep
 	}
-	for name, unit := range f.Units {
-		samples := append([]Sample(nil), unit.Samples...)
-		for i := range samples {
-			samples[i].At = samples[i].At.UTC()
-		}
-		samples = trimSamples(samples, g.Keep)
-		if len(samples) == 0 {
-			continue
-		}
-		g.Units[name] = Unit{Samples: samples}
+	if len(f.Overhead) > 0 {
+		g.Overhead = utcSamples(f.Overhead, g.Keep)
 	}
 	if len(f.Build) > 0 {
 		g.Build = make(map[string]Cost, len(f.Build))

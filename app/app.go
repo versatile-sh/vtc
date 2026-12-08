@@ -15,7 +15,6 @@ import (
 
 	"github.com/versatile-sh/shinsoku/gitrepo"
 	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/tui/term"
 )
 
 // Version is the shinsoku version written into every report.
@@ -29,7 +28,7 @@ const (
 )
 
 // Env is everything shinsoku reads from the process; tests build their own. Temp and Cache hold per-step temporary
-// directories and kept worktrees, empty for the system ones; Terminal is what --ui=tui takes over, nil when none.
+// directories and kept worktrees, empty for the system ones.
 type Env struct {
 	Now      port.Clock
 	Dir      string
@@ -38,7 +37,6 @@ type Env struct {
 	Registry Registry
 	Temp     string
 	Cache    string
-	Terminal *os.File
 }
 
 func (env Env) temp() string {
@@ -68,9 +66,6 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return ExitUsage
 	}
 	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), CPUs: runtime.NumCPU()}
-	if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
-		env.Terminal = os.Stdin
-	}
 	env.Registry = DefaultRegistry(env.Environ)
 	env.Registry.Repo = gitrepo.Repo{Now: env.Now}
 	return Run(ctx, env, args, stdout, stderr)
@@ -82,6 +77,9 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		fmt.Fprintln(stdout, usageText())
 		return ExitOK
 	}
+	if args[0] == "go-test" {
+		return goTestCmd(ctx, env, args[1:], stdout, stderr)
+	}
 	var err error
 	switch args[0] {
 	case "init":
@@ -89,23 +87,27 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 	case "run":
 		err = runCmd(ctx, env, args[1:], stdout, stderr)
 	case "plan":
-		err = planCmd(ctx, env, args[1:], stdout, stderr)
+		if hasFlag(args[1:], "shards") {
+			err = ciPlanCmd(ctx, env, args[1:], stdout, stderr)
+		} else {
+			err = planCmd(ctx, env, args[1:], stdout, stderr)
+		}
 	case "playwright":
 		err = playwrightCmd(ctx, env, args[1:], stdout)
+	case "test":
+		err = ciTestCmd(ctx, env, args[1:], stdout, stderr)
+	case "times":
+		err = timesCmd(env, args[1:], stdout, stderr)
+	case "check":
+		err = ciCheckCmd(ctx, env, args[1:], stdout)
 	case "ls":
 		err = lsCmd(ctx, env, args[1:], stdout, stderr)
 	case "verify":
 		err = verifyCmd(ctx, env, args[1:], stdout, stderr)
-	case "graph":
-		err = graphCmd(ctx, env, args[1:], stdout, stderr)
-	case "watch":
-		err = watchCmd(ctx, env, args[1:], stdout, stderr)
-	case "prune":
-		err = pruneCmd(ctx, env, args[1:], stdout, stderr)
+	case "inputs":
+		err = inputsCmd(ctx, env, args[1:], stdout, stderr)
 	case "shadow":
 		err = shadowCmd(ctx, env, args[1:], stdout, stderr)
-	case "cache":
-		err = cacheCmd(env, args[1:], stdout, stderr)
 	case "report":
 		err = reportCmd(env, args[1:], stdout, stderr)
 	case "compare":
