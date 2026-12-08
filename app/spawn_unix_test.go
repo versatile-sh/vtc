@@ -13,13 +13,18 @@ import (
 func spawnLog(t *testing.T) string {
 	t.Helper()
 	needGo(t)
-	real, err := exec.LookPath("go")
+	return spawnLogOf(t, "go")
+}
+
+func spawnLogOf(t *testing.T, tool string) string {
+	t.Helper()
+	real, err := exec.LookPath(tool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, log := t.TempDir(), filepath.Join(t.TempDir(), "spawns.log")
+	dir, log := t.TempDir(), filepath.Join(t.TempDir(), tool+"-spawns.log")
 	script := "#!/bin/sh\necho \"$@\" >> '" + log + "'\nexec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, tool), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -61,5 +66,38 @@ func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndSixQuestion
 		if strings.HasPrefix(q, "version") {
 			t.Fatalf("go version started on its own: go env -json already carries GOVERSION: %q", questions)
 		}
+	}
+}
+
+func TestAnUnchangedUnsplitRunStartsAtMostNineGitProcessesAndOneGoQuestion(t *testing.T) {
+	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n")
+	gitLog := spawnLogOf(t, "git")
+	goLog := spawnLog(t)
+	env := goCacheEnv(t, dir)
+	runJSONCLI(t, env, "run", "--json")
+	for _, l := range []string{gitLog, goLog} {
+		if err := os.Remove(l); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	runJSONCLI(t, env, "run", "--json")
+	lines := func(path string) []string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		return strings.Split(strings.TrimSpace(string(data)), "\n")
+	}
+	if git := lines(gitLog); len(git) > 9 {
+		t.Fatalf("an unchanged unsplit run started git %d times, want at most 9 (probe, sparse check, status, ls-files, prefix; the first four again at the end): %q", len(git), git)
+	}
+	var questions int
+	for _, l := range lines(goLog) {
+		if !strings.HasPrefix(l, "test ") {
+			questions++
+		}
+	}
+	if questions > 1 {
+		t.Fatalf("go answered %d questions, want one go env -json: %q", questions, lines(goLog))
 	}
 }
