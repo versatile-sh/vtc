@@ -1,0 +1,205 @@
+package resultcache_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/resultcache"
+)
+
+func jestFacts() resultcache.Facts {
+	return resultcache.Facts{
+		Tool: resultcache.Jest, Version: "30.0.0", Config: "c1", Lockfile: "l1", Runtime: "v22.1.0",
+		Env: map[string]string{"CI": "true", "TZ": "UTC"}, Args: []string{"--ci", "--runInBand"},
+	}
+}
+
+func project(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func key(t *testing.T, root string, f resultcache.Facts, file string, in resultcache.Inputs) string {
+	t.Helper()
+	k, err := resultcache.NewKeyer(root, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := k.Key(file, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestKeyIsStableAcrossInputOrderAndAbsolutePaths(t *testing.T) {
+	root := project(t, map[string]string{"a.test.js": "t", "src/x.js": "x", "src/y.js": "y"})
+	a := key(t, root, jestFacts(), "a.test.js", resultcache.Inputs{Files: []string{"src/x.js", "src/y.js"}, Complete: true})
+	b := key(t, root, jestFacts(), filepath.Join(root, "a.test.js"), resultcache.Inputs{Files: []string{filepath.Join(root, "src/y.js"), "src/x.js", "src/x.js"}, Complete: true})
+	if a != b || len(a) != 64 {
+		t.Fatalf("keys %s %s", a, b)
+	}
+}
+
+func TestKeyIsTheSameInAnotherCheckoutOfTheSameContent(t *testing.T) {
+	files := map[string]string{"a.test.js": "t", "src/x.js": "x"}
+	in := resultcache.Inputs{Files: []string{"src/x.js"}, Complete: true}
+	first := key(t, project(t, files), jestFacts(), "a.test.js", in)
+	second := key(t, project(t, files), jestFacts(), "a.test.js", in)
+	if first != second {
+		t.Fatal("two checkouts of the same content give different keys")
+	}
+}
+
+func TestEveryInputAndFactChangesTheKey(t *testing.T) {
+	root := project(t, map[string]string{"a.test.js": "t", "b.test.js": "t", "src/x.js": "x", "src/z.js": "z"})
+	in := resultcache.Inputs{Files: []string{"src/x.js"}, Complete: true}
+	base := key(t, root, jestFacts(), "a.test.js", in)
+	changes := map[string]func() string{
+		"file": func() string { return key(t, root, jestFacts(), "b.test.js", in) },
+		"input": func() string {
+			return key(t, root, jestFacts(), "a.test.js", resultcache.Inputs{Files: []string{"src/z.js"}, Complete: true})
+		},
+		"version": func() string {
+			f := jestFacts()
+			f.Version = "30.0.1"
+			return key(t, root, f, "a.test.js", in)
+		},
+		"config": func() string {
+			f := jestFacts()
+			f.Config = "c2"
+			return key(t, root, f, "a.test.js", in)
+		},
+		"lockfile": func() string {
+			f := jestFacts()
+			f.Lockfile = "l2"
+			return key(t, root, f, "a.test.js", in)
+		},
+		"runtime": func() string {
+			f := jestFacts()
+			f.Runtime = "v24.0.0"
+			return key(t, root, f, "a.test.js", in)
+		},
+		"env": func() string {
+			f := jestFacts()
+			f.Env = map[string]string{"CI": "true", "TZ": "America/Sao_Paulo"}
+			return key(t, root, f, "a.test.js", in)
+		},
+		"args": func() string {
+			f := jestFacts()
+			f.Args = []string{"--ci"}
+			return key(t, root, f, "a.test.js", in)
+		},
+	}
+	for name, change := range changes {
+		if change() == base {
+			t.Errorf("changing the %s left the key as it was", name)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "src/x.js"), []byte("x2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if key(t, root, jestFacts(), "a.test.js", in) == base {
+		t.Error("changing the content of an input left the key as it was")
+	}
+}
+
+func TestKeyFailsClosed(t *testing.T) {
+	root := project(t, map[string]string{"a.test.js": "t", "src/x.js": "x"})
+	outside := project(t, map[string]string{"o.js": "o"})
+	k, err := resultcache.NewKeyer(root, jestFacts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]struct {
+		file string
+		in   resultcache.Inputs
+	}{
+		"incomplete graph": {"a.test.js", resultcache.Inputs{Files: []string{"src/x.js"}}},
+		"missing input":    {"a.test.js", resultcache.Inputs{Files: []string{"src/gone.js"}, Complete: true}},
+		"missing file":     {"gone.test.js", resultcache.Inputs{Complete: true}},
+		"outside root":     {"a.test.js", resultcache.Inputs{Files: []string{filepath.Join(outside, "o.js")}, Complete: true}},
+		"parent path":      {"a.test.js", resultcache.Inputs{Files: []string{"../o.js"}, Complete: true}},
+	}
+	for name, c := range cases {
+		if _, err := k.Key(c.file, c.in); !errors.Is(err, resultcache.ErrUncacheable) {
+			t.Errorf("%s: err %v", name, err)
+		}
+	}
+}
+
+func TestBypassRefusesRunsThatWriteOrRepeat(t *testing.T) {
+	jest := func(env map[string]string, args ...string) resultcache.Facts {
+		return resultcache.Facts{Tool: resultcache.Jest, Env: env, Args: args}
+	}
+	pw := func(args ...string) resultcache.Facts {
+		return resultcache.Facts{Tool: resultcache.Playwright, Args: args}
+	}
+	ci := map[string]string{"CI": "true"}
+	refused := map[string]resultcache.Facts{
+		"jest -u":               jest(ci, "-u"),
+		"jest updateSnapshot":   jest(ci, "--updateSnapshot"),
+		"jest cluster":          jest(ci, "-iu"),
+		"jest coverage":         jest(ci, "--coverage"),
+		"jest watch":            jest(ci, "--watchAll"),
+		"jest ci=false":         jest(ci, "--ci=false"),
+		"jest no-ci":            jest(ci, "--no-ci"),
+		"jest outside ci":       jest(nil),
+		"jest CI=false":         jest(map[string]string{"CI": "false"}),
+		"playwright -u":         pw("-u"),
+		"playwright update":     pw("--update-snapshots", "all"),
+		"playwright retries":    pw("--retries", "2"),
+		"playwright retries=":   pw("--retries=1"),
+		"playwright repeat":     pw("--repeat-each=3"),
+		"playwright lastFailed": pw("--last-failed"),
+		"playwright ui":         pw("--ui"),
+		"unknown tool":          {Tool: "mocha"},
+	}
+	for name, f := range refused {
+		if resultcache.Bypass(f) == "" {
+			t.Errorf("%s: not refused", name)
+		}
+	}
+	allowed := map[string]resultcache.Facts{
+		"jest --ci":            jest(nil, "--ci"),
+		"jest CI env":          jest(ci, "-i", "-t", "updates"),
+		"jest coverage=false":  jest(ci, "--coverage=false"),
+		"playwright plain":     pw("--project", "chromium"),
+		"playwright retries 0": pw("--retries", "0"),
+		"playwright none":      pw("--update-snapshots=none"),
+	}
+	for name, f := range allowed {
+		if reason := resultcache.Bypass(f); reason != "" {
+			t.Errorf("%s: refused: %s", name, reason)
+		}
+	}
+}
+
+func TestNewKeyerNeedsEveryFact(t *testing.T) {
+	root := t.TempDir()
+	missing := jestFacts()
+	missing.Lockfile = ""
+	if _, err := resultcache.NewKeyer(root, missing); !errors.Is(err, resultcache.ErrUncacheable) {
+		t.Errorf("no lockfile: err %v", err)
+	}
+	pw := resultcache.Facts{Tool: resultcache.Playwright, Version: "1.50.0", Config: "c", Lockfile: "l", Runtime: "v22"}
+	if _, err := resultcache.NewKeyer(root, pw); !errors.Is(err, resultcache.ErrUncacheable) {
+		t.Errorf("no browsers: err %v", err)
+	}
+	pw.Browsers = map[string]string{"chromium": "131.0"}
+	if _, err := resultcache.NewKeyer(root, pw); err != nil {
+		t.Errorf("full playwright facts: %v", err)
+	}
+}
