@@ -22,6 +22,9 @@ const LevelTest = "test"
 // DefaultOverhead is the cost added to every file for Jest's per-file work that its own times do not show.
 const DefaultOverhead = 5 * time.Millisecond
 
+// DefaultStart is the wall a cut group pays to start its own Jest process, the Start the CLI plans with by default.
+const DefaultStart = time.Second
+
 // DefaultRate is the time per byte of a test file used for a file with no recorded time when no file has one.
 const DefaultRate = 8 * time.Microsecond
 
@@ -30,8 +33,8 @@ const (
 	exactNodes = 8_000_000
 )
 
-// Options is the suite to plan. Level defaults to LevelFile and a zero Overhead to DefaultOverhead. Files, when set, replaces the listing;
-// Repeats counts files Jest runs in several projects; Workers, above 1, is the parallel files of one shard. Args are --flag=value.
+// Options is the suite to plan (Level defaults to LevelFile, Overhead to DefaultOverhead); Start is the wall a cut must save, Files
+// replaces the listing, Repeats counts files run in several projects, Workers above 1 is one shard's parallel files; Args are --flag=value.
 type Options struct {
 	Dir      string
 	Args     []string
@@ -41,6 +44,7 @@ type Options struct {
 	Count    int
 	Level    string
 	Overhead time.Duration
+	Start    time.Duration
 	Workers  int
 }
 
@@ -119,6 +123,10 @@ func Build(opts Options) (Plan, error) {
 	if overhead < 0 {
 		return Plan{}, fmt.Errorf("%w: negative overhead", ErrInvalidInput)
 	}
+	start := opts.Start
+	if start < 0 {
+		return Plan{}, fmt.Errorf("%w: negative start", ErrInvalidInput)
+	}
 	files := slices.Clone(opts.Files)
 	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	plan := Plan{Dir: opts.Dir, Args: slices.Clone(opts.Args), Cut: map[string][]string{}}
@@ -152,7 +160,7 @@ func Build(opts Options) (Plan, error) {
 	var pieces []piece
 	for _, c := range costs {
 		if level == LevelTest && opts.Count > 1 && c.est+overhead > limit && !c.guess && plan.Repeats[c.path] == 0 {
-			cut, note := cutFile(c, opts.Times, limit, opts.Count, overhead)
+			cut, note := cutFile(c, opts.Times, limit, opts.Count, overhead, start)
 			if note != "" {
 				plan.Notes = append(plan.Notes, note)
 			}
@@ -257,7 +265,7 @@ type atom struct {
 	est   time.Duration
 }
 
-func cutFile(c fileCost, times timing.File, ideal time.Duration, k int, overhead time.Duration) ([]piece, string) {
+func cutFile(c fileCost, times timing.File, ideal time.Duration, k int, overhead, start time.Duration) ([]piece, string) {
 	prefix := c.path + Sep
 	atoms := map[string]*atom{}
 	var sum time.Duration
@@ -276,11 +284,16 @@ func cutFile(c fileCost, times timing.File, ideal time.Duration, k int, overhead
 		atoms[key].est += d
 		sum += d
 	}
-	groups := min(k, len(atoms), int((c.est+overhead+ideal-1)/ideal))
+	load := max(0, c.est-sum)
+	var longest time.Duration
+	for _, a := range atoms {
+		longest = max(longest, a.est)
+	}
+	target := max(ideal, longest+load+overhead)
+	groups := min(k, len(atoms), int((c.est+overhead+target-1)/target))
 	if groups < 2 {
 		return nil, ""
 	}
-	load := max(0, c.est-sum)
 	list := make([]*atom, 0, len(atoms))
 	for _, a := range atoms {
 		slices.Sort(a.names)
@@ -313,6 +326,10 @@ func cutFile(c fileCost, times timing.File, ideal time.Duration, k int, overhead
 		}
 		return slices.Compare(a.names, b.names)
 	})
+	whole := c.est + overhead
+	if gain := whole - max(buckets[0].cost+load+overhead, ideal); gain <= start {
+		return nil, fmt.Sprintf("%s runs whole: cutting it saves %s, not more than a Jest start (%s)", c.path, max(0, gain).Round(time.Millisecond), start)
+	}
 	rest := len(buckets) - 1
 	var others []string
 	for _, b := range buckets[:rest] {
