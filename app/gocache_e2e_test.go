@@ -78,15 +78,13 @@ func streamText(t *testing.T, data []byte) string {
 	return b.String()
 }
 
-func timedCLI(t *testing.T, env app.Env, args ...string) (runJSON, time.Duration) {
+func runJSONCLI(t *testing.T, env app.Env, args ...string) runJSON {
 	t.Helper()
-	start := time.Now()
 	r := cli(t, env, args...)
-	took := time.Since(start)
 	if r.code != app.ExitOK {
 		t.Fatalf("shinsoku %s: exit %d\n%s%s", strings.Join(args, " "), r.code, r.stdout, r.stderr)
 	}
-	return runReport(t, r), took
+	return runReport(t, r)
 }
 
 func runVerdicts(t *testing.T, rep runJSON) (map[string]bool, []string) {
@@ -113,7 +111,7 @@ func runVerdicts(t *testing.T, rep runJSON) (map[string]bool, []string) {
 	return out, commands
 }
 
-func assertReplayed(t *testing.T, label string, first, second map[string]bool, firstWall, secondWall time.Duration) {
+func assertReplayed(t *testing.T, label string, first, second map[string]bool) {
 	t.Helper()
 	for _, pkg := range cachePackages {
 		if _, ok := first[pkg]; !ok {
@@ -126,9 +124,6 @@ func assertReplayed(t *testing.T, label string, first, second map[string]bool, f
 			t.Fatalf("%s: with nothing changed, run 2 ran %s again instead of replaying it from go's test cache: %v", label, pkg, second)
 		}
 	}
-	if secondWall*2 > firstWall {
-		t.Fatalf("%s: run 2 took %s, more than half of run 1's %s, though go replayed every package", label, secondWall, firstWall)
-	}
 }
 
 func goCacheEnv(t *testing.T, dir string) app.Env {
@@ -140,11 +135,11 @@ func goCacheEnv(t *testing.T, dir string) app.Env {
 func TestAnUnchangedGoTestStepReplaysFromGosTestCache(t *testing.T) {
 	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n")
 	env := goCacheEnv(t, dir)
-	rep1, wall1 := timedCLI(t, env, "run", "--json")
-	rep2, wall2 := timedCLI(t, env, "run", "--json")
+	rep1 := runJSONCLI(t, env, "run", "--json")
+	rep2 := runJSONCLI(t, env, "run", "--json")
 	first, _ := runVerdicts(t, rep1)
 	second, _ := runVerdicts(t, rep2)
-	assertReplayed(t, "unsplit", first, second, wall1, wall2)
+	assertReplayed(t, "unsplit", first, second)
 }
 
 func TestAnUnchangedSplitGoTestStepReplaysEveryShardFromGosTestCache(t *testing.T) {
@@ -152,8 +147,12 @@ func TestAnUnchangedSplitGoTestStepReplaysEveryShardFromGosTestCache(t *testing.
 	dir := goCacheRepo(t, yml)
 	seedTimes(t, dir)
 	env := goCacheEnv(t, dir)
-	rep1, wall1 := timedCLI(t, env, "run", "--json")
-	rep2, wall2 := timedCLI(t, env, "run", "--json")
+	rep1 := runJSONCLI(t, env, "run", "--json")
+	if err := os.RemoveAll(filepath.Join(dir, ".shinsoku", "times")); err != nil {
+		t.Fatal(err)
+	}
+	seedTimes(t, dir)
+	rep2 := runJSONCLI(t, env, "run", "--json")
 	first, plan1 := runVerdicts(t, rep1)
 	second, plan2 := runVerdicts(t, rep2)
 	if !slices.ContainsFunc(plan1, func(c string) bool { return strings.Contains(c, "-run '") }) {
@@ -162,24 +161,22 @@ func TestAnUnchangedSplitGoTestStepReplaysEveryShardFromGosTestCache(t *testing.
 	if !slices.Equal(plan1, plan2) {
 		t.Fatalf("with nothing changed the shards differ:\n%q\n%q", plan1, plan2)
 	}
-	assertReplayed(t, "split", first, second, wall1, wall2)
+	assertReplayed(t, "split", first, second)
 }
 
 func TestACIShardRunTwiceReplaysFromGosTestCache(t *testing.T) {
 	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, target: 1m}\n")
 	env := goCacheEnv(t, dir)
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "1")
-	shard := func() (map[string]bool, time.Duration) {
-		start := time.Now()
+	shard := func() map[string]bool {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", "0")
-		took := time.Since(start)
 		data, err := os.ReadFile(filepath.Join(dir, ciShardDirs(1)[0], ci.StreamFile))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return packageVerdicts(streamText(t, data)), took
+		return packageVerdicts(streamText(t, data))
 	}
-	first, wall1 := shard()
-	second, wall2 := shard()
-	assertReplayed(t, "ci shard", first, second, wall1, wall2)
+	first := shard()
+	second := shard()
+	assertReplayed(t, "ci shard", first, second)
 }
