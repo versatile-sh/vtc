@@ -41,20 +41,46 @@ func (s *spawns) count(prefix string) int {
 
 func wavesRequest(jobs int) port.SplitRequest {
 	times := map[string]time.Duration{"m/a": 10 * time.Second, "m/b": 40 * time.Second, "m/c": 20 * time.Second, "m/d": 30 * time.Second}
-	return port.SplitRequest{Step: step(port.Split{Shards: 4}), Root: "/repo", Times: times, Fallback: jobs}
+	return port.SplitRequest{Step: step(port.Split{Shards: 4}), Root: "/repo", Times: times, Fallback: jobs, OneMachine: true}
 }
 
-func TestShardsThatWouldRunInWavesRunAsOneGoTestLongestFirst(t *testing.T) {
+func TestShardsOnOneMachineRunAsOneGoTestLongestFirst(t *testing.T) {
+	for jobs, side := range map[int]int{2: 2, 4: 4, 8: 4} {
+		r := &spawns{fakeRunner: runner()}
+		p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), wavesRequest(jobs))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{fmt.Sprintf(`go test -json -p=%d $SHINSOKU_TOOLEXEC -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`, side*runtime.GOMAXPROCS(0))}
+		if got := commands(p); !slices.Equal(got, want) {
+			t.Fatalf("jobs %d: commands =\n%s\nwant one go test running min(shards, jobs) x GOMAXPROCS packages at once, longest first, m/e at the median:\n%s", jobs, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+		if n := r.count("go test "); n != 0 {
+			t.Fatalf("jobs %d: %d go test spawns while planning, want 0: %q", jobs, n, r.got)
+		}
+	}
+}
+
+func TestTwoPackagesInTwoShardsOnOneMachineRunAsOneGoTest(t *testing.T) {
+	r := fakeRunner{"/repo/sub|go list -race ./...": "m/a\nm/b\n"}
+	req := port.SplitRequest{Step: step(port.Split{Shards: 4}), Root: "/repo", Fallback: 2, OneMachine: true}
+	p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{fmt.Sprintf(`go test -json -p=%d $SHINSOKU_TOOLEXEC -race -count=1 -timeout 75m m/a m/b > "$SHINSOKU_RESULTS"`, 2*runtime.GOMAXPROCS(0))}
+	if got := commands(p); !slices.Equal(got, want) {
+		t.Fatalf("commands =\n%s\nwant one go test: two shards of one package each would compile the shared closure twice\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestShardsThatWouldRunInWavesSayWhyAndListOnce(t *testing.T) {
 	r := &spawns{fakeRunner: runner()}
 	p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), wavesRequest(2))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{fmt.Sprintf(`go test -json -p=%d -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`, 2*runtime.GOMAXPROCS(0))}
-	if got := commands(p); !slices.Equal(got, want) {
-		t.Fatalf("commands =\n%s\nwant one go test running jobs x GOMAXPROCS packages at once, longest recorded first, m/e unmeasured at the median:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	if !strings.Contains(p.Note, "its 4 shards would run in waves of 2") || p.Whole || len(p.Layout) != 0 {
+	if !strings.Contains(p.Note, "its 4 shards would share this machine, 2 at a time") || p.Whole || len(p.Layout) != 0 {
 		t.Fatalf("plan %+v: want a checked unsplit run that says why and keeps no shard layout", p)
 	}
 	if n := r.count("go list "); n != 1 {
@@ -81,13 +107,15 @@ func TestLocalShardsKeepsTheSplitOnOneMachine(t *testing.T) {
 	}
 }
 
-func TestShardsThatAllRunAtOnceStaySplitAndVerifyStillProvesTheSplit(t *testing.T) {
-	p, err := gotest.Splitter{Runner: runner()}.Plan(t.Context(), wavesRequest(4))
+func TestShardsNotOnOneMachineStaySplitAndVerifyStillProvesTheSplit(t *testing.T) {
+	req := wavesRequest(2)
+	req.OneMachine = false
+	p, err := gotest.Splitter{Runner: runner()}.Plan(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Shards) != 4 || strings.Contains(p.Note, "waves") {
-		t.Fatalf("plan %+v, want the 4 shards asked for when 4 jobs run them together", p)
+	if len(p.Shards) != 4 || strings.Contains(p.Note, "share this machine") {
+		t.Fatalf("plan %+v, want the 4 shards asked for when they do not share one machine", p)
 	}
 	v, err := gotest.Splitter{Runner: runner()}.Verify(t.Context(), wavesRequest(2))
 	if err != nil || len(v.Shards) != 4 {

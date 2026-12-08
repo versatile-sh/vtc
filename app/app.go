@@ -15,6 +15,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/gitrepo"
 	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/tooladmit"
 	"github.com/versatile-sh/shinsoku/tui/term"
 )
 
@@ -63,6 +64,10 @@ func (env Env) cache() string {
 
 // Main runs shinsoku with the real process environment and returns the exit code.
 func Main(args []string, stdout, stderr io.Writer) int {
+	if socket := os.Getenv(tooladmit.SocketEnv); socket != "" && len(args) > 0 && tooladmit.IsTool(args[0]) {
+		fmt.Fprintln(stderr, "shinsoku:", tooladmit.Wrap(socket, args, os.Environ()))
+		return ExitFail
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	dir, err := os.Getwd()

@@ -18,7 +18,7 @@ import (
 const laneMod = "example.com/lane"
 
 func laneProject(flags string) string {
-	return "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + flags + " ./...\n        split: {by: gotest, target: 1m, tests: true, overhead: 300ms, flags: \"" + flags + "\"}\n"
+	return "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + flags + " ./...\n        split: {by: gotest, local: shards, target: 1m, tests: true, overhead: 300ms, flags: \"" + flags + "\"}\n"
 }
 
 func heavyNames() []string {

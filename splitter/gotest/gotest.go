@@ -19,6 +19,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/tooladmit"
 )
 
 // Name is the name the splitter is registered under: split.by in shinsoku.yml.
@@ -27,10 +28,10 @@ const Name = "gotest"
 const resultsRedirect = ` > "$SHINSOKU_RESULTS"`
 
 const (
-	cutNote     = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
-	wrapperNote = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
-	emptyNote   = "no package listed, so it runs unsplit, as the serial run does"
-	wavesNote   = "its %d shards would run in waves of %d on this machine, each go test compiling the shared packages again; -p is the jobs times GOMAXPROCS, the packages the shards ran side by side"
+	cutNote        = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
+	wrapperNote    = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
+	emptyNote      = "no package listed, so it runs unsplit, as the serial run does"
+	oneMachineNote = "its %d shards would share this machine, %d at a time, each go test compiling the shared packages again; -p is that count times GOMAXPROCS, the packages the shards would run side by side"
 )
 
 const stderrLines = 10
@@ -249,7 +250,7 @@ func whole(o options, packages []string) []string {
 }
 
 // Plan packs the listed packages, or only req.Only, into shards by recorded time, or into one go test, longest first, when
-// more shards than the Fallback jobs would run in waves on this machine; req.OnlyTests adds an anchored -run per package.
+// several shards would share one machine (req.OneMachine); req.OnlyTests adds an anchored -run per package.
 func (s Splitter) Plan(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
 	_, _, out, err := s.plan(ctx, req, true)
 	return out, err
@@ -337,7 +338,7 @@ func (s Splitter) gotest(flags string, env map[string]string) (*gotest.Go, error
 	return g, nil
 }
 
-func (s Splitter) plan(ctx context.Context, req port.SplitRequest, waves bool) (*gotest.Go, gotest.Plan, port.SplitPlan, error) {
+func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (*gotest.Go, gotest.Plan, port.SplitPlan, error) {
 	o, err := parse(req.Step)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, err
@@ -381,7 +382,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, waves bool) (
 			opts2.Flags = strings.TrimSpace("-json " + o2.flags)
 			opts2.Command = o2.template + resultsRedirect
 		}
-		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2, waves)
+		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2, local)
 		if err != nil {
 			return nil, gotest.Plan{}, port.SplitPlan{}, err
 		}
@@ -401,7 +402,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, waves bool) (
 	return g, inner, out, nil
 }
 
-func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options, waves bool) (gotest.Plan, port.SplitPlan, error) {
+func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options, local bool) (gotest.Plan, port.SplitPlan, error) {
 	pkgs := opts.Listed
 	balanced, unknown := covered(pkgs, opts.Times)
 	note := ""
@@ -428,9 +429,10 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
 	out.Shards, out.Layout = shards(inner), inner.Layout()
-	if waves && !o.shardsLocally && req.Fallback > 0 && len(out.Shards) > req.Fallback {
-		why := fmt.Sprintf(wavesNote, len(out.Shards), req.Fallback)
-		o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s", req.Fallback*runtime.GOMAXPROCS(0), o.flags))
+	if local && req.OneMachine && !o.shardsLocally && len(out.Shards) > 1 {
+		side := min(len(out.Shards), max(1, req.Fallback))
+		why := fmt.Sprintf(oneMachineNote, len(out.Shards), side)
+		o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s%s", side*runtime.GOMAXPROCS(0), admitted(o), o.flags))
 		one, whole := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, longest packages first, because "+why, measured))
 		return one, whole, nil
 	}
@@ -599,6 +601,13 @@ func recorded(pkgs []string, times gotest.Times) time.Duration {
 		}
 	}
 	return total
+}
+
+func admitted(o options) string {
+	if o.template != DefaultCommand || strings.Contains(o.flags, "-toolexec") {
+		return ""
+	}
+	return "$" + tooladmit.FlagEnv + " "
 }
 
 func unsplit(o options, inner gotest.Plan, pkgs []string, times gotest.Times, note string) (gotest.Plan, port.SplitPlan) {

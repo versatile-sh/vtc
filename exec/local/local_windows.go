@@ -25,9 +25,11 @@ import (
 const killGrace = 2 * time.Second
 
 // Executor implements port.Executor; Environ is the environment every step inherits, Shell the shell that runs each command.
+// Self is unused here: go tools run without admission off unix, so $SHINSOKU_TOOLEXEC expands to nothing.
 type Executor struct {
 	Environ []string
 	Shell   string
+	Self    string
 }
 
 // Execute runs the commands of inv.Step in order and stops at the first failure; on timeout or cancellation it
@@ -192,6 +194,9 @@ func (e Executor) env(inv port.Invocation) []string {
 	env = setEnv(env, "TEMP", inv.TmpDir)
 	env = setEnv(env, "TMP", inv.TmpDir)
 	env = excludePathConv(env)
+	env = slices.DeleteFunc(env, func(kv string) bool {
+		return strings.HasPrefix(kv, "SHINSOKU_TOOLEXEC=") || strings.HasPrefix(kv, "SHINSOKU_TOOL_ADMIT=")
+	})
 	if inv.Results != "" {
 		env = setEnv(env, "SHINSOKU_RESULTS", inv.Results)
 	}

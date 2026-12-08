@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/shinsoku/tooladmit"
 )
 
 const suiteEnv = "SHINSOKU_TEST_SUITE"
 
 func runAsShinsoku() {
-	if len(os.Args) > 1 && (os.Args[1] == "go-test" || os.Args[1] == "learn-impact") {
+	if len(os.Args) > 1 && (os.Args[1] == "go-test" || os.Args[1] == "learn-impact" || tooladmit.IsTool(os.Args[1]) && os.Getenv(tooladmit.SocketEnv) != "") {
 		os.Exit(app.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if os.Getenv(suiteEnv) != "" {

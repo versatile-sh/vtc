@@ -1,7 +1,7 @@
 exclusions:
   rules:
-    # The executor runs the commands of shinsoku.yml, the mise adapter runs mise, the gotest splitter runs go, flaky reruns go test and gobin runs go test and the test binaries it keeps; that is their purpose (SECURITY.md).
-    - path: '^(exec/local/local|source/mise/mise|gitrepo/gitrepo|splitter/gotest/gotest|flaky/run|gobin/gobin)\.go$'
+    # The executor runs the commands of shinsoku.yml, the mise adapter runs mise, the gotest splitter runs go, flaky reruns go test and gobin runs go test and the test binaries it keeps and tooladmit runs the go tool go handed it; that is their purpose (SECURITY.md).
+    - path: '^(exec/local/local|source/mise/mise|gitrepo/gitrepo|splitter/gotest/gotest|flaky/run|gobin/gobin|tooladmit/server_unix)\.go$'
       linters: [gosec]
       text: 'G204'
     # Paths come from the project root the operator runs shinsoku in: shinsoku.yml, .gitignore, the run folders, step logs, the files an inputs digest hashes and the kept worktrees under the user cache folder.

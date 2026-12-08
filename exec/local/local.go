@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -17,14 +18,17 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/tmpslot"
+	"github.com/versatile-sh/shinsoku/tooladmit"
 )
 
 const killGrace = 2 * time.Second
 
-// Executor implements port.Executor; Environ is the environment every step inherits, Shell the shell that runs each command.
+// Executor implements port.Executor; Environ is the environment every step inherits, Shell the shell that runs each command
+// and Self the shinsoku binary a command that writes $SHINSOKU_TOOLEXEC runs its go tools through, for tool admission.
 type Executor struct {
 	Environ []string
 	Shell   string
+	Self    string
 }
 
 // Execute runs the commands of inv.Step in order and stops at the first failure; after each command, and on timeout or
@@ -44,7 +48,10 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 		ctx, cancel = context.WithTimeoutCause(ctx, inv.Step.Timeout, errTimeout)
 		defer cancel()
 	}
-	env := e.env(inv)
+	env, admit := e.admission(inv.Step.Run, e.env(inv), log)
+	if admit != nil {
+		defer func() { fmt.Fprintln(log, admit.Close()) }()
+	}
 	for _, command := range inv.Step.Run {
 		fmt.Fprintf(log, "$ %s\n", command)
 		usage, code, runErr := e.run(ctx, inv, env, command, log)
@@ -123,6 +130,38 @@ func (e Executor) env(inv port.Invocation) []string {
 		env = setEnv(env, k, v)
 	}
 	return env
+}
+
+func (e Executor) admission(run []string, env []string, log *os.File) ([]string, *tooladmit.Server) {
+	env = unsetEnv(env, tooladmit.FlagEnv, tooladmit.SocketEnv)
+	if !slices.ContainsFunc(run, func(c string) bool { return strings.Contains(c, "$"+tooladmit.FlagEnv) }) {
+		return env, nil
+	}
+	if e.Self == "" || strings.ContainsAny(e.Self, " \t\n\"'\\$") || strings.Contains(lookupEnv(env, "GOFLAGS"), "-toolexec") {
+		return env, nil
+	}
+	srv, err := tooladmit.Listen(runtime.GOMAXPROCS(0))
+	if err != nil {
+		fmt.Fprintf(log, "shinsoku: %v; go tools run without admission\n", err)
+		return env, nil
+	}
+	env = setEnv(env, tooladmit.FlagEnv, "-toolexec="+e.Self)
+	return setEnv(env, tooladmit.SocketEnv, srv.Socket()), srv
+}
+
+func unsetEnv(env []string, keys ...string) []string {
+	return slices.DeleteFunc(env, func(kv string) bool {
+		return slices.ContainsFunc(keys, func(k string) bool { return strings.HasPrefix(kv, k+"=") })
+	})
+}
+
+func lookupEnv(env []string, key string) string {
+	for _, kv := range slices.Backward(env) {
+		if v, ok := strings.CutPrefix(kv, key+"="); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 func setEnv(env []string, key, value string) []string {
