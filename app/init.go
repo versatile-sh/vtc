@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -82,6 +83,9 @@ func initContent(ctx context.Context, env Env, f port.ConfigFormat, from string,
 
 func fromSource(ctx context.Context, env Env, f port.ConfigFormat, source port.StepSource, arg, spec string, opts port.SourceOptions) ([]byte, string, error) {
 	g, err := source.Gate(ctx, env.Dir, arg, opts)
+	if errors.Is(err, port.ErrNotFound) {
+		return nil, "", coded(codeUnknownTarget, err)
+	}
 	if err != nil {
 		return nil, "", err
 	}

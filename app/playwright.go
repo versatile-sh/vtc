@@ -146,7 +146,7 @@ func playwrightTask(env Env, gateName, id string) (playwrightTarget, error) {
 	}
 	i := slices.IndexFunc(g.Steps, func(s port.Step) bool { return s.ID == id })
 	if i < 0 {
-		return playwrightTarget{}, badUsage(fmt.Sprintf("no task %q in gate %s", id, g.Name))
+		return playwrightTarget{}, codedUsage(codeUnknownTarget, fmt.Sprintf("no task %q in gate %s", id, g.Name))
 	}
 	s := g.Steps[i]
 	if s.Split == nil || s.Split.By != playwrightsplit.Name {
