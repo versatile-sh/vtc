@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -417,4 +418,34 @@ func TestCIFlakyRerunsNeverPassAShardUnlessOptedIn(t *testing.T) {
 		t.Fatalf("a test failing on every rerun:\n%s", r.stdout)
 	}
 	mustCLI(t, broken, app.ExitFail, "check", ".shinsoku/plan.json", ciShardDirs(1)[0])
+}
+
+func TestCIShardsOfACountOneStepRunThroughKeptTestBinaries(t *testing.T) {
+	dir := skewRepo(t, strings.ReplaceAll(skewProject, "-count=1 -covermode=set", "-count=1"), skewFiles)
+	env := newEnv(t, dir)
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
+	shards := ciShardDirs(2)
+	for i := range shards {
+		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
+	}
+	ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, shards...)...)
+	if !strings.Contains(ok.stdout, "PASS: every planned unit ran exactly once") {
+		t.Fatalf("check output:\n%s", ok.stdout)
+	}
+	store := ""
+	for _, kv := range env.Environ {
+		if v, found := strings.CutPrefix(kv, "SHINSOKU_TESTBIN="); found {
+			store = v
+		}
+	}
+	kept := 0
+	err := filepath.WalkDir(store, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.Contains(filepath.Base(p), ".test") {
+			kept++
+		}
+		return err
+	})
+	if err != nil || kept == 0 {
+		t.Fatalf("no test binary kept under %s (%v): the shards of a -count=1 step ran plain go test", store, err)
+	}
 }

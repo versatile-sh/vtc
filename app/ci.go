@@ -203,6 +203,7 @@ func (env Env) path(p string) string {
 }
 
 func writeFile(path string, data []byte) error {
+	path = filepath.Clean(path)
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
@@ -640,6 +641,10 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 	var steps []port.Step
 	var laneOf []int
 	var results, parts []string
+	kept := ""
+	if exe := self(); !withCover && exe != "" && gotestsplit.Reuse(t.step) {
+		kept = ci.Quote(exe) + " go-test"
+	}
 	for li, lane := range lanes {
 		for _, inv := range lane.Invocations {
 			k := len(steps)
@@ -650,9 +655,13 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 				extra = append(extra, "-coverprofile="+part)
 			}
 			results = append(results, filepath.Join(dir, fmt.Sprintf("test-%d.json", k)))
+			run := inv.Command(t.flags, extra...)
+			if kept != "" {
+				run = strings.Replace(run, "go test", kept, 1)
+			}
 			steps = append(steps, port.Step{
 				ID:      fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k),
-				Run:     []string{inv.Command(t.flags, extra...) + ` > "$SHINSOKU_RESULTS"`},
+				Run:     []string{run + ` > "$SHINSOKU_RESULTS"`},
 				Env:     t.step.Env,
 				Timeout: t.step.Timeout,
 			})
