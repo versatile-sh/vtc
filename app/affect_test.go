@@ -37,7 +37,7 @@ gates:
         needs: [build]
         inputs: ["**/*.go"]
         select: gotest
-        split: {by: gotest, target: 2m, flags: "-count=1"}
+        split: {by: gotest, target: 2m, flags: "-count=1", local: shards}
 `
 
 type fakeRepo struct {
@@ -372,7 +372,7 @@ func TestANarrowedSplitFailsItsCheckWhenAnExcludedPackageRuns(t *testing.T) {
 }
 
 func TestAnUnaffectedSplitStepWithARefusedFlagStillFailsTheSelection(t *testing.T) {
-	yml := strings.Replace(selectProject, `flags: "-count=1"}`, `flags: "-count=1 -failfast"}`, 1)
+	yml := strings.Replace(selectProject, `flags: "-count=1"`, `flags: "-count=1 -failfast"`, 1)
 	yml = strings.Replace(yml, "run: go test -count=1 ./...", "run: go test -count=1 -failfast ./...", 1)
 	env, ex := selectEnv(t, yml, []string{"docs/guide.md"}, nil)
 	for _, args := range [][]string{

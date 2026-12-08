@@ -66,14 +66,6 @@ func (r trustedRepo) rerun(t *testing.T) (string, []string) {
 	return got.stdout, r.goStarts(t)
 }
 
-func TestATrustedUnchangedRunLetsGoTestsCacheDecide(t *testing.T) {
-	r := newTrustedRepo(t)
-	out, starts := r.rerun(t)
-	if strings.Contains(out, "NOTHING AFFECTED") || !slicesHasPrefix(starts, "test ") || !strings.Contains(out, "nothing changed since the last pass of test") {
-		t.Fatalf("a trusted run of an unchanged tree must start go test and say why: %q\n%s", starts, out)
-	}
-}
-
 func TestATrustedUnchangedRunGivesWhatGoTestGives(t *testing.T) {
 	cases := map[string]struct {
 		goflags string

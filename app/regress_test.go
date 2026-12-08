@@ -74,8 +74,8 @@ func splitTimes(t *testing.T, dir string) {
 
 func TestStepEnvReachesTheListingAndTheRemainderRunsWhatNobodyListed(t *testing.T) {
 	for name, yml := range map[string]string{
-		"step env": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        env: {GOFLAGS: \"-tags=integration\"}\n        split: {by: gotest, target: 6s, min: 0s, flags: \"-count=1\", tests: true}\n",
-		"gate env": "version: 1\ngates:\n  check:\n    env: {GOFLAGS: \"-tags=integration\"}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 6s, min: 0s, flags: \"-count=1\", tests: true}\n",
+		"step env": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        env: {GOFLAGS: \"-tags=integration\"}\n        split: {by: gotest, target: 6s, min: 0s, flags: \"-count=1\", tests: true, local: shards}\n",
+		"gate env": "version: 1\ngates:\n  check:\n    env: {GOFLAGS: \"-tags=integration\"}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 6s, min: 0s, flags: \"-count=1\", tests: true, local: shards}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, env := goModule(t, map[string]string{"p/p_test.go": twoTests, "p/tag_test.go": tagged, "q/q_test.go": "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {}\n", "shinsoku.yml": yml})

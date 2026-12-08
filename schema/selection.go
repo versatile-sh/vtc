@@ -50,6 +50,34 @@ type Pass struct {
 	Tree   string            `json:"tree"`
 	Key    string            `json:"key"`
 	Files  map[string]string `json:"files"`
+	Replay *Replay           `json:"replay,omitempty"`
+}
+
+// Replay is what go test's cache keyed the pass on: the go version, cache and GOFLAGS, each go test call, and a stamp of every
+// build input outside the files of the pass, so an unchanged tree can prove go test would replay it.
+type Replay struct {
+	GoVersion string            `json:"go_version"`
+	GoCache   string            `json:"go_cache"`
+	GoFlags   []string          `json:"go_flags,omitempty"`
+	Calls     []ReplayCall      `json:"calls"`
+	Stamps    map[string]string `json:"stamps"`
+}
+
+// ReplayCall is one go test call of a pass: the test binary arguments, the TMPDIR and directory it runs with, and its packages.
+type ReplayCall struct {
+	Args     []string        `json:"args"`
+	Tmp      string          `json:"tmp"`
+	Dir      string          `json:"dir"`
+	Packages []ReplayPackage `json:"packages"`
+}
+
+// ReplayPackage is one package of a call: its directory, its module, GOPATH or GOROOT tree, and the action ID of its
+// test binary's link ("" without test files).
+type ReplayPackage struct {
+	Path   string `json:"path"`
+	Dir    string `json:"dir"`
+	Root   string `json:"root"`
+	LinkID string `json:"link_id,omitempty"`
 }
 
 // LedgerSchema is the version of a shadow ledger line.
