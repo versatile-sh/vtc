@@ -23,7 +23,7 @@ type Map struct {
 }
 
 // Pick is the tests of one package that a change can reach.
-// All means every test of the package; an empty Tests list means none of them.
+// All means every test of the package; an empty Tests list means no changed code is linked into them.
 type Pick struct {
 	// All means every test of the package can be reached.
 	All bool
@@ -49,12 +49,15 @@ type funcState struct {
 	empty    bool
 }
 
+const learnerVersion = 2
+
 type diskMap struct {
-	Go    string             `json:"go"`
-	Key   string             `json:"key"`
-	Files map[string]string  `json:"files"`
-	Skel  map[string]string  `json:"skel,omitempty"`
-	Pkgs  map[string]diskPkg `json:"pkgs,omitempty"`
+	Learner int                `json:"learner,omitempty"`
+	Go      string             `json:"go"`
+	Key     string             `json:"key"`
+	Files   map[string]string  `json:"files"`
+	Skel    map[string]string  `json:"skel,omitempty"`
+	Pkgs    map[string]diskPkg `json:"pkgs,omitempty"`
 }
 
 type diskPkg struct {
@@ -73,7 +76,7 @@ type diskFn struct {
 	E bool   `json:"e,omitempty"`
 }
 
-// Valid reports whether the map was learned or loaded for this Go version and caller key.
+// Valid reports whether the map was learned or loaded for this Go version and caller key, by this version of Learn.
 func (m Map) Valid(goVersion, key string) bool {
 	return m.ok && m.GoVersion == goVersion && m.Key == key
 }
@@ -123,7 +126,7 @@ func Load(path string) (Map, bool, error) {
 }
 
 func (m Map) disk() diskMap {
-	out := diskMap{Go: m.GoVersion, Key: m.Key, Files: m.Files, Skel: m.skel, Pkgs: map[string]diskPkg{}}
+	out := diskMap{Learner: learnerVersion, Go: m.GoVersion, Key: m.Key, Files: m.Files, Skel: m.skel, Pkgs: map[string]diskPkg{}}
 	if out.Files == nil {
 		out.Files = map[string]string{}
 	}
@@ -193,7 +196,7 @@ func (d diskMap) toMap() (Map, error) {
 	if d.Go == "" {
 		return Map{}, fmt.Errorf("decode the impact map: empty go version")
 	}
-	m := Map{GoVersion: d.Go, Key: d.Key, Files: d.Files, skel: d.Skel, pkgs: map[string]*pkgState{}, ok: true}
+	m := Map{GoVersion: d.Go, Key: d.Key, Files: d.Files, skel: d.Skel, pkgs: map[string]*pkgState{}, ok: d.Learner == learnerVersion}
 	if m.Files == nil {
 		m.Files = map[string]string{}
 	}
