@@ -122,6 +122,7 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		}
 		steps = shadow.Confirm(steps, again)
 	}
+	steps = unfreshProvesNothing(env.Registry, g, steps)
 	entry := schema.ShadowEntry{
 		Schema: schema.LedgerSchema, Time: env.Now().UTC(), Gate: g.Name, Base: sel.selection.Base, Since: since,
 		Changed: sel.selection.Changed, ChangedHash: sel.selection.ChangedHash, SelectedRun: selRep.Name, FullRun: fullRep.Name, Steps: steps,
@@ -141,6 +142,33 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 
 type freshener interface {
 	Fresh(step port.Step) port.Step
+}
+
+type replayer interface {
+	Replays(step port.Step) bool
+}
+
+const unfreshReason = "its full run could not be made fresh (-count=1), so go test may replay results from its cache and an agreement proves nothing"
+
+func unfreshProvesNothing(reg Registry, g port.Gate, steps []schema.ShadowStep) []schema.ShadowStep {
+	for i, s := range steps {
+		if s.Verdict != schema.VerdictAgree {
+			continue
+		}
+		at := slices.IndexFunc(g.Steps, func(st port.Step) bool { return st.ID == s.ID })
+		if at < 0 || g.Steps[at].Split == nil {
+			continue
+		}
+		r, ok := reg.Splitters[g.Steps[at].Split.By].(replayer)
+		if !ok {
+			continue
+		}
+		f, ok := reg.Splitters[g.Steps[at].Split.By].(freshener)
+		if !ok || r.Replays(f.Fresh(g.Steps[at])) {
+			steps[i].Verdict, steps[i].Reason = schema.VerdictUnproven, unfreshReason
+		}
+	}
+	return steps
 }
 
 func freshGate(reg Registry, g port.Gate) port.Gate {
