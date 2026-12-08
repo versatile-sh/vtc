@@ -77,6 +77,9 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		fmt.Fprintln(stdout, usageText())
 		return ExitOK
 	}
+	if args[0] == "go-test" {
+		return goTestCmd(ctx, env, args[1:], stdout, stderr)
+	}
 	var err error
 	switch args[0] {
 	case "init":
