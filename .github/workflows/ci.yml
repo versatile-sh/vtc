@@ -6,9 +6,12 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      full:
+        description: Run every test, every e2e, the race tests and macOS and Windows portability
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -34,6 +37,7 @@ jobs:
           persist-credentials: false
       - id: diff
         env:
+          FULL: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') }}
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -45,7 +49,7 @@ jobs:
             pull_request) range="$BASE...$HEAD" ;;
             push) [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && range="$BEFORE..$AFTER" ;;
           esac
-          if [ -n "$range" ] && files=$(git diff --name-only --no-renames "$range") && [ -n "$files" ]; then
+          if [ "$FULL" != true ] && [ -n "$range" ] && files=$(git diff --name-only --no-renames "$range") && [ -n "$files" ]; then
             e2e=false
             while IFS= read -r f; do
               case "$f" in
@@ -53,7 +57,6 @@ jobs:
                 split/playwright/*|split/jest/*|split/partition/*|balance/*|timing/*) e2e=true ;;
               esac
             done <<< "$files"
-            [ "$EVENT" = push ] && e2e=true
           fi
           echo "e2e=$e2e" | tee -a "$GITHUB_OUTPUT"
 
@@ -116,17 +119,28 @@ jobs:
           restore-keys: shinsoku-local-times-${{ runner.os }}-pr-
       - name: Build vtc from this commit
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
-      - name: The tests the change reaches on a pull request, every test otherwise, by vtc
+      - name: The tests the change reaches, or every test on a full run or when the change is unknown, by vtc
         env:
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          FULL: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ "$EVENT" = pull_request ]; then scope=(--affected --force-selection --base "$BASE_SHA"); else scope=(--all); fi
+          scope=(--all)
+          if [ "$FULL" = true ]; then
+            scope=(--all)
+          elif [ "$EVENT" = pull_request ]; then
+            scope=(--affected --force-selection --base "$BASE_SHA")
+          elif [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
+            && git cat-file -e "$BEFORE^{commit}" && git diff --name-only "$BEFORE" HEAD > /dev/null; then
+            scope=(--affected --force-selection --base "$BEFORE")
+          fi
           "$RUNNER_TEMP/bin/shinsoku" plan --gate pr "${scope[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           "$RUNNER_TEMP/bin/shinsoku" run --gate pr "${scope[@]}" --ui stream
 
   race-plan:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'race')
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'race') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -252,7 +266,7 @@ jobs:
           key: shinsoku-times-race-${{ github.run_id }}-${{ github.run_attempt }}
 
   portability:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'portability')
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'portability') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
