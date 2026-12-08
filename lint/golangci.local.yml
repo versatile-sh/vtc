@@ -1,11 +1,11 @@
 exclusions:
   rules:
-    # The executor runs the commands of shinsoku.yml, the mise adapter runs mise, the gotest splitter runs go, flaky reruns go test and gobin runs go test and the test binaries it keeps; that is their purpose (SECURITY.md).
-    - path: '^(exec/local/local|source/mise/mise|gitrepo/gitrepo|splitter/gotest/gotest|flaky/run|gobin/gobin)\.go$'
+    # The executor runs the commands of shinsoku.yml, the mise adapter runs mise, the gotest splitter runs go, flaky reruns go test, gobin runs go test and the test binaries it keeps and prebuilt runs go and the digest-checked test2json it ships; that is their purpose (SECURITY.md).
+    - path: '^(exec/local/local|source/mise/mise|gitrepo/gitrepo|splitter/gotest/gotest|flaky/run|gobin/gobin|prebuilt/prebuilt)\.go$'
       linters: [gosec]
       text: 'G204'
-    # Paths come from the project root the operator runs shinsoku in: shinsoku.yml, .gitignore, the run folders, step logs, the files an inputs digest hashes and the kept worktrees under the user cache folder.
-    - path: '^(app/commands|app/init|app/split|app/step|store/fs/fs|store/fs/times|store/fs/lines|exec/local/local|fingerprint/fingerprint)\.go$'
+    # Paths come from the project root the operator runs shinsoku in: shinsoku.yml, .gitignore, the run folders, step logs, the files an inputs digest hashes, the kept worktrees under the user cache folder and the build dir prebuilt writes under the project root.
+    - path: '^(app/commands|app/init|app/split|app/step|store/fs/fs|store/fs/times|store/fs/lines|exec/local/local|fingerprint/fingerprint|prebuilt/prebuilt)\.go$'
       linters: [gosec]
       text: 'G(301|302|304|306|703)'
     - path: '^timing/.+\.go$'
