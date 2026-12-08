@@ -80,11 +80,6 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-func expandGate(ctx context.Context, env Env, g port.Gate, jobs int, only map[string][]string, lenient, warn io.Writer) (port.Gate, []port.SplitSummary, error) {
-	out, summaries, _, err := expandPlans(ctx, env, g, jobs, only, lenient, warn)
-	return out, summaries, err
-}
-
 func expandPlans(ctx context.Context, env Env, g port.Gate, jobs int, only map[string][]string, lenient, warn io.Writer) (port.Gate, []port.SplitSummary, map[string]port.SplitPlan, error) {
 	steps := shard.Steps(g)
 	if len(steps) == 0 {
