@@ -683,6 +683,7 @@ check:
 - **Times.** Each test's time is its final attempt's, from the JSON reporter, recorded in `.shinsoku/times/<step id>.json` after a passing run. A test with no time takes the median of the timed tests in its file, or `default`. With no time recorded at all, the plan hands the split to Playwright's own `--shard i/n` and says so.
 - **Partition.** Pieces (files, or serial groups and tests of a cut file) go to `split/partition`: complete Karmarkar-Karp with a work cap up to 6 shards, longest-processing-time beyond. Each piece weighs its tests plus `overhead-file`; the estimate of a shard adds `overhead-worker`. The plan always has exactly the shards asked for, and a shard with no test runs nothing.
 - **Complete.** After the shards, the step fails unless every listed test ran exactly once and nothing unlisted ran. A test retried and passed is one test, flaky, not two. A test that was selected and never executed counts as missing. A listing that cannot load a spec stops the plan.
+- **Compared with the serial run.** `shinsoku run --serial` runs the step whole, and `shinsoku compare` holds a split run against it test by test, by id and outcome: SAME only when both ran the same tests with the same results. A serial run that lost a test is a `DIFF`.
 
 **Playwright across CI machines.** `shinsoku playwright` is the CI flow of a split `playwright` step, in three jobs:
 

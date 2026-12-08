@@ -96,13 +96,15 @@ func fakeNpx(args []string) int {
 				picked = append(picked, t)
 			}
 		}
+	} else {
+		picked = listing.Tests
+	}
+	if drop := os.Getenv("FAKE_DROP"); drop != "" {
+		picked = slices.DeleteFunc(slices.Clone(picked), func(t playwright.Test) bool { return strings.Contains(t.ID, drop) })
 	}
 	files := map[string]*fakeNode{}
 	var order []string
 	for k, t := range picked {
-		if drop := os.Getenv("FAKE_DROP"); drop != "" && strings.Contains(t.ID, drop) {
-			continue
-		}
 		root := files[t.File]
 		if root == nil {
 			root = &fakeNode{Title: t.File, File: t.File}
@@ -225,6 +227,41 @@ func TestAPlaywrightStepRunsUnsplitFirstThenBalancedByItsRecordedTimes(t *testin
 	serial := cli(t, env, "run", "--serial")
 	if serial.code != app.ExitOK {
 		t.Fatalf("serial: %d\n%s%s", serial.code, serial.stdout, serial.stderr)
+	}
+}
+
+func TestASplitPlaywrightRunComparesSameWithTheSerialRunTestByTest(t *testing.T) {
+	env := playwrightEnv(t)
+	if r := cli(t, env, "run"); r.code != app.ExitOK {
+		t.Fatalf("seed run: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	serial := cli(t, env, "run", "--serial", "--json")
+	if serial.code != app.ExitOK {
+		t.Fatalf("serial: %d\n%s%s", serial.code, serial.stdout, serial.stderr)
+	}
+	split := cli(t, env, "run", "--json")
+	if split.code != app.ExitOK {
+		t.Fatalf("split: %d\n%s%s", split.code, split.stdout, split.stderr)
+	}
+	par := runReport(t, split)
+	if len(par.Steps) != 3 || par.Steps[0].SplitOf != "e2e" {
+		t.Fatalf("split steps %+v", par.Steps)
+	}
+	cmp := cli(t, env, "compare", runReport(t, serial).Name, par.Name)
+	if cmp.code != app.ExitOK || !strings.Contains(cmp.stdout, "20 tests agree") {
+		t.Fatalf("compare: %d\n%s%s", cmp.code, cmp.stdout, cmp.stderr)
+	}
+	lossy := env
+	lossy.Environ = append(slices.Clone(env.Environ), "FAKE_DROP=pays [card]")
+	lossy.Registry = app.DefaultRegistry(lossy.Environ)
+	short := cli(t, lossy, "run", "--serial", "--json")
+	if short.code != app.ExitOK {
+		t.Fatalf("serial run that loses a test: %d\n%s%s", short.code, short.stdout, short.stderr)
+	}
+	diff := cli(t, env, "compare", runReport(t, short).Name, par.Name)
+	lost := []string{"DIFF  e2e: only in " + par.Name + ": ", "alpha › serial.spec.ts:5 › checkout flow › pays [card]", "beta › serial.spec.ts:5 › checkout flow › pays [card]"}
+	if diff.code != app.ExitFail || slices.ContainsFunc(lost, func(s string) bool { return !strings.Contains(diff.stdout, s) }) {
+		t.Fatalf("compare with a lost test: %d\n%s%s", diff.code, diff.stdout, diff.stderr)
 	}
 }
 
