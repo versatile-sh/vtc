@@ -203,3 +203,31 @@ func TestNewKeyerNeedsEveryFact(t *testing.T) {
 		t.Errorf("full playwright facts: %v", err)
 	}
 }
+
+func TestSnapshotsBesideTheFileChangeTheKey(t *testing.T) {
+	pwFacts := resultcache.Facts{Tool: resultcache.Playwright, Version: "1.50.0", Config: "c", Lockfile: "l", Runtime: "v22", Browsers: map[string]string{"chromium": "131.0"}}
+	cases := map[string]struct {
+		facts    resultcache.Facts
+		file     string
+		snapshot string
+	}{
+		"jest":       {jestFacts(), "src/a.test.js", "src/__snapshots__/a.test.js.snap"},
+		"playwright": {pwFacts, "e2e/a.spec.ts", "e2e/a.spec.ts-snapshots/home-chromium-linux.png"},
+	}
+	for name, c := range cases {
+		root := project(t, map[string]string{c.file: "t", c.snapshot: "s1"})
+		in := resultcache.Inputs{Complete: true}
+		with := key(t, root, c.facts, c.file, in)
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(c.snapshot)), []byte("s2"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		edited := key(t, root, c.facts, c.file, in)
+		if err := os.Remove(filepath.Join(root, filepath.FromSlash(c.snapshot))); err != nil {
+			t.Fatal(err)
+		}
+		removed := key(t, root, c.facts, c.file, in)
+		if with == edited || edited == removed || with == removed {
+			t.Errorf("%s: keys %s %s %s", name, with, edited, removed)
+		}
+	}
+}

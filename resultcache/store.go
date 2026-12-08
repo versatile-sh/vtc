@@ -105,7 +105,8 @@ func (c *Cache) Lookup(key string) (Entry, bool) {
 	return rec.Entry, true
 }
 
-// Store writes e under key atomically; an entry that did not pass cleanly or exceeds the cap fails with ErrUncacheable.
+// Store writes e under key atomically, only for a file whose every test ran; an entry that did not pass cleanly or
+// exceeds the cap fails with ErrUncacheable.
 func (c *Cache) Store(key string, e Entry) error {
 	if !validKey(key) {
 		return fmt.Errorf("%w: malformed key %q", ErrUncacheable, key)

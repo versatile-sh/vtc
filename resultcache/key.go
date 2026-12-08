@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	iofs "io/fs"
+	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -29,8 +32,8 @@ const formatVersion = 1
 // ErrUncacheable wraps every reason a file gets no key or an entry is not stored; the caller then runs the file.
 var ErrUncacheable = errors.New("not cacheable")
 
-// Facts are the run-wide inputs of a key; Args holds only run-shaping arguments, never file lists, shards or reporters.
-// Env holds allowlisted variables; their values only reach the key, never an entry.
+// Facts are the run-wide inputs of a key: Config digests the config and every file it names (setup, transforms, mocks);
+// Args keeps run-shaping arguments (-t, --grep) and drops file lists, shards and reporters. Env values never reach an entry.
 type Facts struct {
 	Tool     Tool              `json:"tool"`
 	Version  string            `json:"version"`
@@ -141,6 +144,7 @@ func playwrightBypass(args []string) string {
 // Keyer makes the keys of one run: it checks the facts once and digests each file at most once.
 type Keyer struct {
 	tree  fingerprint.Tree
+	tool  Tool
 	facts string
 
 	mu      sync.Mutex
@@ -171,11 +175,11 @@ func NewKeyer(root string, f Facts) (*Keyer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUncacheable, err)
 	}
-	return &Keyer{tree: fingerprint.Tree{Root: abs}, facts: cache.Digest(data), digests: map[string]digest{}}, nil
+	return &Keyer{tree: fingerprint.Tree{Root: abs}, tool: f.Tool, facts: cache.Digest(data), digests: map[string]digest{}}, nil
 }
 
-// Key is the hex SHA-256 of the facts and the content of file and its inputs, by path relative to the root; safe for
-// concurrent use. Incomplete inputs, or a file missing, unreadable or outside the root, fail with ErrUncacheable.
+// Key is the hex SHA-256 of the facts and the content of file, its inputs and its default-location snapshots, by relative
+// path; concurrent-safe. Incomplete inputs or a file missing, unreadable or outside the root fail with ErrUncacheable.
 func (k *Keyer) Key(file string, in Inputs) (string, error) {
 	if !in.Complete {
 		return "", fmt.Errorf("%w: the imports of %s are not fully resolved", ErrUncacheable, file)
@@ -184,8 +188,12 @@ func (k *Keyer) Key(file string, in Inputs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	inputs := make([]cache.File, 0, len(in.Files))
-	for _, p := range in.Files {
+	snapshots, err := k.snapshots(self.Path)
+	if err != nil {
+		return "", err
+	}
+	inputs := make([]cache.File, 0, len(in.Files)+len(snapshots))
+	for _, p := range slices.Concat(in.Files, snapshots) {
 		d, err := k.digest(p)
 		if err != nil {
 			return "", err
@@ -227,6 +235,37 @@ func (k *Keyer) digest(p string) (cache.File, error) {
 	k.digests[rel] = digest{f, err}
 	k.mu.Unlock()
 	return f, err
+}
+
+func (k *Keyer) snapshots(rel string) ([]string, error) {
+	switch k.tool {
+	case Jest:
+		snap := path.Join(path.Dir(rel), "__snapshots__", path.Base(rel)+".snap")
+		if _, err := os.Lstat(filepath.Join(k.tree.Root, filepath.FromSlash(snap))); err != nil {
+			if errors.Is(err, iofs.ErrNotExist) {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("%w: %w", ErrUncacheable, err)
+		}
+		return []string{snap}, nil
+	case Playwright:
+		dir := rel + "-snapshots"
+		var out []string
+		err := iofs.WalkDir(os.DirFS(k.tree.Root), dir, func(p string, d iofs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() {
+				out = append(out, p)
+			}
+			return nil
+		})
+		if err != nil && !errors.Is(err, iofs.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %w", ErrUncacheable, err)
+		}
+		return out, nil
+	}
+	return nil, nil
 }
 
 func relative(root, p string) (string, error) {
