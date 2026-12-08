@@ -1,0 +1,48 @@
+name: jest-bench
+
+on:
+  push:
+    branches: [chore/47-jest-bench]
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go build -o "$RUNNER_TEMP/vtc" ./cmd/shinsoku
+      - run: |
+          cp -r split/jest/testdata/project "$RUNNER_TEMP/fixture"
+          (cd "$RUNNER_TEMP/fixture" && npm ci --no-fund --no-audit --ignore-scripts)
+          git clone --depth 1 --branch v1.11.13 https://github.com/iamkun/dayjs "$RUNNER_TEMP/dayjs"
+          (cd "$RUNNER_TEMP/dayjs" && npm ci --no-fund --no-audit --ignore-scripts)
+          nproc
+      - run: |
+          cat > "$RUNNER_TEMP/bench.py" <<'PY'
+          import os,resource,subprocess,sys,time,statistics
+          def run(cmd,cwd):
+              t=time.time()
+              p=subprocess.Popen(cmd,cwd=cwd,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+              _,st,ru=os.wait4(p.pid,0)
+              return time.time()-t,ru.ru_utime+ru.ru_stime,ru.ru_maxrss/1024
+          proj,vtc=sys.argv[1],sys.argv[2]
+          setups={"npx jest":["npx","jest"],"vtc default":[vtc,"jest","run"],"vtc -w2":[vtc,"jest","run","--workers","2"],"vtc -w4":[vtc,"jest","run","--workers","4"]}
+          for n,c in setups.items():
+              if n!="npx jest": run(c,proj)
+          runs={n:[] for n in setups}
+          for rep in range(5):
+              for n,c in setups.items():
+                  runs[n].append(run(c,proj))
+          for n,v in runs.items():
+              print(n,"wall %.2f cpu %.1f rss %.0f"%tuple(statistics.median(x[i] for x in v) for i in range(3)))
+          PY
+          for s in fixture dayjs; do echo "== $s"; python3 "$RUNNER_TEMP/bench.py" "$RUNNER_TEMP/$s" "$RUNNER_TEMP/vtc"; done
