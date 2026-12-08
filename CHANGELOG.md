@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- A split `go test` step whose flags end on `-count=1` keeps its test binaries between runs by default (`binaries: link` keeps plain `go test`), and `shinsoku test --shard` runs all the commands of a shard in one `shinsoku go-test` process that lists and builds the shard's packages once. A `go-test` run with no kept binary is `go test` itself, keeping the binaries it builds through `-exec shinsoku go-keep`. `shinsoku go-test` now writes go test's own events when a test ends the process: no failure event for the test that was running, and the framed `FAIL` line.
+
 ### Added
 
 - A run reads the git state of the tree with 4 git processes instead of 6 each time it hashes it (twice per run): one `rev-parse` for the repository check, head, top, object format and prefix, then the sparse-checkout check, `status` and `ls-files` side by side; a repository the single call cannot describe (no commit yet, bare) takes the earlier path.
