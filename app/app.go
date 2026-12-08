@@ -131,6 +131,8 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		}
 	case "check":
 		err = ciCheckCmd(ctx, env, args[1:], stdout)
+	case "deps":
+		err = depsCmd(ctx, env, args[1:], stdout)
 	case "ls":
 		err = lsCmd(ctx, env, args[1:], stdout, stderr)
 	case "verify":
