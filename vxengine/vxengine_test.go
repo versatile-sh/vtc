@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -176,7 +177,7 @@ func TestTheEngineRunsOnlyWhatItCanRunAsGoTestWould(t *testing.T) {
 	} {
 		r.Args = c.words
 		args, ok := vxengine.Args(r)
-		if ok != c.ok {
+		if ok != (c.ok && runtime.GOOS != "windows") {
 			t.Fatalf("%q: engine %v, want %v", c.words, ok, c.ok)
 		}
 		if ok && (!slices.Contains(args, "-all") || !slices.Contains(args, "--")) {
@@ -207,6 +208,9 @@ func TestAnUnsupportedWordRunsTheFallbackWithTheSameWords(t *testing.T) {
 }
 
 func TestASecondRunLinksNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the go shim is a shell script")
+	}
 	t.Setenv("GOFLAGS", "")
 	goBin, err := exec.LookPath("go")
 	if err != nil {

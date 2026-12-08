@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,19 +36,29 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 	if !ok {
 		return fallback()
 	}
-	var out, errs bytes.Buffer
-	code := app.Test(ctx, r.Dir, args, &out, &errs)
-	if code == 2 && out.Len() == 0 {
+	out := &watched{w: r.Stdout}
+	var errs bytes.Buffer
+	code := app.Test(ctx, r.Dir, args, out, &errs)
+	if code == 2 && !out.wrote {
 		return fallback()
 	}
-	_, _ = r.Stdout.Write(out.Bytes())
 	_, _ = r.Stderr.Write(errs.Bytes())
 	return code
 }
 
+type watched struct {
+	w     io.Writer
+	wrote bool
+}
+
+func (w *watched) Write(b []byte) (int, error) {
+	w.wrote = w.wrote || len(b) > 0
+	return w.w.Write(b)
+}
+
 // Args returns the vxtest command line of r, or false when a word, the environment or the cache keeps r off vxtest.
 func Args(r Request) ([]string, bool) {
-	if r.Cache == "" || !r.Shared || lookup(r.Environ, "GOFLAGS") != "" {
+	if runtime.GOOS == "windows" || r.Cache == "" || !r.Shared || lookup(r.Environ, "GOFLAGS") != "" {
 		return nil, false
 	}
 	flags, pkgs, ok := split(r.Args)
