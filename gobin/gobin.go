@@ -123,26 +123,104 @@ type pkg struct {
 	tests     bool
 }
 
+// Job is one go test invocation of a batch: the words after go test and where its stream and errors go.
+type Job struct {
+	Args   []string
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
 // Run runs the request and returns go test's exit code: the cached binaries when every flag and package allows it, else
 // go test with the same words.
 func Run(ctx context.Context, r Request) int {
-	p, ok := parse(r.Args)
-	if !ok || r.Cache == "" || r.Now == nil {
-		return goTest(ctx, r)
+	codes, _ := RunBatch(ctx, r, []Job{{Args: r.Args, Stdout: r.Stdout, Stderr: r.Stderr}})
+	return codes[0]
+}
+
+// RunBatch runs the jobs one after another, listing and building their packages once, and returns the exit code of each
+// and the time the listing and the build took, which a fallback run reports as zero; a job that cannot run from kept binaries runs through go test with the same words.
+func RunBatch(ctx context.Context, r Request, jobs []Job) ([]int, time.Duration) {
+	codes := make([]int, len(jobs))
+	built, ok := batch(ctx, r, jobs, codes)
+	if !ok {
+		for i, j := range jobs {
+			codes[i] = goTest(ctx, forJob(r, j))
+		}
+		built = 0
 	}
-	pkgs, err := list(ctx, r, p)
-	if err != nil {
-		return goTest(ctx, r)
+	return codes, built
+}
+
+func forJob(r Request, j Job) Request {
+	r.Args, r.Stdout, r.Stderr = j.Args, j.Stdout, j.Stderr
+	return r
+}
+
+func batch(ctx context.Context, r Request, jobs []Job, codes []int) (time.Duration, bool) {
+	if r.Cache == "" || r.Now == nil || len(jobs) == 0 {
+		return 0, false
 	}
-	bins, err := build(ctx, r, p, pkgs)
+	start := r.Now()
+	plans := make([]plan, len(jobs))
+	merged := plan{}
+	for i, j := range jobs {
+		p, ok := parse(j.Args)
+		if !ok || i > 0 && (key(r, p) != key(r, plans[0]) || !slices.Equal(p.list, plans[0].list)) {
+			return 0, false
+		}
+		if len(jobs) > 1 && slices.ContainsFunc(p.packages, pattern) {
+			return 0, false
+		}
+		plans[i] = p
+		if i == 0 {
+			merged = p
+			merged.packages = nil
+		}
+		for _, name := range p.packages {
+			if !slices.Contains(merged.packages, name) {
+				merged.packages = append(merged.packages, name)
+			}
+		}
+	}
+	pkgs, err := list(ctx, r, merged)
 	if err != nil {
-		return goTest(ctx, r)
+		return 0, false
+	}
+	byPath := map[string]pkg{}
+	for _, pk := range pkgs {
+		byPath[pk.path] = pk
+	}
+	jobPkgs := make([][]pkg, len(jobs))
+	for i, p := range plans {
+		if len(jobs) == 1 {
+			jobPkgs[i] = pkgs
+			continue
+		}
+		for _, name := range p.packages {
+			pk, ok := byPath[name]
+			if !ok {
+				return 0, false
+			}
+			jobPkgs[i] = append(jobPkgs[i], pk)
+		}
+	}
+	bins, err := build(ctx, r, merged, pkgs)
+	if err != nil {
+		return 0, false
 	}
 	tool, err := testJSON(ctx, r)
 	if err != nil {
-		return goTest(ctx, r)
+		return 0, false
 	}
-	return runAll(ctx, r, p, pkgs, bins, tool)
+	built := r.Now().Sub(start)
+	for i, j := range jobs {
+		codes[i] = runAll(ctx, forJob(r, j), plans[i], jobPkgs[i], bins, tool)
+	}
+	return built, true
+}
+
+func pattern(name string) bool {
+	return strings.Contains(name, "...") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "-")
 }
 
 func command(ctx context.Context, r Request, dir, name string, args ...string) *exec.Cmd {
@@ -366,7 +444,9 @@ type event struct {
 	Time    time.Time `json:"Time"`
 	Action  string    `json:"Action"`
 	Package string    `json:"Package"`
+	Test    string    `json:"Test,omitempty"`
 	Output  string    `json:"Output,omitempty"`
+	Type    string    `json:"OutputType,omitempty"`
 	Elapsed *float64  `json:"Elapsed,omitempty"`
 }
 
@@ -401,10 +481,17 @@ func summarize(w io.Writer, stream []byte, path string, code int, took time.Dura
 	var lines []string
 	var evs []summary
 	last := -1
+	resulted := map[string]bool{}
 	for l := range strings.Lines(string(stream)) {
 		var ev summary
 		if json.Unmarshal([]byte(l), &ev) != nil {
 			ev = summary{}
+		}
+		if ev.Test != "" && ev.Action == "output" && strings.HasPrefix(strings.TrimLeft(ev.Output, " "), "--- ") {
+			resulted[ev.Test] = true
+		}
+		if ev.Test != "" && ev.Action == "fail" && !resulted[ev.Test] {
+			continue
 		}
 		if ev.Test == "" && ev.Action == "output" && strings.HasPrefix(ev.Output, "test2json: exit status ") {
 			line, _ := json.Marshal(event{Time: ev.Time, Action: "output", Package: path, Output: strings.TrimPrefix(ev.Output, "test2json: ")})
@@ -429,10 +516,11 @@ func summarize(w io.Writer, stream []byte, path string, code int, took time.Dura
 	for i, l := range lines {
 		if i == last {
 			word := "ok  "
+			kind := ""
 			if evs[i].Action == "fail" {
-				word = "FAIL"
+				word, kind = "FAIL", "frame"
 			}
-			line, _ := json.Marshal(event{Time: evs[i].Time, Action: "output", Package: path, Output: fmt.Sprintf("%s\t%s\t%.3fs\n", word, path, evs[i].Elapsed)})
+			line, _ := json.Marshal(event{Time: evs[i].Time, Action: "output", Package: path, Output: fmt.Sprintf("%s\t%s\t%.3fs\n", word, path, evs[i].Elapsed), Type: kind})
 			_, _ = fmt.Fprintf(w, "%s\n", line)
 		}
 		_, _ = fmt.Fprintf(w, "%s\n", l)

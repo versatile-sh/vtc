@@ -267,6 +267,7 @@ type ciTarget struct {
 	dir      string
 	patterns []string
 	flags    string
+	reuse    bool
 	cutTests bool
 	overhead time.Duration
 	runner   gotest.Runner
@@ -301,7 +302,7 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 	if err != nil {
 		return ciTarget{}, err
 	}
-	t := ciTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), flags: flags, patterns: []string{"./..."}}
+	t := ciTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), flags: flags, reuse: gotestsplit.Reuse(s) && self() != "", patterns: []string{"./..."}}
 	if p := s.Split.Options["packages"]; len(p) > 0 {
 		t.patterns = p
 	}
@@ -536,42 +537,75 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 	runner := newStepRunner(env, ex, port.RunDir{Path: dir})
 	runner.gate = "ci"
 	defer runner.pruneSlots()
-	var steps []port.Step
-	var laneOf []int
+	batched := t.reuse && !withCover
+	var units []shardUnit
 	var results, parts []string
+	nInv := 0
 	for li, lane := range lanes {
+		u := shardUnit{lane: li}
 		for _, inv := range lane.Invocations {
-			k := len(steps)
+			k := nInv
+			nInv++
 			var extra []string
 			if withCover {
 				part := filepath.Join(dir, fmt.Sprintf("cover-%d.out", k))
 				parts = append(parts, part)
 				extra = append(extra, "-coverprofile="+part)
 			}
-			results = append(results, filepath.Join(dir, fmt.Sprintf("test-%d.json", k)))
-			steps = append(steps, port.Step{
+			out := filepath.Join(dir, fmt.Sprintf("test-%d.json", k))
+			results = append(results, out)
+			if batched {
+				u.ks = append(u.ks, k)
+				u.jobs = append(u.jobs, batchJob{Args: inv.Words(t.flags), Out: out})
+				continue
+			}
+			units = append(units, shardUnit{lane: li, ks: []int{k}, result: out, step: port.Step{
 				ID:      fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k),
 				Run:     []string{inv.Command(t.flags, extra...) + ` > "$SHINSOKU_RESULTS"`},
 				Env:     t.step.Env,
 				Timeout: t.step.Timeout,
-			})
-			laneOf = append(laneOf, li)
+			}})
 		}
+		if batched && len(u.ks) > 0 {
+			u.codes = filepath.Join(dir, fmt.Sprintf("codes-%d.json", li))
+			spec, err := json.Marshal(batchSpec{Jobs: u.jobs, Codes: u.codes})
+			if err != nil {
+				return nil, nil, err
+			}
+			file := filepath.Join(dir, fmt.Sprintf("batch-%d.json", li))
+			if err := os.WriteFile(file, spec, 0o600); err != nil {
+				return nil, nil, err
+			}
+			u.step = port.Step{
+				ID:      fmt.Sprintf("%s#shard%d.lane%d", t.step.ID, shard, li),
+				Run:     []string{ci.Quote(self()) + " go-test " + batchFlag + " " + ci.Quote(file)},
+				Env:     t.step.Env,
+				Timeout: t.step.Timeout,
+			}
+			units = append(units, u)
+		}
+	}
+	steps := make([]port.Step, len(units))
+	for i := range units {
+		steps[i] = units[i].step
 	}
 	if err := runner.scripts(steps); err != nil {
 		return nil, nil, err
 	}
-	if len(steps) > 0 {
-		rec.ExitCodes = make([]int, len(steps))
+	for i := range units {
+		units[i].step = steps[i]
+	}
+	if nInv > 0 {
+		rec.ExitCodes = make([]int, nInv)
 	}
 	logs := make([]string, len(lanes))
-	units := make([][]string, len(lanes))
+	laneUnits := make([][]string, len(lanes))
 	if len(lanes) > 0 {
 		rec.Lanes = make([]ci.LaneRun, len(lanes))
 	}
 	for li, lane := range lanes {
 		logs[li] = filepath.Join(dir, fmt.Sprintf("test-lane-%d.log", li))
-		units[li] = lane.Units()
+		laneUnits[li] = lane.Units()
 	}
 	now := env.Now
 	if now == nil {
@@ -580,42 +614,61 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 	errs := make([]error, len(lanes))
 	var wg sync.WaitGroup
 	for li := range lanes {
-		var ks []int
-		for k, owner := range laneOf {
-			if owner == li {
-				ks = append(ks, k)
+		var mine []shardUnit
+		for _, u := range units {
+			if u.lane == li {
+				mine = append(mine, u)
 			}
 		}
 		wg.Add(1)
-		go func(li int, ks []int) {
+		go func(li int, mine []shardUnit) {
 			defer wg.Done()
 			start := now()
+			var inner time.Duration
+			measured := false
 			defer func() {
-				rec.Lanes[li] = ci.LaneRun{Units: units[li], WallMS: now().Sub(start).Milliseconds()}
+				wall := now().Sub(start)
+				if measured {
+					wall = inner
+				}
+				rec.Lanes[li] = ci.LaneRun{Units: laneUnits[li], WallMS: wall.Milliseconds()}
 			}()
-			for _, k := range ks {
+			for _, u := range mine {
 				if err := ctx.Err(); err != nil {
 					errs[li] = err
 					return
 				}
-				tmp, err := runner.takeTmp(steps[k], steps[k].ID)
+				tmp, err := runner.takeTmp(u.step, u.step.ID)
 				if err != nil {
 					errs[li] = err
 					return
 				}
-				o := ex.Execute(ctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Results: results[k]})
+				o := ex.Execute(ctx, port.Invocation{Step: u.step, Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Results: u.result})
 				tmp.release()
 				code := o.ExitCode
 				if o.Status != schema.StatusPassed && code == 0 {
 					code = -1
 				}
-				rec.ExitCodes[k] = code
+				if u.codes != "" {
+					res, ok := readCodes(u.codes, len(u.ks))
+					if !ok || o.Status != schema.StatusPassed {
+						res = batchResult{Codes: slices.Repeat([]int{-1}, len(u.ks))}
+					}
+					for i, k := range u.ks {
+						rec.ExitCodes[k] = res.Codes[i]
+					}
+					inner += time.Duration(res.RunMS-res.BuildMS) * time.Millisecond
+					measured = true
+					_ = os.Remove(u.codes)
+				} else {
+					rec.ExitCodes[u.ks[0]] = code
+				}
 				if err := ctx.Err(); err != nil {
 					errs[li] = err
 					return
 				}
 			}
-		}(li, ks)
+		}(li, mine)
 	}
 	wg.Wait()
 	var first error
@@ -665,6 +718,24 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 		return all.Bytes(), parts, first
 	}
 	return all.Bytes(), parts, nil
+}
+
+type shardUnit struct {
+	lane   int
+	ks     []int
+	step   port.Step
+	result string
+	jobs   []batchJob
+	codes  string
+}
+
+func readCodes(path string, n int) (batchResult, bool) {
+	raw, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return batchResult{}, false
+	}
+	var res batchResult
+	return res, json.Unmarshal(raw, &res) == nil && len(res.Codes) == n
 }
 
 func rerunTestMains(ctx context.Context, env Env, t ciTarget, plan ci.Plan, invs []ci.Invocation, rec ci.Record, shard int) (map[string]string, error) {

@@ -43,8 +43,9 @@ type result struct {
 
 func newEnv(t *testing.T, dir string, extra ...string) app.Env {
 	t.Helper()
-	environ := append(os.Environ(), extra...)
-	return app.Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: 4, Registry: app.DefaultRegistry(environ), Temp: t.TempDir(), Cache: t.TempDir()}
+	cache := t.TempDir()
+	environ := append(append(os.Environ(), "SHINSOKU_TESTBIN="+filepath.Join(cache, "testbin")), extra...)
+	return app.Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: 4, Registry: app.DefaultRegistry(environ), Temp: t.TempDir(), Cache: cache}
 }
 
 func cli(t *testing.T, env app.Env, args ...string) result {
