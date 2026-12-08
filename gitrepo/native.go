@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+const racyWindow = 2 * time.Second
+
 var errFallback = errors.New("git is needed")
 
 func fallback(format string, args ...any) error {

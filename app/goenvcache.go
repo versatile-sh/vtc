@@ -10,8 +10,6 @@ import (
 	"strings"
 )
 
-// goEnvKey names the stored answer of go env -json: it changes with the go binary, every environment value the go
-// command reads, the config files it merges and the go.mod and go.work files above the directory.
 func goEnvKey(env Env, extra map[string]string) string {
 	vars := map[string]string{}
 	for _, kv := range env.Environ {
