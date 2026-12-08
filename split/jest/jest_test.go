@@ -829,7 +829,10 @@ func TestCheckCountsADuplicatedNameOncePerRunAndCallsACrashedGroupMissing(t *tes
 }
 
 func TestParseResultsRelativizesPathsOfARootReachedThroughASymlink(t *testing.T) {
-	real := t.TempDir()
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
