@@ -52,7 +52,7 @@ func TestJestShardRunsInOneNodeProcessAndStillProvesExactlyOnce(t *testing.T) {
 		t.Fatalf("the whole run started node %d times, want 1 (no npx)", n)
 	}
 	for _, spec := range []string{"1/2", "2/2"} {
-		r := cli(t, env, "jest", "run", "--shard", spec)
+		r := cli(t, env, "jest", "run", "--shard", spec, "--level", "file")
 		if r.code != app.ExitOK && r.code != app.ExitFail {
 			t.Fatalf("shard %s: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
 		}
@@ -141,5 +141,32 @@ func TestJestShardKeepsTheListingPathWhenTheProjectConfiguresASequencer(t *testi
 	}
 	if !strings.Contains(r.stdout, "files in 2 shards\n") || strings.Contains(r.stdout, "in 1 process") {
 		t.Fatalf("one-process path ran with a configured sequencer:\n%s", r.stdout)
+	}
+}
+
+func TestJestShardCutsTheFileThatOutweighsItsWorkersShareAndStillMatchesTheWholeRun(t *testing.T) {
+	env, _ := jestProject(t)
+	env.Exe = builtShinsoku(t)
+	whole := cli(t, env, "jest", "run", "--", "--maxWorkers=2")
+	if whole.code != app.ExitFail {
+		t.Fatalf("whole: %d\n%s%s", whole.code, whole.stdout, whole.stderr)
+	}
+	var cut bool
+	for _, spec := range []string{"1/2", "2/2"} {
+		r := cli(t, env, "jest", "run", "--shard", spec, "--", "--maxWorkers=2")
+		if r.code != app.ExitOK && r.code != app.ExitFail {
+			t.Fatalf("shard %s: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
+		}
+		cut = cut || strings.Contains(r.stdout, "cut      shard")
+	}
+	if !cut {
+		t.Fatal("tests/slow.test.js, six times the rest, was not cut across the shards")
+	}
+	check := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2")
+	if check.code != app.ExitFail || !strings.Contains(check.stdout, "test files ran exactly once") {
+		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+	if jestLine(check.stdout, "check    ") != jestLine(whole.stdout, "check    ") {
+		t.Fatalf("cut shards and the whole run disagree:\nwhole:\n%s\ncheck:\n%s", whole.stdout, check.stdout)
 	}
 }

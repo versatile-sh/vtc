@@ -109,9 +109,6 @@ func TestAssignBalancesShardsByRecordedTimeAndCoversEveryFileOnce(t *testing.T) 
 			t.Fatalf("%s assigned %d times", p, n)
 		}
 	}
-	if _, _, err := jest.Assign(jest.Options{Dir: dir, Count: 2, Level: jest.LevelTest}, 1, paths); !errors.Is(err, jest.ErrInvalidInput) {
-		t.Fatalf("test level: %v", err)
-	}
 	if _, _, err := jest.Assign(opts, 5, paths); !errors.Is(err, jest.ErrInvalidInput) {
 		t.Fatalf("shard past count: %v", err)
 	}
@@ -217,5 +214,56 @@ func TestASequencerTheProjectConfiguresIsDetected(t *testing.T) {
 	}
 	if !jest.ConfiguresSequencer(plain, []string{`--config={"testSequencer":"./s.js"}`}) {
 		t.Fatal("inline --config sequencer not detected")
+	}
+}
+
+func TestAShardPlanCutsAFileLongerThanItsWorkersShareIntoOneGroupPerShard(t *testing.T) {
+	sizes := map[string]int{"heavy.test.js": 10}
+	ms := map[string]int64{"heavy.test.js": 16000}
+	for i := range 4 {
+		ms[jest.TestID("heavy.test.js", fmt.Sprintf("case %d", i))] = 4000
+	}
+	for i := range 12 {
+		name := fmt.Sprintf("light%02d.test.js", i)
+		sizes[name] = 10
+		ms[name] = 1000
+	}
+	dir, paths := writeFiles(t, sizes)
+	opts := jest.Options{Dir: dir, Times: recorded(t, ms), Count: 4, Level: jest.LevelTest, Workers: 3}
+	seen := map[string]int{}
+	for i := 1; i <= 4; i++ {
+		plan, keep, err := jest.Assign(opts, i, paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.Cut["heavy.test.js"]) != 4 {
+			t.Fatalf("heavy.test.js cut into %v", plan.Cut["heavy.test.js"])
+		}
+		groups := 0
+		for _, u := range plan.Shards[i-1].Units {
+			if u.Pattern != "" {
+				groups++
+			}
+		}
+		if groups != 1 {
+			t.Fatalf("shard %d holds %d groups of the cut file, want 1", i, groups)
+		}
+		if plan.Predicted >= 16*time.Second {
+			t.Fatalf("predicted %v: the cut did not break the 16 s file's floor", plan.Predicted)
+		}
+		for _, p := range keep {
+			if strings.HasSuffix(p, "heavy.test.js") {
+				t.Fatalf("shard %d runs the cut file whole", i)
+			}
+			seen[p]++
+		}
+	}
+	if len(seen) != 12 {
+		t.Fatalf("%d of 12 whole files assigned", len(seen))
+	}
+	opts.Level = jest.LevelFile
+	whole, _, err := jest.Assign(opts, 1, paths)
+	if err != nil || len(whole.Cut) != 0 {
+		t.Fatalf("file level cut %v: %v", whole.Cut, err)
 	}
 }
