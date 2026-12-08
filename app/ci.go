@@ -518,6 +518,9 @@ func runShard(ctx context.Context, env Env, t ciTarget, invs []ci.Invocation, di
 	if !ok {
 		return nil, nil, errors.New("no local executor")
 	}
+	runner := newStepRunner(env, ex, port.RunDir{Path: dir})
+	runner.gate = "ci"
+	defer runner.pruneSlots()
 	var stream, parts []string
 	for k, inv := range invs {
 		var extra []string
@@ -526,17 +529,18 @@ func runShard(ctx context.Context, env Env, t ciTarget, invs []ci.Invocation, di
 			parts = append(parts, part)
 			extra = append(extra, "-coverprofile="+part)
 		}
-		tmp, err := os.MkdirTemp(env.temp(), "shinsoku-shard-")
-		if err != nil {
-			return nil, nil, err
-		}
 		results := filepath.Join(dir, fmt.Sprintf("test-%d.json", k))
 		steps := []port.Step{{ID: fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k), Run: []string{inv.Command(t.flags, extra...) + ` > "$SHINSOKU_RESULTS"`}, Env: t.step.Env, Timeout: t.step.Timeout}}
-		if err := newStepRunner(env, ex, port.RunDir{Path: dir}).scripts(steps); err != nil {
+		if err := runner.scripts(steps); err != nil {
 			return nil, nil, err
 		}
 		step := steps[0]
-		o := ex.Execute(ctx, port.Invocation{Step: step, Dir: t.dir, Log: filepath.Join(dir, ci.LogFile), TmpDir: tmp, Results: results})
+		tmp, err := runner.takeTmp(step, step.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		o := ex.Execute(ctx, port.Invocation{Step: step, Dir: t.dir, Log: filepath.Join(dir, ci.LogFile), TmpDir: tmp.path, Hold: tmp.hold(), Results: results})
+		tmp.release()
 		code := o.ExitCode
 		if o.Status != schema.StatusPassed && code == 0 {
 			code = -1
