@@ -101,7 +101,7 @@ func TestInputsHashMovesOnEveryEditTheStepCanSee(t *testing.T) {
 		"file beside a package": {files: map[string]string{"a/fixture.json": "{\"x\":1}\n"}},
 		"underscore fixture":    {files: map[string]string{"a/_fix/deep/f.txt": "changed\n"}},
 		"GOFLAGS":               {env: []string{"GOFLAGS=-tags=never"}},
-		"GOARCH":                {env: []string{"GOARCH=arm64"}},
+		"GOARCH":                {env: []string{"GOARCH=" + otherArch()}},
 		"CGO_CFLAGS":            {env: []string{"CGO_CFLAGS=-O3"}},
 	}
 	for name, edit := range edits {

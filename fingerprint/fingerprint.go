@@ -143,12 +143,27 @@ func (t Tree) file(rel string) (cache.File, error) {
 }
 
 func inside(root, p string) bool {
+	_, ok := relative(root, p)
+	return ok
+}
+
+func relative(root, abs string) (string, bool) {
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		realRoot = root
 	}
-	rel, err := filepath.Rel(realRoot, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		real = abs
+	}
+	for _, r := range []string{realRoot, root} {
+		for _, p := range []string{real, abs} {
+			if rel, err := filepath.Rel(r, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return rel, true
+			}
+		}
+	}
+	return "", false
 }
 
 func digestFile(abs, prefix string) (string, error) {
@@ -244,20 +259,8 @@ func (t Tree) Go(dir string, pkgs []gotest.Package) ([]cache.File, []string, err
 }
 
 func (t Tree) name(abs string) string {
-	realRoot, err := filepath.EvalSymlinks(t.Root)
-	if err != nil {
-		realRoot = t.Root
-	}
-	real, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		real = abs
-	}
-	for _, root := range []string{realRoot, t.Root} {
-		for _, p := range []string{real, abs} {
-			if rel, err := filepath.Rel(root, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				return filepath.ToSlash(rel)
-			}
-		}
+	if rel, ok := relative(t.Root, abs); ok {
+		return filepath.ToSlash(rel)
 	}
 	return abs
 }
