@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- A run reads the git state of the tree with 4 git processes instead of 6 each time it hashes it (twice per run): one `rev-parse` for the repository check, head, top, object format and prefix, then the sparse-checkout check, `status` and `ls-files` side by side; a repository the single call cannot describe (no commit yet, bare) takes the earlier path.
+
 - `shinsoku shadow` runs the full side of every split `go test` step with `-count=1`, so an agreement of a step that replays from go test's cache earns trust instead of staying unproven; a trusted `shinsoku run` of an unchanged tree then skips the step and starts go only to read its environment. A run asks `go env -json` once, not once per consumer.
 - A split step whose flags end on `-count=1` is never skipped on an unchanged tree: since-last-pass runs it in full.
 - bench.yml measures that case (`nothing changed, trusted`): it earns trust in the job with a real `shinsoku shadow` before timing.
