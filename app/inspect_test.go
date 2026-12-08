@@ -98,10 +98,10 @@ func TestVersionPrintsTheBuildAndKeepsTheShortFlag(t *testing.T) {
 
 func TestHistoryListsRunsNewestFirst(t *testing.T) {
 	env := inspectProject(t)
-	want := `WHEN    REF       MODE      SHARDS   WALL    CPU  MAX RSS  VERDICT  TESTS  FAILED
-3h ago  c3d4e5f+  parallel       1  26.0s  29.5s   300 MB  failed       3       1
-2d ago  b2c3d4e   parallel       1  21.0s  24.5s   300 MB  passed       1       0
-3d ago  a1b2c3d   parallel       1  20.0s  23.5s   300 MB  passed       1       0
+	want := `WHEN    REF       MODE      SHARDS   WALL    CPU  MAX RSS  VERDICT  TESTS  FAILED TESTS
+3h ago  c3d4e5f+  parallel       1  26.0s  29.5s   300 MB  failed       3             1
+2d ago  b2c3d4e   parallel       1  21.0s  24.5s   300 MB  passed       1             0
+3d ago  a1b2c3d   parallel       1  20.0s  23.5s   300 MB  passed       1             0
 `
 	if r := cli(t, env, "history"); r.code != app.ExitOK || r.stdout != want {
 		t.Fatalf("history: %d\n%s", r.code, r.stdout)
@@ -217,8 +217,8 @@ func TestHistoryListsCIShardRecords(t *testing.T) {
 	}
 	env := newEnv(t, dir, "NO_COLOR=1")
 	env.Now = func() time.Time { return inspectNow }
-	want := `WHEN    REF      MODE       SHARDS   WALL  CPU  MAX RSS  VERDICT  TESTS  FAILED
-2h ago  feedfac  shard 2/4       1  1m30s    -        -  failed       2       1
+	want := `WHEN    REF      MODE       SHARDS   WALL  CPU  MAX RSS  VERDICT  TESTS  FAILED TESTS
+2h ago  feedfac  shard 2/4       1  1m30s    -        -  failed       2             1
 `
 	if r := cli(t, env, "history"); r.stdout != want {
 		t.Fatalf("history:\n%s", r.stdout)
