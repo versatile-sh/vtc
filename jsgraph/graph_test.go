@@ -305,6 +305,19 @@ func TestSplitPackage(t *testing.T) {
 	}
 }
 
+func TestToolConfigsAreKnownByName(t *testing.T) {
+	for rel, want := range map[string]bool{
+		"jest.config.ts": true, "apps/web/jest.config.mjs": true, ".babelrc": true, ".babelrc.json": true,
+		"babel.config.cjs": true, "playwright.config.ts": true, "vitest.config.mts": true, "vite.config.js": true,
+		"tsconfig.app.json": true, "jsconfig.json": true, ".swcrc": true,
+		"src/jest.setup.ts": false, "src/config.ts": false, "src/babel.ts": false,
+	} {
+		if got := isToolConfig(rel); got != want {
+			t.Errorf("isToolConfig(%q) = %v, want %v", rel, got, want)
+		}
+	}
+}
+
 func TestIgnoredGlobs(t *testing.T) {
 	s := settings{ignore: []string{"*.md", "docs/**", "e2e/*.txt"}}
 	for rel, want := range map[string]bool{

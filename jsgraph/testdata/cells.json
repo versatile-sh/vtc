@@ -336,6 +336,93 @@
       "changed": ["src/fixtures/data.js"],
       "want": ["src/api.test.js"],
       "oracle": "same"
+    },
+    {
+      "name": "a runner config change runs everything without being listed as global",
+      "files": {
+        "jest.config.js": "module.exports = { testEnvironment: 'node' }\n",
+        "src/a.test.js": "export {}\n"
+      },
+      "changed": ["jest.config.js"],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "a transpiler config change runs everything",
+      "files": {
+        "babel.config.js": "module.exports = {}\n",
+        "src/a.test.js": "export {}\n"
+      },
+      "changed": ["babel.config.js"],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "a playwright config change runs every spec",
+      "files": {
+        "playwright.config.ts": "export default {}\n",
+        "e2e/home.spec.ts": "export {}\n"
+      },
+      "changed": ["playwright.config.ts"],
+      "all": true,
+      "oracle": "superset"
+    },
+    {
+      "name": "require used as a value makes the tests that reach it run",
+      "files": {
+        "src/loader.js": "const load = require\nmodule.exports = (n) => load('./plugins/' + n)\n",
+        "src/meta.js": "export const pages = import.meta.glob('./pages/*.js')\n",
+        "src/ctx.js": "export const ctx = require.context('./pages', true)\n",
+        "src/c.js": "export const c = 1\n",
+        "src/loader.test.js": "require('./loader')\n",
+        "src/meta.test.js": "import './meta'\n",
+        "src/ctx.test.js": "import './ctx'\n",
+        "src/c.test.js": "import './c'\n",
+        "src/other.test.js": "export {}\n"
+      },
+      "changed": ["src/c.js"],
+      "want": ["src/loader.test.js", "src/meta.test.js", "src/ctx.test.js", "src/c.test.js"],
+      "oracle": "superset"
+    },
+    {
+      "name": "an app change that no spec imports runs every spec",
+      "files": {
+        "app/page.tsx": "export default function Page() { return null }\n",
+        "app/api.ts": "export const api = 1\n",
+        "e2e/home.spec.ts": "export {}\n",
+        "e2e/api.spec.ts": "import { api } from '../app/api'\n"
+      },
+      "config": { "appRoots": ["app"] },
+      "changed": ["app/page.tsx"],
+      "all": true,
+      "oracle": "superset",
+      "note": "a browser spec reaches the page through the server, not through an import"
+    },
+    {
+      "name": "an app change a spec imports selects that spec",
+      "files": {
+        "app/api.ts": "export const api = 1\n",
+        "e2e/home.spec.ts": "export {}\n",
+        "e2e/api.spec.ts": "import { api } from '../app/api'\n"
+      },
+      "config": { "appRoots": ["app"] },
+      "changed": ["app/api.ts"],
+      "want": ["e2e/api.spec.ts"],
+      "oracle": "same"
+    },
+    {
+      "name": "a spec-side change selects by imports even with app roots",
+      "files": {
+        "app/api.ts": "export const api = 1\n",
+        "e2e/home.spec.ts": "export {}\n",
+        "e2e/api.spec.ts": "import { api } from '../app/api'\n",
+        "e2e/fixtures.ts": "export const f = 1\n",
+        "e2e/f.spec.ts": "import { f } from './fixtures'\n"
+      },
+      "config": { "appRoots": ["app"] },
+      "changed": ["e2e/fixtures.ts"],
+      "want": ["e2e/f.spec.ts"],
+      "oracle": "same"
     }
   ]
 }

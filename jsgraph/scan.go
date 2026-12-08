@@ -339,7 +339,13 @@ type matcher struct {
 func match(toks []token) ([]ref, string) {
 	m := &matcher{toks: toks}
 	for i, t := range toks {
-		if t.kind != tokIdent || (i > 0 && isPunct(toks[i-1], ".")) {
+		if t.kind != tokIdent {
+			continue
+		}
+		if i > 0 && isPunct(toks[i-1], ".") {
+			if t.text == "require" && i > 1 && isIdent(toks[i-2], "module") {
+				m.flag("module.require")
+			}
 			continue
 		}
 		switch t.text {
@@ -351,9 +357,17 @@ func match(toks []token) ([]ref, string) {
 			m.requireAt(i)
 		case "jest":
 			m.jestAt(i)
+		case "createRequire":
+			m.flag("createRequire")
 		}
 	}
 	return m.refs, m.opaque
+}
+
+func (m *matcher) flag(what string) {
+	if m.opaque == "" {
+		m.opaque = what + " hides what the module loads"
+	}
 }
 
 func (m *matcher) tok(i int) token {
@@ -384,6 +398,9 @@ func (m *matcher) importAt(i int) {
 	case isPunct(next, "("):
 		m.call(i+1, kindDynamic, "import()")
 	case isPunct(next, "."):
+		if isIdent(m.tok(i+2), "meta") && isPunct(m.tok(i+3), ".") && strings.HasPrefix(m.tok(i+4).text, "glob") {
+			m.flag("import.meta.glob")
+		}
 	case next.kind == tokString:
 		if spec, ok := literal(next); ok {
 			m.refs = append(m.refs, ref{spec, kindStatic})
@@ -416,11 +433,18 @@ func (m *matcher) fromClause(j int) {
 }
 
 func (m *matcher) requireAt(i int) {
-	if isPunct(m.tok(i+1), ".") && m.tok(i+2).kind == tokIdent {
+	next := m.tok(i + 1)
+	switch {
+	case isPunct(next, ".") && isIdent(m.tok(i+2), "context"):
+		m.flag("require.context")
+	case isPunct(next, ".") && m.tok(i+2).kind == tokIdent:
 		m.call(i+3, kindRequire, "require."+m.tok(i+2).text+"()")
-		return
+	case isPunct(next, "("):
+		m.call(i+1, kindRequire, "require()")
+	case isPunct(next, ":") && i > 0 && (isPunct(m.tok(i-1), "{") || isPunct(m.tok(i-1), ",")):
+	default:
+		m.flag("require used as a value")
 	}
-	m.call(i+1, kindRequire, "require()")
 }
 
 func (m *matcher) jestAt(i int) {
