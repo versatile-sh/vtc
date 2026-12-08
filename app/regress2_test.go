@@ -58,7 +58,7 @@ func TestCuttingByTestIsOptInAndSaysWhatItAssumes(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
 		"p/p_test.go":  "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nfunc TestB(t *testing.T) {}\n",
 		"q/q_test.go":  "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {}\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 6s, flags: \"-count=1\", tests: true}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 6s, flags: \"-count=1\", tests: true, local: shards}\n",
 	})
 	overTarget(t, dir)
 	for _, cmd := range [][]string{{"plan"}, {"run", "--jobs", "2"}} {
