@@ -13,11 +13,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && format('-label-{0}', github.event.label.name) || '' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  RACE_SHARDS: 6
+defaults:
+  run:
+    shell: bash
 
 jobs:
   changes:
@@ -35,8 +36,6 @@ jobs:
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
-          ACTION: ${{ github.event.action }}
-          LABEL: ${{ github.event.label.name }}
           PORTABILITY_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'portability') }}
           RACE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'race') }}
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -45,15 +44,12 @@ jobs:
           AFTER: ${{ github.sha }}
         run: |
           portability=true e2e=true race=true range=
+          shopt -s extglob
           case "$EVENT" in
             pull_request) range="$BASE...$HEAD" race=$RACE_LABEL ;;
             push) [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && range="$BEFORE..$AFTER" ;;
           esac
-          if [ "$EVENT" = pull_request ] && [ "$ACTION" = labeled ]; then
-            e2e=false portability=false race=false
-            [ "$LABEL" = portability ] && portability=true
-            [ "$LABEL" = race ] && race=true
-          elif [ -n "$range" ] && files=$(git diff --name-only "$range") && [ -n "$files" ]; then
+          if [ -n "$range" ] && files=$(git diff --name-only --no-renames "$range") && [ -n "$files" ]; then
             portability=$PORTABILITY_LABEL e2e=false
             while IFS= read -r f; do
               case "$f" in
@@ -65,7 +61,8 @@ jobs:
                 exec/*|gitrepo/*|gobin/*|tmpslot/*|tui/term/*|timing/*|split/jest/*|split/playwright/*) portability=true ;;
                 .github/workflows/*) portability=true ;;
                 *.go)
-                  if [ ! -f "$f" ] || grep -qE '^//go:build .*(windows|darwin|linux|unix|bsd|plan9)|"(syscall|os/signal|os/exec)"|"golang\.org/x/sys' "$f"; then
+                  if [ ! -f "$f" ] || grep -qE '^//go:build .*(windows|darwin|linux|unix|bsd|plan9)|"(syscall|os/signal|os/exec)"|"golang\.org/x/sys' "$f" \
+                    || compgen -G "$(dirname "$f")/*_@(windows|darwin|linux|unix|bsd|other|posix)?(_test).go" > /dev/null; then
                     portability=true
                   fi ;;
               esac
@@ -78,7 +75,6 @@ jobs:
           { echo "portability=$portability"; echo "e2e=$e2e"; echo "race=$race"; } | tee -a "$GITHUB_OUTPUT"
 
   check:
-    if: github.event.action != 'labeled'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -119,7 +115,7 @@ jobs:
       - run: mise run semgrep
 
   test:
-    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -150,6 +146,8 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.race == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -166,8 +164,12 @@ jobs:
       - name: Build vtc from this commit
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
       - name: Plan the race tests
+        id: plan
         run: |
-          "$RUNNER_TEMP/bin/shinsoku" plan race --gate race --shards "$RACE_SHARDS" | tee -a "$GITHUB_STEP_SUMMARY"
+          n=$(yq '.gates.race.steps[] | select(.id == "race") | .split.shards' shinsoku.yml)
+          [[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "::error::no shards count for race in shinsoku.yml"; exit 1; }
+          echo "shards=$(seq -s, 0 $((n - 1)) | sed 's/.*/[&]/')" >> "$GITHUB_OUTPUT"
+          "$RUNNER_TEMP/bin/shinsoku" plan race --gate race --shards "$n" | tee -a "$GITHUB_STEP_SUMMARY"
           cp "$RUNNER_TEMP/bin/shinsoku" .shinsoku/shinsoku
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -186,7 +188,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: ${{ fromJSON(needs.race-plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
