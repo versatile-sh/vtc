@@ -15,85 +15,62 @@ import (
 	"github.com/versatile-sh/shinsoku/core/plan"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/tui/term"
 )
 
 type runOptions struct {
-	tasks          []string
 	gate           string
 	filters        []string
 	affected       bool
 	all            bool
-	base           string
-	dry            string
-	graph          bool
-	graphFile      string
 	force          bool
-	noCache        bool
+	base           string
+	plan           bool
 	forceSelection bool
 	jobs           int
 	cpus           float64
 	memKiB         int64
 	serial         bool
-	failFast       bool
-	only           bool
-	outputLogs     string
-	summarize      bool
 	label          string
 	allowDirty     bool
 	keepTmp        bool
 	asJSON         bool
 	executor       string
-	ui             string
 	cwd            string
 }
 
-const (
-	logsFull       = "full"
-	logsErrorsOnly = "errors-only"
-	logsNone       = "none"
-)
-
-func parseRun(args []string, cpus int) (runOptions, error) {
-	o := runOptions{}
-	fs := flagSet(runCommand)
+func parseRun(c command, args []string, cpus int) (runOptions, error) {
+	o := runOptions{plan: c.name == "plan"}
+	fs := flagSet(c)
 	fs.Var((*stringsValue)(&o.filters), "filter", "")
 	fs.BoolVar(&o.affected, "affected", false, "")
 	fs.BoolVar(&o.all, "all", false, "")
+	fs.BoolVar(&o.force, "force", false, "")
 	fs.StringVar(&o.base, "base", "", "")
 	fs.Var(sinceValue{base: &o.base, affected: &o.affected}, "since", "")
-	fs.Var(dryValue{mode: &o.dry}, "dry", "")
-	fs.Var(dryValue{mode: &o.dry}, "dry-run", "")
-	fs.Var(graphValue{on: &o.graph, file: &o.graphFile}, "graph", "")
-	fs.BoolVar(&o.force, "force", false, "")
-	fs.BoolVar(&o.noCache, "no-cache", false, "")
 	fs.BoolVar(&o.forceSelection, "force-selection", false, "")
 	jobs := defaultConcurrency(cpus)
 	fs.StringVar(&jobs, "concurrency", jobs, "")
 	fs.StringVar(&jobs, "jobs", jobs, "")
-	cpusText := "0"
-	fs.StringVar(&cpusText, "cpus", cpusText, "")
-	memText := ""
-	fs.StringVar(&memText, "mem", "", "")
+	cpusText, memText := "0", ""
+	if !o.plan {
+		fs.StringVar(&cpusText, "cpus", cpusText, "")
+		fs.StringVar(&memText, "mem", "", "")
+		fs.StringVar(&o.label, "label", "", "")
+		fs.BoolVar(&o.allowDirty, "allow-dirty", false, "")
+		fs.BoolVar(&o.keepTmp, "keep-tmp", false, "")
+		fs.StringVar(&o.executor, "executor", "local", "")
+	}
 	fs.BoolVar(&o.serial, "serial", false, "")
-	fs.Var(continueValue{failFast: &o.failFast}, "continue", "")
-	fs.BoolVar(&o.failFast, "fail-fast", false, "")
-	fs.BoolVar(&o.only, "only", false, "")
-	fs.StringVar(&o.outputLogs, "output-logs", logsFull, "")
-	fs.BoolVar(&o.summarize, "summarize", false, "")
 	fs.StringVar(&o.gate, "gate", "", "")
-	fs.StringVar(&o.label, "label", "", "")
-	fs.BoolVar(&o.allowDirty, "allow-dirty", false, "")
-	fs.BoolVar(&o.keepTmp, "keep-tmp", false, "")
 	fs.BoolVar(&o.asJSON, "json", false, "")
-	fs.StringVar(&o.executor, "executor", "local", "")
-	fs.StringVar(&o.ui, "ui", "", "")
 	fs.StringVar(&o.cwd, "cwd", "", "")
-	tasks, err := parseArgs(runCommand, fs, args)
+	tasks, err := parseArgs(c, fs, args)
 	if err != nil {
 		return runOptions{}, err
 	}
-	o.tasks = tasks
+	if len(tasks) > 0 {
+		return runOptions{}, badUsage(fmt.Sprintf("shinsoku %s takes no task name, it works on a whole gate (fix: --gate <name>); named tasks belong to the task runner, versatile-sh/shinsoku", c.name))
+	}
 	if o.jobs, err = concurrency(jobs, cpus); err != nil {
 		return runOptions{}, err
 	}
@@ -103,16 +80,11 @@ func parseRun(args []string, cpus int) (runOptions, error) {
 	if o.memKiB, err = parseMem(memText); err != nil {
 		return runOptions{}, err
 	}
-	if o.dry != "" && o.asJSON {
-		o.dry = "json"
-	}
 	return o, o.check()
 }
 
 func (o runOptions) check() error {
 	switch {
-	case !slices.Contains([]string{logsFull, logsErrorsOnly, logsNone}, o.outputLogs):
-		return badUsage(fmt.Sprintf("--output-logs %q: use full, errors-only or none", o.outputLogs))
 	case o.forceSelection && !o.affected:
 		return badUsage("--force-selection needs --affected")
 	case o.all && o.affected:
@@ -123,17 +95,6 @@ func (o runOptions) check() error {
 		return badUsage("--serial is the full reference run and takes no --affected")
 	case o.serial && len(o.filters) > 0:
 		return badUsage("--serial is the full reference run and takes no --filter: its unsplit commands would ignore the filter")
-	case o.ui != "" && o.ui != term.UIStream && o.ui != term.UITUI:
-		return badUsage(fmt.Sprintf("--ui %q: use tui or stream", o.ui))
-	case o.graph && o.dry != "":
-		return badUsage("--graph prints the task graph and --dry the plan: use one of them")
-	case o.only && len(o.tasks) == 0:
-		return badUsage("--only runs the tasks named without the tasks they need: name at least one task")
-	}
-	for _, t := range o.tasks {
-		if strings.HasPrefix(t, "-") {
-			return badUsage(fmt.Sprintf("%q looks like a flag after a task name; it is not one of shinsoku run (see shinsoku run --help)", t))
-		}
 	}
 	return nil
 }
@@ -155,11 +116,15 @@ func (env Env) at(cwd string) (Env, error) {
 }
 
 func planCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) error {
-	return runCmd(ctx, env, append([]string{"--dry"}, args...), stdout, stderr)
+	return runOrPlan(ctx, env, planCommand, args, stdout, stderr)
 }
 
 func runCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) error {
-	o, err := parseRun(args, env.CPUs)
+	return runOrPlan(ctx, env, runCommand, args, stdout, stderr)
+}
+
+func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, stderr io.Writer) error {
+	o, err := parseRun(c, args, env.CPUs)
 	if err != nil {
 		return err
 	}
@@ -174,38 +139,30 @@ func runCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Write
 	if err != nil {
 		return err
 	}
-	scoped, err := scope(g, cfg, o)
+	if _, err := validateSplits(ctx, env, g); err != nil {
+		return err
+	}
+	work, err := narrow(ctx, env, g, cfg, o)
 	if err != nil {
 		return err
 	}
-	if _, err := validateSplits(ctx, env, scoped); err != nil {
-		return err
-	}
-	work, err := narrow(ctx, env, scoped, cfg, o)
-	if err != nil {
-		return err
-	}
-	if o.graph {
-		return graphRun(ctx, env, work.gate, o.graphFile, stdout)
-	}
-	if o.dry != "" {
-		return dryRun(ctx, env, work, newCacheSpec(g, o), o, stdout, stderr)
+	if o.plan {
+		return dryRun(ctx, env, work, o, stdout, stderr)
 	}
 	executor, ok := env.Registry.Executors[o.executor]
 	if !ok {
 		return badUsage(fmt.Sprintf("unknown executor %q, known: %s", o.executor, strings.Join(slices.Sorted(maps.Keys(env.Registry.Executors)), ", ")))
 	}
 	spec := runSpec{
-		gate: work.gate, inputs: scoped, order: ids(scoped), only: work.only, unaffected: work.skipped, selection: work.selection,
-		serial: o.serial, jobs: o.jobs, cpus: o.cpus, memKiB: o.memKiB, failFast: o.failFast, keepTmp: o.keepTmp, label: o.label, asJSON: o.asJSON,
-		allowDirty: o.allowDirty, executor: executor, logs: o.outputLogs, summarize: o.summarize, cache: newCacheSpec(g, o),
+		gate: work.gate, inputs: g, order: ids(g), only: work.only, unaffected: work.skipped, selection: work.selection,
+		serial: o.serial, jobs: o.jobs, cpus: o.cpus, memKiB: o.memKiB, keepTmp: o.keepTmp, label: o.label, asJSON: o.asJSON,
+		allowDirty: o.allowDirty, executor: executor,
 	}
 	if work.last != nil {
 		spec.start = &gitState{git: work.last.git, ok: true}
 	}
-	spec.ui = chooseUI(env, o, cfg, stderr)
-	printFiltered(liveOut(o.asJSON, stdout, stderr), work.filtered, o.outputLogs)
-	printWhole(liveOut(o.asJSON, stdout, stderr), work.whole, o.outputLogs)
+	printFiltered(liveOut(o.asJSON, stdout, stderr), work.filtered)
+	printWhole(liveOut(o.asJSON, stdout, stderr), work.whole)
 	report, _, err := execute(ctx, env, spec, stdout, stderr)
 	if err != nil {
 		return err
@@ -215,39 +172,6 @@ func runCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Write
 		return errFailed
 	}
 	return nil
-}
-
-func scope(g port.Gate, cfg port.Config, o runOptions) (port.Gate, error) {
-	for _, t := range o.tasks {
-		if err := knownTask(g, cfg, t, o.affected); err != nil {
-			return port.Gate{}, err
-		}
-	}
-	switch {
-	case len(o.tasks) == 0:
-		return g, nil
-	case o.only:
-		return plan.Only(g, o.tasks)
-	default:
-		return plan.Select(g, o.tasks)
-	}
-}
-
-func knownTask(g port.Gate, cfg port.Config, task string, affected bool) error {
-	if slices.ContainsFunc(g.Steps, func(s port.Step) bool { return s.ID == task }) {
-		return nil
-	}
-	if base, _, ok := strings.Cut(task, "#"); ok {
-		return badUsage(fmt.Sprintf("%q is a shard of %s; name the task %s, its shards belong to it", task, base, base))
-	}
-	if slices.ContainsFunc(cfg.Gates, func(other port.Gate) bool { return other.Name == task }) {
-		return badUsage(fmt.Sprintf("%q is a gate, not a task of gate %s (fix: --gate %s)", task, g.Name, task))
-	}
-	msg := fmt.Sprintf("no task %q in gate %s: use one of %s", task, g.Name, strings.Join(ids(g), ", "))
-	if affected {
-		msg += fmt.Sprintf(" (--affected takes no value; to measure from %s use --base %s)", task, task)
-	}
-	return badUsage(msg)
 }
 
 type narrowed struct {
@@ -367,12 +291,8 @@ func filterSteps(ctx context.Context, env Env, g port.Gate, o runOptions) (port.
 	var keep []string
 	var lines []filterLine
 	for _, s := range g.Steps {
-		named := slices.Contains(o.tasks, s.ID)
 		l, ok := env.lister(s)
 		if !ok {
-			if named {
-				keep = append(keep, s.ID)
-			}
 			continue
 		}
 		if s.Select != nil {
@@ -392,9 +312,6 @@ func filterSteps(ctx context.Context, env Env, g port.Gate, o runOptions) (port.
 			only[s.ID] = pkgs
 			keep = append(keep, s.ID)
 			lines = append(lines, filterLine{s.ID, fmt.Sprintf("%s: %s", plural(len(pkgs), "package"), names(pkgs))})
-		}
-		if named && len(pkgs) == 0 {
-			keep = append(keep, s.ID)
 		}
 	}
 	if len(keep) == 0 {
@@ -426,54 +343,41 @@ func withPackages(env Env, g port.Gate) []string {
 	return out
 }
 
-func printFiltered(w io.Writer, lines []filterLine, logs string) {
-	if logs != logsFull {
-		return
-	}
+func printFiltered(w io.Writer, lines []filterLine) {
 	for _, l := range lines {
 		fmt.Fprintf(w, "filter   %s  %s\n", l.id, l.text)
 	}
 }
 
-func printWhole(w io.Writer, lines []filterLine, logs string) {
-	if logs != logsFull {
-		return
-	}
+func printWhole(w io.Writer, lines []filterLine) {
 	for _, l := range lines {
 		fmt.Fprintf(w, "whole    %s  %s\n", l.id, l.text)
 	}
 }
 
-func dryRun(ctx context.Context, env Env, work narrowed, cached *cacheSpec, o runOptions, stdout, stderr io.Writer) error {
+func dryRun(ctx context.Context, env Env, work narrowed, o runOptions, stdout, stderr io.Writer) error {
 	g := work.gate
 	var (
 		splits []port.SplitSummary
 		err    error
 	)
-	cacheGate := g
 	switch {
 	case len(g.Steps) == 0:
 	case o.serial:
 		g, err = wholeGate(ctx, env, g)
-		cacheGate = g
 	default:
 		g, splits, err = expandGate(ctx, env, g, o.jobs, work.only, nil, stderr)
 	}
 	if err != nil {
 		return err
 	}
-	asJSON := o.dry == "json"
+	asJSON := o.asJSON
 	if !asJSON {
-		printFiltered(stdout, work.filtered, logsFull)
+		printFiltered(stdout, work.filtered)
 	}
 	view := port.PlanView{Gate: g.Name, Splits: splits, Selection: work.selection}
 	if len(g.Steps) > 0 {
 		view.Waves = plan.Waves(g)
-		if cached != nil {
-			if view.Cache, err = planCache(ctx, env, cached, cacheGate, o.serial, stderr); err != nil {
-				return err
-			}
-		}
 	}
 	return env.Registry.reporter(asJSON).Plan(stdout, view)
 }

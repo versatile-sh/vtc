@@ -182,14 +182,14 @@ func TestSerialRunsTheUnsplitStepAndCompareProvesParity(t *testing.T) {
 	}
 }
 
-func TestOnlyASplitStepRunsAllItsShards(t *testing.T) {
+func TestASplitStepRunsAllItsShards(t *testing.T) {
 	env := splitEnv(t, "")
-	rep := runReport(t, cli(t, env, "run", "test", "--executor", "stream", "--json"))
+	rep := runReport(t, cli(t, env, "run", "--executor", "stream", "--json"))
 	var got []string
 	for _, s := range rep.Steps {
 		got = append(got, s.ID)
 	}
-	if !slices.Equal(got, []string{"tools", "test#01", "test#02"}) {
+	if !slices.Equal(got, []string{"tools", "test#01", "test#02", "after"}) {
 		t.Fatalf("steps %v", got)
 	}
 }

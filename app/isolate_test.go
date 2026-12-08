@@ -89,15 +89,15 @@ func TestIsolationRefusesADirtyTreeUnlessAllowed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("edited\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	refused := cli(t, newEnv(t, dir), "run", "write")
+	refused := cli(t, newEnv(t, dir), "run")
 	if refused.code != app.ExitUsage || !strings.Contains(refused.stderr, "uncommitted changes") || !strings.Contains(refused.stderr, "--allow-dirty") {
 		t.Fatalf("dirty tree: %d\n%s", refused.code, refused.stderr)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".shinsoku")); !os.IsNotExist(err) {
 		t.Fatal("a run folder was created for a refused run")
 	}
-	allowed := cli(t, newEnv(t, dir), "run", "write", "--allow-dirty")
-	if allowed.code != app.ExitOK {
+	allowed := cli(t, newEnv(t, dir), "run", "--allow-dirty", "--json")
+	if rep := runReport(t, allowed); allowed.code != app.ExitFail || rep.Steps[0].Status != schema.StatusPassed {
 		t.Fatalf("--allow-dirty: %d\n%s%s", allowed.code, allowed.stdout, allowed.stderr)
 	}
 }
