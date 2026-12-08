@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/versatile-sh/shinsoku/config/yamlfile"
 	"github.com/versatile-sh/shinsoku/exec/local"
@@ -47,7 +48,7 @@ func DefaultRegistry(environ []string) Registry {
 		},
 		Selectors: map[string]port.Selector{
 			gotestselect.Name:     gotestselect.Selector{Runner: gotestsplit.CLI{Environ: environ}},
-			playwrightselect.Name: playwrightselect.Selector{Runner: playwright.ExecEnv(environ)},
+			playwrightselect.Name: playwrightselect.Selector{Runner: playwright.ExecEnv(environ), Now: time.Now},
 		},
 		Reporters: map[string]port.Reporter{"text": textreport.Reporter{Tail: fs.Tail, Lines: 20}, "json": jsonreport.Reporter{}},
 		Repo:      gitrepo.Repo{},

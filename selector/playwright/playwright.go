@@ -1,4 +1,4 @@
-// Package playwright is the port.Selector for Playwright: the tests whose specs import a changed file, by Playwright's own --only-changed.
+// Package playwright is the port.Selector for Playwright: the tests whose specs import a changed file, by the import graph of jsgraph.
 package playwright
 
 import (
@@ -14,9 +14,10 @@ import (
 // Name is the name the selector is registered under: select.by in shinsoku.yml.
 const Name = "playwright"
 
-// Selector implements port.Selector over npx playwright, which it runs through Runner.
+// Selector implements port.Selector over npx playwright, which it runs through Runner; Now lets the import graph trust stat stamps.
 type Selector struct {
 	Runner pw.Runner
+	Now    port.Clock
 }
 
 type envRunner interface {
@@ -30,7 +31,10 @@ func (s Selector) Select(ctx context.Context, req port.SelectRequest) (port.Sele
 		return port.Selection{}, err
 	}
 	if req.Strict {
-		return port.Selection{All: true, Reason: "a strict selection has no base revision for Playwright's import graph"}, nil
+		return port.Selection{All: true, Reason: "a strict selection has no base revision to compare with"}, nil
+	}
+	if req.Base == "" {
+		return port.Selection{All: true, Reason: "no base revision to compare with"}, nil
 	}
 	if len(o.Shared) > 0 {
 		return port.Selection{All: true, Reason: "shared projects run in every shard"}, nil
@@ -50,7 +54,8 @@ func (s Selector) Select(ctx context.Context, req port.SelectRequest) (port.Sele
 	for i, f := range req.Changed {
 		changed[i] = filepath.Join(req.Root, filepath.FromSlash(f))
 	}
-	reach, err := t.Reached(ctx, filepath.Join(req.Root, req.Step.Dir), o.Args, req.Base, changed)
+	graph := pw.Graph{CacheDir: filepath.Join(req.Root, ".shinsoku", "jsgraph", req.Step.ID), Now: s.Now}
+	reach, err := t.Reached(ctx, filepath.Join(req.Root, req.Step.Dir), o.Args, req.Base, changed, graph)
 	if err != nil {
 		return port.Selection{}, fmt.Errorf("playwright selector: %w", err)
 	}

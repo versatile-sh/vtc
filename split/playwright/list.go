@@ -67,25 +67,13 @@ func listArgs(args []string) []string {
 // List runs npx playwright test --list --reporter=json with the user's arguments and returns every test it reports.
 // It fails when Playwright reports a load error, because a spec that does not load drops out of the list.
 func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, error) {
-	return t.list(ctx, dir, args, nil)
-}
-
-// ListChanged is List narrowed by Playwright's own --only-changed=base: the tests whose spec imports reach a file changed since base.
-func (t *Tests) ListChanged(ctx context.Context, dir string, args []string, base string) (Listing, error) {
-	if base == "" || strings.HasPrefix(base, "-") {
-		return Listing{}, fmt.Errorf("%w: base revision %q", ErrInvalidInput, base)
-	}
-	return t.list(ctx, dir, args, []string{"--only-changed=" + base})
-}
-
-func (t *Tests) list(ctx context.Context, dir string, args, extra []string) (Listing, error) {
 	if dir == "" {
 		return Listing{}, fmt.Errorf("%w: empty directory", ErrInvalidInput)
 	}
 	if err := CheckArgs(args); err != nil {
 		return Listing{}, err
 	}
-	out, err := t.run.Run(ctx, dir, "npx", append(listArgs(args), extra...)...)
+	out, err := t.run.Run(ctx, dir, "npx", listArgs(args)...)
 	if err != nil {
 		return Listing{}, err
 	}

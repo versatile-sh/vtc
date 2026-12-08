@@ -271,24 +271,27 @@ func playwrightListing(ctx context.Context, env Env, t playwrightTarget, since s
 	if err != nil {
 		return playwright.Listing{}, "", "", err
 	}
-	reach := playwright.Reach{All: true, Reason: ch.Unknown}
+	why := ch.Unknown
 	if len(t.opts.Shared) > 0 {
-		reach.Reason = "shared projects run in every shard"
+		why = "shared projects run in every shard"
 	}
-	if reach.Reason == "" {
-		changed := make([]string, 0, len(ch.Files))
-		for _, f := range ch.Files {
-			if f != stateDir && !strings.HasPrefix(f, stateDir+"/") {
-				changed = append(changed, filepath.Join(env.Dir, filepath.FromSlash(f)))
-			}
+	if why != "" {
+		listing, err := t.tests.List(ctx, t.dir, t.opts.Args)
+		return listing, "", "every test, since " + why, err
+	}
+	changed := make([]string, 0, len(ch.Files))
+	for _, f := range ch.Files {
+		if f != stateDir && !strings.HasPrefix(f, stateDir+"/") {
+			changed = append(changed, filepath.Join(env.Dir, filepath.FromSlash(f)))
 		}
-		if reach, err = t.tests.Reached(ctx, t.dir, t.opts.Args, ch.Base, changed); err != nil {
-			return playwright.Listing{}, "", "", err
-		}
+	}
+	graph := playwright.Graph{CacheDir: filepath.Join(env.Dir, stateDir, "jsgraph", t.step.ID), Now: env.Now}
+	reach, err := t.tests.Reached(ctx, t.dir, t.opts.Args, ch.Base, changed, graph)
+	if err != nil {
+		return playwright.Listing{}, "", "", err
 	}
 	if reach.All {
-		listing, err := t.tests.List(ctx, t.dir, t.opts.Args)
-		return listing, "", "every test, since " + reach.Reason, err
+		return reach.Listing, "", "every test, since " + reach.Reason, nil
 	}
 	return reach.Listing, ch.Base, fmt.Sprintf("%s import a file changed since %s", plural(len(reach.Listing.Tests), "test"), short(ch.Base)), nil
 }
@@ -471,12 +474,12 @@ func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.Fi
 		} else if same {
 			return nil
 		}
+		if file.Plan.Changed != "" {
+			return fmt.Errorf("the tree changed since a plan narrowed to the change since %s (fix: plan again on this tree)", short(file.Plan.Changed))
+		}
 		fmt.Fprintf(stdout, "note     the tree changed since the plan, so the suite is listed again to check it\n")
 	}
 	listing, err := t.tests.List(ctx, t.dir, file.Plan.Args)
-	if file.Plan.Changed != "" {
-		listing, err = t.tests.ListChanged(ctx, t.dir, file.Plan.Args, file.Plan.Changed)
-	}
 	if err != nil {
 		return err
 	}

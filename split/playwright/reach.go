@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/versatile-sh/shinsoku/jsgraph"
+	"github.com/versatile-sh/shinsoku/port"
 )
 
 type reachConfig struct {
@@ -18,30 +21,66 @@ type reachConfig struct {
 
 var scriptExts = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 
-// Reach is what a change reaches in a suite: All with the Reason, or the Listing of the tests it reaches, maybe none.
+// Reach is what a change reaches in a suite: All with the Reason, or the Listing narrowed to the tests it reaches, maybe none.
+// Listing holds every test when All is set.
 type Reach struct {
 	All     bool
 	Reason  string
 	Listing Listing
 }
 
-// Reached lists the tests a change since base reaches through the import graph of Playwright's --only-changed, from the absolute changed paths.
-// It answers All when it cannot be sure: no base, the config or a global setup changed, a file is no script or lies outside every test directory, or a reached test is a dependency of another project.
-func (t *Tests) Reached(ctx context.Context, dir string, args []string, base string, changed []string) (Reach, error) {
-	if base == "" {
-		return Reach{All: true, Reason: "no base revision to compare with"}, nil
-	}
-	l, err := t.ListChanged(ctx, dir, args, base)
+// Graph is where the import graph keeps its scan cache and the clock that lets it trust a stat stamp; a zero Graph hashes every file.
+type Graph struct {
+	CacheDir string
+	Now      port.Clock
+}
+
+// Reached lists the suite and narrows it to the tests whose specs import a changed file, by the import graph of dir, from the absolute changed paths.
+// It answers All when unsure: no base, the config, a global setup, a non-script or a file outside the test directories changed, the graph fails or says so, or a reached test is a dependency of another project.
+func (t *Tests) Reached(ctx context.Context, dir string, args []string, base string, changed []string, graph Graph) (Reach, error) {
+	l, err := t.List(ctx, dir, args)
 	if err != nil {
 		return Reach{}, err
 	}
+	all := func(reason string) (Reach, error) { return Reach{All: true, Reason: reason, Listing: l}, nil }
+	if base == "" {
+		return all("no base revision to compare with")
+	}
 	if why := l.reach.unsure(changed); why != "" {
-		return Reach{All: true, Reason: why}, nil
+		return all(why)
 	}
-	if i := slices.IndexFunc(l.Tests, func(test Test) bool { return l.reach.needed[test.Project] }); i >= 0 {
-		return Reach{All: true, Reason: fmt.Sprintf("%s belongs to project %s, which other projects depend on", l.Tests[i].ID, l.Tests[i].Project)}, nil
+	cfg := jsgraph.Config{CacheDir: graph.CacheDir, Now: graph.Now}
+	for _, g := range append([]string{l.reach.config}, l.reach.setup...) {
+		if rel, ok := relativeTo(dir, g); ok && g != "" && !strings.HasPrefix(rel, "..") {
+			cfg.Global = append(cfg.Global, rel)
+		}
 	}
-	return Reach{Listing: l}, nil
+	g, err := jsgraph.Build(dir, cfg)
+	if err != nil {
+		return all("the import graph could not be built: " + err.Error())
+	}
+	specs := make([]string, 0, len(l.Tests))
+	for _, test := range l.Tests {
+		if p := filepath.Join(l.Root, filepath.FromSlash(test.File)); !slices.Contains(specs, p) {
+			specs = append(specs, p)
+		}
+	}
+	affected, every, reason := g.Affected(changed, specs)
+	if every {
+		return all(reason)
+	}
+	hit := make(map[string]bool, len(affected))
+	for _, p := range affected {
+		hit[filepath.Clean(p)] = true
+	}
+	narrowed := l
+	narrowed.Tests = slices.DeleteFunc(slices.Clone(l.Tests), func(test Test) bool {
+		return !hit[filepath.Join(l.Root, filepath.FromSlash(test.File))]
+	})
+	if i := slices.IndexFunc(narrowed.Tests, func(test Test) bool { return l.reach.needed[test.Project] }); i >= 0 {
+		return all(fmt.Sprintf("%s belongs to project %s, which other projects depend on", narrowed.Tests[i].ID, narrowed.Tests[i].Project))
+	}
+	return Reach{Listing: narrowed}, nil
 }
 
 func (c reachConfig) unsure(changed []string) string {

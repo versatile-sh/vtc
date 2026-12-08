@@ -3,6 +3,8 @@ package playwright_test
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,13 +13,13 @@ import (
 )
 
 type reachRunner struct {
-	reached []string
-	calls   *[][]string
+	root string
 }
 
-func reachDoc(files []string) []byte {
+func (r reachRunner) Run(_ context.Context, _, _ string, _ ...string) ([]byte, error) {
+	tests := filepath.Join(r.root, "tests")
 	var suites []any
-	for _, f := range files {
+	for _, f := range []string{"a.spec.ts", "b.spec.ts", "c.spec.ts", "setup.spec.ts"} {
 		project := "chromium"
 		if strings.HasPrefix(f, "setup") {
 			project = "setup"
@@ -26,36 +28,58 @@ func reachDoc(files []string) []byte {
 			"title": "works", "file": f, "line": 3, "column": 5, "tests": []any{map[string]any{"projectName": project, "results": []any{}}}}}})
 	}
 	doc := map[string]any{"config": map[string]any{
-		"rootDir": "/repo/tests", "configFile": "/repo/playwright.config.ts", "version": "1.56.1", "globalSetup": "/repo/tests/global-setup.ts",
+		"rootDir": tests, "configFile": filepath.Join(r.root, "playwright.config.ts"), "version": "1.56.1",
+		"globalSetup": filepath.Join(tests, "global-setup.ts"),
 		"projects": []any{
-			map[string]any{"name": "setup", "testDir": "/repo/tests", "outputDir": "/repo/test-results"},
-			map[string]any{"name": "chromium", "testDir": "/repo/tests", "outputDir": "/repo/test-results", "dependencies": []string{"setup"}},
+			map[string]any{"name": "setup", "testDir": tests, "outputDir": filepath.Join(r.root, "test-results")},
+			map[string]any{"name": "chromium", "testDir": tests, "outputDir": filepath.Join(r.root, "test-results"), "dependencies": []string{"setup"}},
 		},
 	}, "suites": suites, "errors": []any{}}
-	raw, _ := json.Marshal(doc)
-	return raw
+	return json.Marshal(doc)
 }
 
-func (r reachRunner) Run(_ context.Context, _, _ string, args ...string) ([]byte, error) {
-	*r.calls = append(*r.calls, args)
-	if slices.Contains(args, "--only-changed=base") {
-		return reachDoc(r.reached), nil
-	}
-	return reachDoc([]string{"a.spec.ts", "b.spec.ts", "c.spec.ts"}), nil
-}
-
-func reached(t *testing.T, playwrightReaches []string, base string, changed ...string) (playwright.Reach, [][]string) {
+func reachTree(t *testing.T) string {
 	t.Helper()
-	var calls [][]string
-	pw, err := playwright.New(reachRunner{reached: playwrightReaches, calls: &calls})
+	root := t.TempDir()
+	files := map[string]string{
+		"package.json":            `{"name":"e2e"}`,
+		"playwright.config.ts":    "export default {}\n",
+		"tests/global-setup.ts":   "export default async () => {}\n",
+		"tests/helpers/login.ts":  "export const login = 1\n",
+		"tests/a.spec.ts":         "import { login } from './helpers/login'\n",
+		"tests/b.spec.ts":         "import { login } from './helpers/login'\n",
+		"tests/c.spec.ts":         "export {}\n",
+		"tests/setup.spec.ts":     "export {}\n",
+		"tests/fixtures/one.json": `{"n":1}`,
+		"src/app.ts":              "export const app = 1\n",
+	}
+	for name, body := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func reached(t *testing.T, root, base string, changed ...string) playwright.Reach {
+	t.Helper()
+	pw, err := playwright.New(reachRunner{root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := pw.Reached(context.Background(), "/repo", nil, base, changed)
+	abs := make([]string, len(changed))
+	for i, c := range changed {
+		abs[i] = filepath.Join(root, filepath.FromSlash(c))
+	}
+	r, err := pw.Reached(context.Background(), root, nil, base, abs, playwright.Graph{CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return r, calls
+	return r
 }
 
 func files(r playwright.Reach) []string {
@@ -66,39 +90,35 @@ func files(r playwright.Reach) []string {
 	return out
 }
 
-func TestReachedNarrowsToTheSpecsPlaywrightSaysAChangeReaches(t *testing.T) {
-	r, calls := reached(t, []string{"a.spec.ts"}, "base", "/repo/tests/a.spec.ts")
-	if r.All || !slices.Equal(files(r), []string{"a.spec.ts"}) || len(calls) != 1 || !slices.Contains(calls[0], "--only-changed=base") {
-		t.Fatalf("changed spec: %+v, calls %q", r, calls)
+func TestReachedNarrowsToTheSpecsTheImportGraphReaches(t *testing.T) {
+	root := reachTree(t)
+	if r := reached(t, root, "base", "tests/c.spec.ts"); r.All || !slices.Equal(files(r), []string{"c.spec.ts"}) {
+		t.Fatalf("changed spec: %+v", r)
 	}
-	r, _ = reached(t, []string{"a.spec.ts", "b.spec.ts"}, "base", "/repo/tests/helpers/login.ts")
-	if r.All || !slices.Equal(files(r), []string{"a.spec.ts", "b.spec.ts"}) {
+	if r := reached(t, root, "base", "tests/helpers/login.ts"); r.All || !slices.Equal(files(r), []string{"a.spec.ts", "b.spec.ts"}) {
 		t.Fatalf("helper imported by two specs: %+v", r)
 	}
-	r, _ = reached(t, nil, "base")
-	if r.All || len(r.Listing.Tests) != 0 {
+	if r := reached(t, root, "base"); r.All || len(r.Listing.Tests) != 0 {
 		t.Fatalf("no change: %+v", r)
 	}
 }
 
 func TestReachedRunsEveryTestWhenItCannotBeSure(t *testing.T) {
+	root := reachTree(t)
 	cases := []struct {
 		base, changed, why string
 	}{
-		{"base", "/repo/playwright.config.ts", "config"},
-		{"base", "/repo/tests/global-setup.ts", "global setup"},
-		{"base", "/repo/src/app.ts", "outside the test directories"},
-		{"base", "/repo/tests/fixtures/users.json", "not a script"},
-		{"", "/repo/tests/a.spec.ts", "no base"},
+		{"base", "playwright.config.ts", "config"},
+		{"base", "tests/global-setup.ts", "global setup"},
+		{"base", "src/app.ts", "outside the test directories"},
+		{"base", "tests/fixtures/one.json", "not a script"},
+		{"", "tests/a.spec.ts", "no base"},
+		{"base", "tests/setup.spec.ts", "depend on"},
 	}
 	for _, c := range cases {
-		r, _ := reached(t, []string{"a.spec.ts"}, c.base, c.changed)
-		if !r.All || !strings.Contains(r.Reason, c.why) {
+		r := reached(t, root, c.base, c.changed)
+		if !r.All || !strings.Contains(r.Reason, c.why) || len(r.Listing.Tests) != 4 {
 			t.Fatalf("%s: %+v, want every test because of %q", c.changed, r, c.why)
 		}
-	}
-	r, _ := reached(t, []string{"setup.spec.ts"}, "base", "/repo/tests/setup.spec.ts")
-	if !r.All || !strings.Contains(r.Reason, "depend on") {
-		t.Fatalf("a setup project test: %+v", r)
 	}
 }
