@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -33,11 +34,14 @@ type Executor struct {
 // kills that command's process tree with taskkill /T /F.
 func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome {
 	out := port.Outcome{Status: schema.StatusPassed, ExitCode: 0}
-	log, err := os.OpenFile(inv.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	log, err := os.OpenFile(inv.Log, os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return failure(fmt.Sprintf("open log: %v", err))
 	}
 	defer log.Close()
+	if _, err := log.Seek(0, io.SeekEnd); err != nil {
+		return failure(fmt.Sprintf("open log: %v", err))
+	}
 	if err := os.MkdirAll(inv.TmpDir, 0o755); err != nil {
 		return failure(fmt.Sprintf("create TMPDIR: %v", err))
 	}
