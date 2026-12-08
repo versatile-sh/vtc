@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
-# usage: run.sh <fixtures-dir> <vtc-bin> <n> <out.tsv>; interleaved GNU time measurements of go test and vtc.
+# usage: run.sh <fixtures-dir> <vtc-bin> <n-small> <n-large> <out.tsv>; interleaved microsecond-resolution measurements.
 set -uo pipefail
-D=$1 VTC=$2 N=$3 OUT=$4
+D=$1 VTC=$2 N=$3 NLARGE=$4 OUT=$5
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export GOFLAGS=
 : > "$OUT"
-T=$D/time.out
 
 timed() {
-  /usr/bin/time -f '%e %U %S %M' -o "$T" "$@" >/dev/null 2>&1
-  local rc=$?
-  tail -n 1 "$T" | awk -v rc="$rc" '{printf "%d %d %d %d\n", $1 * 1000, ($2 + $3) * 1000, $4 / 1024, rc}'
+  python3 -I "$HERE/measure.py" "$@"
 }
 
 yml() {
@@ -29,7 +27,7 @@ reset() {
 
 combine() {
   awk '{ if (NR == 1) { pw = $1; pc = $2; pr = $3; rc = $4 } else { if ($1 > mw) mw = $1; sc += $2; if ($3 > mr) mr = $3; if ($4 > rc) rc = $4 } }
-       END { if (pr > mr) mr = pr; printf "%d %d %d %d\n", pw + mw, pc + sc, mr, rc }'
+       END { if (pr > mr) mr = pr; printf "%.2f %.2f %.2f %d\n", pw + mw, pc + sc, mr, rc }'
 }
 
 report() {
@@ -88,8 +86,9 @@ for rep in $(seq 1 "$N"); do
       warm_shards 4
       warm_shards 8
     fi
-    single_off "$rep" "$fixture"
     single_cached "$rep" "$fixture"
+    if [ "$fixture" = synth ] && [ "$rep" -gt "$NLARGE" ]; then continue; fi
+    single_off "$rep" "$fixture"
     base=$(timed go test -count=1 ./...)
     for k in 4 8; do
       report "$fixture" "CI shards sequential, k=$k" "go test" "$rep" "$base"
