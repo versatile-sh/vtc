@@ -100,15 +100,25 @@ trusted_cached() {
   cd "$D/$fixture" || return 1
 }
 
-shards() {
-  local rep=$1 fixture=$2 k=$3 i times=() parts
+shard_run() {
+  local bin=$1 k=$2 i times=() parts
   yml split "-count=1" "$k"
   if [ -f .shinsoku/times.json ]; then times=(--times .shinsoku/times.json); fi
-  parts=$(timed "$VTC" plan test --shards "$k" --out .shinsoku/plan.json "${times[@]}")
+  parts=$(timed "$bin" plan test --shards "$k" --out .shinsoku/plan.json "${times[@]}")
   for ((i = 0; i < k; i++)); do
-    parts+=$'\n'$(timed "$VTC" test --shard "$i" --plan .shinsoku/plan.json)
+    parts+=$'\n'$(timed "$bin" test --shard "$i" --plan .shinsoku/plan.json)
   done
-  report "$fixture" "CI shards sequential, k=$k" "vtc k=$k" "$rep" "$(combine <<< "$parts")"
+  combine <<< "$parts"
+}
+
+shards() {
+  local rep=$1 fixture=$2 k=$3
+  reset
+  report "$fixture" "CI shards sequential, k=$k" "vtc k=$k" "$rep" "$(shard_run "$VTC" "$k")"
+  if [ -n "$BASE" ]; then
+    reset
+    report "$fixture" "CI shards sequential, k=$k" "main k=$k" "$rep" "$(shard_run "$BASE" "$k")"
+  fi
 }
 
 warm_shards() {

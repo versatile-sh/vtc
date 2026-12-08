@@ -91,7 +91,7 @@ func TestAnUnchangedUnsplitRunStartsAtMostOneGitProcessAndAsksGoNothing(t *testi
 	}
 	wantGit := 9
 	if runtime.GOOS == "linux" {
-		wantGit = 1
+		wantGit = 0
 	}
 	if git := lines(gitLog); len(git) > wantGit {
 		t.Fatalf("an unchanged unsplit run started git %d times, want at most %d (on Linux only the prefix: the tree is read in process): %q", len(git), wantGit, git)

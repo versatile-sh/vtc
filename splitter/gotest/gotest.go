@@ -352,7 +352,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	opts := gotest.Options{CutTests: o.cutTests,
 		Dir: filepath.Join(req.Root, req.Step.Dir), Patterns: patterns(o, req), Times: unflatten(req.Times),
 		Target: req.Step.Split.Target, Count: req.Step.Split.Shards, Flags: strings.TrimSpace("-json " + o.flags),
-		Command: o.template + resultsRedirect, Overhead: o.overhead,
+		Command: o.template + resultsRedirect, Overhead: o.overhead, Previous: req.Previous,
 	}
 	if opts.Overhead == 0 {
 		opts.Overhead = req.Overhead
@@ -419,7 +419,7 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 		return one, out, nil
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
-	out.Shards = shards(inner)
+	out.Shards, out.Layout = shards(inner), inner.Layout()
 	out.Note = appendNote(out.Note, measured)
 	for _, n := range inner.Notes {
 		out.Note = appendNote(out.Note, n)
