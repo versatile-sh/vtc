@@ -565,7 +565,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	default:
 		verdict = "FAIL"
 	}
-	if err := shardReports(env, plan, rec, stream, verdict, *junitOut, *summaryOut); err != nil {
+	if err := shardReports(plan, rec, stream, verdict, reportPath(env, *junitOut), reportPath(env, *summaryOut)); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "shard %d of %d: %s in %s, %s; record %s\n", shard, len(plan.Shards), verdict, textDuration(rec.WallMS), plural(len(rec.Packages), "package"), dir)
@@ -581,7 +581,14 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	return nil
 }
 
-func shardReports(env Env, p ci.Plan, rec ci.Record, stream []byte, verdict, junitPath, summaryPath string) error {
+func reportPath(env Env, flag string) string {
+	if flag == "" {
+		return ""
+	}
+	return env.path(flag)
+}
+
+func shardReports(p ci.Plan, rec ci.Record, stream []byte, verdict, junitPath, summaryPath string) error {
 	streams := func() []junit.Stream {
 		return []junit.Stream{{Name: fmt.Sprintf("shard %d", rec.Shard), Reader: bytes.NewReader(stream)}}
 	}
@@ -590,7 +597,7 @@ func shardReports(env Env, p ci.Plan, rec ci.Record, stream []byte, verdict, jun
 		if err != nil {
 			return err
 		}
-		if err := writeFile(env.path(junitPath), x); err != nil {
+		if err := writeFile(junitPath, x); err != nil {
 			return err
 		}
 	}
@@ -599,7 +606,7 @@ func shardReports(env Env, p ci.Plan, rec ci.Record, stream []byte, verdict, jun
 	}
 	md := fmt.Sprintf("## shinsoku test: %s, shard %d of %d\n\n**%s** in %s, estimate %s\n\n", p.Task, rec.Shard, rec.Of, verdict, textDuration(rec.WallMS), estimateLabel(estimate(p, rec.Shard))) +
 		junit.Summary(streams()...)
-	return writeFile(env.path(summaryPath), []byte(md))
+	return writeFile(summaryPath, []byte(md))
 }
 
 func cleanRecord(dir string) error {
