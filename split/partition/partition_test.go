@@ -388,3 +388,16 @@ func graham(lpt, opt time.Duration, k int) bool {
 	right := uint64(4*k-1) * uint64(opt)
 	return left <= right
 }
+
+func TestExactSearchOfManyShardsStaysUnder100ms(t *testing.T) {
+	for _, k := range []int{9, 16} {
+		items := randomItems(uint64(k), 64)
+		start := time.Now()
+		got := mustSplit(t, items, k, partition.Budget{MaxItems: len(items), MaxNodes: 500_000})
+		elapsed := time.Since(start)
+		assertPartition(t, items, k, got)
+		if limit := slowdown * 100 * time.Millisecond; elapsed >= limit {
+			t.Fatalf("k=%d over 64 items took %s, over %s (method %s): the step cap must bound every candidate merge", k, elapsed, limit, got.Method)
+		}
+	}
+}
