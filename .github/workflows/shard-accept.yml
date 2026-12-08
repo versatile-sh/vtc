@@ -1,0 +1,79 @@
+name: shard-accept
+
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: repetitions per column
+        default: "5"
+  pull_request:
+    paths:
+      - .github/workflows/shard-accept.yml
+      - .github/bench/accept.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shard-accept-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  accept:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [cobra, echo, synth]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build vtc
+        run: go build -o "$RUNNER_TEMP/shinsoku" ./cmd/shinsoku
+      - name: Prepare the project
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          dir="$RUNNER_TEMP/$PROJECT"
+          case "$PROJECT" in
+            cobra) git clone --quiet https://github.com/spf13/cobra.git "$dir" && git -C "$dir" checkout --quiet adbc8813901bba65827259daa8e22ff94ec1f30e ;;
+            echo) git clone --quiet https://github.com/labstack/echo.git "$dir" && git -C "$dir" checkout --quiet 59aacddc4a13904b8a80a76f1ec838c495b5feca ;;
+            synth)
+              mkdir "$dir" && cd "$dir"
+              printf 'module example.com/synth\n\ngo 1.21\n' > go.mod
+              for i in $(seq -w 1 300); do
+                mkdir "p$i"
+                a=$(( (10#$i * 37) % 120 + 5 )); b=$(( (10#$i * 53) % 60 + 5 ))
+                printf 'package p%s\n\nfunc F(n int) int { return n + 1 }\n' "$i" > "p$i/p.go"
+                printf 'package p%s\n\nimport (\n\t"testing"\n\t"time"\n)\n\nfunc TestA(t *testing.T) { time.Sleep(%d * time.Millisecond); if F(1) != 2 { t.Fatal() } }\n\nfunc TestB(t *testing.T) { time.Sleep(%d * time.Millisecond); if F(2) != 3 { t.Fatal() } }\n' "$i" "$a" "$b" > "p$i/p_test.go"
+              done
+              git init --quiet
+              git -c user.email=bench@example.invalid -c user.name=bench add -A
+              git -c user.email=bench@example.invalid -c user.name=bench commit --quiet -m synth
+              ;;
+          esac
+          cd "$dir"
+          echo ".shinsoku/" >> .git/info/exclude
+          echo "$PROJECT $(git rev-parse HEAD), $(go list ./... | wc -l) packages" >> "$RUNNER_TEMP/out/refs.txt"
+          go mod download
+          go test -count=1 -run XXX ./... > /dev/null
+      - name: Serial against sharded
+        env:
+          PROJECT: ${{ matrix.project }}
+          REPS: ${{ inputs.n || '5' }}
+        run: |
+          python3 .github/bench/accept.py --bin "$RUNNER_TEMP/shinsoku" --project "$PROJECT=$RUNNER_TEMP/$PROJECT" --k 4 --n "$REPS" --out "$RUNNER_TEMP/out"
+      - if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP/out/refs.txt" "$RUNNER_TEMP/out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shard-accept-${{ matrix.project }}
+          path: ${{ runner.temp }}/out
