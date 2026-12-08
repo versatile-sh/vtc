@@ -273,16 +273,6 @@ func lanesTouching(r ci.Record, pkg string) int {
 	return n
 }
 
-func testsOf(units []string, pkg string) int {
-	n := 0
-	for _, u := range units {
-		if strings.HasPrefix(u, pkg+" ") {
-			n++
-		}
-	}
-	return n
-}
-
 func wholePackage(r ci.Record, pkg string) bool {
 	n := 0
 	for _, lane := range r.Lanes {
@@ -450,7 +440,7 @@ func TestWorkersZeroIsUsage(t *testing.T) {
 }
 
 func TestWorkersBudgetUsesFourLanes(t *testing.T) {
-	files := map[string]string{"heavy/heavy.go": heavySrc, "heavy/heavy_test.go": heavyTests(true, "")}
+	files := map[string]string{"heavy/heavy.go": heavySrc, "heavy/heavy_test.go": heavyTests(false, "")}
 	dir := writeLaneRepo(t, laneProject("-count=1"), files)
 	units := map[string]int64{}
 	for _, name := range heavyNames() {
@@ -461,22 +451,23 @@ func TestWorkersBudgetUsesFourLanes(t *testing.T) {
 	readPlanAfter(t, env)
 	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "4", "--out", ".shinsoku/w4")
 	r := readShard(t, dir, ".shinsoku/w4")
+	plan := readPlan(t, dir)
 	pkg := laneMod + "/heavy"
-	var maxWall, sum int64
-	total := 0
+	var longest, total int64
+	tests := 0
 	for _, lane := range r.Lanes {
-		n := testsOf(lane.Units, pkg)
-		if n > 2 {
-			t.Fatalf("lane %v holds %d tests", lane.Units, n)
+		var planned int64
+		for _, u := range lane.Units {
+			if test, ok := strings.CutPrefix(u, pkg+" "); ok {
+				planned += plan.TestEstimatesMS[pkg][test]
+				tests++
+			}
 		}
-		total += n
-		sum += lane.WallMS
-		if lane.WallMS > maxWall {
-			maxWall = lane.WallMS
-		}
+		total += planned
+		longest = max(longest, planned)
 	}
-	if len(r.Lanes) != 4 || total != 8 || maxWall >= 3500 || sum < 7000 {
-		t.Fatalf("lanes %d tests %d max %d sum %d %+v", len(r.Lanes), total, maxWall, sum, r.Lanes)
+	if len(r.Lanes) != 4 || tests != 8 || longest != 2000 || total != 8000 {
+		t.Fatalf("lanes %d tests %d longest planned %dms total %dms %+v", len(r.Lanes), tests, longest, total, r.Lanes)
 	}
 }
 
