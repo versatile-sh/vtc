@@ -36,6 +36,7 @@ const stderrLines = 10
 // Splitter implements port.Splitter over the go tool, which it runs through Runner.
 type Splitter struct {
 	Runner gotest.Runner
+	Self   string
 }
 
 // CLI runs a command with environ and returns its standard output; a failure carries the last lines of standard error.
@@ -85,6 +86,8 @@ type options struct {
 	template string
 	wrapper  bool
 	min      *time.Duration
+	overhead time.Duration
+	reuse    bool
 }
 
 // DefaultCommand is the command template of a split step without command: in its split options.
@@ -128,13 +131,24 @@ func parseOptions(step port.Step) (options, string, error) {
 				return options{}, "", invalid(step.ID, "has a min that is not a duration", "set min: 30s, the recorded total under which the step runs unsplit, or 0s to always split by target")
 			}
 			o.min = &d
+		case "overhead":
+			d, err := time.ParseDuration(strings.Join(vals, ""))
+			if len(vals) != 1 || err != nil || d <= 0 {
+				return options{}, "", invalid(step.ID, "has an overhead that is not a positive duration", "set overhead: 300ms, the cost of one more go test package invocation in a shard, or remove it")
+			}
+			o.overhead = d
+		case "binaries":
+			if len(vals) != 1 || (vals[0] != "reuse" && vals[0] != "link") {
+				return options{}, "", invalid(step.ID, "has binaries that is not reuse or link", "set binaries: reuse to keep each package's test binary between runs, or remove it")
+			}
+			o.reuse = vals[0] == "reuse"
 		case "command":
 			if len(vals) != 1 || !strings.Contains(vals[0], "{flags}") || !strings.Contains(vals[0], "{packages}") {
 				return options{}, "", invalid(step.ID, "has a command without both {flags} and {packages}", "write a template such as "+DefaultCommand+"; the command must accept -json, -run and -skip where {flags} stands")
 			}
 			o.template = strings.Join(strings.Fields(vals[0]), " ")
 		default:
-			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min and allow-cached")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries and allow-cached")
 		}
 	}
 	prefix, wrapper, err := checkTemplate(step.ID, templateFields(o.template), o.cutTests)
@@ -146,6 +160,9 @@ func parseOptions(step port.Step) (options, string, error) {
 		o.template, o.flags = DefaultCommand, strings.Join(slices.Concat(prefix, strings.Fields(o.flags)), " ")
 	}
 	o.wrapper = wrapper
+	if o.reuse && wrapper {
+		return options{}, "", invalid(step.ID, "has binaries: reuse with a wrapper command", "remove binaries: reuse, or run go test directly")
+	}
 	if err := checkFlags(step.ID, o); err != nil {
 		return options{}, "", err
 	}
@@ -300,6 +317,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if o.wrapper {
 		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, patterns(o, req))}}, Note: wrapperNote, Whole: true}, nil
 	}
+	if o.reuse && s.Self != "" {
+		o.template = strings.Replace(o.template, "go test", quote(s.Self)+" go-test", 1)
+	}
 	g, err := s.gotest(o.flags, req.Step.Env)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, err
@@ -308,7 +328,10 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	opts := gotest.Options{CutTests: o.cutTests,
 		Dir: filepath.Join(req.Root, req.Step.Dir), Patterns: patterns(o, req), Times: unflatten(req.Times),
 		Target: req.Step.Split.Target, Count: req.Step.Split.Shards, Flags: strings.TrimSpace("-json " + o.flags),
-		Command: o.template + resultsRedirect,
+		Command: o.template + resultsRedirect, Overhead: o.overhead,
+	}
+	if opts.Overhead == 0 {
+		opts.Overhead = req.Overhead
 	}
 	pkgs, err := g.ListPackages(ctx, opts.Dir, opts.Patterns)
 	if err != nil {
@@ -339,9 +362,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 		return g, one, out, nil
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
-	for _, sh := range inner.Shards {
-		out.Shards = append(out.Shards, port.Shard{Run: []string{sh.Command}, Estimate: sh.Cost, Units: units(sh)})
-	}
+	out.Shards = shards(inner)
 	out.Note = appendNote(out.Note, measured)
 	for _, n := range inner.Notes {
 		out.Note = appendNote(out.Note, n)
@@ -358,8 +379,11 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 const minFactor = 2
 
 func cannotPay(o options, req port.SplitRequest, inner gotest.Plan, pkgs []string, times gotest.Times, unknown []string, balanced bool) string {
-	if len(inner.Shards) == 1 {
+	if len(inner.Shards) == 1 || inner.Bins == 1 {
 		return "the plan has one shard"
+	}
+	if req.Step.Split.Shards > 0 {
+		return ""
 	}
 	limit := minFactor * req.Step.Split.Target
 	if o.min != nil {
@@ -372,6 +396,28 @@ func cannotPay(o options, req port.SplitRequest, inner gotest.Plan, pkgs []strin
 		return fmt.Sprintf("%s, no more than the %d jobs, and go test already runs them side by side", plural(len(pkgs), "package"), req.Fallback)
 	}
 	return ""
+}
+
+func shards(inner gotest.Plan) []port.Shard {
+	if inner.Bins == 0 {
+		out := make([]port.Shard, 0, len(inner.Shards))
+		for _, sh := range inner.Shards {
+			out = append(out, port.Shard{Run: []string{sh.Command}, Estimate: sh.Cost, Units: units(sh)})
+		}
+		return out
+	}
+	out := make([]port.Shard, inner.Bins)
+	cmds := make([][]string, inner.Bins)
+	for _, sh := range inner.Shards {
+		cmds[sh.Bin] = append(cmds[sh.Bin], sh.Command)
+		out[sh.Bin].Estimate += sh.Cost
+		out[sh.Bin].Units = append(out[sh.Bin].Units, units(sh)...)
+	}
+	for i := range out {
+		out[i].Run = []string{gotest.Commands(cmds[i], resultsRedirect)}
+		out[i].Units = slices.Compact(slices.Sorted(slices.Values(out[i].Units)))
+	}
+	return out
 }
 
 func recorded(pkgs []string, times gotest.Times) time.Duration {

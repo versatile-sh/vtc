@@ -1,47 +1,207 @@
 {
-  "name": "shinsoku",
-  "pitch": ["Run a Go check in parallel and ", "prove", " it is the same check."],
-  "sub": "A Go-only task runner, in the role Turborepo plays for JavaScript.",
+  "name": "vtc",
+  "pitch": [
+    "Split tests across machines and ",
+    "prove",
+    " nothing was lost."
+  ],
+  "sub": "Versatile Test Coordinator: balanced shards and a proof against the serial run.",
   "badge": "MIT",
-  "tags": ["Parallel steps", "Balanced go test shards", "SAME or DIFF proof", "Go only"],
-  "heroLabel": "shinsoku: Run a Go check in parallel and prove it is the same check. A Go-only task runner, in the role Turborepo plays for JavaScript.",
+  "tags": [
+    "Go, Jest, Playwright",
+    "Time-balanced shards",
+    "SAME or DIFF proof",
+    "Affected by imports"
+  ],
+  "heroLabel": "vtc, the Versatile Test Coordinator: split tests across machines and prove nothing was lost. Time-balanced shards for Go, Jest and Playwright, and a proof against the serial run.",
   "sections": [
-    ["what-it-is", "overview", "What it ", "is"],
-    ["status", "overview", "", "Status"],
-    ["how-it-works", "overview", "How it ", "works"],
-    ["quick-start", "start here", "Quick ", "start"],
-    ["usage", "start here", "", "Usage"],
-    ["comparison", "overview", "How it ", "differs"],
-    ["configuration", "reference", "", "Configuration"],
-    ["coming-from-turborepo", "reference", "Coming from ", "Turborepo"],
-    ["the-proof-model", "reference", "The proof ", "model"],
-    ["being-wired", "next", "Being ", "wired"],
-    ["split-steps", "reference", "Split ", "steps"],
-    ["selection-and-how-it-earns-trust", "reference", "Selection and ", "trust"],
-    ["isolation", "reference", "", "Isolation"],
-    ["from-mise", "reference", "From ", "mise"],
-    ["run-records", "reference", "Run ", "records"],
-    ["proving-a-parallel-gate", "reference", "Proving a parallel ", "gate"],
-    ["development-and-tests", "develop", "Development and ", "tests"],
-    ["security", "project", "", "Security"],
-    ["contributing", "project", "", "Contributing"],
-    ["license", "project", "", "License"]
+    [
+      "what-it-is",
+      "overview",
+      "What it ",
+      "is"
+    ],
+    [
+      "status",
+      "overview",
+      "",
+      "Status"
+    ],
+    [
+      "how-it-works",
+      "overview",
+      "How it ",
+      "works"
+    ],
+    [
+      "quick-start",
+      "start here",
+      "Quick ",
+      "start"
+    ],
+    [
+      "usage",
+      "start here",
+      "",
+      "Usage"
+    ],
+    [
+      "comparison",
+      "overview",
+      "How it ",
+      "differs"
+    ],
+    [
+      "configuration",
+      "reference",
+      "",
+      "Configuration"
+    ],
+    [
+      "the-proof-model",
+      "reference",
+      "The proof ",
+      "model"
+    ],
+    [
+      "being-wired",
+      "next",
+      "Being ",
+      "wired"
+    ],
+    [
+      "split-steps",
+      "reference",
+      "Split ",
+      "steps"
+    ],
+    [
+      "selection-and-how-it-earns-trust",
+      "reference",
+      "Selection and ",
+      "trust"
+    ],
+    [
+      "isolation",
+      "reference",
+      "",
+      "Isolation"
+    ],
+    [
+      "from-mise",
+      "reference",
+      "From ",
+      "mise"
+    ],
+    [
+      "run-records",
+      "reference",
+      "Run ",
+      "records"
+    ],
+    [
+      "proving-a-parallel-gate",
+      "reference",
+      "Proving a parallel ",
+      "gate"
+    ],
+    [
+      "development-and-tests",
+      "develop",
+      "Development and ",
+      "tests"
+    ],
+    [
+      "security",
+      "project",
+      "",
+      "Security"
+    ],
+    [
+      "contributing",
+      "project",
+      "",
+      "Contributing"
+    ],
+    [
+      "license",
+      "project",
+      "",
+      "License"
+    ]
   ],
   "diagrams": [
     {
       "slug": "flow",
       "kind": "pipeline",
-      "why": "A check is a chain: steps run in waves, a split step is cut into shards, a completeness check closes the split, the run is recorded, and the record is compared with the serial run.",
-      "label": "How a check flows. The steps of the configuration run in waves by their needs. A change selection that narrows tasks to what a change reaches is merged next, and a result cache is being wired. A split go test step is cut into shards balanced by recorded time. A completeness check fails the step when a package or test ran in no shard or in two. Every run is recorded with status, wall time, CPU time, peak memory, log and tree hash. The compare command then prints SAME or DIFF for each step against the serial reference run.",
+      "why": "A gate is a chain: steps run in waves within a budget, a split step is cut into shards, a completeness check closes the split, the run is recorded, and the record is compared with the serial run.",
+      "label": "How a gate flows. The steps of the configuration run in waves by their needs, within an optional CPU and memory budget. A split go test step is cut into shards balanced by recorded time. A completeness check fails the step when a package or test ran in no shard or in two. Every run is recorded with status, wall time, CPU time, peak memory, log and tree hash. The compare command then prints SAME or DIFF for each step against the serial reference run.",
       "gap": 64,
       "cards": [
-        {"title": "steps", "sub": "needs and locks", "rows": ["run in waves", "affected (next)", ["cache (wiring)", "muted"]]},
-        {"title": "shards", "sub": "go test split", "rows": ["recorded times", "balanced packs", ["finish together", "accent"]]},
-        {"title": "check", "sub": "completeness", "rows": ["each unit once", "none dropped", ["fails as #check", "accent"]]},
-        {"title": "records", "sub": ".shinsoku/runs", "rows": ["status, wall", "cpu, peak memory", "log, tree hash"]}
+        {
+          "title": "steps",
+          "sub": "needs and locks",
+          "rows": [
+            "run in waves",
+            "cpu, mem budget",
+            [
+              "by imports",
+              "accent"
+            ]
+          ]
+        },
+        {
+          "title": "shards",
+          "sub": "go test split",
+          "rows": [
+            "recorded times",
+            "balanced packs",
+            [
+              "finish together",
+              "accent"
+            ]
+          ]
+        },
+        {
+          "title": "check",
+          "sub": "completeness",
+          "rows": [
+            "each unit once",
+            "none dropped",
+            [
+              "fails as #check",
+              "accent"
+            ]
+          ]
+        },
+        {
+          "title": "records",
+          "sub": ".shinsoku/runs",
+          "rows": [
+            "status, wall",
+            "cpu, peak memory",
+            "log, tree hash"
+          ]
+        }
       ],
-      "arrows": [{"label": ""}, {"label": ""}, {"label": "", "accent": true}],
-      "footer": {"title": "compare", "sub": "SAME or DIFF", "label": "proof", "under": 3}
+      "arrows": [
+        {
+          "label": ""
+        },
+        {
+          "label": ""
+        },
+        {
+          "label": "",
+          "accent": true
+        }
+      ],
+      "footer": {
+        "title": "compare",
+        "sub": "SAME or DIFF",
+        "label": "proof",
+        "under": 3
+      }
     }
   ]
 }
