@@ -2,6 +2,8 @@ package gotest_test
 
 import (
 	"context"
+	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -48,9 +50,9 @@ func TestShardsThatWouldRunInWavesRunAsOneGoTestLongestFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`go test -json -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`}
+	want := []string{fmt.Sprintf(`go test -json -p=%d -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`, 2*runtime.GOMAXPROCS(0))}
 	if got := commands(p); !slices.Equal(got, want) {
-		t.Fatalf("commands =\n%s\nwant one go test, longest recorded first, m/e unmeasured at the median:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		t.Fatalf("commands =\n%s\nwant one go test running jobs x GOMAXPROCS packages at once, longest recorded first, m/e unmeasured at the median:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if !strings.Contains(p.Note, "its 4 shards would run in waves of 2") || p.Whole || len(p.Layout) != 0 {
 		t.Fatalf("plan %+v: want a checked unsplit run that says why and keeps no shard layout", p)

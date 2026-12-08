@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -29,7 +30,7 @@ const (
 	cutNote     = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
 	wrapperNote = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
 	emptyNote   = "no package listed, so it runs unsplit, as the serial run does"
-	wavesNote   = "its %d shards would run in waves of %d on this machine, each go test compiling the shared packages again"
+	wavesNote   = "its %d shards would run in waves of %d on this machine, each go test compiling the shared packages again; -p is the jobs times GOMAXPROCS, the packages the shards ran side by side"
 )
 
 const stderrLines = 10
@@ -423,7 +424,8 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 	out.Shards, out.Layout = shards(inner), inner.Layout()
 	if waves && req.Fallback > 0 && len(out.Shards) > req.Fallback {
 		why := fmt.Sprintf(wavesNote, len(out.Shards), req.Fallback)
-		one, whole := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, longest packages first, with go's own parallelism, because "+why, measured))
+		o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s", req.Fallback*runtime.GOMAXPROCS(0), o.flags))
+		one, whole := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, longest packages first, because "+why, measured))
 		return one, whole, nil
 	}
 	out.Note = appendNote(out.Note, measured)
