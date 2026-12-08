@@ -138,6 +138,16 @@ jobs:
           fi
           "$RUNNER_TEMP/bin/shinsoku" plan --gate pr "${scope[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           "$RUNNER_TEMP/bin/shinsoku" run --gate pr "${scope[@]}" --ui stream
+      - name: Failing tests
+        if: failure()
+        run: grep -h -B2 -A12 -e '--- FAIL' -e '^panic:' .shinsoku/runs/*/steps/*.log | head -400 || true
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-runs
+          path: .shinsoku/runs
+          include-hidden-files: true
+          retention-days: 7
 
   race-plan:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'race') }}
