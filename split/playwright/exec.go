@@ -18,8 +18,8 @@ type execRunner struct {
 	env []string
 }
 
-// Exec runs npx on this machine and returns its standard output.
-// Output is returned even when npx exits non-zero; any other program name is rejected.
+// Exec runs npx on this machine, or for npx playwright the local node_modules/.bin/playwright directly, and returns its output.
+// Output is returned even when the program exits non-zero; any program name but npx is rejected.
 func Exec() Runner { return execRunner{} }
 
 // ExecEnv is Exec with environ as the environment of npx, instead of this process's.
@@ -41,11 +41,7 @@ func (r execRunner) Run(ctx context.Context, dir, name string, args ...string) (
 	if name != "npx" {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidInput, name)
 	}
-	cmd := exec.CommandContext(ctx, "npx")
-	if path, ok := lookPath(name, r.env); ok {
-		cmd.Path, cmd.Err = path, nil
-	}
-	cmd.Args = append([]string{"npx"}, args...)
+	cmd := command(ctx, dir, r.env, args)
 	cmd.Dir, cmd.Env = dir, r.env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -58,6 +54,42 @@ func (r execRunner) Run(ctx context.Context, dir, name string, args ...string) (
 		return out, fmt.Errorf("%s: %w: %s", name, err, text)
 	}
 	return out, nil
+}
+
+func command(ctx context.Context, dir string, environ, args []string) *exec.Cmd {
+	if len(args) > 0 && args[0] == "playwright" {
+		if bin, ok := localPlaywright(dir); ok {
+			cmd := exec.CommandContext(ctx, "playwright")
+			cmd.Path, cmd.Err = bin, nil
+			cmd.Args = append([]string{bin}, args[1:]...)
+			return cmd
+		}
+	}
+	cmd := exec.CommandContext(ctx, "npx")
+	if path, ok := lookPath("npx", environ); ok {
+		cmd.Path, cmd.Err = path, nil
+	}
+	cmd.Args = append([]string{"npx"}, args...)
+	return cmd
+}
+
+func localPlaywright(dir string) (string, bool) {
+	d, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false
+	}
+	for {
+		for _, p := range pathCandidates(filepath.Join(d, "node_modules", ".bin"), "playwright") {
+			if info, err := os.Stat(p); err == nil && executable(info) {
+				return p, true
+			}
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return "", false
+		}
+		d = up
+	}
 }
 
 func tail(text string, n int) string {
@@ -90,17 +122,13 @@ func lookPath(name string, environ []string) (string, bool) {
 	return "", false
 }
 
-// Execute runs argv, which must start with npx, in dir with environ and writes its output to log.
+// Execute runs argv, which must start with npx (npx playwright runs the local bin as Exec does), in dir with environ, output to log.
 // It returns the exit status; a program that cannot start is an error, a failing one is not.
 func Execute(ctx context.Context, dir string, environ, argv []string, log io.Writer) (int, error) {
 	if len(argv) == 0 || argv[0] != "npx" {
 		return 0, fmt.Errorf("%w: %v", ErrInvalidInput, argv)
 	}
-	cmd := exec.CommandContext(ctx, "npx")
-	if path, ok := lookPath("npx", environ); ok {
-		cmd.Path, cmd.Err = path, nil
-	}
-	cmd.Args = argv
+	cmd := command(ctx, dir, environ, argv[1:])
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, environ, log, log
 	err := cmd.Run()
 	var ee *exec.ExitError
