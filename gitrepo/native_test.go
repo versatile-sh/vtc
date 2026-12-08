@@ -576,12 +576,27 @@ func TestThePrefixReadInProcessAgreesWithGitOrAsksGit(t *testing.T) {
 	}
 }
 
-func TestWorktreeModeOfAFileThatVanishedIsNotAFile(t *testing.T) {
-	fi, err := os.Lstat(filepath.Join(t.TempDir(), "gone"))
-	if err == nil {
-		t.Fatal("a missing file was found")
+func TestATrackedFileRemovedAfterItsHashMakesTheTreeDirty(t *testing.T) {
+	skipUnlessNative(t)
+	dir := repo(t, map[string]string{"a.go": "package a\n", "b.go": "package b\n"})
+	gone := filepath.Join(dir, "a.go")
+	removed := false
+	hashBlob = func(f format, e entry, buf []byte) ([]byte, error) {
+		sha, err := blob(f, e, buf)
+		if e.file == gone {
+			removed = os.Remove(gone) == nil
+		}
+		return sha, err
 	}
-	if mode, ok := worktreeMode(fi); ok || mode != 0 {
-		t.Fatalf("mode %o ok %v for a file that is gone", mode, ok)
+	t.Cleanup(func() { hashBlob = blob })
+	snap, err := native(dir, time.Now(), os.Environ())
+	if err != nil {
+		t.Fatalf("a file removed after its hash fell back: %v", err)
+	}
+	if !removed {
+		t.Fatal("a.go was not hashed in the second pass, so the test did not reach it")
+	}
+	if !snap.native.list.dirty {
+		t.Fatal("a tracked file removed after its hash left the tree clean")
 	}
 }
