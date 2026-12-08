@@ -203,14 +203,15 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	}
 	if work.last != nil {
 		spec.start = &gitState{git: work.last.git, ok: true}
+		spec.capture = work.last.capture()
 	}
 	printFiltered(liveOut(o.asJSON, stdout, stderr), work.filtered)
 	printWhole(liveOut(o.asJSON, stdout, stderr), work.whole)
-	report, _, err := execute(ctx, env, spec, stdout, stderr)
+	report, dir, err := execute(ctx, env, spec, stdout, stderr)
 	if err != nil {
 		return err
 	}
-	work.last.record(env, report, stderr)
+	work.last.record(ctx, env, report, dir.Path, stderr)
 	if !report.Succeeded() {
 		return errFailed
 	}
