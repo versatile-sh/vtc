@@ -25,13 +25,6 @@ var perRunGoEnv = map[string]string{
 
 func inputsHash(ctx context.Context, env Env, g port.Gate) string {
 	sum := sha256.New()
-	version := exec.CommandContext(ctx, "go", "version")
-	version.Dir, version.Env = env.Dir, env.Environ
-	out, err := version.Output()
-	if err != nil {
-		out = []byte("unavailable\n")
-	}
-	fmt.Fprintf(sum, "go version\n%s", out)
 	envs := []map[string]string{nil}
 	for _, s := range g.Steps {
 		if len(s.Env) > 0 && !slices.ContainsFunc(envs, func(e map[string]string) bool { return maps.Equal(e, s.Env) }) {
