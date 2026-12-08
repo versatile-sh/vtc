@@ -5,8 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -242,5 +246,75 @@ func TestCheckJUnitWritesAnErrorForAMissingShardAndAUnitThatRanNowhere(t *testin
 		if !strings.Contains(string(xml), want) {
 			t.Fatalf("junit missing %q\n%s", want, xml)
 		}
+	}
+}
+
+func TestWriteFileCreatesItsDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a", "out.txt")
+	if err := writeFile(path, []byte("x")); err != nil {
+		t.Fatalf("writeFile: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "x" {
+		t.Fatalf("read back = %q, %v", got, err)
+	}
+}
+
+func TestWriteFileWritesThroughASymlinkIntoAnotherDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating a symlink needs a privilege Windows runners may lack")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "b", "out.txt")
+	link := filepath.Join(dir, "a", "out.txt")
+	for _, d := range []string{filepath.Dir(target), filepath.Dir(link)} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(link, []byte("new")); err != nil {
+		t.Fatalf("writeFile through a symlink: %v", err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "new" {
+		t.Fatalf("target = %q, %v; want new", got, err)
+	}
+}
+
+func TestWriteFileWritesToAPipe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/fd on Windows")
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	path := "/dev/fd/" + strconv.FormatUint(uint64(w.Fd()), 10)
+	if err := writeFile(path, []byte("piped")); err != nil {
+		_ = w.Close()
+		t.Fatalf("writeFile %s: %v", path, err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	if err != nil || string(got) != "piped" {
+		t.Fatalf("pipe read = %q, %v", got, err)
+	}
+}
+
+func TestWriteFileRefusesATrailingSeparator(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "x") + string(filepath.Separator)
+	if err := writeFile(path, []byte("x")); err == nil {
+		t.Fatal("writeFile on a path ending in a separator succeeded")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "x")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a trailing separator left %s behind: %v", filepath.Join(dir, "x"), err)
 	}
 }
