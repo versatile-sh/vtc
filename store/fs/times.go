@@ -130,6 +130,11 @@ func (t Times) Merge(step, splitter string, fresh map[string]time.Duration, layo
 	return path, nil
 }
 
+// Path returns the file that holds the times of step.
+func (t Times) Path(step string) string {
+	return t.path(step)
+}
+
 func (t Times) path(step string) string {
 	return filepath.Join(t.Root, step+".json")
 }

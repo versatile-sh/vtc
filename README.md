@@ -999,6 +999,21 @@ A split step also writes `.shinsoku/times/<step id>.json`: `{ "schema": 1, "step
 
 The values of a step's `env` are not copied into `report.json`. Commands are recorded as written, including the `export` prefixes `shinsoku init --from mise` generates for nested steps.
 
+<a id="trace"></a>
+
+**Trace.** `shinsoku --trace <file> <command> ...`, or `VTC_TRACE=<file>` in the environment, records where one command spends its time. It is off by default and costs nothing when off: no file, and no allocation on the path of a step. The flag goes before the command; it wins over the variable. vtc removes `VTC_TRACE` from the environment it passes on, so no step, input hash or last-pass key sees it, and a child `shinsoku` (`go-test`, `learn-impact`) is recorded as a spawn of its parent, not traced itself. The file is opened for appending, so the commands of one CI job (`plan`, `test`, `inputs`) can share it; every line carries its `pid`. At the end the command prints three lines on standard error: the totals, the five longest spans by wall and by CPU, and the spawns per command (count, wall, CPU).
+
+Each line is one JSON object with `"v": 1` and a `kind`. Times are microseconds from the start of the process (`start_us`, `end_us`, `wall_us`), on a monotonic clock. `parent` is the `id` of the enclosing span, `0` for the command itself.
+
+| `kind` | Fields |
+|---|---|
+| `span` | `id`, `parent`, `phase`, `name`, times, `cpu_us` and `child_cpu_us` (the change in the process's own CPU and in the CPU of the children it reaped while the span was open), `rss_kib` (the process's peak resident memory so far), `attrs` |
+| `spawn` | `id`, `parent`, `cmd` (the program, or `sh -c <program>` for a shell step: the first word after its `NAME=value` assignments, read with shell quoting, and `sh -c` alone when that word is not a plain name), `args` (the arguments with secrets hidden, cut at 160 bytes: a shell script is written as its size, `NAME=value` and `key.name=value` values, header values after `-H`/`--header`, `user:password` after `-u`/`--user`, values of flags named like a token, password, key or secret, and URL user info become `[redacted]`), times, `user_us`, `sys_us`, `cpu_us` and `rss_kib` of that child from `wait4`, `exit` (`-1` when it never started or was killed), `error` when it could not start, `detached` when vtc does not wait for it |
+| `file` | `parent`, `op` (`read` or `write`), `path`, `bytes` (its size after the operation, `-1` when missing), `at_us` |
+| `run` | The last line of a process: `pid`, `ppid`, `command`, `goos`, `start_unix_ms`, `wall_us`, `cpu_us`, `child_cpu_us`, `rss_kib`, `child_rss_kib` (the largest reaped child), `attrs` with `gomaxprocs`, `numcpu` and, by command, `jobs`, `host_cpus` or `workers` |
+
+The phases: `config` (reading `shinsoku.yml`, the CI task), `validate` (split steps), `select` (`narrow`, `filter`, `last-pass-snapshot`, `since-last-pass`, `affected`), `git` (`head`, `end-head`, `default-base`), `goenv` (`go env -json`, `attrs.cache` is `hit` or `miss`), `inputs` (`hash`, `collect`, `digest`), `isolation`, `execute`, `schedule`, `split-plan` (planning one split step, which runs `go list`), `step` (one step or shard; `attrs` has `status`, `exit` and its CPU and peak memory), `split-check`, `report` (`times`, `write`, `stream`), `record` (the last-pass record); for `plan --shards`: `times`, `golist`, `scan`, `plan` (`build`, `write`, `read`); for `test --shard`: `shard`, `lane` (one worker; `attrs.lane`) and `step`; for `go-test`: `golist`, `build`, `test2json`, `run`. Span CPU and memory are process-wide: spans that run at the same time (the input hash and the git head, the lanes of a shard) share them, so read a spawn's own numbers for what one child cost. `go test` compiles and runs in one child, so its build time is inside the `step` spawn. New phases and fields may be added within `"v": 1`; a renamed or removed field raises `v`.
+
 <a id="proving-a-parallel-gate"></a>
 
 <picture>

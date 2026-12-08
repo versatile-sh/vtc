@@ -20,6 +20,7 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/tmpslot"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const killGrace = 2 * time.Second
@@ -98,13 +99,16 @@ func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, co
 		if cmd.Process == nil {
 			return nil
 		}
-		return killTree(cmd.Process.Pid)
+		return killTree(ctx, cmd.Process.Pid)
 	}
+	m := trace.Begin(ctx)
 	if err := cmd.Start(); err != nil {
+		m.Done(cmd, err)
 		return rusage{}, schema.NoExit, fmt.Errorf("start %s: %w", shell, err)
 	}
 	handle, openErr := syscall.OpenProcess(syscall.PROCESS_QUERY_INFORMATION, false, uint32(cmd.Process.Pid))
 	err := cmd.Wait()
+	m.Done(cmd, err)
 	usage := cpuUsage(handle, openErr, cmd.ProcessState)
 	code := schema.NoExit
 	if cmd.ProcessState != nil {
@@ -141,17 +145,17 @@ func (e Executor) shell(line string) (string, []string, string) {
 	return name, []string{"/c", line}, syscall.EscapeArg(name) + " /c " + line
 }
 
-func killTree(pid int) error {
+func killTree(ctx context.Context, pid int) error {
 	if pid <= 0 {
 		return nil
 	}
-	return taskkill(pid)
+	return taskkill(ctx, pid)
 }
 
-func taskkill(pid int) error {
+func taskkill(ctx context.Context, pid int) error {
 	cmd := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid))
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	out, err := cmd.CombinedOutput()
+	out, err := trace.CombinedOutput(ctx, cmd)
 	if err == nil || taskkillGone(err, out) {
 		return nil
 	}
