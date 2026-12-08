@@ -74,6 +74,9 @@ func TestTheGoEnvAnswerIsAskedAgainWhenAnyKeyChanges(t *testing.T) {
 			return keyOf(withEnv("PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+filepath.Join(root, "proj")), nil)
 		}, false},
 		{"a step env value", func() string { return keyOf(env, map[string]string{"GOOS": "plan9"}) }, false},
+		{"XDG_CACHE_HOME, the base of the default GOCACHE", func() string { return keyOf(withEnv("XDG_CACHE_HOME=/elsewhere"), nil) }, false},
+		{"a step env XDG_CACHE_HOME", func() string { return keyOf(env, map[string]string{"XDG_CACHE_HOME": "/elsewhere"}) }, false},
+		{"LocalAppData, the base of the default GOCACHE on Windows", func() string { return keyOf(withEnv("LocalAppData=/elsewhere"), nil) }, false},
 		{"an unrelated variable", func() string { return keyOf(withEnv("OTHER=2"), nil) }, true},
 		{"the go binary stat", func() string {
 			touch(filepath.Join(root, "bin", exe("go")), "\x7fELF new\n")

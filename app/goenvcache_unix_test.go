@@ -218,3 +218,30 @@ func TestARepositoryBinGoNextToItsVersionFileIsAskedAgain(t *testing.T) {
 		t.Fatalf("the repository's bin/go now runs go1.27.4 but the go env answer says %s: a stale pass", got)
 	}
 }
+
+func TestAStepPATHRunsTheGoItsCachedAnswerIsKeyedOn(t *testing.T) {
+	counter := filepath.Join(t.TempDir(), "runs")
+	process := fakeToolchain(t, "go1.27.3", counter)
+	step := fakeToolchain(t, "go1.27.4", counter)
+	env := shimEnv(t, filepath.Join(process, "bin"))
+	extra := map[string]string{"PATH": filepath.Join(step, "bin") + string(os.PathListSeparator) + "/usr/bin" + string(os.PathListSeparator) + "/bin"}
+	for i := range 2 {
+		out, err := goEnvOutput(t.Context(), env, extra)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v map[string]string
+		if err := json.Unmarshal(out, &v); err != nil {
+			t.Fatalf("%v: %q", err, out)
+		}
+		if v["GOVERSION"] != "go1.27.4" {
+			t.Fatalf("call %d: the step PATH runs go1.27.4 but go env answered %s, the go of the process PATH, under the step's key", i+1, v["GOVERSION"])
+		}
+	}
+	if got := goEnvVersion(t, env); got != "go1.27.3" {
+		t.Fatalf("without the step env the process PATH runs go1.27.3, go env answered %s", got)
+	}
+	if n := runsOf(t, counter); n != 2 {
+		t.Fatalf("go ran %d times; one run per toolchain, the repeat from the cache", n)
+	}
+}
