@@ -82,12 +82,11 @@ func runInTerminal(ctx context.Context, env Env, s sched.Scheduler, g port.Gate,
 		cpu, peak := totals(out.res.Steps)
 		prog.Ended(out.res.Status, out.res.Wall, cpu, peak)
 	}()
-	uiErr := prog.Run(uiCtx)
-	if uiErr != nil {
-		cancel()
-	}
-	out := <-done
+	out, uiPanic, uiErr := awaitRun(func() error { return prog.Run(uiCtx) }, cancel, done)
 	live.swap(after)
+	if uiPanic != nil {
+		panic(uiPanic)
+	}
 	if out.panicked != nil {
 		panic(out.panicked)
 	}
@@ -96,6 +95,19 @@ func runInTerminal(ctx context.Context, env Env, s sched.Scheduler, g port.Gate,
 		fmt.Fprintf(after, "shinsoku: the interactive interface stopped: %v; the run was cancelled\n", uiErr)
 	}
 	return out.res
+}
+
+func awaitRun(ui func() error, cancel context.CancelFunc, done <-chan terminalRun) (terminalRun, any, error) {
+	uiPanic, uiErr := func() (p any, err error) {
+		defer func() {
+			p = recover()
+		}()
+		return nil, ui()
+	}()
+	if uiPanic != nil || uiErr != nil {
+		cancel()
+	}
+	return <-done, uiPanic, uiErr
 }
 
 func totals(steps []schema.StepRun) (time.Duration, int64) {

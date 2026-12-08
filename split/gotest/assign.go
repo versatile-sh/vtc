@@ -15,13 +15,14 @@ import (
 const DefaultOverhead = 300 * time.Millisecond
 
 // AssignInput is what Assign packs: the listed packages, the listed tests of each package it may cut, the recorded
-// times, the shard count and the cost of one package invocation, DefaultOverhead when zero.
+// times, the shard count, the cost of one package invocation (DefaultOverhead when zero) and the previous Plan.Layout.
 type AssignInput struct {
 	Packages []string
 	Tests    map[string][]string
 	Times    Times
 	Count    int
 	Overhead time.Duration
+	Previous [][]string
 }
 
 // Call is one go test invocation of a bin: whole packages, or Tests of the one cut package it names, and its cost.
@@ -49,8 +50,8 @@ type Assignment struct {
 	Unsplit []Unsplit
 }
 
-// Assign packs the packages into exactly Count bins, minimizing the slowest bin; a package is cut by test when that shortens
-// the slowest bin, overhead counted, or fills an empty bin without lengthening it; a bin stays empty only when nothing can.
+// Assign packs the packages into exactly Count bins, minimizing the slowest bin and cutting a package by test when that pays;
+// it keeps a still valid Previous layout unless the best packing beats it by more than one overhead or a tenth of the slowest bin.
 func Assign(in AssignInput) (Assignment, error) {
 	if in.Count < 1 {
 		return Assignment{}, fmt.Errorf("%w: the shard count must be at least 1", ErrInvalidInput)
@@ -100,6 +101,9 @@ func Assign(in AssignInput) (Assignment, error) {
 		return Assignment{}, err
 	} else if maxCost(exact) <= maxCost(cur) {
 		cur, method = exact, how
+	}
+	if prev, ok := m.previous(in.Previous); ok && maxCost(prev) <= maxCost(cur)+m.margin(cur) {
+		cur, method = prev, methodKept
 	}
 	return m.result(cur, method), nil
 }

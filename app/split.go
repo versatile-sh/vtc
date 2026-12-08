@@ -33,7 +33,11 @@ func (env Env) request(step port.Step, jobs int, only []string, tests map[string
 		return port.SplitRequest{}, err
 	}
 	overhead, _ := env.times().Overhead(step.ID, step.Split.By)
-	return port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, Only: only, OnlyTests: tests, Overhead: overhead}, nil
+	req := port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, Only: only, OnlyTests: tests, Overhead: overhead}
+	if len(only) == 0 && len(tests) == 0 {
+		req.Previous = env.times().Layout(step.ID, step.Split.By)
+	}
+	return req, nil
 }
 
 const estimateNote = "estimate: planned before its needs ran; shinsoku run plans it again once they pass"
@@ -150,15 +154,26 @@ func wholeGate(ctx context.Context, env Env, g port.Gate) (port.Gate, error) {
 }
 
 type collector struct {
-	env   Env
-	mu    sync.Mutex
-	times map[string]map[string]time.Duration
-	owner map[string]string
-	extra map[string][]time.Duration
+	env    Env
+	mu     sync.Mutex
+	times  map[string]map[string]time.Duration
+	owner  map[string]string
+	extra  map[string][]time.Duration
+	layout map[string][][]string
 }
 
 func newCollector(env Env) *collector {
-	return &collector{env: env, times: map[string]map[string]time.Duration{}, owner: map[string]string{}, extra: map[string][]time.Duration{}}
+	return &collector{env: env, times: map[string]map[string]time.Duration{}, owner: map[string]string{}, extra: map[string][]time.Duration{},
+		layout: map[string][][]string{}}
+}
+
+func (c *collector) planned(step string, req port.SplitRequest, p port.SplitPlan) {
+	if len(req.Only) > 0 || len(req.OnlyTests) > 0 || len(p.Layout) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.layout[step] = p.Layout
 }
 
 func (c *collector) overhead(step string, run schema.StepRun, got port.ShardResults) {
@@ -222,7 +237,7 @@ func (c *collector) save(live io.Writer, shown func(string) string) {
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		path, err := c.env.times().Merge(id, c.owner[id], c.times[id], c.extra[id]...)
+		path, err := c.env.times().Merge(id, c.owner[id], c.times[id], c.layout[id], c.extra[id]...)
 		if err != nil {
 			fmt.Fprintf(live, "shinsoku: record times of %s: %v\n", id, err)
 			continue
