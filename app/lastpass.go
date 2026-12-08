@@ -179,7 +179,7 @@ func selectSinceLastPass(ctx context.Context, env Env, g port.Gate, lp *lastPass
 	}, nil
 }
 
-func (lp *lastPass) record(env Env, r schema.Report, live io.Writer) {
+func (lp *lastPass) record(ctx context.Context, env Env, r schema.Report, live io.Writer) {
 	if lp == nil || r.Git == nil || r.Git.Tree != lp.git.Tree || r.Git.EndTree != r.Git.Tree {
 		return
 	}
@@ -194,7 +194,7 @@ func (lp *lastPass) record(env Env, r schema.Report, live io.Writer) {
 			continue
 		}
 		if env.Learn != nil {
-			env.Learn(env.Dir, lp.gate, id)
+			env.Learn(ctx, env.Dir, lp.gate, id)
 		}
 	}
 }

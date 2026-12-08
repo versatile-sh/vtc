@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 type execRunner struct {
@@ -49,7 +51,7 @@ func (r execRunner) Run(ctx context.Context, dir, name string, args ...string) (
 	cmd.Dir, cmd.Env = dir, r.env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := trace.Output(ctx, cmd)
 	if err != nil {
 		text := tail(stderr.String(), 10)
 		if text == "" {
@@ -102,7 +104,7 @@ func Execute(ctx context.Context, dir string, environ, argv []string, log io.Wri
 	}
 	cmd.Args = argv
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, environ, log, log
-	err := cmd.Run()
+	err := trace.Run(ctx, cmd)
 	var ee *exec.ExitError
 	switch {
 	case err == nil:

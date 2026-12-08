@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/versatile-sh/shinsoku/balance"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 // Sep joins a test file and a test name inside a test-level unit id.
@@ -38,7 +39,7 @@ func (execRunner) Run(ctx context.Context, dir, name string, args ...string) ([]
 	cmd := ExecCommand(ctx, dir, append([]string{name}, args...))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := trace.Output(ctx, cmd)
 	if err != nil {
 		text := tail(stderr.String(), 10)
 		if text == "" {

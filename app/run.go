@@ -15,6 +15,7 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/report/term"
 	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/trace"
 	uiterm "github.com/versatile-sh/shinsoku/tui/term"
 )
 
@@ -169,7 +170,9 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 		return err
 	}
 	ctx = withGoEnvMemo(ctx)
+	_, loading := trace.Start(ctx, "config", "load")
 	cfg, err := loadConfig(env)
+	loading.End()
 	if err != nil {
 		return err
 	}
@@ -181,15 +184,22 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if err != nil {
 		return err
 	}
-	if _, err := validateSplits(ctx, env, scoped); err != nil {
+	vctx, validating := trace.Start(ctx, "validate", "splits")
+	_, err = validateSplits(vctx, env, scoped)
+	validating.End()
+	if err != nil {
 		return err
 	}
-	work, err := narrow(ctx, env, scoped, cfg, o)
+	nctx, selecting := trace.Start(ctx, "select", "narrow")
+	work, err := narrow(nctx, env, scoped, cfg, o)
+	selecting.End()
 	if err != nil {
 		return err
 	}
 	if o.plan {
-		return dryRun(ctx, env, work, o, stdout, stderr)
+		pctx, planning := trace.Start(ctx, "plan", "dry-run")
+		defer planning.End()
+		return dryRun(pctx, env, work, o, stdout, stderr)
 	}
 	executor, ok := env.Registry.Executors[o.executor]
 	if !ok {
@@ -199,6 +209,10 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if err != nil {
 		return err
 	}
+	trace.Note(ctx, "jobs", int64(o.jobs))
+	trace.Note(ctx, "host_cpus", int64(env.CPUs))
+	trace.Note(ctx, "jobs", int64(o.jobs))
+	trace.Note(ctx, "host_cpus", int64(env.CPUs))
 	spec := runSpec{
 		gate: work.gate, inputs: scoped, order: ids(scoped), only: work.only, onlyTests: work.onlyTests, unaffected: work.skipped, selection: work.selection,
 		serial: o.serial, jobs: o.jobs, cpus: cpus, memKiB: memKiB, keepTmp: o.keepTmp, label: o.label, asJSON: o.asJSON,
@@ -213,7 +227,9 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if err != nil {
 		return err
 	}
-	work.last.record(env, report, stderr)
+	rctx, recording := trace.Start(ctx, "record", "last-pass")
+	work.last.record(rctx, env, report, stderr)
+	recording.End()
 	if !report.Succeeded() {
 		return errFailed
 	}
@@ -240,16 +256,23 @@ func narrow(ctx context.Context, env Env, g port.Gate, cfg port.Config, o runOpt
 	var filterOnly map[string][]string
 	if len(o.filters) > 0 {
 		var err error
-		if out.gate, filterOnly, out.filtered, err = filterSteps(ctx, env, g, o); err != nil {
+		fctx, filtering := trace.Start(ctx, "select", "filter")
+		out.gate, filterOnly, out.filtered, err = filterSteps(fctx, env, g, o)
+		filtering.End()
+		if err != nil {
 			return narrowed{}, err
 		}
 	}
 	if !o.affected && len(o.filters) == 0 {
-		out.last = snapshotFor(ctx, env, g)
+		sctx, snapshot := trace.Start(ctx, "select", "last-pass-snapshot")
+		out.last = snapshotFor(sctx, env, g)
+		snapshot.End()
 		if out.last == nil || o.all || o.force || o.serial || cfg.NoAffected {
 			return out, nil
 		}
-		sel, err := selectSinceLastPass(ctx, env, g, out.last)
+		lctx, since := trace.Start(ctx, "select", "since-last-pass")
+		sel, err := selectSinceLastPass(lctx, env, g, out.last)
+		since.End()
 		if err != nil {
 			return narrowed{}, err
 		}
@@ -266,11 +289,16 @@ func narrow(ctx context.Context, env Env, g port.Gate, cfg port.Config, o runOpt
 	base := o.base
 	if base == "" {
 		var err error
-		if base, err = defaultBase(ctx, env); err != nil {
+		bctx, basing := trace.Start(ctx, "git", "default-base")
+		base, err = defaultBase(bctx, env)
+		basing.End()
+		if err != nil {
 			return narrowed{}, err
 		}
 	}
-	sel, err := selectSteps(ctx, env, out.gate, base, o.forceSelection)
+	actx, affecting := trace.Start(ctx, "select", "affected")
+	sel, err := selectSteps(actx, env, out.gate, base, o.forceSelection)
+	affecting.End()
 	if err != nil {
 		return narrowed{}, err
 	}

@@ -23,6 +23,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 // Repo implements port.Repo with the git found on PATH; with Now set, a hash made by one call spares the next call
@@ -114,7 +115,7 @@ func (r Repo) head(ctx context.Context, dir string, collect bool) (schema.Git, m
 		return schema.Git{}, nil, false
 	}
 	var out schema.Git
-	if head, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD").Output(); err == nil {
+	if head, err := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD")); err == nil {
 		out.Head = strings.TrimSpace(string(head))
 	}
 	st, err := status(ctx, dir, ignoreState)
@@ -151,7 +152,7 @@ type prefetched struct {
 }
 
 func probe(ctx context.Context, dir string) (prefetched, bool) {
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree", "--path-format=absolute", "--show-toplevel", "--show-object-format", "--show-prefix", "--short", "HEAD").Output()
+	out, err := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree", "--path-format=absolute", "--show-toplevel", "--show-object-format", "--show-prefix", "--short", "HEAD"))
 	if err != nil {
 		return prefetched{}, false
 	}
@@ -167,7 +168,7 @@ func probe(ctx context.Context, dir string) (prefetched, bool) {
 }
 
 func sparse(ctx context.Context, dir string) bool {
-	out, _ := exec.CommandContext(ctx, "git", "-C", dir, "config", "--bool", "core.sparseCheckout").Output()
+	out, _ := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", dir, "config", "--bool", "core.sparseCheckout"))
 	return strings.TrimSpace(string(out)) == "true"
 }
 
@@ -218,7 +219,7 @@ func ignoredFiles(ctx context.Context, dir string, files map[string]string, pre 
 			return err
 		}
 	}
-	out, err := neutralGit(ctx, top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--full-name", "--", ":/").Output()
+	out, err := trace.Output(ctx, neutralGit(ctx, top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--full-name", "--", ":/"))
 	if err != nil {
 		return fmt.Errorf("git ls-files --ignored: %w", err)
 	}
@@ -262,7 +263,7 @@ type listing struct {
 
 func status(ctx context.Context, dir string, exclude ...string) (listing, error) {
 	args := append([]string{"status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames", "--", ":/"}, exclude...)
-	out, err := neutralGit(ctx, dir, args...).Output()
+	out, err := trace.Output(ctx, neutralGit(ctx, dir, args...))
 	if err != nil {
 		return listing{}, fmt.Errorf("git status: %w", err)
 	}
@@ -412,7 +413,7 @@ func field(w io.Writer, s string) {
 }
 
 func layout(ctx context.Context, dir string) (top, prefix string, f format, err error) {
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--show-object-format", "--show-prefix").Output()
+	out, err := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--show-object-format", "--show-prefix"))
 	if err != nil {
 		return "", "", format{}, fmt.Errorf("git rev-parse: %w", err)
 	}
@@ -427,7 +428,7 @@ func layout(ctx context.Context, dir string) (top, prefix string, f format, err 
 	if len(lines) > 2 {
 		prefix = lines[2]
 	}
-	sparse, _ := exec.CommandContext(ctx, "git", "-C", dir, "config", "--bool", "core.sparseCheckout").Output()
+	sparse, _ := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", dir, "config", "--bool", "core.sparseCheckout"))
 	if strings.TrimSpace(string(sparse)) == "true" {
 		return "", "", format{}, fmt.Errorf("%s is a sparse checkout, whose files outside the cone are not on disk, so its tree cannot be proved", lines[0])
 	}
@@ -470,7 +471,7 @@ func walk(ctx context.Context, top, prefix string, f format, st listing, pre *pr
 		case fi.IsDir():
 			sha, tracked := gitlinks[p]
 			if isTop(ctx, full) {
-				head, err := exec.CommandContext(ctx, "git", "-C", full, "rev-parse", "HEAD").Output()
+				head, err := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", full, "rev-parse", "HEAD"))
 				if err != nil {
 					return nil, nil, nil, nil, fmt.Errorf("the nested repository %s has no commit, so its tree cannot be proved", p)
 				}
@@ -520,7 +521,7 @@ func under(leaves map[string]bool, p string) bool {
 }
 
 func isTop(ctx context.Context, dir string) bool {
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel").Output()
+	out, err := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel"))
 	return err == nil && samePath(strings.TrimSpace(string(out)), dir)
 }
 
@@ -548,7 +549,7 @@ func samePath(a, b string) bool {
 }
 
 func listed(ctx context.Context, top string) ([]string, map[string]string, error) {
-	staged, err := neutralGit(ctx, top, "ls-files", "-z", "--stage", "--full-name", "--", ":/").Output()
+	staged, err := trace.Output(ctx, neutralGit(ctx, top, "ls-files", "-z", "--stage", "--full-name", "--", ":/"))
 	if err != nil {
 		return nil, nil, fmt.Errorf("git ls-files --stage: %w", err)
 	}
@@ -742,7 +743,7 @@ func outsideLink(top, p string) (string, error) {
 
 func nestedTree(ctx context.Context, p string, depth int, since time.Time) (string, error) {
 	var top string
-	if out, err := exec.CommandContext(ctx, "git", "-C", p, "rev-parse", "--show-toplevel").Output(); err == nil {
+	if out, err := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", p, "rev-parse", "--show-toplevel")); err == nil {
 		top = filepath.Clean(strings.TrimSpace(string(out)))
 	}
 	if !samePath(top, p) {
@@ -766,7 +767,7 @@ func (Repo) RemoveWorktree(ctx context.Context, dir, path string) error {
 }
 
 func git(ctx context.Context, dir string, args ...string) error {
-	out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	out, err := trace.CombinedOutput(ctx, exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...))
 	if err != nil {
 		return fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
@@ -825,7 +826,7 @@ func (Repo) Changes(ctx context.Context, dir, since string) (port.Changes, error
 }
 
 func mergeBase(ctx context.Context, dir, since string) (string, bool) {
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "merge-base", since, "HEAD").Output()
+	out, err := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", dir, "merge-base", since, "HEAD"))
 	if err != nil {
 		return "", false
 	}
@@ -836,7 +837,7 @@ func output(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := trace.Output(ctx, cmd)
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
@@ -845,7 +846,7 @@ func output(ctx context.Context, dir string, args ...string) (string, error) {
 
 // IsRepo reports whether dir is inside a git working tree.
 func (Repo) IsRepo(ctx context.Context, dir string) bool {
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree").Output()
+	out, err := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree"))
 	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
@@ -854,7 +855,7 @@ func (r Repo) Prefix(ctx context.Context, dir string) (string, error) {
 	if prefix, ok := r.prefixInProcess(dir); ok {
 		return prefix, nil
 	}
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-prefix").Output()
+	out, err := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-prefix"))
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse --show-prefix: %w", err)
 	}

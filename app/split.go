@@ -17,6 +17,7 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 func (env Env) times() fs.Times {
@@ -230,7 +231,7 @@ func (c *collector) record(step port.Step, got port.ShardResults) {
 	}
 }
 
-func (c *collector) save(live io.Writer, shown func(string) string) {
+func (c *collector) save(ctx context.Context, live io.Writer, shown func(string) string) {
 	ids := make([]string, 0, len(c.times))
 	for id := range c.times {
 		ids = append(ids, id)
@@ -242,6 +243,8 @@ func (c *collector) save(live io.Writer, shown func(string) string) {
 			fmt.Fprintf(live, "shinsoku: record times of %s: %v\n", id, err)
 			continue
 		}
+		trace.File(ctx, "write", path)
+		trace.File(ctx, "write", path)
 		fmt.Fprintf(live, "times    %s  %d units recorded in %s\n", id, len(c.times[id]), shown(path))
 	}
 }

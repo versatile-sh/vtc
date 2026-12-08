@@ -198,7 +198,8 @@ func usageText() string {
 	for _, c := range commands {
 		fmt.Fprintf(&b, "  %-8s %s\n", c.name, c.summary)
 	}
-	b.WriteString("\nshinsoku help <command> prints the flags and an example of a command; shinsoku --version prints the version.\n\n")
+	b.WriteString("\nshinsoku help <command> prints the flags and an example of a command; shinsoku --version prints the version.\n")
+	b.WriteString("shinsoku --trace <file> <command>, or VTC_TRACE=<file>, writes a trace of phases, child processes and state files (see the README).\n\n")
 	b.WriteString("exit status: 0 passed, nothing affected, SAME, verified or the selection agreed; 1 a step failed, DIFF,\na split drops or doubles work, or the selection missed, differed or is unproven; 2 usage or configuration error")
 	return b.String()
 }
