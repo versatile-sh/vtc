@@ -109,8 +109,8 @@ linters:
         linters: [forbidigo]
       - path: '_test\.go'
         linters: [forbidigo, gosec, errcheck, noctx, bodyclose, godoclint]
-      # The executor runs the commands of shinsoku.yml, the mise adapter runs mise, the gotest splitter runs go, flaky reruns go test, gobin runs go test and the test binaries it keeps and prebuilt runs go, go's test2json tool and the test binaries it built; that is their purpose (SECURITY.md).
-      - path: '^(exec/local/local|source/mise/mise|gitrepo/gitrepo|splitter/gotest/gotest|flaky/run|gobin/gobin|prebuilt/prebuilt)\.go$'
+      # The executor runs the commands of shinsoku.yml, the mise adapter runs mise, the gotest splitter runs go, flaky reruns go test, gobin runs go test and the test binaries it keeps, prebuilt runs go, go's test2json tool and the test binaries it built and the go env cache runs the go a step PATH resolves; that is their purpose (SECURITY.md).
+      - path: '^(exec/local/local|source/mise/mise|gitrepo/gitrepo|splitter/gotest/gotest|flaky/run|gobin/gobin|prebuilt/prebuilt|app/inputs)\.go$'
         linters: [gosec]
         text: 'G204'
       # Paths come from the project root the operator runs shinsoku in: shinsoku.yml, .gitignore, the run folders, step logs, the files an inputs digest hashes, the kept worktrees under the user cache folder and the build dir prebuilt writes under the project root.

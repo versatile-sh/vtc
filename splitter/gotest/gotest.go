@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -653,7 +654,21 @@ type event struct {
 	ImportPath  string
 	Test        string
 	Output      string
+	Elapsed     json.RawMessage
 	FailedBuild string
+}
+
+func (e event) times() (gotest.Event, bool) {
+	out := gotest.Event{Action: e.Action, Package: e.Package, Test: e.Test, Output: e.Output, FailedBuild: e.FailedBuild}
+	if len(e.Elapsed) == 0 || string(e.Elapsed) == "null" {
+		return out, true
+	}
+	f, err := strconv.ParseFloat(string(e.Elapsed), 64)
+	if err != nil {
+		return gotest.Event{}, false
+	}
+	out.Elapsed = &f
+	return out, true
 }
 
 // Package results: the package passed, failed, failed to build, or had no test files.
@@ -720,15 +735,12 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 	if err != nil {
 		return port.ShardResults{}, fmt.Errorf("read test results: %w", err)
 	}
-	times, err := gotest.ReadTimes(bytes.NewReader(data))
-	if err != nil {
-		return port.ShardResults{}, err
-	}
-	out := port.ShardResults{Times: flatten(times)}
+	var out port.ShardResults
 	if log == nil {
 		log = io.Discard
 	}
 	text := bufio.NewWriter(log)
+	times := gotest.NewTimesReader()
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
 	cached := map[string]bool{}
@@ -736,13 +748,23 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 		line := sc.Bytes()
 		var e event
 		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &e) != nil {
-			_, _ = text.Write(append(slices.Clone(line), '\n'))
+			times.Line(line)
+			_, _ = text.Write(line)
+			_ = text.WriteByte('\n')
 			continue
+		}
+		if te, ok := e.times(); ok {
+			times.Event(te)
+		} else {
+			times.Line(line)
 		}
 		switch e.Action {
 		case "output", "build-output":
 			_, _ = text.WriteString(e.Output)
-			if f := strings.Fields(e.Output); e.Test == "" && len(f) == 3 && (f[0] == "ok" || f[0] == "FAIL") && f[2] == "(cached)" {
+			if e.Test != "" {
+				break
+			}
+			if f := strings.Fields(e.Output); len(f) == 3 && (f[0] == "ok" || f[0] == "FAIL") && f[2] == "(cached)" {
 				cached[f[1]] = true
 			}
 		case "pass", "fail", "skip":
@@ -761,6 +783,7 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 	if err := text.Flush(); err != nil {
 		return port.ShardResults{}, fmt.Errorf("write test log: %w", err)
 	}
+	out.Times = flatten(times.Times())
 	return out, nil
 }
 
