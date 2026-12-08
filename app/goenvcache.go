@@ -45,11 +45,11 @@ func goEnvKey(env Env, extra map[string]string) (string, bool) {
 		cc = "gcc"
 	}
 	fmt.Fprintf(sum, "cc %s\n", statLine(lookIn(path, strings.Fields(cc + " ")[0], env.Dir)))
-	fmt.Fprintf(sum, "goenv %s\n", statLine(filepath.Join(goroot, "go.env")))
-	fmt.Fprintf(sum, "config %s\n", statLine(userGoEnv(vars)))
+	fmt.Fprintf(sum, "goenv %s\n", contentLine(filepath.Join(goroot, "go.env")))
+	fmt.Fprintf(sum, "config %s\n", contentLine(userGoEnv(vars)))
 	for dir := env.Dir; dir != ""; {
 		for _, name := range []string{"go.mod", "go.work"} {
-			fmt.Fprintf(sum, "up %s\n", statLine(filepath.Join(dir, name)))
+			fmt.Fprintf(sum, "up %s\n", contentLine(filepath.Join(dir, name)))
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -113,9 +113,21 @@ func contentLine(path string) string {
 	return path + " " + hex.EncodeToString(sum[:])
 }
 
+func goFor(env Env, extra map[string]string) string {
+	path := environValue(env.Environ, "PATH")
+	if p, ok := extra["PATH"]; ok {
+		path = p
+	}
+	if bin := lookIn(path, "go", env.Dir); bin != "" {
+		return bin
+	}
+	return "go"
+}
+
 func goEnvRelevant(k string) bool {
 	switch k {
-	case "PATH", "CC", "CXX", "AR", "PKG_CONFIG", "FC", "GCCGO", "HOME", "XDG_CONFIG_HOME", "AppData", "USERPROFILE":
+	case "PATH", "CC", "CXX", "AR", "PKG_CONFIG", "FC", "GCCGO", "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "AppData", "LocalAppData",
+		"USERPROFILE":
 		return true
 	}
 	return strings.HasPrefix(k, "GO") || strings.HasPrefix(k, "CGO")
