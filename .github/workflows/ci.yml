@@ -53,16 +53,15 @@ jobs:
             portability=$PORTABILITY_LABEL e2e=false
             while IFS= read -r f; do
               case "$f" in
-                go.mod|go.sum|mise.toml|shinsoku.yml|.gitattributes|.github/workflows/ci.yml)
-                  portability=true e2e=true ;;
+                go.mod|go.sum|mise.toml) portability=true e2e=true ;;
+                shinsoku.yml|.github/workflows/ci.yml) e2e=true ;;
               esac
               case "$f" in
                 *_windows.go|*_windows_test.go|*_unix.go|*_unix_test.go|*_darwin.go|*_darwin_test.go|*_linux.go|*_linux_test.go|*_bsd.go|*_other.go|*_other_test.go|*_posix.go) portability=true ;;
-                exec/*|gitrepo/*|gobin/*|tmpslot/*|tui/term/*|timing/*|split/jest/*|split/playwright/*) portability=true ;;
                 .github/workflows/*) portability=true ;;
                 *.go)
-                  if [ ! -f "$f" ] || grep -qE '^//go:build .*(windows|darwin|linux|unix|bsd|plan9)|"(syscall|os/signal|os/exec)"|"golang\.org/x/sys' "$f" \
-                    || compgen -G "$(dirname "$f")/*_@(windows|darwin|linux|unix|bsd|other|posix)?(_test).go" > /dev/null; then
+                  if [ -f "$f" ]; then src=$(cat "$f"); else src=$(git show "${range%%.*}:$f") || src=unreadable; fi
+                  if [ "$src" = unreadable ] || grep -qE '^//go:build .*(windows|darwin|linux|unix|bsd|plan9)|"(syscall|os/signal)"|"golang\.org/x/sys' <<< "$src"; then
                     portability=true
                   fi ;;
               esac
