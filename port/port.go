@@ -48,22 +48,24 @@ type Select struct {
 	Options map[string][]string
 }
 
-// SelectRequest is one step to select for, the project root and the changed files, relative to the root; Strict maps a
-// file only to a unit whose own folder, testdata or embeds hold it, and answers All for any other.
+// SelectRequest is one step, the project root, the changed files relative to it and Base, the git revision they differ
+// from (empty when not a git diff); Strict maps a file only to a unit whose own folder, testdata or embeds hold it.
 type SelectRequest struct {
 	Step    Step
 	Root    string
 	Changed []string
+	Base    string
 	Strict  bool
 }
 
-// Selection is what a selector answers: All, or the affected Units (none means unaffected) and the Others the change
-// leaves out, and Reason in words.
+// Selection is what a selector answers: All, or the affected Units (none means unaffected), the Others the change leaves
+// out and Reason in words; Tests narrows a unit to its listed tests (none: compile only; a unit not listed runs them all).
 type Selection struct {
 	All    bool
 	Units  []string
 	Others []string
 	Reason string
+	Tests  map[string][]string
 }
 
 // Selector maps changed files to the units of a step they reach; it answers All whenever it cannot be sure.

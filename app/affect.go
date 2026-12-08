@@ -65,15 +65,19 @@ func selectSteps(ctx context.Context, env Env, g port.Gate, since string, force 
 	}
 	ch.Files = files
 	var invalid error
+	pending := map[string]map[string][]string{}
 	ask := func(step port.Step, changed []string) port.Selection {
 		sel := env.Registry.Selectors[step.Select.By]
-		answer, err := sel.Select(ctx, port.SelectRequest{Step: step, Root: env.Dir, Changed: changed})
+		answer, err := sel.Select(ctx, port.SelectRequest{Step: step, Root: env.Dir, Changed: changed, Base: ch.Base})
 		switch {
 		case errors.Is(err, port.ErrInvalid):
 			invalid = err
 			return port.Selection{All: true, Reason: err.Error()}
 		case err != nil:
 			return port.Selection{All: true, Reason: "the selector failed: " + err.Error()}
+		}
+		if len(answer.Tests) > 0 {
+			pending[step.ID] = answer.Tests
 		}
 		return answer
 	}
@@ -92,9 +96,28 @@ func selectSteps(ctx context.Context, env Env, g port.Gate, since string, force 
 	affect.Needs(g, decisions)
 	out, skipped, only := affect.Apply(g, decisions)
 	return selected{
-		gate: out, skipped: skipped, only: only, changed: files,
+		gate: out, skipped: skipped, only: only, onlyTests: narrowedTests(only, pending), changed: files,
 		selection: &schema.Selection{Since: since, Base: ch.Base, Changed: len(files), ChangedHash: affect.Hash(files), All: all, Forced: force, Trust: g.Trust, Steps: decisions},
 	}, nil
+}
+
+func narrowedTests(only map[string][]string, pending map[string]map[string][]string) map[string]map[string][]string {
+	out := map[string]map[string][]string{}
+	for id, units := range only {
+		tests := map[string][]string{}
+		for _, u := range units {
+			if names, ok := pending[id][u]; ok {
+				tests[u] = names
+			}
+		}
+		if len(tests) > 0 {
+			out[id] = tests
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func (s selected) unaffected() []schema.StepRun {
