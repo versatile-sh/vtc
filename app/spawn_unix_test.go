@@ -110,7 +110,7 @@ func toolchainShaped(t *testing.T, real, log, root string) string {
 	return bin
 }
 
-func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndSixQuestions(t *testing.T) {
+func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndThreeQuestions(t *testing.T) {
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2, tests: true, overhead: 1ms}\n"
 	dir := goCacheRepo(t, yml)
 	seedTimes(t, dir)
@@ -138,12 +138,12 @@ func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndSixQuestion
 			t.Fatalf("go test started outside a shard command: %q", tests)
 		}
 	}
-	if len(questions) > 6 {
-		t.Fatalf("an unchanged run asked go %d questions, want at most 6 (GOFLAGS three times, env -json for the inputs, list, list of test files): %q", len(questions), questions)
+	if len(questions) > 3 {
+		t.Fatalf("an unchanged run asked go %d questions, want at most 3 (list, list of test files; go env is answered from its cache): %q", len(questions), questions)
 	}
 	for _, q := range questions {
-		if strings.HasPrefix(q, "version") {
-			t.Fatalf("go version started on its own: go env -json already carries GOVERSION: %q", questions)
+		if strings.HasPrefix(q, "version") || strings.HasPrefix(q, "env") {
+			t.Fatalf("go %s started on its own: the cached go env -json already answers GOFLAGS and GOVERSION: %q", q, questions)
 		}
 	}
 }
