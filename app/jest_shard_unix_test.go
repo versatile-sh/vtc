@@ -1,0 +1,145 @@
+//go:build unix
+
+package app_test
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/app"
+)
+
+func countingNode(t *testing.T) (string, string) {
+	t.Helper()
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	count := filepath.Join(t.TempDir(), "node-starts")
+	script := "#!/bin/sh\necho start >> '" + count + "'\nexec '" + nodePath + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "node"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, count
+}
+
+func nodeStarts(t *testing.T, count string) int {
+	t.Helper()
+	raw, err := os.ReadFile(count)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	_ = os.Remove(count)
+	return strings.Count(string(raw), "start")
+}
+
+func TestJestShardRunsInOneNodeProcessAndStillProvesExactlyOnce(t *testing.T) {
+	_, dir := jestProject(t)
+	bin, count := countingNode(t)
+	env := newEnv(t, dir, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	env.Exe = builtShinsoku(t)
+
+	whole := cli(t, env, "jest", "run")
+	if whole.code != app.ExitFail {
+		t.Fatalf("whole: %d\n%s%s", whole.code, whole.stdout, whole.stderr)
+	}
+	if n := nodeStarts(t, count); n != 1 {
+		t.Fatalf("the whole run started node %d times, want 1 (no npx)", n)
+	}
+	for _, spec := range []string{"1/2", "2/2"} {
+		r := cli(t, env, "jest", "run", "--shard", spec)
+		if r.code != app.ExitOK && r.code != app.ExitFail {
+			t.Fatalf("shard %s: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
+		}
+		if n := nodeStarts(t, count); n != 1 {
+			t.Fatalf("shard %s started node %d times, want 1 (no listing pass, no npx)", spec, n)
+		}
+		shard := strings.SplitN(spec, "/", 2)[0]
+		raw, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "jest", shard, "record.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rec struct {
+			Invocations int `json:"invocations"`
+		}
+		if err := json.Unmarshal(raw, &rec); err != nil || rec.Invocations != 1 {
+			t.Fatalf("shard %s record: %s %v", spec, raw, err)
+		}
+	}
+	check := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2")
+	if check.code != app.ExitFail || !strings.Contains(check.stdout, "test files ran exactly once") {
+		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+	if jestLine(check.stdout, "check    ") != jestLine(whole.stdout, "check    ") {
+		t.Fatalf("shards and the whole run disagree:\nwhole:\n%s\ncheck:\n%s", whole.stdout, check.stdout)
+	}
+}
+
+func builtShinsoku(t *testing.T) string {
+	t.Helper()
+	exe := filepath.Join(t.TempDir(), "shinsoku")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "github.com/versatile-sh/shinsoku/cmd/shinsoku")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	return exe
+}
+
+func TestJestShardKeepsEmptyShardsGreenButNotAnEmptySelectionOrAFailedAssign(t *testing.T) {
+	env, dir := jestProject(t)
+	env.Exe = builtShinsoku(t)
+	empty := cli(t, env, "jest", "run", "--shard", "7/7", "--out", "out/seven")
+	if empty.code != app.ExitOK {
+		t.Fatalf("an empty shard of a 6-file plan: %d\n%s%s", empty.code, empty.stdout, empty.stderr)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "out", "seven", "7", "record.json"))
+	if err != nil || !strings.Contains(string(raw), `"empty": true`) {
+		t.Fatalf("empty shard record: %s %v", raw, err)
+	}
+	none := cli(t, env, "jest", "run", "--shard", "1/2", "--out", "out/none", "--", "--testPathPatterns=no-such-test")
+	if none.code == app.ExitOK {
+		t.Fatalf("a selection with no tests passed:\n%s%s", none.stdout, none.stderr)
+	}
+	failing := filepath.Join(t.TempDir(), "assign")
+	if err := os.WriteFile(failing, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env.Exe = failing
+	broken := cli(t, env, "jest", "run", "--shard", "1/2", "--out", "out/broken")
+	if broken.code == app.ExitOK || !strings.Contains(broken.stdout+broken.stderr, "before it asked for the plan") {
+		t.Fatalf("a failed assign: %d\n%s%s", broken.code, broken.stdout, broken.stderr)
+	}
+}
+
+func TestJestShardKeepsTheListingPathWhenTheProjectConfiguresASequencer(t *testing.T) {
+	_, dir := jestProject(t)
+	manifest := filepath.Join(dir, "package.json")
+	raw, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configured := strings.Replace(string(raw), `"testEnvironment": "node",`, `"testEnvironment": "node", "testSequencer": "<rootDir>/seq.js",`, 1)
+	if configured == string(raw) {
+		t.Fatal("fixture package.json changed shape")
+	}
+	if err := os.WriteFile(manifest, []byte(configured), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "seq.js"), []byte("module.exports = require('@jest/test-sequencer').default;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := newEnv(t, dir)
+	env.Exe = builtShinsoku(t)
+	r := cli(t, env, "jest", "run", "--shard", "1/2")
+	if r.code != app.ExitOK && r.code != app.ExitFail {
+		t.Fatalf("shard: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if !strings.Contains(r.stdout, "files in 2 shards\n") || strings.Contains(r.stdout, "in 1 process") {
+		t.Fatalf("one-process path ran with a configured sequencer:\n%s", r.stdout)
+	}
+}
