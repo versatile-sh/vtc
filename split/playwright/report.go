@@ -5,49 +5,62 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
-
-	"github.com/versatile-sh/shinsoku/balance"
 )
 
-// Timing is one executed test: the final attempt's duration and how many retries that attempt is.
-type Timing struct {
-	ID       string
-	Duration time.Duration
-	Retries  int
-}
-
 type jsonReport struct {
+	Config struct {
+		RootDir string `json:"rootDir"`
+	} `json:"config"`
 	Suites []jsonSuite `json:"suites"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
 }
 
 type jsonSuite struct {
 	Title  string      `json:"title"`
+	Line   int         `json:"line"`
+	Column int         `json:"column"`
 	Specs  []jsonSpec  `json:"specs"`
 	Suites []jsonSuite `json:"suites"`
 }
 
 type jsonSpec struct {
-	Title string     `json:"title"`
-	File  string     `json:"file"`
-	Line  int        `json:"line"`
-	Tests []jsonTest `json:"tests"`
+	Title  string     `json:"title"`
+	File   string     `json:"file"`
+	Line   int        `json:"line"`
+	Column int        `json:"column"`
+	Tests  []jsonTest `json:"tests"`
 }
 
 type jsonTest struct {
-	ProjectName string       `json:"projectName"`
-	Results     []jsonResult `json:"results"`
+	ProjectName    string       `json:"projectName"`
+	ExpectedStatus string       `json:"expectedStatus"`
+	Results        []jsonResult `json:"results"`
 }
 
 type jsonResult struct {
 	Duration float64 `json:"duration"`
 	Retry    int     `json:"retry"`
+	Status   string  `json:"status"`
+	Errors   []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
+type suiteRef struct {
+	title        string
+	line, column int
 }
 
 type parsed struct {
-	test    Test
-	results []jsonResult
+	test      Test
+	expected  string
+	results   []jsonResult
+	describes []suiteRef
 }
 
 func decodeReport(raw []byte) (jsonReport, error) {
@@ -64,14 +77,19 @@ func decodeReport(raw []byte) (jsonReport, error) {
 	return jsonReport{}, fmt.Errorf("%w: playwright json report", ErrInvalidInput)
 }
 
-func parse(raw []byte) ([]parsed, error) {
+func parse(raw []byte) ([]parsed, jsonReport, error) {
 	rep, err := decodeReport(raw)
 	if err != nil {
-		return nil, err
+		return nil, rep, err
 	}
 	var out []parsed
 	seen := map[string]bool{}
-	err = walk(rep.Suites, nil, false, func(spec jsonSpec, test jsonTest, title string) error {
+	err = walk(rep.Suites, nil, func(spec jsonSpec, test jsonTest, describes []suiteRef) error {
+		titles := make([]string, 0, len(describes)+1)
+		for _, d := range describes {
+			titles = append(titles, d.title)
+		}
+		title := strings.Join(append(titles, spec.Title), Sep)
 		id, err := ID(test.ProjectName, spec.File, spec.Line, title)
 		if err != nil {
 			return err
@@ -80,113 +98,148 @@ func parse(raw []byte) ([]parsed, error) {
 			return fmt.Errorf("%w: duplicate test %s", ErrInvalidInput, id)
 		}
 		seen[id] = true
+		expected := test.ExpectedStatus
+		if expected == "" {
+			expected = "passed"
+		}
+		parts := append(titles, spec.Title, spec.File)
+		blank := slices.ContainsFunc(parts, func(p string) bool { return p == "" || p != strings.TrimSpace(p) || strings.Contains(p, "›") })
 		out = append(out, parsed{
-			test:    Test{ID: id, Project: test.ProjectName, File: spec.File, Line: spec.Line, Title: title},
-			results: test.Results,
+			test:      Test{ID: id, Project: test.ProjectName, File: spec.File, Line: spec.Line, Title: title, unlistable: blank},
+			expected:  expected,
+			results:   test.Results,
+			describes: describes,
 		})
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, rep, err
 	}
-	return out, nil
+	return out, rep, nil
 }
 
-func walk(suites []jsonSuite, ancestors []string, nested bool, visit func(jsonSpec, jsonTest, string) error) error {
+func walk(suites []jsonSuite, describes []suiteRef, visit func(jsonSpec, jsonTest, []suiteRef) error) error {
 	for _, suite := range suites {
-		anc := ancestors
-		if nested && suite.Title != "" {
-			anc = append(append([]string{}, ancestors...), suite.Title)
-		}
 		for _, spec := range suite.Specs {
 			if len(spec.Tests) == 0 {
 				return fmt.Errorf("%w: spec %s:%d has no test", ErrInvalidInput, spec.File, spec.Line)
 			}
-			title := spec.Title
-			if len(anc) > 0 {
-				parts := append(append([]string{}, anc...), spec.Title)
-				title = strings.Join(parts, Sep)
-			}
 			for _, test := range spec.Tests {
-				if err := visit(spec, test, title); err != nil {
+				if err := visit(spec, test, describes); err != nil {
 					return err
 				}
 			}
 		}
-		if err := walk(suite.Suites, anc, true, visit); err != nil {
-			return err
+		for _, child := range suite.Suites {
+			next := append(append([]suiteRef{}, describes...), suiteRef{child.Title, child.Line, child.Column})
+			if err := walk([]jsonSuite{child}, next, visit); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// Check reports planned ids that no shard ran, ids that ran more than once, and ids that ran but were not planned.
-// Each report is one shard's JSON reporter document; a test counts only when it has a result.
-func Check(planned []string, reports [][]byte) error {
-	units := make([]balance.Unit, 0, len(planned))
-	given := make(map[string]bool, len(planned))
-	for _, id := range planned {
-		if id == "" || given[id] {
-			return fmt.Errorf("%w: planned id %q", ErrInvalidInput, id)
-		}
-		given[id] = true
-		units = append(units, balance.Unit{ID: id})
-	}
-	shards := make([]balance.Shard, 0, len(reports))
-	for _, raw := range reports {
-		items, err := parse(raw)
-		if err != nil {
-			return err
-		}
-		var ids []string
-		for _, item := range items {
-			if len(item.results) == 0 {
-				continue
-			}
-			ids = append(ids, item.test.ID)
-		}
-		shards = append(shards, balance.Shard{IDs: ids})
-	}
-	return balance.Verify(units, shards)
+// Outcome is how one test ended across its attempts.
+type Outcome string
+
+// The outcomes of a test. Flaky failed an attempt and then passed; DidNotRun was selected and never executed.
+const (
+	OutcomePassed    Outcome = "passed"
+	OutcomeFailed    Outcome = "failed"
+	OutcomeFlaky     Outcome = "flaky"
+	OutcomeSkipped   Outcome = "skipped"
+	OutcomeDidNotRun Outcome = "did-not-run"
+)
+
+// Result is one executed test: its outcome, the final attempt's duration, its attempts and the failure messages.
+type Result struct {
+	ID       string
+	Outcome  Outcome
+	Duration time.Duration
+	Attempts int
+	Retries  int
+	Messages []string
 }
 
-// ReadTimes returns each executed test's final attempt and the retry count of that attempt.
-// Earlier attempts are not added into the duration; a test with no result is omitted.
-func ReadTimes(reports [][]byte) ([]Timing, error) {
-	var out []Timing
-	seen := map[string]bool{}
-	for _, raw := range reports {
-		items, err := parse(raw)
+// Passed reports whether the test counts as green: passed, flaky or skipped as declared.
+func (r Result) Passed() bool {
+	return r.Outcome == OutcomePassed || r.Outcome == OutcomeFlaky || r.Outcome == OutcomeSkipped
+}
+
+// Report is one shard's JSON reporter document: its results and the errors Playwright reported outside any test.
+type Report struct {
+	Results []Result
+	Errors  []string
+}
+
+// ReadReport reads a JSON reporter document. A test with no result is left out, because it did not run.
+func ReadReport(raw []byte) (Report, error) {
+	items, rep, err := parse(raw)
+	if err != nil {
+		return Report{}, err
+	}
+	var out Report
+	for _, e := range rep.Errors {
+		out.Errors = append(out.Errors, e.Message)
+	}
+	for _, item := range items {
+		if len(item.results) == 0 {
+			continue
+		}
+		r, err := resultOf(item)
 		if err != nil {
-			return nil, err
+			return Report{}, err
 		}
-		for _, item := range items {
-			if len(item.results) == 0 {
-				continue
-			}
-			if seen[item.test.ID] {
-				return nil, fmt.Errorf("test %s has more than one timing", item.test.ID)
-			}
-			seen[item.test.ID] = true
-			d, n, err := finalAttempt(item.results)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, Timing{ID: item.test.ID, Duration: d, Retries: n})
-		}
+		out.Results = append(out.Results, r)
 	}
 	return out, nil
 }
 
-func finalAttempt(results []jsonResult) (time.Duration, int, error) {
-	best := results[0]
-	for _, result := range results[1:] {
-		if result.Retry >= best.Retry {
-			best = result
+func resultOf(item parsed) (Result, error) {
+	best := item.results[0]
+	var expected, unexpected, notRun int
+	var messages []string
+	for _, res := range item.results {
+		if res.Retry >= best.Retry {
+			best = res
+		}
+		switch {
+		case res.Status == "interrupted":
+			notRun++
+		case res.Status == "skipped" && item.expected == "skipped":
+		case res.Status == "skipped":
+			notRun++
+		case res.Status == item.expected:
+			expected++
+		default:
+			unexpected++
+		}
+		for _, e := range res.Errors {
+			messages = append(messages, strings.TrimSpace(e.Message))
 		}
 	}
 	if best.Duration < 0 || best.Retry < 0 {
-		return 0, 0, fmt.Errorf("%w: negative duration or retry", ErrInvalidInput)
+		return Result{}, fmt.Errorf("%w: negative duration or retry", ErrInvalidInput)
 	}
-	return time.Duration(math.Round(best.Duration * float64(time.Millisecond))), best.Retry, nil
+	out := Result{
+		ID:       item.test.ID,
+		Duration: time.Duration(math.Round(best.Duration * float64(time.Millisecond))),
+		Attempts: len(item.results),
+		Retries:  best.Retry,
+		Messages: messages,
+	}
+	switch {
+	case expected == 0 && unexpected == 0 && notRun > 0:
+		out.Outcome = OutcomeDidNotRun
+	case expected == 0 && unexpected == 0:
+		out.Outcome = OutcomeSkipped
+	case unexpected == 0:
+		out.Outcome = OutcomePassed
+	case expected == 0:
+		out.Outcome = OutcomeFailed
+	default:
+		out.Outcome = OutcomeFlaky
+	}
+	return out, nil
 }

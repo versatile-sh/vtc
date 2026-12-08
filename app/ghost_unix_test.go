@@ -17,6 +17,9 @@ import (
 const helperDir = "SHINSOKU_TEST_HELPER_DIR"
 
 func TestMain(m *testing.M) {
+	if os.Getenv(fakeNpxEnv) == "1" {
+		os.Exit(fakeNpx(os.Args[1:]))
+	}
 	if dir := os.Getenv(helperDir); dir != "" {
 		environ := os.Environ()
 		env := app.Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: 4, Registry: app.DefaultRegistry(environ),

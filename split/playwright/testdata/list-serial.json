@@ -1,0 +1,532 @@
+{
+ "config": {
+  "configFile": "/repo/playwright.config.ts",
+  "rootDir": "/repo/tests",
+  "forbidOnly": false,
+  "fullyParallel": false,
+  "globalSetup": null,
+  "globalTeardown": null,
+  "globalTimeout": 0,
+  "grep": {},
+  "grepInvert": null,
+  "maxFailures": 0,
+  "metadata": {},
+  "preserveOutput": "always",
+  "reporter": [
+   [
+    "json"
+   ]
+  ],
+  "reportSlowTests": {
+   "max": 5,
+   "threshold": 300000
+  },
+  "quiet": false,
+  "projects": [
+   {
+    "outputDir": "/repo/test-results",
+    "repeatEach": 1,
+    "retries": 1,
+    "metadata": {},
+    "id": "alpha",
+    "name": "alpha",
+    "testDir": "/repo/tests",
+    "testIgnore": [],
+    "testMatch": [
+     "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+    ],
+    "timeout": 30000
+   },
+   {
+    "outputDir": "/repo/test-results",
+    "repeatEach": 1,
+    "retries": 1,
+    "metadata": {},
+    "id": "beta",
+    "name": "beta",
+    "testDir": "/repo/tests",
+    "testIgnore": [],
+    "testMatch": [
+     "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+    ],
+    "timeout": 30000
+   }
+  ],
+  "shard": null,
+  "updateSnapshots": "missing",
+  "updateSourceMethod": "patch",
+  "version": "1.56.1",
+  "workers": 8,
+  "webServer": null
+ },
+ "suites": [
+  {
+   "title": "a.spec.ts",
+   "file": "a.spec.ts",
+   "column": 0,
+   "line": 0,
+   "specs": [
+    {
+     "title": "adds",
+     "ok": true,
+     "tags": [],
+     "tests": [
+      {
+       "timeout": 30000,
+       "annotations": [],
+       "expectedStatus": "passed",
+       "projectId": "alpha",
+       "projectName": "alpha",
+       "results": [],
+       "status": "skipped"
+      }
+     ],
+     "id": "4bb17c2992a2b9ccc470-f724d4a93a1d42fad8c6",
+     "file": "a.spec.ts",
+     "line": 3,
+     "column": 5
+    },
+    {
+     "title": "adds",
+     "ok": true,
+     "tags": [],
+     "tests": [
+      {
+       "timeout": 30000,
+       "annotations": [],
+       "expectedStatus": "passed",
+       "projectId": "beta",
+       "projectName": "beta",
+       "results": [],
+       "status": "skipped"
+      }
+     ],
+     "id": "4bb17c2992a2b9ccc470-f94a6645531369fccbd6",
+     "file": "a.spec.ts",
+     "line": 3,
+     "column": 5
+    }
+   ],
+   "suites": [
+    {
+     "title": "math",
+     "file": "a.spec.ts",
+     "line": 7,
+     "column": 6,
+     "specs": [
+      {
+       "title": "multiplies",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "alpha",
+         "projectName": "alpha",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "4bb17c2992a2b9ccc470-982d2292245a08275e04",
+       "file": "a.spec.ts",
+       "line": 8,
+       "column": 7
+      },
+      {
+       "title": "retries once",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "alpha",
+         "projectName": "alpha",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "4bb17c2992a2b9ccc470-4ec9c1e4b1d7c3719b95",
+       "file": "a.spec.ts",
+       "line": 12,
+       "column": 7
+      },
+      {
+       "title": "multiplies",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "beta",
+         "projectName": "beta",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "4bb17c2992a2b9ccc470-dd472fcc989e9885eeff",
+       "file": "a.spec.ts",
+       "line": 8,
+       "column": 7
+      },
+      {
+       "title": "retries once",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "beta",
+         "projectName": "beta",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "4bb17c2992a2b9ccc470-a7e99ae89950e1aab087",
+       "file": "a.spec.ts",
+       "line": 12,
+       "column": 7
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "b.spec.ts",
+   "file": "b.spec.ts",
+   "column": 0,
+   "line": 0,
+   "specs": [
+    {
+     "title": "holds",
+     "ok": true,
+     "tags": [],
+     "tests": [
+      {
+       "timeout": 30000,
+       "annotations": [],
+       "expectedStatus": "passed",
+       "projectId": "alpha",
+       "projectName": "alpha",
+       "results": [],
+       "status": "skipped"
+      }
+     ],
+     "id": "c828e4cb7db3be608cbc-9957c31d59bbe999ac01",
+     "file": "b.spec.ts",
+     "line": 3,
+     "column": 5
+    },
+    {
+     "title": "holds",
+     "ok": true,
+     "tags": [],
+     "tests": [
+      {
+       "timeout": 30000,
+       "annotations": [],
+       "expectedStatus": "passed",
+       "projectId": "beta",
+       "projectName": "beta",
+       "results": [],
+       "status": "skipped"
+      }
+     ],
+     "id": "c828e4cb7db3be608cbc-78c172510e788141f947",
+     "file": "b.spec.ts",
+     "line": 3,
+     "column": 5
+    }
+   ]
+  },
+  {
+   "title": "serial.spec.ts",
+   "file": "serial.spec.ts",
+   "column": 0,
+   "line": 0,
+   "specs": [],
+   "suites": [
+    {
+     "title": "checkout flow",
+     "file": "serial.spec.ts",
+     "line": 3,
+     "column": 15,
+     "specs": [
+      {
+       "title": "adds item",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "alpha",
+         "projectName": "alpha",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-19091cb367b37f65fbe7",
+       "file": "serial.spec.ts",
+       "line": 4,
+       "column": 7
+      },
+      {
+       "title": "pays [card] \"now\"",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "alpha",
+         "projectName": "alpha",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-c6b021aa3463416e004b",
+       "file": "serial.spec.ts",
+       "line": 5,
+       "column": 7
+      },
+      {
+       "title": "adds item",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "beta",
+         "projectName": "beta",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-2d5ba4ddb8e8924c2dd4",
+       "file": "serial.spec.ts",
+       "line": 4,
+       "column": 7
+      },
+      {
+       "title": "pays [card] \"now\"",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "beta",
+         "projectName": "beta",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-742d658b4da3fd941dc2",
+       "file": "serial.spec.ts",
+       "line": 5,
+       "column": 7
+      }
+     ]
+    },
+    {
+     "title": "configured",
+     "file": "serial.spec.ts",
+     "line": 8,
+     "column": 6,
+     "specs": [
+      {
+       "title": "first",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "alpha",
+         "projectName": "alpha",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-94583af871bf19ce351d",
+       "file": "serial.spec.ts",
+       "line": 10,
+       "column": 7
+      },
+      {
+       "title": "second",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "alpha",
+         "projectName": "alpha",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-502f6b876012ad44843e",
+       "file": "serial.spec.ts",
+       "line": 11,
+       "column": 7
+      },
+      {
+       "title": "first",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "beta",
+         "projectName": "beta",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-7407e48f69f98ef1b98b",
+       "file": "serial.spec.ts",
+       "line": 10,
+       "column": 7
+      },
+      {
+       "title": "second",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "beta",
+         "projectName": "beta",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-0910e113afc3849bb35d",
+       "file": "serial.spec.ts",
+       "line": 11,
+       "column": 7
+      }
+     ]
+    },
+    {
+     "title": "plain",
+     "file": "serial.spec.ts",
+     "line": 14,
+     "column": 6,
+     "specs": [
+      {
+       "title": "free one",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "alpha",
+         "projectName": "alpha",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-92f931db8492751e45dc",
+       "file": "serial.spec.ts",
+       "line": 15,
+       "column": 7
+      },
+      {
+       "title": "free two",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "alpha",
+         "projectName": "alpha",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-265dcdf204dc70d4be6d",
+       "file": "serial.spec.ts",
+       "line": 16,
+       "column": 7
+      },
+      {
+       "title": "free one",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "beta",
+         "projectName": "beta",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-50da970655d43b1bf5f4",
+       "file": "serial.spec.ts",
+       "line": 15,
+       "column": 7
+      },
+      {
+       "title": "free two",
+       "ok": true,
+       "tags": [],
+       "tests": [
+        {
+         "timeout": 30000,
+         "annotations": [],
+         "expectedStatus": "passed",
+         "projectId": "beta",
+         "projectName": "beta",
+         "results": [],
+         "status": "skipped"
+        }
+       ],
+       "id": "22281136765c99d0ddc1-6accbe0ec4e9007401f5",
+       "file": "serial.spec.ts",
+       "line": 16,
+       "column": 7
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "errors": [],
+ "stats": {
+  "startTime": "2026-12-08T00:00:00.000Z",
+  "duration": 29.5,
+  "expected": 0,
+  "skipped": 20,
+  "unexpected": 0,
+  "flaky": 0
+ }
+}

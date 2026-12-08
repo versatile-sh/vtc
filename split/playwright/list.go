@@ -1,0 +1,89 @@
+package playwright
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// Listing is every test npx playwright test --list reports, in report order, with its serial group.
+// Notes say where a group could not be read and the whole file was kept together instead.
+type Listing struct {
+	Tests []Test
+	Root  string
+	Notes []string
+}
+
+// Digest returns a hash of the sorted test ids, to freeze a listing in a plan and detect a test added or moved since.
+func (l Listing) Digest() string {
+	ids := make([]string, len(l.Tests))
+	for i, t := range l.Tests {
+		ids[i] = t.ID
+	}
+	slices.Sort(ids)
+	sum := sha256.Sum256([]byte(strings.Join(ids, "\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+// IDs returns the test ids in listing order.
+func (l Listing) IDs() []string {
+	ids := make([]string, len(l.Tests))
+	for i, t := range l.Tests {
+		ids[i] = t.ID
+	}
+	return ids
+}
+
+var refused = []string{"shard", "test-list", "test-list-invert", "reporter", "list", "repeat-each", "last-failed", "only-changed", "max-failures", "x"}
+
+// CheckArgs refuses the Playwright arguments a shard cannot honour: they select tests, change the reporter or stop a run early.
+func CheckArgs(args []string) error {
+	for _, a := range args {
+		name := strings.TrimLeft(a, "-")
+		if !strings.HasPrefix(a, "-") {
+			continue
+		}
+		name, _, _ = strings.Cut(name, "=")
+		if slices.Contains(refused, name) {
+			return fmt.Errorf("%w: argument %s selects tests, changes the reporter or stops early, which a shard cannot honour", ErrInvalidInput, a)
+		}
+	}
+	return nil
+}
+
+func listArgs(args []string) []string {
+	return append([]string{"playwright", "test", "--list", "--reporter=json"}, args...)
+}
+
+// List runs npx playwright test --list --reporter=json with the user's arguments and returns every test it reports.
+// It fails when Playwright reports a load error, because a spec that does not load drops out of the list.
+func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, error) {
+	if dir == "" {
+		return Listing{}, fmt.Errorf("%w: empty directory", ErrInvalidInput)
+	}
+	if err := CheckArgs(args); err != nil {
+		return Listing{}, err
+	}
+	out, err := t.run.Run(ctx, dir, "npx", listArgs(args)...)
+	if err != nil {
+		return Listing{}, err
+	}
+	items, rep, err := parse(out)
+	if err != nil {
+		return Listing{}, err
+	}
+	if len(rep.Errors) > 0 {
+		return Listing{}, fmt.Errorf("%w: playwright could not load every spec: %s", ErrInvalidInput, strings.TrimSpace(rep.Errors[0].Message))
+	}
+	l := Listing{Root: rep.Config.RootDir, Tests: make([]Test, len(items))}
+	groups, notes := t.serialGroups(items, rep.Config.RootDir)
+	for i, item := range items {
+		l.Tests[i] = item.test
+		l.Tests[i].Group = groups[i]
+	}
+	l.Notes = notes
+	return l, nil
+}

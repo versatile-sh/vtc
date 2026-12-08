@@ -62,7 +62,7 @@ Each feature has one state:
 
 | State | Features |
 |---|---|
-| **In `main` today** | Parallel tasks with `needs`, `locks` and per-task `TMPDIR`; run records; split `go test` steps with the completeness check; `compare`; `verify`; `init --from mise`; `isolate: worktree`; the result cache and its trust (`cache`, `--force`, `--no-cache`, `shinsoku cache status` and `clear`); the interactive terminal view (`--ui=tui`); `graph` and `run --graph`; `watch`; `prune` |
+| **In `main` today** | Parallel tasks with `needs`, `locks` and per-task `TMPDIR`; run records; split `go test` steps and split `playwright` steps with the completeness check; `shinsoku playwright`; `compare`; `verify`; `init --from mise`; `isolate: worktree`; the result cache and its trust (`cache`, `--force`, `--no-cache`, `shinsoku cache status` and `clear`); the interactive terminal view (`--ui=tui`); `graph` and `run --graph`; `watch`; `prune` |
 | **Merged next** | `--affected`, the selectors and `shadow` with its trust ledger; the Turborepo-style command surface (`run [task...]`, `--filter`, `--dry`, `--continue`, `ls`, `plan`); `shinsoku.json` next to `shinsoku.yml` |
 | **Being wired** | Restore of a task's outputs, remote cache and its server |
 
@@ -508,6 +508,81 @@ Proving that split against the unsplit run (`shinsoku verify --prove <task>`) is
 To split a wrapper's tests now, call `go test` in `command` and keep the wrapper's setup in a need.
 
 `run` must be exactly the `command` with the flags and the packages filled in; shinsoku refuses the file otherwise and prints the `run` to write, so the unsplit and the split runs test the same packages with the same flags. Packages are packed whole by their recorded time; with `tests: true`, a package slower than `target` is cut by top-level test with an anchored `-run` pattern. Every command, unsplit or shard, is the `command` with `-json` in front of the flags, `> "$SHINSOKU_RESULTS"`: shinsoku keeps the stream next to the step log as `steps/<id>.json`, writes its text into `steps/<id>.log` after the step ends (so the log reads like plain `go test` output, compile errors included), and reads times and test results from it. `shinsoku plan`, `shinsoku run` and `shinsoku verify` run `go list` and build or run no test binary: with packages whole there is no test to list, and with `tests: true` the tests of a package over the target are read from its `_test.go` files (top-level `Test` and `Fuzz` functions, and the `Example` functions with an output comment, the ones `go test` runs) under the step's build flags. Only when those files cannot be parsed does shinsoku fall back to `go test -list`, which compiles the test binary and runs it, so its `init` functions and `TestMain` run during planning; the plan says so. When a listing fails, the error ends with the last lines of its stderr.
+
+**The playwright splitter.** `split: {by: playwright, shards: 4}` shards a Playwright suite by test, with the same completeness check as the `gotest` splitter. shinsoku lists the suite with `npx playwright test --list --reporter=json` (it starts no browser), packs the tests into shards by recorded time, and runs each shard with `--test-list <file>`, which Playwright has from 1.56. On an older Playwright each shard selects its tests by an anchored, escaped `--grep` instead. `run` must be `npx playwright test` followed by the `args` option, exactly.
+
+```yaml
+- id: e2e
+  run: npx playwright test --project chromium
+  split: {by: playwright, shards: 4, args: ["--project", "chromium"]}
+```
+
+| Option | Meaning |
+|---|---|
+| `args` | The arguments of `npx playwright test`: the config (`-c`), `--project`, `--grep`, `--workers`, file filters. They reach the listing and every shard. `--shard`, `--test-list`, `--reporter`, `--list`, `--repeat-each`, `--last-failed`, `--only-changed` and `-x`/`--max-failures` are refused: a shard cannot honour them |
+| `level` | `auto` (default) keeps a file whole and cuts a file only when it is heavier than an even share of the shards; `file` never cuts; `test` cuts every file. A cut never separates a serial group |
+| `shared` | Projects whose tests run in every busy shard and are checked once per shard, such as a `setup` project that other projects depend on. The list does not show project dependencies, so name them here |
+| `overhead-file`, `overhead-worker`, `default` | Durations: what a file costs each shard that runs it (default `500ms`), what a shard costs to start (default `5s`), and the time given to a test that has no timed sibling in its file (default `5s`) |
+
+- **Test ids.** `project › file:line › title path`, the same in the listing, the plan and the reports. A title that holds `›`, or whose ends are blank, cannot be named in a test list and the plan stops with the id.
+- **Serial groups.** The JSON list does not say which describe blocks are serial. shinsoku reads each spec file at the line and column the list gives for the describe and treats `test.describe.serial(...)`, `test.describe.configure({ mode: 'serial' })` inside a describe, and the same call at the top of a file (the whole file) as groups kept on one shard. A file shinsoku cannot read or scan is kept whole, with a note.
+- **Times.** Each test's time is its final attempt's, from the JSON reporter, recorded in `.shinsoku/times/<step id>.json` after a passing run. A test with no time takes the median of the timed tests in its file, or `default`. With no time recorded at all, the plan hands the split to Playwright's own `--shard i/n` and says so.
+- **Partition.** Pieces (files, or serial groups and tests of a cut file) go to `split/partition`: complete Karmarkar-Karp with a node cap up to 6 shards, longest-processing-time beyond, because the exact search costs k! per node. Each piece weighs its tests plus `overhead-file`; the estimate of a shard adds `overhead-worker`. The plan always has exactly the shards asked for, and a shard with no test runs nothing.
+- **Complete.** After the shards, the step fails unless every listed test ran exactly once and nothing unlisted ran. A test retried and passed is one test, flaky, not two. A test that was selected and never executed counts as missing. A listing that cannot load a spec stops the plan.
+
+**Playwright across CI machines.** `shinsoku playwright` is the CI flow of a split `playwright` task, in three jobs:
+
+```sh
+shinsoku playwright plan e2e --shards 4              # one job: lists, packs, writes .shinsoku/playwright-plan.json
+shinsoku playwright test --shard 2                   # one job per shard, from 0: re-lists, refuses a changed suite, runs, writes its record
+shinsoku playwright check .shinsoku/playwright-plan.json .shinsoku/playwright/*   # one job: exactly-once proof, JUnit, Markdown summary
+shinsoku playwright times merge .shinsoku/playwright/* --out .shinsoku/playwright-times.json   # cache this file for the next plan
+```
+
+`test` refuses to run when the tree lists other tests than the plan (a test added or moved since) or the Playwright version differs, because `--test-list` rows would then select nothing. It writes `report.json` and `junit.xml` (Playwright's JSON and JUnit reporters, written to files), `log.txt`, `record.json` and `times.json` in the shard's record directory. `check` exits 1 when a test is missing or doubled, a shard has no record or another plan's, a test failed, or a shard exited non-zero; a flaky test passes and is listed. `--junit <file>` and `--summary <file>` write the merged JUnit and the Markdown summary, for example to `$GITHUB_STEP_SUMMARY`.
+
+```yaml
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: {path: .shinsoku/playwright-times.json, key: "pw-times-${{ github.run_id }}", restore-keys: "pw-times-"}
+      - run: npm ci
+      - run: shinsoku playwright plan e2e --shards 4
+      - uses: actions/upload-artifact@v4
+        with: {name: plan, path: .shinsoku/playwright-plan.json}
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: {shard: [0, 1, 2, 3]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: plan, path: .shinsoku}
+      - run: npm ci && npx playwright install --with-deps
+      - run: shinsoku playwright test --shard ${{ matrix.shard }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "shard-${{ matrix.shard }}", path: ".shinsoku/playwright/${{ matrix.shard }}"}
+  check:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: plan, path: .shinsoku}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "shard-*", path: .shinsoku/playwright}
+      - run: shinsoku playwright check .shinsoku/playwright-plan.json .shinsoku/playwright/shard-* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY"
+      - run: shinsoku playwright times merge .shinsoku/playwright/shard-* --out .shinsoku/playwright-times.json
+```
+
+**What was not run.** The Playwright flow was proven here against a real `npx playwright test --list` of a fixture project and against a stand-in `npx` that writes reports shaped like Playwright's reporters. No browser was started and no real shard was run, and the Actions matrix above has not run on GitHub: run it once on a runner that has browsers before relying on it. The JUnit reader and the JSON report fixtures follow the reporters' source, not a recorded run.
 
 <a id="selection-and-how-it-earns-trust"></a>
 

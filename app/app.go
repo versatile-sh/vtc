@@ -90,6 +90,8 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		err = runCmd(ctx, env, args[1:], stdout, stderr)
 	case "plan":
 		err = planCmd(ctx, env, args[1:], stdout, stderr)
+	case "playwright":
+		err = playwrightCmd(ctx, env, args[1:], stdout)
 	case "ls":
 		err = lsCmd(ctx, env, args[1:], stdout, stderr)
 	case "verify":

@@ -17,7 +17,9 @@ import (
 	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
 	"github.com/versatile-sh/shinsoku/source/mise"
 	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/split/playwright"
 	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
+	playwrightsplit "github.com/versatile-sh/shinsoku/splitter/playwright"
 	"github.com/versatile-sh/shinsoku/store/fs"
 )
 
@@ -40,7 +42,10 @@ func DefaultRegistry(environ []string) Registry {
 	return Registry{
 		Sources:   map[string]port.StepSource{"mise": mise.Source{}},
 		Executors: map[string]port.Executor{"local": local.Executor{Environ: environ}},
-		Splitters: map[string]port.Splitter{gotestsplit.Name: gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}}},
+		Splitters: map[string]port.Splitter{
+			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}},
+			playwrightsplit.Name: playwrightsplit.Splitter{Runner: playwright.ExecEnv(environ)},
+		},
 		Selectors: map[string]port.Selector{gotestselect.Name: gotestselect.Selector{Runner: gotestsplit.CLI{Environ: environ}}},
 		Reporters: map[string]port.Reporter{"text": textreport.Reporter{Tail: fs.Tail, Lines: 20}, "json": jsonreport.Reporter{}},
 		Repo:      gitrepo.Repo{},
