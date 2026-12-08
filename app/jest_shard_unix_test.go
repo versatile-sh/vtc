@@ -215,7 +215,7 @@ func TestJestAffectedRunsOnlyTheFilesAChangedModuleReachesAndPassesWhenNoneDo(t 
 	}
 	for _, spec := range []string{"1/2", "2/2"} {
 		r := cli(t, env, "jest", "run", "--since", "HEAD", "--shard", spec, "--level", "file")
-		if r.code != app.ExitOK || !strings.Contains(r.stdout, "affected 2 of 6 test files") {
+		if r.code != app.ExitOK || !strings.Contains(r.stdout, "affected 3 of 6 test files") {
 			t.Fatalf("shard %s after editing src/text.js: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
 		}
 	}
@@ -229,8 +229,8 @@ func TestJestAffectedRunsOnlyTheFilesAChangedModuleReachesAndPassesWhenNoneDo(t 
 	if err := json.Unmarshal(mustRead(t, filepath.Join(dir, ".shinsoku", "jest", "1", "plan.json")), &plan); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"tests/mixed.test.js", "tests/text.test.js"}; strings.Join(plan.Files, " ") != strings.Join(want, " ") {
-		t.Fatalf("planned %q, want the two files that import src/text.js: %q", plan.Files, want)
+	if want := []string{"tests/mixed.test.js", "tests/text.test.js", "tests/tiny.test.js"}; strings.Join(plan.Files, " ") != strings.Join(want, " ") {
+		t.Fatalf("planned %q, want the three files that import src/text.js: %q", plan.Files, want)
 	}
 }
 
