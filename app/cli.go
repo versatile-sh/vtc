@@ -114,8 +114,8 @@ var commands = []command{
 	graphCommand,
 	watchCommand,
 	pruneCommand,
+	ciPlanCommand, testCommand, timesCommand, checkCommand,
 	inputsCommand,
-	{name: "plan", args: "[task...]", summary: "Same as shinsoku run --dry."},
 	playwrightCommand,
 }
 
