@@ -365,11 +365,15 @@ func ciBuildEnv(goenv map[string]string) string {
 }
 
 func toolVersion() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return formatToolVersion(nil, executableDigest())
+	info, _ := debug.ReadBuildInfo()
+	return toolVersionOf(info, executableDigest)
+}
+
+func toolVersionOf(info *debug.BuildInfo, digest func() string) string {
+	if v := formatToolVersion(info, ""); v != "shinsoku "+Version {
+		return v
 	}
-	return formatToolVersion(info, executableDigest())
+	return formatToolVersion(info, digest())
 }
 
 func formatToolVersion(info *debug.BuildInfo, exeHash string) string {

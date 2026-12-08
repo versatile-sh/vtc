@@ -16,12 +16,13 @@ func withLock(path string, fn func() error) (err error) {
 	}
 	lockPath := path + ".lock"
 	var lf *os.File
+	denied := 0
 	for try := 0; try < 100000; try++ {
 		lf, err = os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o644)
 		if err == nil {
 			break
 		}
-		if !lockHeld(err) {
+		if !lockHeld(err, lockPath, &denied) {
 			return fmt.Errorf("open timing lock: %w", err)
 		}
 		runtime.Gosched()
@@ -40,6 +41,18 @@ func withLock(path string, fn func() error) (err error) {
 	return fn()
 }
 
-func lockHeld(err error) bool {
-	return errors.Is(err, os.ErrExist) || os.IsPermission(err)
+const deniedRetries = 100
+
+func lockHeld(err error, lockPath string, denied *int) bool {
+	if errors.Is(err, os.ErrExist) {
+		return true
+	}
+	if !os.IsPermission(err) {
+		return false
+	}
+	if _, statErr := os.Stat(lockPath); !errors.Is(statErr, os.ErrNotExist) {
+		return true
+	}
+	*denied++
+	return *denied <= deniedRetries
 }
