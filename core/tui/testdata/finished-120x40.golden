@@ -1,0 +1,40 @@
+|shinsoku  FAILED  14.0s  passed 4  failed 2  tests ✓158 ✗2 ○5  cached 1  unaffected 1  skipped 1                        |
+|─ shards 9/9 done ──────────────────────────────────────────────────────────────────────────────────────────────────────|
+|    lint                                                          passed        1.2s [██████]                           |
+|>   vet                                                           failed        3.4s                                    |
+|  ▾ test 3/3                                                      skipped       9.0s [████··]    16/30 ✓158 ✗2 ○5       |
+|    test.1                                                        passed        9.0s [██████]    12/12 ✓118 ✗0 ○4       |
+|    test.2                                                        passed        8.0s [██████]     4/10 ✓40 ✗2 ○1        |
+|    test.3                                                        skipped            [······]      0/8                  |
+|    integration:a-very-long-task-name-that-never-fits-in-the-list timed-out    10.0s                                    |
+|    docs:日本語                                                   passed        2.0s                                    |
+|    cache-hit                                                     cached                                                |
+|    deploy                                                        unaffected                                            |
+|─ summary ──────────────────────────────────────────────────────────────────────────────────────────────────────────────|
+|wall 14.0s  cpu 0.0s  peak rss 0 KiB                                                                                    |
+|slowest shard test.1 9.0s                                                                                               |
+|balance spread 1.0s, slowest over fastest 1.12x across 2 shards                                                         |
+|tests 158 passed, 2 failed, 5 skipped  packages 16/30  failures listed 2                                                |
+|─ failures 2 ───────────────────────────────────────────────────────────────────────────────────────────────────────────|
+|  example.com/app/store TestSave  store_test.go:41: want 3 rows, got 2                                                  |
+|  example.com/app/store TestLoad  store_test.go:77: nil record                                                          |
+|vet  failed 3.4s  exit 1                                                                                                |
+|full log: .shinsoku/runs/r1/steps/vet.log                                                                               |
+|checking 12 packages                                                                                                    |
+|progress 100%                                                                                                           |
+|./app/app.go:12:2: unreachable code                                                                                     |
+|wide 日本語テキスト output                                                                                              |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|run FAILED in 14.0s: q quits and prints the summary                                                                     |
