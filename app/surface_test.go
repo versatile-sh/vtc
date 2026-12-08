@@ -24,13 +24,10 @@ func TestHelpAndVersionGoToStdoutAndExitZero(t *testing.T) {
 		}
 	}
 	run := cli(t, env, "run", "--help").stdout
-	for _, want := range []string{"usage: shinsoku run [task...] [flags]", "--filter <pattern>", "--concurrency, --jobs <n|N%>", "--dry, --dry-run[=json]", "--continue[=false]"} {
+	for _, want := range []string{"usage: shinsoku run [step...] [flags]", "--filter <pattern>", "--concurrency, --jobs <n|N%>", "--cpus <n>", "--mem <size>"} {
 		if !strings.Contains(run, want) {
 			t.Fatalf("run help lacks %q:\n%s", want, run)
 		}
-	}
-	if strings.Index(run, "--filter") > strings.Index(run, "--label") {
-		t.Fatalf("turbo flags come first:\n%s", run)
 	}
 	if r := cli(t, env, "--version"); r.stdout != "shinsoku "+app.Version+"\n" {
 		t.Fatalf("version %q", r.stdout)
@@ -40,21 +37,17 @@ func TestHelpAndVersionGoToStdoutAndExitZero(t *testing.T) {
 	}
 }
 
-func TestTasksNamedRunWithTheirNeedsAndOnlyDropsThem(t *testing.T) {
+func TestStepsNamedRunWithTheirNeeds(t *testing.T) {
 	dir := setup(t)
 	env := newEnv(t, dir)
 	r := runReport(t, cli(t, env, "run", "unit", "--json"))
 	if ids := stepIDs(r.Steps); !slices.Equal(ids, []string{"build", "unit"}) {
 		t.Fatalf("named: %v", ids)
 	}
-	only := cli(t, env, "run", "lint", "docs", "--only", "--json")
-	if ids := stepIDs(runReport(t, only).Steps); only.code != app.ExitOK || !slices.Equal(ids, []string{"lint", "docs"}) {
-		t.Fatalf("only: %d %v", only.code, ids)
-	}
 	for args, want := range map[string]string{
 		"run unit#01": `"unit#01" is a shard of unit`,
-		"run nope":    `no task "nope" in gate check`,
-		"run check":   `"check" is a gate, not a task`,
+		"run nope":    `no step "nope" in gate check`,
+		"run check":   `"check" is a gate, not a step`,
 	} {
 		r := cli(t, env, strings.Fields(args)...)
 		if r.code != app.ExitUsage || !strings.Contains(r.stderr, want) {
@@ -63,47 +56,17 @@ func TestTasksNamedRunWithTheirNeedsAndOnlyDropsThem(t *testing.T) {
 	}
 }
 
-func TestOnlyDropsTheNeedsOfANamedTask(t *testing.T) {
-	dir := setup(t)
-	if err := os.MkdirAll(filepath.Join(dir, "out"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "out", "build.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	r := cli(t, newEnv(t, dir), "run", "unit", "--only", "--json")
-	if ids := stepIDs(runReport(t, r).Steps); r.code != app.ExitOK || !slices.Equal(ids, []string{"unit"}) {
-		t.Fatalf("%d %v", r.code, ids)
-	}
-}
-
-func TestContinueFalseStopsAtTheFirstFailure(t *testing.T) {
-	dir := setup(t)
-	for _, flag := range []string{"--continue=false", "--fail-fast"} {
-		r := cli(t, newEnv(t, dir, "INJECT_FAIL=1"), "run", flag, "--json")
-		if rep := runReport(t, r); r.code != app.ExitFail || !rep.FailFast {
-			t.Fatalf("%s: %d fail-fast %t", flag, r.code, rep.FailFast)
+func TestRunTakesNoRunnerFlag(t *testing.T) {
+	env := newEnv(t, setup(t))
+	for _, flag := range []string{"--only", "--continue", "--fail-fast", "--output-logs=none", "--ui=stream", "--summarize", "--no-cache", "--graph", "--dry"} {
+		if r := cli(t, env, "run", flag); r.code != app.ExitUsage {
+			t.Fatalf("%s: %d", flag, r.code)
 		}
 	}
-	r := cli(t, newEnv(t, dir, "INJECT_FAIL=1"), "run", "--continue", "--json")
-	if rep := runReport(t, r); r.code != app.ExitFail || rep.FailFast || len(rep.Steps) != 4 {
-		t.Fatalf("--continue keeps going: %d %+v", r.code, rep.Steps)
-	}
-}
-
-func TestOutputLogsAndSummarize(t *testing.T) {
-	dir := setup(t)
-	full := cli(t, newEnv(t, dir, "INJECT_FAIL=1"), "run", "--summarize")
-	if !strings.Contains(full.stdout, "start    build") || !strings.Contains(full.stdout, "ok       build") || !strings.Contains(full.stdout, "summary  .shinsoku/runs/") || !strings.Contains(full.stdout, "/report.json") {
-		t.Fatalf("full:\n%s", full.stdout)
-	}
-	errs := cli(t, newEnv(t, dir, "INJECT_FAIL=1"), "run", "--output-logs=errors-only")
-	if strings.Contains(errs.stdout, "start    ") || strings.Contains(errs.stdout, "ok       ") || !strings.Contains(errs.stdout, "FAIL     lint") || !strings.Contains(errs.stdout, "FAILED in ") {
-		t.Fatalf("errors-only:\n%s", errs.stdout)
-	}
-	none := cli(t, newEnv(t, dir, "INJECT_FAIL=1"), "run", "--output-logs", "none")
-	if strings.Contains(none.stdout, "lint") || !strings.Contains(none.stdout, "FAILED in ") || none.code != app.ExitFail {
-		t.Fatalf("none: %d\n%s", none.code, none.stdout)
+	for _, command := range []string{"cache", "graph", "watch", "prune"} {
+		if r := cli(t, env, command); r.code != app.ExitUsage || !strings.Contains(r.stderr, "unknown command") {
+			t.Fatalf("%s: %d %s", command, r.code, r.stderr)
+		}
 	}
 }
 
@@ -117,7 +80,7 @@ func TestCwdReadsAndWritesInThatDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := newEnv(t, outer)
-	if r := cli(t, env, "run", "--cwd", "proj", "lint"); r.code != app.ExitOK {
+	if r := cli(t, env, "run", "--cwd", "proj"); r.code != app.ExitOK {
 		t.Fatalf("run: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "runs")); err != nil {
@@ -136,34 +99,22 @@ func TestCwdReadsAndWritesInThatDirectory(t *testing.T) {
 	}
 }
 
-func TestDryPrintsThePlanAndPlanIsItsAlias(t *testing.T) {
+func TestPlanPrintsTheWavesAndRunsNothing(t *testing.T) {
 	env := newEnv(t, setup(t))
-	dry := cli(t, env, "run", "--dry")
 	plan := cli(t, env, "plan")
-	if dry.code != app.ExitOK || dry.stdout != plan.stdout || !strings.Contains(dry.stdout, "check: 4 steps in 2 waves") {
-		t.Fatalf("dry:\n%s\nplan:\n%s", dry.stdout, plan.stdout)
+	if plan.code != app.ExitOK || !strings.Contains(plan.stdout, "check: 4 steps in 2 waves") {
+		t.Fatalf("plan:\n%s", plan.stdout)
 	}
-	dryJSON := cli(t, env, "run", "--dry=json")
-	planOut := cli(t, env, "plan", "--json")
 	var view planJSON
-	if err := json.Unmarshal([]byte(dryJSON.stdout), &view); err != nil || dryJSON.stdout != planOut.stdout {
-		t.Fatalf("%v\n%s\n%s", err, dryJSON.stdout, planOut.stdout)
+	planOut := cli(t, env, "plan", "--json")
+	if err := json.Unmarshal([]byte(planOut.stdout), &view); err != nil {
+		t.Fatalf("%v\n%s", err, planOut.stdout)
+	}
+	if r := cli(t, env, "run", "--dry"); r.code != app.ExitUsage {
+		t.Fatalf("run --dry is not a flag any more: %d", r.code)
 	}
 	if _, err := os.Stat(filepath.Join(env.Dir, ".shinsoku", "runs")); !os.IsNotExist(err) {
-		t.Fatalf("a dry run runs nothing: %v", err)
-	}
-}
-
-func TestForceIsAcceptedAndChangesNoSelection(t *testing.T) {
-	env, _ := selectEnv(t, selectProject, []string{"docs/guide.md"}, nil)
-	plain := runReport(t, cli(t, env, "run", "--since", "main", "--force-selection", "--executor", "script", "--json"))
-	forced := runReport(t, cli(t, env, "run", "--since", "main", "--force-selection", "--force", "--executor", "script", "--json"))
-	if !slices.Equal(stepStatuses(plain.Steps), stepStatuses(forced.Steps)) {
-		t.Fatalf("--force changed the run: %v vs %v", stepStatuses(plain.Steps), stepStatuses(forced.Steps))
-	}
-	untrusted := runReport(t, cli(t, env, "run", "--since", "main", "--force", "--executor", "script", "--json"))
-	if untrusted.Selection == nil || untrusted.Selection.Forced || statuses(untrusted)["web"] != schema.StatusPassed {
-		t.Fatalf("--force is not --force-selection: %+v", untrusted.Selection)
+		t.Fatalf("a plan runs nothing: %v", err)
 	}
 }
 
@@ -186,7 +137,7 @@ func TestFilterNarrowsSplitsAndKeepsTheCompletenessCheck(t *testing.T) {
 		t.Fatalf("shards %v", shards)
 	}
 	if ids := stepIDs(rep.Steps); slices.Contains(ids, "docs") || slices.Contains(ids, "web") || !slices.Contains(ids, "build") {
-		t.Fatalf("tasks without packages run only when needed: %v", ids)
+		t.Fatalf("steps without packages run only when needed: %v", ids)
 	}
 	if !strings.Contains(r.stderr, "filter   test  2 packages: m/a, m/c") || !strings.Contains(r.stderr, "filter   build  runs whole: a kept task needs it") {
 		t.Fatalf("live:\n%s", r.stderr)
@@ -197,15 +148,11 @@ func TestFilterNarrowsSplitsAndKeepsTheCompletenessCheck(t *testing.T) {
 		t.Fatalf("a package outside the filter fails the check: %d\n%s", leaked.code, leaked.stdout)
 	}
 	ex.leak = ""
-	named := runReport(t, cli(t, env, "run", "docs", "--filter", "m/a", "--executor", "script", "--json"))
-	if ids := stepIDs(named.Steps); !slices.Contains(ids, "docs") {
-		t.Fatalf("a named task without packages runs: %v", ids)
-	}
 	none := cli(t, env, "run", "--filter", "m/zzz", "--executor", "script")
 	if none.code != app.ExitUsage || !strings.Contains(none.stderr, "--filter m/zzz matches no package of any task (tasks with packages: test)") {
 		t.Fatalf("%d %s", none.code, none.stderr)
 	}
-	dry := cli(t, env, "run", "--filter", "m/a", "--dry")
+	dry := cli(t, env, "plan", "--filter", "m/a")
 	if !strings.Contains(dry.stdout, "filter   test  1 package: m/a") || !strings.Contains(dry.stdout, "narrowed to 1 unit") {
 		t.Fatalf("dry:\n%s", dry.stdout)
 	}
@@ -296,81 +243,21 @@ func stepIDs(steps []schema.StepRun) []string {
 	return out
 }
 
-func stepStatuses(steps []schema.StepRun) []string {
-	out := make([]string, len(steps))
-	for i, s := range steps {
-		out[i] = s.ID + "=" + string(s.Status)
-	}
-	return out
-}
-
-const projectJSON = `{
-  "tasks": {
-    "build": {"command": "mkdir -p out && echo built > out/build.txt"},
-    "unit": {"command": ["test -f out/build.txt", "echo unit ok"], "dependsOn": ["build"], "locks": ["cache"]},
-    "lint": {"command": "test -z \"$INJECT_FAIL\"", "locks": ["cache"]},
-    "docs": {"command": "test \"$(basename \"$PWD\")\" = sub && echo \"$DOCS_MODE\"", "dir": "sub", "env": {"DOCS_MODE": "strict"}}
-  }
-}
-`
-
-func TestBothConfigFormatsPlanAndRunTheSame(t *testing.T) {
-	yml := setup(t)
-	js := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(js, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(js, "shinsoku.json"), []byte(projectJSON), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a, b := cli(t, newEnv(t, yml), "run", "--dry=json"), cli(t, newEnv(t, js), "run", "--dry=json")
-	if a.code != app.ExitOK || a.stdout != b.stdout {
-		t.Fatalf("yml:\n%s\njson:\n%s%s", a.stdout, b.stdout, b.stderr)
-	}
-	r := cli(t, newEnv(t, js), "run", "--json")
-	if rep := runReport(t, r); r.code != app.ExitOK || len(rep.Steps) != 4 {
-		t.Fatalf("json run: %d\n%s", r.code, r.stderr)
-	}
-	if err := os.WriteFile(filepath.Join(js, "shinsoku.yml"), []byte(project), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	both := cli(t, newEnv(t, js), "run")
-	if both.code != app.ExitUsage || !strings.Contains(both.stderr, "both shinsoku.yml and shinsoku.json are in") {
-		t.Fatalf("%d %s", both.code, both.stderr)
-	}
-	if r := cli(t, newEnv(t, t.TempDir()), "run"); r.code != app.ExitUsage || !strings.Contains(r.stderr, "no shinsoku.yml or shinsoku.json in") {
-		t.Fatalf("%d %s", r.code, r.stderr)
-	}
-}
-
-func TestInitWritesTheFormatAskedOrTheOneTheProjectUses(t *testing.T) {
+func TestTheTaskRunnerConfigurationIsRefused(t *testing.T) {
 	dir := t.TempDir()
-	env := newEnv(t, dir)
-	r := cli(t, env, "init", "--format", "json")
-	if r.code != app.ExitOK || !strings.Contains(r.stdout, "wrote shinsoku.json") {
-		t.Fatalf("%d %s%s", r.code, r.stdout, r.stderr)
+	if err := os.WriteFile(filepath.Join(dir, "shinsoku.json"), []byte(`{"tasks": {}}`), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if p := cli(t, env, "run", "--dry"); p.code != app.ExitOK {
-		t.Fatalf("the starter json plans: %d %s", p.code, p.stderr)
-	}
-	for _, args := range [][]string{{"init", "--format", "yml"}, {"init", "--format", "yml", "--force"}} {
-		refused := cli(t, env, args...)
-		if refused.code != app.ExitUsage || !strings.Contains(refused.stderr, "shinsoku.json already exists, and shinsoku reads one configuration") {
-			t.Fatalf("%v: %d %s", args, refused.code, refused.stderr)
+	for _, args := range [][]string{{"run"}, {"plan"}, {"init"}} {
+		if r := cli(t, newEnv(t, dir), args...); r.code != app.ExitUsage || !strings.Contains(r.stderr, "configuration of the task runner (versatile-sh/shinsoku)") {
+			t.Fatalf("%v: %d %s", args, r.code, r.stderr)
 		}
 	}
-	if again := cli(t, env, "init"); again.code != app.ExitUsage || !strings.Contains(again.stderr, "already exists (fix: shinsoku init --force") {
-		t.Fatalf("default follows the existing json: %d %s", again.code, again.stderr)
-	}
-	turbo := t.TempDir()
-	if err := os.WriteFile(filepath.Join(turbo, "turbo.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if r := cli(t, newEnv(t, turbo), "init"); r.code != app.ExitOK || !strings.Contains(r.stdout, "wrote shinsoku.json") {
-		t.Fatalf("turbo.json makes json the default: %d %s", r.code, r.stdout)
-	}
-	if r := cli(t, newEnv(t, t.TempDir()), "init", "--format", "toml"); r.code != app.ExitUsage || !strings.Contains(r.stderr, `--format "toml": use one of yml, json`) {
+	if r := cli(t, newEnv(t, t.TempDir()), "run"); r.code != app.ExitUsage && r.code != app.ExitFail || !strings.Contains(r.stderr, "no shinsoku.yml in") {
 		t.Fatalf("%d %s", r.code, r.stderr)
+	}
+	if r := cli(t, newEnv(t, t.TempDir()), "init", "--format", "json"); r.code != app.ExitUsage {
+		t.Fatalf("--format is gone: %d", r.code)
 	}
 }
 

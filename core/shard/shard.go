@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/versatile-sh/shinsoku/core/plan"
 	"github.com/versatile-sh/shinsoku/port"
@@ -32,7 +33,9 @@ func ID(step string, i, n int) string {
 func Of(s port.Step, p port.SplitPlan) ([]port.Step, port.SplitSummary) {
 	sum := port.SplitSummary{ID: s.ID, Splitter: s.Split.By, Shards: len(p.Shards), Balanced: p.Balanced, Note: p.Note}
 	out := make([]port.Step, 0, len(p.Shards))
+	var total time.Duration
 	for i, sh := range p.Shards {
+		total += sh.Estimate
 		out = append(out, port.Step{
 			ID: ID(s.ID, i, len(p.Shards)), Run: slices.Clone(sh.Run), Dir: s.Dir, Env: s.Env, Needs: slices.Clone(s.Needs), Locks: slices.Clone(s.Locks),
 			Timeout: s.Timeout, Isolate: s.Isolate, SplitOf: s.ID, Splitter: s.Split.By, Estimate: sh.Estimate,
@@ -41,6 +44,9 @@ func Of(s port.Step, p port.SplitPlan) ([]port.Step, port.SplitSummary) {
 		if sh.Estimate > 0 && (sum.Min == 0 || sh.Estimate < sum.Min) {
 			sum.Min = sh.Estimate
 		}
+	}
+	if len(p.Shards) > 0 {
+		sum.Ideal = total / time.Duration(len(p.Shards))
 	}
 	if len(s.Locks) > 0 && len(p.Shards) > 1 {
 		sum.Note = join(sum.Note, fmt.Sprintf("its shards share the lock %s and run one at a time", strings.Join(s.Locks, ",")))

@@ -32,7 +32,8 @@ func (env Env) request(step port.Step, jobs int, only []string, warn io.Writer) 
 	if err != nil {
 		return port.SplitRequest{}, err
 	}
-	return port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, Only: only}, nil
+	overhead, _ := env.times().Overhead(step.ID, step.Split.By)
+	return port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, Only: only, Overhead: overhead}, nil
 }
 
 const estimateNote = "estimate: planned before its needs ran; shinsoku run plans it again once they pass"
@@ -152,10 +153,29 @@ type collector struct {
 	mu    sync.Mutex
 	times map[string]map[string]time.Duration
 	owner map[string]string
+	extra map[string][]time.Duration
 }
 
 func newCollector(env Env) *collector {
-	return &collector{env: env, times: map[string]map[string]time.Duration{}, owner: map[string]string{}}
+	return &collector{env: env, times: map[string]map[string]time.Duration{}, owner: map[string]string{}, extra: map[string][]time.Duration{}}
+}
+
+func (c *collector) overhead(step string, run schema.StepRun, got port.ShardResults) {
+	if run.ReusedFrom != "" || len(got.Packages) == 0 {
+		return
+	}
+	var spent time.Duration
+	for _, p := range got.Packages {
+		d, ok := got.Times[p.Name]
+		if !ok || p.Cached {
+			return
+		}
+		spent += d
+	}
+	per := max(time.Duration(run.WallMS)*time.Millisecond-spent, 0) / time.Duration(len(got.Packages))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.extra[step] = append(c.extra[step], per)
 }
 
 func (c *collector) collect(step port.Step, results, logPath string) (port.ShardResults, bool) {
@@ -201,7 +221,7 @@ func (c *collector) save(live io.Writer, shown func(string) string) {
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		path, err := c.env.times().Merge(id, c.owner[id], c.times[id])
+		path, err := c.env.times().Merge(id, c.owner[id], c.times[id], c.extra[id]...)
 		if err != nil {
 			fmt.Fprintf(live, "shinsoku: record times of %s: %v\n", id, err)
 			continue

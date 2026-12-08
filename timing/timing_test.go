@@ -300,7 +300,7 @@ func TestMergeOrderIndependent(t *testing.T) {
 	if _, ok := merged.Units["d"]; !ok {
 		t.Fatal("legacy unit d was dropped")
 	}
-	if bytes.Contains(want, []byte("units_ms")) || !bytes.Contains(want, []byte(`"pass": false`)) {
+	if bytes.Contains(want, []byte("units_ms")) || !bytes.Contains(want, []byte(`"pass":false`)) {
 		t.Fatalf("%s", want)
 	}
 	rng := rand.New(rand.NewPCG(1, 2))
