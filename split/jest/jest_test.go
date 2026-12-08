@@ -245,6 +245,54 @@ func TestBuildCutsOnlyTheFileThatOutweighsAFairShard(t *testing.T) {
 	}
 }
 
+func floored(t *testing.T, start time.Duration) jest.Plan {
+	t.Helper()
+	ms := map[string]int64{"big.test.js": 2000, "a.test.js": 100, "b.test.js": 100, "c.test.js": 100}
+	ms[jest.TestID("big.test.js", "the one slow test")] = 1700
+	for i := range 6 {
+		ms[jest.TestID("big.test.js", fmt.Sprintf("quick %d", i))] = 50
+	}
+	plan, err := jest.Build(jest.Options{
+		Files: files(map[string]int64{"big.test.js": 10, "a.test.js": 10, "b.test.js": 10, "c.test.js": 10}),
+		Times: recorded(t, ms), Count: 4, Level: jest.LevelTest, Overhead: time.Millisecond, Start: start,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+func TestBuildNeverCutsAFileIntoMoreGroupsThanItsSlowestTestAllows(t *testing.T) {
+	plan := floored(t, 0)
+	groups := 0
+	for _, s := range plan.Shards {
+		for _, u := range s.Units {
+			if u.File == "big.test.js" {
+				groups++
+			}
+		}
+	}
+	if groups != 2 {
+		t.Fatalf("big.test.js, whose slowest test is 1.7 of its 2 s, runs as %d groups, want 2", groups)
+	}
+	if plan.Predicted < 1700*time.Millisecond {
+		t.Fatalf("predicted %v is under the slowest single test", plan.Predicted)
+	}
+}
+
+func TestBuildKeepsAFileWholeWhenCuttingSavesLessThanAJestStart(t *testing.T) {
+	plan := floored(t, time.Second)
+	if len(plan.Cut) != 0 {
+		t.Fatalf("cut %v: a 300 ms saving does not pay a 1 s Jest start", plan.Cut)
+	}
+	if len(plan.Notes) != 1 || !strings.Contains(plan.Notes[0], "big.test.js runs whole: cutting it saves") {
+		t.Fatalf("notes %q", plan.Notes)
+	}
+	if cut := floored(t, 200*time.Millisecond); len(cut.Cut) != 1 {
+		t.Fatalf("cut %v: a 300 ms saving pays a 200 ms start", cut.Cut)
+	}
+}
+
 func TestBuildDoesNotCutWhenTestNamesCollideIgnoringCase(t *testing.T) {
 	ms := map[string]int64{"big.test.js": 1000, "a.test.js": 10}
 	ms[jest.TestID("big.test.js", "Works")] = 400

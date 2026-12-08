@@ -37,7 +37,7 @@ const (
 var jestCommand = command{
 	name: "jest", args: "run|check|times ...",
 	summary: "Shard a Jest suite by recorded time, on one machine or across CI jobs.",
-	about: "shinsoku jest run (--workers k | --shard i/n) [--times <file>] [--level file|test] [--out <dir>]\n" +
+	about: "shinsoku jest run (--workers k | --shard i/n) [--times <file>] [--level file|test] [--cut-start <duration>] [--out <dir>]\n" +
 		"    [--junit <file>] [--summary <file>] [--cwd <dir>] [-- <jest flags>]\n" +
 		"    plans k shards, or shard i of n (1-based, like Jest's own --shard). --workers runs every shard on this\n" +
 		"    machine and then checks them. Jest flags go after --; shinsoku sets --shard, --json, --outputFile,\n" +
@@ -56,6 +56,7 @@ var (
 		{[]string{"shard"}, "<i/n>", "run only shard i of a plan of n (1 <= i <= n)"},
 		{[]string{"times"}, "<file>", "timing file from earlier runs (default " + jestTimesFile + "; a missing default is no times)"},
 		{[]string{"level"}, "<file|test>", "how finely a file may be cut across shards (default: test for a --shard run in one Jest process, file otherwise)"},
+		{[]string{"cut-start"}, "<duration>", "the wall a cut must save beyond starting its groups' Jest processes (default 1s)"},
 		{[]string{"out"}, "<dir>", "where to write shard records (default " + jestShardDir + "/<i>)"},
 		{[]string{"junit"}, "<file>", "merge jest-junit XML here; the project must have jest-junit installed"},
 		{[]string{"summary"}, "<file>", "write a Markdown summary"},
@@ -118,6 +119,7 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	shardText := fs.String("shard", "", "")
 	timesPath := fs.String("times", "", "")
 	level := fs.String("level", "", "")
+	cutStart := fs.Duration("cut-start", jest.DefaultStart, "")
 	outDir := fs.String("out", jestShardDir, "")
 	junitOut := fs.String("junit", "", "")
 	summaryOut := fs.String("summary", "", "")
@@ -179,7 +181,7 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	if shard != 0 && env.Exe != "" && !jestHasFlag(runArgs, "--testSequencer") && !jest.ConfiguresSequencer(env.Dir, runArgs) {
 		fmt.Fprintf(stdout, "times    %s\n", source)
 		dir := filepath.Join(env.pwPath(*outDir), strconv.Itoa(shard))
-		opts := jest.Options{Dir: env.Dir, Args: runArgs, Times: times, Count: count, Level: shardLevel, Workers: jestWorkers(env, runArgs)}
+		opts := jest.Options{Dir: env.Dir, Args: runArgs, Times: times, Count: count, Level: shardLevel, Workers: jestWorkers(env, runArgs), Start: *cutStart}
 		if err := runJestShardInJest(ctx, env, opts, shard, dir, *junitOut != "", stdout); err != nil {
 			return jestArgUsage(err)
 		}
@@ -188,7 +190,7 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	if workers > 1 && !jestHasFlag(runArgs, "--maxWorkers") {
 		runArgs = append(runArgs, fmt.Sprintf("--maxWorkers=%d", max(1, env.CPUs/workers)))
 	}
-	plan, err := tests.Plan(ctx, jest.Options{Dir: env.Dir, Args: runArgs, Times: times, Count: count, Level: *level})
+	plan, err := tests.Plan(ctx, jest.Options{Dir: env.Dir, Args: runArgs, Times: times, Count: count, Level: *level, Start: *cutStart})
 	if err != nil {
 		return jestArgUsage(err)
 	}
@@ -378,61 +380,145 @@ func runJestShard(ctx context.Context, env Env, plan jest.Plan, shard jest.Shard
 	if err != nil {
 		return err
 	}
+	var units []jest.Unit
+	for _, u := range shard.Units {
+		if u.Pattern != "" {
+			units = append(units, u)
+		}
+	}
+	if first := len(reports) - len(units); first >= 0 {
+		if err := trimJestGroups(env, dir, plan, units, first, reports[first:]); err != nil {
+			return err
+		}
+	}
 	return writeJestRecord(env, dir, planJSON, rec, reports)
 }
 
-func executeJest(ctx context.Context, env Env, dir string, argvs [][]string, junit bool, extra map[string]string, rec *jestRecord) ([]jest.Results, error) {
+func trimJestGroups(env Env, dir string, plan jest.Plan, units []jest.Unit, first int, reports []jest.Results) error {
+	for i, u := range units {
+		owns := plan.Owns(u)
+		if owns == nil || i >= len(reports) {
+			continue
+		}
+		report := filepath.Join(dir, fmt.Sprintf("report-%d.json", first+i))
+		if err := trimJestFile(report, func(raw []byte) ([]byte, error) { return jest.TrimReport(raw, owns) }); err != nil {
+			return err
+		}
+		if err := trimJestFile(filepath.Join(dir, fmt.Sprintf("junit-%d.xml", first+i)), func(raw []byte) ([]byte, error) { return jest.TrimJUnit(raw, owns) }); err != nil {
+			return err
+		}
+		if res, ok := readJestReport(env.Dir, report); ok {
+			reports[i] = res
+		}
+	}
+	return nil
+}
+
+func trimJestFile(path string, trim func([]byte) ([]byte, error)) error {
+	raw, err := os.ReadFile(filepath.Clean(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	trimmed, err := trim(raw)
+	if err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+	return pwWrite(path, trimmed)
+}
+
+type jestOutcome struct {
+	exit       int
+	user, sys  time.Duration
+	peakRSSKiB int64
+	report     jest.Results
+}
+
+func (rec *jestRecord) add(outs []jestOutcome) []jest.Results {
 	if rec.ExitCodes == nil {
 		rec.ExitCodes = []int{}
 	}
-	offset := len(rec.ExitCodes)
-	var reports []jest.Results
+	reports := make([]jest.Results, len(outs))
+	for i, out := range outs {
+		rec.ExitCodes = append(rec.ExitCodes, out.exit)
+		rec.UserMS += out.user.Milliseconds()
+		rec.SysMS += out.sys.Milliseconds()
+		rec.PeakRSSKiB = max(rec.PeakRSSKiB, out.peakRSSKiB)
+		reports[i] = out.report
+	}
+	return reports
+}
+
+func runJestProcess(ctx context.Context, env Env, dir string, index int, argv []string, junit bool, extra map[string]string) (jestOutcome, error) {
+	return runJestLogged(ctx, env, dir, filepath.Join(dir, jestLog), index, argv, junit, extra)
+}
+
+func runJestLogged(ctx context.Context, env Env, dir, log string, index int, argv []string, junit bool, extra map[string]string) (jestOutcome, error) {
 	launch := jest.Launch(env.Dir)
-	start := env.Now()
+	argv = jestLaunched(launch, argv)
+	host := jestHostTmp(env)
+	stepEnv := map[string]string{"TMPDIR": host}
+	maps.Copy(stepEnv, extra)
+	if key, value, ok := jestSearchPath(env, launch.Path); ok {
+		stepEnv[key] = value
+	}
+	if runtime.GOOS == "windows" {
+		stepEnv["TMP"], stepEnv["TEMP"] = host, host
+	}
+	if junit {
+		stepEnv["JEST_JUNIT_OUTPUT_DIR"] = dir
+		stepEnv["JEST_JUNIT_OUTPUT_NAME"] = fmt.Sprintf("junit-%d.xml", index)
+		stepEnv["JEST_JUNIT_SUITE_NAME"] = "{filepath}"
+	}
+	tmp, err := os.MkdirTemp(env.temp(), "jest-")
+	if err != nil {
+		return jestOutcome{}, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	out := (local.Executor{Environ: env.Environ}).Execute(ctx, port.Invocation{
+		Step:   port.Step{Run: []string{quoteShell(argv)}, Env: stepEnv},
+		Dir:    env.Dir,
+		Log:    log,
+		TmpDir: tmp,
+	})
+	if out.ExitCode < 0 {
+		reason := out.Reason
+		if reason == "" {
+			reason = "jest did not exit"
+		}
+		return jestOutcome{}, fmt.Errorf("invocation %d: %s", index, reason)
+	}
+	res, _ := readJestReport(env.Dir, filepath.Join(dir, fmt.Sprintf("report-%d.json", index)))
+	return jestOutcome{exit: out.ExitCode, user: out.UserCPU, sys: out.SystemCPU, peakRSSKiB: out.PeakRSSKiB, report: res}, nil
+}
+
+func runJestProcesses(ctx context.Context, env Env, dir string, first int, argvs [][]string, junit bool, extra map[string]string) ([]jestOutcome, error) {
+	outs := make([]jestOutcome, len(argvs))
+	errs := make([]error, len(argvs))
+	var wg sync.WaitGroup
 	for i, argv := range argvs {
-		i += offset
-		argv = jestLaunched(launch, argv)
-		host := jestHostTmp(env)
-		stepEnv := map[string]string{"TMPDIR": host}
-		maps.Copy(stepEnv, extra)
-		if key, value, ok := jestSearchPath(env, launch.Path); ok {
-			stepEnv[key] = value
-		}
-		if runtime.GOOS == "windows" {
-			stepEnv["TMP"], stepEnv["TEMP"] = host, host
-		}
-		if junit {
-			stepEnv["JEST_JUNIT_OUTPUT_DIR"] = dir
-			stepEnv["JEST_JUNIT_OUTPUT_NAME"] = fmt.Sprintf("junit-%d.xml", i)
-			stepEnv["JEST_JUNIT_SUITE_NAME"] = "{filepath}"
-		}
-		tmp, err := os.MkdirTemp(env.temp(), "jest-")
+		log := filepath.Join(dir, fmt.Sprintf("log-%d.txt", first+i))
+		wg.Go(func() { outs[i], errs[i] = runJestLogged(ctx, env, dir, log, first+i, argv, junit, extra) })
+	}
+	wg.Wait()
+	return outs, errors.Join(errs...)
+}
+
+func executeJest(ctx context.Context, env Env, dir string, argvs [][]string, junit bool, extra map[string]string, rec *jestRecord) ([]jest.Results, error) {
+	start := env.Now()
+	first := len(rec.ExitCodes)
+	outs := make([]jestOutcome, 0, len(argvs))
+	for i, argv := range argvs {
+		out, err := runJestProcess(ctx, env, dir, first+i, argv, junit, extra)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("shard %d %w", rec.Shard, err)
 		}
-		out := (local.Executor{Environ: env.Environ}).Execute(ctx, port.Invocation{
-			Step:   port.Step{Run: []string{quoteShell(argv)}, Env: stepEnv},
-			Dir:    env.Dir,
-			Log:    filepath.Join(dir, jestLog),
-			TmpDir: tmp,
-		})
-		_ = os.RemoveAll(tmp)
-		if out.ExitCode < 0 {
-			reason := out.Reason
-			if reason == "" {
-				reason = "jest did not exit"
-			}
-			return nil, fmt.Errorf("shard %d invocation %d: %s", rec.Shard, i, reason)
-		}
-		rec.ExitCodes = append(rec.ExitCodes, out.ExitCode)
-		rec.UserMS += out.UserCPU.Milliseconds()
-		rec.SysMS += out.SystemCPU.Milliseconds()
-		rec.PeakRSSKiB = max(rec.PeakRSSKiB, out.PeakRSSKiB)
-		res, _ := readJestReport(env.Dir, filepath.Join(dir, fmt.Sprintf("report-%d.json", i)))
-		reports = append(reports, res)
+		outs = append(outs, out)
 	}
 	rec.WallMS += env.Now().Sub(start).Milliseconds()
-	return reports, nil
+	return rec.add(outs), nil
 }
 
 func writeJestRecord(env Env, dir string, planJSON []byte, rec jestRecord, reports []jest.Results) error {
@@ -527,67 +613,120 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 	if err != nil {
 		return err
 	}
-	rec := jestRecord{Schema: recordSchema, Shard: index, Of: opts.Count, Invocations: 1}
+	rec := jestRecord{Schema: recordSchema, Shard: index, Of: opts.Count}
 	extra := map[string]string{"SHINSOKU_JEST_EXE": env.Exe, "SHINSOKU_JEST_REQUEST": request}
-	reports, err := executeJest(ctx, env, dir, [][]string{argv}, junit, extra, &rec)
-	if err != nil {
-		return err
+	start := env.Now()
+	mainDone := make(chan struct{})
+	var mainOut jestOutcome
+	var mainErr error
+	go func() {
+		defer close(mainDone)
+		mainOut, mainErr = runJestProcess(ctx, env, dir, 0, argv, junit, extra)
+	}()
+	planJSON, plan, planErr := waitJestPlan(planPath, mainDone)
+	var groupUnits []jest.Unit
+	var groupOuts []jestOutcome
+	var groupErr error
+	if planErr == nil && index <= len(plan.Shards) {
+		var groups [][]string
+		for _, u := range plan.Shards[index-1].Units {
+			if u.Pattern == "" {
+				continue
+			}
+			argv, err := jest.Invocation{Files: []string{u.File}, Pattern: u.Pattern}.Command(filepath.Join(dir, fmt.Sprintf("report-%d.json", 1+len(groups))), plan.Args)
+			if err != nil {
+				groupErr = err
+				break
+			}
+			groupUnits = append(groupUnits, u)
+			groups = append(groups, argv)
+		}
+		if groupErr == nil && len(groups) > 0 {
+			fmt.Fprintf(stdout, "cut      shard %d runs %s of files cut by test beside its Jest process\n", index, plural(len(groups), "group"))
+			groupOuts, groupErr = runJestProcesses(ctx, env, dir, 1, groups, junit, nil)
+		}
 	}
-	planJSON, err := os.ReadFile(filepath.Clean(planPath))
-	if err != nil {
+	<-mainDone
+	rec.WallMS = env.Now().Sub(start).Milliseconds()
+	if err := errors.Join(mainErr, groupErr); err != nil {
+		return fmt.Errorf("shard %d %w", index, err)
+	}
+	reports := rec.add([]jestOutcome{mainOut})
+	if planErr != nil {
 		return fmt.Errorf("shard %d: jest exited %d before it asked for the plan; see %s", index, rec.ExitCodes[0], filepath.Join(dir, jestLog))
 	}
-	planJSON = bytes.TrimSpace(planJSON)
 	sum := sha256.Sum256(planJSON)
 	rec.Plan = hex.EncodeToString(sum[:])
-	var plan jest.Plan
-	if err := json.Unmarshal(planJSON, &plan); err != nil {
-		return fmt.Errorf("plan.json: %w", err)
-	}
 	fmt.Fprintf(stdout, "plan     %s in %s, shard %d in 1 process\n", plural(len(plan.Files), "file"), plural(len(plan.Shards), "shard"), index)
 	if index <= len(plan.Shards) {
 		fmt.Fprintf(stdout, "shard %d  estimate %s\n", index, plan.Shards[index-1].Cost.Round(time.Millisecond))
 	}
 	if plan.EmptyShard(index) && rec.ExitCodes[0] != 0 {
 		if res, ok := readJestReport(env.Dir, filepath.Join(dir, "report-0.json")); !ok || len(res.Files) == 0 {
-			rec.Invocations, rec.ExitCodes, reports = 0, []int{}, nil
-		}
-	}
-	var groups [][]string
-	if index <= len(plan.Shards) {
-		for _, inv := range plan.Shards[index-1].Invocations() {
-			if inv.Pattern == "" {
-				continue
+			if len(groupOuts) == 0 {
+				rec.ExitCodes, reports = []int{}, nil
+			} else {
+				rec.ExitCodes[0], reports[0] = 0, jest.Results{}
 			}
-			argv, err := inv.Command(filepath.Join(dir, fmt.Sprintf("report-%d.json", len(rec.ExitCodes)+len(groups))), plan.Args)
-			if err != nil {
-				return err
-			}
-			groups = append(groups, argv)
 		}
 	}
-	if len(groups) > 0 {
-		fmt.Fprintf(stdout, "cut      shard %d runs %s of files cut by test\n", index, plural(len(groups), "group"))
-		more, err := executeJest(ctx, env, dir, groups, junit, nil, &rec)
-		if err != nil {
-			return err
-		}
-		reports = append(reports, more...)
+	more := rec.add(groupOuts)
+	if err := trimJestGroups(env, dir, plan, groupUnits, 1, more); err != nil {
+		return err
 	}
+	reports = append(reports, more...)
 	rec.Invocations = len(rec.ExitCodes)
 	rec.Empty = rec.Invocations == 0
 	return writeJestRecord(env, dir, planJSON, rec, reports)
 }
 
-func jestWorkers(env Env, args []string) int {
-	for _, arg := range args {
-		if name, value, ok := strings.Cut(arg, "="); ok && (name == "--maxWorkers" || name == "-w") {
-			if n, err := strconv.Atoi(value); err == nil && n > 0 {
-				return n
+func waitJestPlan(path string, done <-chan struct{}) ([]byte, jest.Plan, error) {
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		finished := false
+		select {
+		case <-done:
+			finished = true
+		case <-tick.C:
+		}
+		raw, err := os.ReadFile(filepath.Clean(path))
+		if err == nil {
+			raw = bytes.TrimSpace(raw)
+			var plan jest.Plan
+			if json.Unmarshal(raw, &plan) == nil {
+				return raw, plan, nil
 			}
 		}
+		if finished {
+			if err == nil {
+				err = errors.New("plan.json is not a plan")
+			}
+			return nil, jest.Plan{}, err
+		}
 	}
-	return max(1, env.CPUs-1)
+}
+
+func jestWorkers(env Env, args []string) int {
+	workers := max(1, env.CPUs-1)
+	for i := 0; i < len(args); i++ {
+		name, value, ok := strings.Cut(args[i], "=")
+		if name != "--maxWorkers" && name != "--max-workers" && name != "-w" {
+			continue
+		}
+		if !ok && i+1 < len(args) {
+			i++
+			value = args[i]
+		}
+		if pct, isPct := strings.CutSuffix(value, "%"); isPct {
+			if n, err := strconv.Atoi(pct); err == nil && n > 0 {
+				workers = max(1, env.CPUs*n/100)
+			}
+		} else if n, err := strconv.Atoi(value); err == nil && n > 0 {
+			workers = n
+		}
+	}
+	return workers
 }
 
 func jestAssignCmd(args []string, stdout io.Writer) error {
@@ -704,6 +843,7 @@ func cleanJestRecord(dir string) error {
 		name := entry.Name()
 		switch {
 		case name == jestRecordName || name == jestPlanFile || name == jestTimesName || name == jestLog:
+		case strings.HasPrefix(name, "log-") && strings.HasSuffix(name, ".txt"):
 		case strings.HasPrefix(name, "report-") && strings.HasSuffix(name, ".json"):
 		case strings.HasPrefix(name, "junit-") && strings.HasSuffix(name, ".xml"):
 		default:
@@ -836,14 +976,14 @@ func emitJestCheck(env Env, dirs []string, junitOut, summaryOut string, stdout i
 		}
 	}
 	if summaryOut != "" {
-		if err := pwWrite(env.pwPath(summaryOut), []byte(jest.Summary(perShard...))); err != nil {
+		if err := pwWrite(env.pwPath(summaryOut), []byte(jest.Summary(plan.Fold(perShard)...))); err != nil {
 			return err
 		}
 	}
 	var files, tests, passed, failed, skipped int
 	seen := map[string]bool{}
 	var bad []string
-	for _, shard := range perShard {
+	for _, shard := range plan.Fold(perShard) {
 		for _, file := range shard.Files {
 			if !seen[file.Path] {
 				seen[file.Path] = true

@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `shinsoku jest run --shard` runs the cut-file groups of a shard beside its main Jest process instead of after it, never cuts a file below its slowest test, and keeps a file whole unless the cut saves more than `--cut-start` (default `1s`).
 - Every `run` and `test --shard` writes a run record, `.shinsoku/runs/<run>/run.json` (`shinsoku.run/1`, printed by `shinsoku schema run`): commit, branch, start and end; per step and shard the outcome, wall, CPU and peak memory; per package and top-level test the outcome, time, go test cache hit and an estimate of the time it saved (`saved_ms_est`); the platform; the cache totals, the flaky labels of a shard rerun and the run's hints. It holds no command, failure reason or environment value. The newest 200 are kept (`VTC_RUN_RECORDS=<n>`, `0` for none); pruning never removes a `report.json` or a log.
 - `shinsoku profile` reruns the slowest Go packages (`--rerun`, default 3) with CPU and memory profiles, keeps them with their `go tool pprof -top` text, and adds code-level findings with a `file:line`, a share and a fix class: regexp compiled per call, encoding or formatting heavy, GC-heavy, goroutine spin, sleep-bound, long tests that ignore `-short`.
 - `shinsoku profile --prompt` prints a compact brief for an AI agent: the run, the top five findings with their fix class, the slowest tests and the paths of the report and the profiles.

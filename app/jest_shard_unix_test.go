@@ -4,13 +4,19 @@ package app_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/shinsoku/split/jest"
+	"github.com/versatile-sh/shinsoku/timing"
 )
 
 func countingNode(t *testing.T) (string, string) {
@@ -144,6 +150,127 @@ func TestJestShardKeepsTheListingPathWhenTheProjectConfiguresASequencer(t *testi
 	}
 }
 
+func TestJestShardReportsEachTestOfACutFileOnceInItsJUnit(t *testing.T) {
+	env, dir := jestProject(t)
+	env.Exe = builtShinsoku(t)
+	if whole := cli(t, env, "jest", "run", "--", "--maxWorkers=2"); whole.code != app.ExitFail {
+		t.Fatalf("whole: %d\n%s%s", whole.code, whole.stdout, whole.stderr)
+	}
+	for _, spec := range []string{"1/2", "2/2"} {
+		n := strings.SplitN(spec, "/", 2)[0]
+		r := cli(t, env, "jest", "run", "--shard", spec, "--cut-start", "0", "--junit", "out/shard-"+n+".xml", "--", "--maxWorkers=2")
+		if r.code != app.ExitOK && r.code != app.ExitFail {
+			t.Fatalf("shard %s: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
+		}
+	}
+	check := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2", "--junit", "out/all.xml")
+	if check.code != app.ExitFail {
+		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+	parts, err := filepath.Glob(filepath.Join(dir, ".shinsoku", "jest", "*", "junit-*.xml"))
+	if err != nil || len(parts) < 3 {
+		t.Fatalf("junit parts %q %v: slow.test.js was not cut", parts, err)
+	}
+	ran, skipped := 0, 0
+	for _, part := range parts {
+		r, s := slowCases(string(mustRead(t, part)))
+		ran, skipped = ran+r, skipped+s
+	}
+	if ran != 6 || skipped != 0 {
+		t.Fatalf("the 6 tests of the cut tests/slow.test.js appear %d times run and %d times skipped across the shards' JUnit", ran, skipped)
+	}
+	if r, s := slowCases(string(mustRead(t, filepath.Join(dir, "out", "all.xml")))); r != 6 || s != 0 {
+		t.Fatalf("merged JUnit has %d run and %d skipped slow cases, want 6 and 0", r, s)
+	}
+}
+
+func TestJestShardHoldingOnlyCutGroupsStillReportsEveryTestOnce(t *testing.T) {
+	env, dir := jestProject(t)
+	env.Exe = builtShinsoku(t)
+	whole := cli(t, env, "jest", "run")
+	if whole.code != app.ExitFail {
+		t.Fatalf("whole: %d\n%s%s", whole.code, whole.stdout, whole.stderr)
+	}
+	units := []timing.Result{{Unit: "tests/slow.test.js", Milliseconds: 6000, Pass: true}}
+	for i := range 6 {
+		units = append(units, timing.Result{Unit: jest.TestID("tests/slow.test.js", fmt.Sprintf("slow spins %d (a+b)", i)), Milliseconds: 1000, Pass: true})
+	}
+	for _, f := range []string{"broken", "math", "mixed", "text", "tiny"} {
+		units = append(units, timing.Result{Unit: "tests/" + f + ".test.js", Milliseconds: 10, Pass: true})
+	}
+	var times timing.File
+	if err := times.Record(timing.Run{At: time.Unix(1, 0), Units: units}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(times)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "times.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var records []string
+	for i := 1; i <= 6; i++ {
+		r := cli(t, env, "jest", "run", "--shard", fmt.Sprintf("%d/6", i), "--times", "times.json", "--cut-start", "0", "--", "--maxWorkers=1")
+		if r.code != app.ExitOK && r.code != app.ExitFail {
+			t.Fatalf("shard %d: %d\n%s%s", i, r.code, r.stdout, r.stderr)
+		}
+		records = append(records, filepath.Join(".shinsoku", "jest", strconv.Itoa(i)))
+	}
+	var plan jest.Plan
+	if err := json.Unmarshal(mustRead(t, filepath.Join(dir, ".shinsoku", "jest", "1", "plan.json")), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(plan.Shards, func(s jest.Shard) bool { return plan.EmptyShard(s.Index) && len(s.Units) > 0 }) {
+		t.Fatalf("no shard holds only cut groups: %+v", plan.Shards)
+	}
+	check := cli(t, env, append([]string{"jest", "check"}, records...)...)
+	if check.code != app.ExitFail || !strings.Contains(check.stdout, "test files ran exactly once") {
+		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+	if jestLine(check.stdout, "check    ") != jestLine(whole.stdout, "check    ") {
+		t.Fatalf("shards and the whole run disagree:\nwhole:\n%s\ncheck:\n%s", whole.stdout, check.stdout)
+	}
+}
+
+func slowCases(doc string) (ran, skipped int) {
+	for _, c := range strings.Split(doc, "<testcase")[1:] {
+		open, _, _ := strings.Cut(c, ">")
+		if !strings.Contains(open, "spins ") {
+			continue
+		}
+		if strings.HasSuffix(open, "/") {
+			ran++
+			continue
+		}
+		body, _, _ := strings.Cut(c, "</testcase>")
+		if strings.Contains(body, "<skipped") {
+			skipped++
+		} else {
+			ran++
+		}
+	}
+	return ran, skipped
+}
+
+func mustGlob(t *testing.T, pattern string) []string {
+	t.Helper()
+	paths, err := filepath.Glob(pattern)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return paths
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 func TestJestShardCutsTheFileThatOutweighsItsWorkersShareAndStillMatchesTheWholeRun(t *testing.T) {
 	env, _ := jestProject(t)
 	env.Exe = builtShinsoku(t)
@@ -153,14 +280,27 @@ func TestJestShardCutsTheFileThatOutweighsItsWorkersShareAndStillMatchesTheWhole
 	}
 	var cut bool
 	for _, spec := range []string{"1/2", "2/2"} {
-		r := cli(t, env, "jest", "run", "--shard", spec, "--", "--maxWorkers=2")
+		r := cli(t, env, "jest", "run", "--shard", spec, "--cut-start", "0", "--", "--maxWorkers=2")
 		if r.code != app.ExitOK && r.code != app.ExitFail {
 			t.Fatalf("shard %s: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
 		}
 		cut = cut || strings.Contains(r.stdout, "cut      shard")
+		if strings.Contains(r.stdout, "cut      shard") && len(mustGlob(t, filepath.Join(env.Dir, ".shinsoku", "jest", strings.SplitN(spec, "/", 2)[0], "log-*.txt"))) == 0 {
+			t.Fatalf("shard %s ran its groups without their own logs", spec)
+		}
 	}
 	if !cut {
 		t.Fatal("tests/slow.test.js, six times the rest, was not cut across the shards")
+	}
+	for _, spec := range []string{"1/2", "2/2"} {
+		r := cli(t, env, "jest", "run", "--shard", spec, "--cut-start", "1h", "--", "--maxWorkers=2")
+		if strings.Contains(r.stdout, "cut      shard") {
+			t.Fatalf("shard %s cut a file whose cut saves less than its --cut-start:\n%s", spec, r.stdout)
+		}
+		plan := string(mustRead(t, filepath.Join(env.Dir, ".shinsoku", "jest", strings.SplitN(spec, "/", 2)[0], "plan.json")))
+		if !strings.Contains(plan, "tests/slow.test.js runs whole: cutting it saves") {
+			t.Fatalf("shard %s plan has no note for the file it kept whole:\n%s", spec, plan)
+		}
 	}
 	check := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2")
 	if check.code != app.ExitFail || !strings.Contains(check.stdout, "test files ran exactly once") {
