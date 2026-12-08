@@ -80,10 +80,10 @@ func parseRun(c command, args []string, cpus int) (runOptions, error) {
 	if o.jobs, err = concurrency(jobs, cpus); err != nil {
 		return runOptions{}, err
 	}
-	if o.cpus, err = parseCPUs(cpusText); err != nil {
+	if err := optional(cpusText, "--cpus", resource.ParseCPUs, &o.cpus); err != nil {
 		return runOptions{}, err
 	}
-	if o.memKiB, err = parseMem(memText); err != nil {
+	if err := optional(memText, "--mem", resource.ParseMem, &o.memKiB); err != nil {
 		return runOptions{}, err
 	}
 	return o, o.check()
@@ -441,24 +441,14 @@ func dryRun(ctx context.Context, env Env, work narrowed, o runOptions, stdout, s
 	return nil
 }
 
-func parseCPUs(text string) (*float64, error) {
+func optional[T any](text, flag string, parse func(string) (T, error), into **T) error {
 	if text == "" {
-		return nil, nil
+		return nil
 	}
-	n, err := resource.ParseCPUs(text)
+	n, err := parse(text)
 	if err != nil {
-		return nil, badUsage("--cpus " + err.Error())
+		return badUsage(flag + " " + err.Error())
 	}
-	return &n, nil
-}
-
-func parseMem(text string) (*int64, error) {
-	if text == "" {
-		return nil, nil
-	}
-	n, err := resource.ParseMem(text)
-	if err != nil {
-		return nil, badUsage("--mem " + err.Error())
-	}
-	return &n, nil
+	*into = &n
+	return nil
 }
