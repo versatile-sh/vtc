@@ -89,16 +89,17 @@ type Split struct {
 }
 
 // SplitRequest is one split step to plan, with recorded unit times, the learned per-package overhead (zero when none) and
-// the fallback shard count; Only limits it to the units a selector named; for Check, Cut and Units hold its cut and universe.
+// the fallback shard count; Only limits the units, OnlyTests the tests of those packages; for Check, Cut and Units hold its cut and universe.
 type SplitRequest struct {
-	Overhead time.Duration
-	Step     Step
-	Root     string
-	Times    map[string]time.Duration
-	Fallback int
-	Cut      []string
-	Only     []string
-	Units    Units
+	Overhead  time.Duration
+	Step      Step
+	Root      string
+	Times     map[string]time.Duration
+	Fallback  int
+	Cut       []string
+	Only      []string
+	OnlyTests map[string][]string
+	Units     Units
 }
 
 // Units is the universe of a split step, listed once when the step became ready: every unit, and the parts listed
@@ -248,11 +249,20 @@ type SplitSummary struct {
 	Note     string
 }
 
+// ShardView is one shard of an expanded split step as a plan shows it: its estimate and the units it runs.
+type ShardView struct {
+	ID       string
+	SplitOf  string
+	Estimate time.Duration
+	Units    []string
+}
+
 // PlanView is what shinsoku plan shows: the waves of the expanded gate, how each split step was sharded and, with --affected, the selection.
 type PlanView struct {
 	Gate      string
 	Waves     []Wave
 	Splits    []SplitSummary
+	Shards    []ShardView
 	Selection *schema.Selection
 }
 

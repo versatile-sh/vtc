@@ -39,7 +39,7 @@ func (g *Go) declared(ctx context.Context, dir, pkg string) ([]string, error) {
 	for _, name := range append(files.TestGoFiles, files.XTestGoFiles...) {
 		path := filepath.Join(files.Dir, name)
 		var src any
-		if to, ok := replace[path]; ok {
+		if to, ok := replace[canonical(path)]; ok {
 			if to == "" {
 				continue
 			}
@@ -95,9 +95,19 @@ func (g *Go) replaced(dir string) (map[string]string, error) {
 		if to != "" {
 			to = within(dir, to)
 		}
-		out[within(dir, from)] = to
+		out[canonical(within(dir, from))] = to
 	}
 	return out, nil
+}
+
+func canonical(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	if real, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		return filepath.Join(real, filepath.Base(path))
+	}
+	return path
 }
 
 func within(dir, path string) string {

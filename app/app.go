@@ -15,6 +15,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/gitrepo"
 	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/tui/term"
 )
 
 // Version is the shinsoku version written into every report.
@@ -27,8 +28,8 @@ const (
 	ExitUsage = 2
 )
 
-// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache hold per-step temporary
-// directories and kept worktrees, empty for the system ones.
+// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache are the folders for step
+// temporaries and kept worktrees, Build and Probes replace what the binary reads of itself and of the machine; Terminal is what --ui=tui takes over.
 type Env struct {
 	Now      port.Clock
 	Dir      string
@@ -37,6 +38,10 @@ type Env struct {
 	Registry Registry
 	Temp     string
 	Cache    string
+	Learn    func(dir, gate, step string)
+	Build    *BuildInfo
+	Probes   *Probes
+	Terminal *os.File
 }
 
 func (env Env) temp() string {
@@ -66,8 +71,12 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return ExitUsage
 	}
 	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), CPUs: runtime.NumCPU()}
+	if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
+		env.Terminal = os.Stdin
+	}
 	env.Registry = DefaultRegistry(env.Environ)
 	env.Registry.Repo = gitrepo.Repo{Now: env.Now}
+	env.Learn = func(dir, gate, step string) { spawnLearn(env.Environ, dir, gate, step) }
 	return Run(ctx, env, args, stdout, stderr)
 }
 
@@ -79,6 +88,13 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 	}
 	if args[0] == "go-test" {
 		return goTestCmd(ctx, env, args[1:], stdout, stderr)
+	}
+	if args[0] == "learn-impact" {
+		if err := learnCmd(ctx, env, args[1:], stdout, stderr); err != nil {
+			fmt.Fprintln(stderr, "shinsoku:", err)
+			return ExitFail
+		}
+		return ExitOK
 	}
 	var err error
 	switch args[0] {
@@ -94,10 +110,16 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		}
 	case "playwright":
 		err = playwrightCmd(ctx, env, args[1:], stdout)
+	case "jest":
+		err = jestCmd(ctx, env, args[1:], stdout)
 	case "test":
 		err = ciTestCmd(ctx, env, args[1:], stdout, stderr)
 	case "times":
-		err = timesCmd(env, args[1:], stdout, stderr)
+		if isTimesMerge(args[1:]) {
+			err = timesCmd(env, args[1:], stdout, stderr)
+		} else {
+			err = timesViewCmd(env, args[1:], stdout)
+		}
 	case "check":
 		err = ciCheckCmd(ctx, env, args[1:], stdout)
 	case "ls":
@@ -112,7 +134,17 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		err = reportCmd(env, args[1:], stdout, stderr)
 	case "compare":
 		err = compareCmd(env, args[1:], stdout, stderr)
-	case "version", "--version", "-v":
+	case "version":
+		err = versionCmd(ctx, env, args[1:], stdout)
+	case "history":
+		err = historyCmd(env, args[1:], stdout)
+	case "doctor":
+		err = doctorCmd(ctx, env, args[1:], stdout)
+	case "flaky":
+		err = flakyCmd(env, args[1:], stdout)
+	case "explain":
+		err = explainCmd(ctx, env, args[1:], stdout)
+	case "--version", "-v":
 		fmt.Fprintln(stdout, "shinsoku", Version)
 	case "help", "-h", "--help":
 		err = helpCmd(args[1:], stdout)

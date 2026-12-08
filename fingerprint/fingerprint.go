@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/versatile-sh/shinsoku/core/affect"
 	"github.com/versatile-sh/shinsoku/core/cache"
@@ -143,38 +142,28 @@ func (t Tree) file(rel string) (cache.File, error) {
 	return cache.File{Path: rel, Digest: d}, nil
 }
 
-var resolvedRoots sync.Map
-
-func resolvedRoot(root string) string {
-	if v, ok := resolvedRoots.Load(root); ok {
-		return v.(string)
-	}
-	real := root
-	if r, err := filepath.EvalSymlinks(root); err == nil {
-		real = r
-	}
-	resolvedRoots.Store(root, real)
-	return real
-}
-
 func inside(root, p string) bool {
-	if under(root, p) {
-		return true
-	}
-	realRoot := resolvedRoot(root)
-	if realRoot != root && under(realRoot, p) {
-		return true
-	}
-	realP := p
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		realP = r
-	}
-	return under(realRoot, realP) || under(root, realP)
+	_, ok := relative(root, p)
+	return ok
 }
 
-func under(root, p string) bool {
-	rel, err := filepath.Rel(root, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+func relative(root, abs string) (string, bool) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		realRoot = root
+	}
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		real = abs
+	}
+	for _, r := range []string{realRoot, root} {
+		for _, p := range []string{real, abs} {
+			if rel, err := filepath.Rel(r, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return rel, true
+			}
+		}
+	}
+	return "", false
 }
 
 func digestFile(abs, prefix string) (string, error) {
@@ -270,17 +259,8 @@ func (t Tree) Go(dir string, pkgs []gotest.Package) ([]cache.File, []string, err
 }
 
 func (t Tree) name(abs string) string {
-	realRoot := resolvedRoot(t.Root)
-	real, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		real = abs
-	}
-	for _, root := range []string{realRoot, t.Root} {
-		for _, p := range []string{real, abs} {
-			if rel, err := filepath.Rel(root, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				return filepath.ToSlash(rel)
-			}
-		}
+	if rel, ok := relative(t.Root, abs); ok {
+		return filepath.ToSlash(rel)
 	}
 	return abs
 }

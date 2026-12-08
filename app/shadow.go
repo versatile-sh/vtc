@@ -72,7 +72,7 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	base := runSpec{inputs: g, order: ids(g), jobs: jobs, executor: executor}
 	selSpec := base
-	selSpec.gate, selSpec.only, selSpec.unaffected, selSpec.selection, selSpec.label = sel.gate, sel.only, sel.unaffected(), sel.selection, "shadow-selected"
+	selSpec.gate, selSpec.only, selSpec.onlyTests, selSpec.unaffected, selSpec.selection, selSpec.label = sel.gate, sel.only, sel.onlyTests, sel.unaffected(), sel.selection, "shadow-selected"
 	selRep, selDir, err := execute(ctx, env, selSpec, stdout, stderr)
 	if err != nil {
 		return err
@@ -224,7 +224,7 @@ func confirmRuns(ctx context.Context, env Env, base runSpec, g port.Gate, sel se
 			return nil, err
 		}
 		selSpec := base
-		selSpec.gate, selSpec.order, selSpec.only, selSpec.label = selGate, ids(selGate), sel.only, "shadow-confirm-selected"
+		selSpec.gate, selSpec.order, selSpec.only, selSpec.onlyTests, selSpec.label = selGate, ids(selGate), sel.only, sel.onlyTests, "shadow-confirm-selected"
 		selRep, selDir, err := execute(ctx, env, selSpec, stdout, stderr)
 		if err != nil {
 			return nil, err

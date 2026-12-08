@@ -62,7 +62,7 @@ func decodeSuites(raw []byte) ([]xmlSuite, error) {
 // ParseJUnit reads a jest-junit document into Results, one file per test file.
 // A suite names its file by a file attribute or by a path as its name (JEST_JUNIT_SUITE_NAME={filepath}); any other is refused.
 func ParseJUnit(dir string, raw []byte) (Results, error) {
-	root, err := resolveDir(dir)
+	abs, err := roots(dir)
 	if err != nil {
 		return Results{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
@@ -77,7 +77,7 @@ func ParseJUnit(dir string, raw []byte) (Results, error) {
 		if err != nil {
 			return Results{}, err
 		}
-		path = relative(root, path)
+		path = relative(abs, path)
 		secs, err := seconds(attr(s.Attrs, "time"))
 		if err != nil {
 			return Results{}, err

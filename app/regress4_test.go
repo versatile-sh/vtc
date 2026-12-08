@@ -176,7 +176,7 @@ func TestEveryGoEnvironmentKeyThatChangesABuildReachesTheInputs(t *testing.T) {
 	writeTree(t, filepath.Dir(work), map[string]string{"go.work": "go 1.21\n\nuse " + dir + "\n"})
 	base := runReport(t, cli(t, newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK="+work), "run", "--json"))
 	for name, extra := range map[string][]string{
-		"GOAMD64":           {"GOAMD64=v3"},
+		"arch level":        {archLevelEnv()},
 		"CGO_CFLAGS":        {"CGO_CFLAGS=-O0"},
 		"GODEBUG":           {"GODEBUG=panicnil=1"},
 		"GOWORK":            {"GOWORK=off"},

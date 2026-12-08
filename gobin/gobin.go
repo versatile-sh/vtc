@@ -149,6 +149,9 @@ func command(ctx context.Context, r Request, dir, name string, args ...string) *
 	c := exec.CommandContext(ctx, name, args...)
 	c.Dir = dir
 	c.Env = slices.Clone(r.Environ)
+	if abs, err := filepath.Abs(dir); err == nil {
+		c.Env = append(slices.DeleteFunc(c.Env, func(kv string) bool { return strings.HasPrefix(kv, "PWD=") }), "PWD="+abs)
+	}
 	return c
 }
 

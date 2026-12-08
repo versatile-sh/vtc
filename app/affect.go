@@ -25,6 +25,7 @@ type selected struct {
 	gate      port.Gate
 	skipped   []port.Step
 	only      map[string][]string
+	onlyTests map[string]map[string][]string
 	changed   []string
 	selection *schema.Selection
 	whole     []filterLine

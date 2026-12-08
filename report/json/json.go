@@ -36,10 +36,18 @@ type planSplit struct {
 	Note     string  `json:"note,omitempty"`
 }
 
+type planShard struct {
+	ID         string   `json:"id"`
+	SplitOf    string   `json:"split_of"`
+	EstimateMS int64    `json:"estimate_ms"`
+	Units      []string `json:"units"`
+}
+
 type plan struct {
 	Gate      string            `json:"gate"`
 	Waves     [][]planStep      `json:"waves"`
 	Splits    []planSplit       `json:"splits"`
+	Shards    []planShard       `json:"shards"`
 	Selection *schema.Selection `json:"selection,omitempty"`
 }
 
@@ -79,6 +87,10 @@ func (Reporter) Plan(w io.Writer, v port.PlanView) error {
 	}
 	for _, s := range v.Splits {
 		p.Splits = append(p.Splits, planSplit{ID: s.ID, Splitter: s.Splitter, Shards: s.Shards, MaxMS: s.Max.Milliseconds(), MinMS: s.Min.Milliseconds(), IdealMS: s.Ideal.Milliseconds(), MaxIdeal: ratio(s.Max, s.Ideal), Balanced: s.Balanced, Note: s.Note})
+	}
+	p.Shards = []planShard{}
+	for _, s := range v.Shards {
+		p.Shards = append(p.Shards, planShard{ID: s.ID, SplitOf: s.SplitOf, EstimateMS: s.Estimate.Milliseconds(), Units: s.Units})
 	}
 	return write(w, p)
 }

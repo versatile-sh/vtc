@@ -72,7 +72,7 @@ type rawReport struct {
 
 // ParseResults reads a Jest --json document; file paths are made relative to dir when they lie under it.
 func ParseResults(dir string, raw []byte) (Results, error) {
-	root, err := resolveDir(dir)
+	abs, err := roots(dir)
 	if err != nil {
 		return Results{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
@@ -86,7 +86,7 @@ func ParseResults(dir string, raw []byte) (Results, error) {
 	}
 	out := Results{Start: rep.StartTime}
 	for _, tr := range rep.TestResults {
-		f := FileResult{Path: relative(root, tr.Name), Status: tr.Status, Start: tr.StartTime, End: tr.EndTime, Message: tr.Message}
+		f := FileResult{Path: relative(abs, tr.Name), Status: tr.Status, Start: tr.StartTime, End: tr.EndTime, Message: tr.Message}
 		if tr.PerfStats != nil && tr.PerfStats.End > tr.PerfStats.Start {
 			f.Start, f.End = tr.PerfStats.Start, tr.PerfStats.End
 		}

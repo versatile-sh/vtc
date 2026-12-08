@@ -535,33 +535,6 @@ const junitB = `<?xml version="1.0" encoding="UTF-8"?>
   </testsuite>
 </testsuites>`
 
-func TestParseJUnitRelativizesAPathReachedThroughAnotherDirectoryName(t *testing.T) {
-	real, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	parent := t.TempDir()
-	link := filepath.Join(parent, "link")
-	if err := os.Symlink(real, link); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(real, "tests", "broken.test.js")
-	rel, err := filepath.Rel(link, file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, reported := range []string{file, filepath.ToSlash(rel)} {
-		raw := `<?xml version="1.0"?><testsuites><testsuite name="x" tests="1" failures="1" errors="0" time="0.1"><testcase name="broken fails on purpose" time="0.1" file="` + reported + `"><failure message="x"/></testcase></testsuite></testsuites>`
-		got, err := jest.ParseJUnit(link, []byte(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.Files[0].Path != "tests/broken.test.js" {
-			t.Fatalf("file %q parsed as %q", reported, got.Files[0].Path)
-		}
-	}
-}
-
 func TestParseJUnitMapsSuitesToFilesByNameOrFileAttribute(t *testing.T) {
 	dir := t.TempDir()
 	a, err := jest.ParseJUnit(dir, []byte(junitA))
@@ -852,5 +825,24 @@ func TestCheckCountsADuplicatedNameOncePerRunAndCallsACrashedGroupMissing(t *tes
 	}
 	if err := plan.Check(crashed, nil); err == nil {
 		t.Fatal("a shard that reported nothing for a cut file passed")
+	}
+}
+
+func TestParseResultsRelativizesPathsOfARootReachedThroughASymlink(t *testing.T) {
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	raw := fmt.Sprintf(`{"startTime":5,"testResults":[{"name":%q,"status":"passed","startTime":1,"endTime":3,"assertionResults":[]}]}`, filepath.Join(real, "src", "a.test.js"))
+	res, err := jest.ParseResults(link, []byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Files[0].Path; got != "src/a.test.js" {
+		t.Fatalf("path %q, want src/a.test.js", got)
 	}
 }

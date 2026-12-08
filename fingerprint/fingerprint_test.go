@@ -141,3 +141,20 @@ func TestDefinitionChangesWithTheStepAndOnlyWithIt(t *testing.T) {
 		t.Fatal("definition digests")
 	}
 }
+
+func TestGoNamesFilesOfARootReachedThroughASymlink(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	write(t, real, map[string]string{"go.mod": "module m\n", "go.sum": "", "a/a.go": "package a"})
+	pkgs := []gotest.Package{{ImportPath: "m/a", Dir: filepath.Join(real, "a"), Files: []string{"a.go"}, Module: &gotest.Module{Main: true}}}
+	files, _, err := fingerprint.Tree{Root: link}.Go("a", pkgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a/a.go", "go.mod", "go.sum"}; !slices.Equal(paths(files), want) {
+		t.Fatalf("files %v, want %v", paths(files), want)
+	}
+}
