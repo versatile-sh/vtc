@@ -13,7 +13,7 @@ import (
 const suiteEnv = "SHINSOKU_TEST_SUITE"
 
 func runAsShinsoku() {
-	if len(os.Args) > 1 && (os.Args[1] == "go-test" || os.Args[1] == "learn-impact") {
+	if len(os.Args) > 1 && (os.Args[1] == "go-test" || os.Args[1] == "go-test-built" || os.Args[1] == "learn-impact") {
 		os.Exit(app.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if os.Getenv(suiteEnv) != "" {
