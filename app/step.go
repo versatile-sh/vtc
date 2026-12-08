@@ -17,6 +17,7 @@ import (
 	"github.com/versatile-sh/shinsoku/core/shard"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/split/gotest"
 	"github.com/versatile-sh/shinsoku/tmpslot"
 )
 
@@ -81,12 +82,14 @@ type stepRunner struct {
 	reuse     *reuse
 	reused    map[string]schema.StepRun
 	slotBases map[string]bool
+	scripted  map[string]bool
 }
 
 func newStepRunner(env Env, executor port.Executor, dir port.RunDir) *stepRunner {
 	return &stepRunner{
 		env: env, executor: executor, dir: dir, collect: newCollector(env), live: io.Discard, worktrees: map[string]string{},
 		groups: map[string]*splitGroup{}, wholes: map[string][]string{}, reused: map[string]schema.StepRun{}, slotBases: map[string]bool{},
+		scripted: map[string]bool{},
 	}
 }
 
@@ -198,7 +201,7 @@ func (r *stepRunner) takeTmp(step port.Step, id string) (stepTmp, error) {
 	if err != nil {
 		return stepTmp{}, err
 	}
-	if pureGoTest(step) {
+	if r.plainGoTest(step) {
 		base := filepath.Join(root, "slots", projectKey(r.env.Dir), r.gate, id)
 		if slot, err := tmpslot.Acquire(base); err == nil {
 			r.mu.Lock()
@@ -216,17 +219,14 @@ func (r *stepRunner) takeTmp(step port.Step, id string) (stepTmp, error) {
 
 const resultsRedirect = ` > "$SHINSOKU_RESULTS"`
 
-const shellSyntax = "$`;|&<>()'\"\\*?[]{}~#\n"
+func plainGoTest(step port.Step) bool {
+	return len(step.Run) == 1 && gotest.Plain(step.Run[0], resultsRedirect)
+}
 
-func pureGoTest(step port.Step) bool {
-	if step.Splitter != "gotest" || len(step.Run) != 1 {
-		return false
-	}
-	c := step.Run[0]
-	if !strings.HasPrefix(c, "go test -json ") || !strings.HasSuffix(c, resultsRedirect) {
-		return false
-	}
-	return !strings.ContainsAny(strings.TrimSuffix(c, resultsRedirect), shellSyntax)
+func (r *stepRunner) plainGoTest(step port.Step) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.scripted[step.ID] || plainGoTest(step)
 }
 
 func (r *stepRunner) treePath(id string) string {
@@ -476,6 +476,11 @@ func (r *stepRunner) scripts(shards []port.Step) error {
 			if err := os.WriteFile(path, []byte(command+"\n"), 0o644); err != nil {
 				return err
 			}
+			if plainGoTest(shards[i]) {
+				r.mu.Lock()
+				r.scripted[shards[i].ID] = true
+				r.mu.Unlock()
+			}
 			shards[i].Run[j] = "sh '" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 		}
 	}
@@ -563,6 +568,14 @@ func (r *stepRunner) note(log, msg string) {
 	fmt.Fprintf(f, "shinsoku: %s\n", msg)
 }
 
+func (r *stepRunner) pruneSlots() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for base := range r.slotBases {
+		tmpslot.Prune(base)
+	}
+}
+
 func (r *stepRunner) finish(steps []schema.StepRun) {
 	run := filepath.Dir(r.treePath("x"))
 	_ = os.Remove(run)
@@ -572,9 +585,7 @@ func (r *stepRunner) finish(steps []schema.StepRun) {
 		_ = os.Remove(fresh)
 		_ = os.Remove(filepath.Dir(fresh))
 	}
-	for base := range r.slotBases {
-		tmpslot.Prune(base)
-	}
+	r.pruneSlots()
 	for i := range steps {
 		id := steps[i].ID
 		if _, err := os.Stat(r.log(id)); err == nil {

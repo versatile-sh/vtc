@@ -174,8 +174,12 @@ func TestASubmoduleSortsAsAPlainName(t *testing.T) {
 	git(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "m")
 	git(t, dir, "commit", "-q", "-m", "submodule")
 	inner := treeOf(t, filepath.Join(dir, "m"))
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	field := func(s string) string { return fmt.Sprintf("%d:%s", len(s), s) }
-	sum := sha256.Sum256([]byte(field(git(t, dir, "rev-parse", "HEAD^{tree}")) + field("nested "+inner+" "+filepath.Join(dir, "m"))))
+	sum := sha256.Sum256([]byte(field(git(t, dir, "rev-parse", "HEAD^{tree}")) + field("nested "+inner+" "+filepath.Join(real, "m"))))
 	if got, want := treeOf(t, dir), "nested-"+hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("tree %s, want %s: the root must be the committed tree with the submodule entry", got, want)
 	}

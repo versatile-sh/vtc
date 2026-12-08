@@ -17,16 +17,16 @@ type Item struct {
 	Weight time.Duration
 }
 
-// Budget caps the exact search: MaxItems is the most items it accepts, MaxNodes the most search steps it takes (zero:
-// no cap). It counts work, never the clock, so a split is the same on any machine.
+// Budget caps the exact search: MaxItems is the most items it accepts, MaxNodes the most units of work it does (zero: no
+// cap), one per pairing tried, per bin merged, per list slot shifted and per item kept; never the clock.
 type Budget struct {
 	MaxItems int
 	MaxNodes int
 }
 
-// Exact is the shared budget of a planner's exact search: at most 64 items and 500,000 search steps, a few tens of
+// Exact is the shared budget of a planner's exact search: at most 64 items and 2,000,000 units of work, a few
 // milliseconds and the same result on any machine.
-var Exact = Budget{MaxItems: 64, MaxNodes: 500_000}
+var Exact = Budget{MaxItems: 64, MaxNodes: 2_000_000}
 
 // Bin is one group of item ids, in ascending id order, and their total weight.
 type Bin struct {
@@ -34,7 +34,7 @@ type Bin struct {
 	Weight time.Duration
 }
 
-// Result is the k bins, in deterministic order, the method that built them and the search steps the exact search took.
+// Result is the k bins, in deterministic order, the method that built them and the units of work the exact search did.
 type Result struct {
 	Bins   []Bin
 	Method string
@@ -44,7 +44,7 @@ type Result struct {
 // MethodCKK is the optimal complete Karmarkar-Karp search.
 const MethodCKK = "ckk"
 
-// MethodBest is the lightest packing the exact search found before its node budget ran out: lighter than LPT, not proven optimal.
+// MethodBest is the lightest packing the exact search found before its work budget ran out: lighter than LPT, not proven optimal.
 const MethodBest = "ckk-best"
 
 // MethodLPT is the longest-processing-time fallback.
@@ -54,7 +54,7 @@ const MethodLPT = "lpt"
 var ErrInvalidInput = errors.New("invalid input")
 
 // Split places items into k bins, minimizing the heaviest bin.
-// Within budget it runs complete Karmarkar-Karp, keeping its best packing when the node budget runs out; otherwise LPT.
+// Within budget it runs complete Karmarkar-Karp, keeping its best packing when the work budget runs out; otherwise LPT.
 func Split(items []Item, k int, budget Budget) (Result, error) {
 	if err := validate(items, k, budget); err != nil {
 		return Result{}, err

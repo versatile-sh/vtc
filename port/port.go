@@ -249,11 +249,20 @@ type SplitSummary struct {
 	Note     string
 }
 
+// ShardView is one shard of an expanded split step as a plan shows it: its estimate and the units it runs.
+type ShardView struct {
+	ID       string
+	SplitOf  string
+	Estimate time.Duration
+	Units    []string
+}
+
 // PlanView is what shinsoku plan shows: the waves of the expanded gate, how each split step was sharded and, with --affected, the selection.
 type PlanView struct {
 	Gate      string
 	Waves     []Wave
 	Splits    []SplitSummary
+	Shards    []ShardView
 	Selection *schema.Selection
 }
 

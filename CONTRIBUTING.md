@@ -2,7 +2,7 @@
 
 ## Requirements
 
-[mise](https://mise.jdx.dev) installs the pinned toolchain from `mise.toml`: Go, golangci-lint, `vlint` and revive. Semgrep runs from `PATH`.
+[mise](https://mise.jdx.dev) installs the pinned toolchain from `mise.toml`: Go, golangci-lint (which `vxlint` delegates to for the linters it lacks), `vlint` and revive. `vxlint` is built on first use from the vxc commit pinned in `VXLINT_REV` (`mise.toml`) by `tools/vxlint.sh` and cached under `~/.cache/vtc/vxlint`. Semgrep runs from `PATH`.
 
 ```sh
 mise install
@@ -15,7 +15,7 @@ lefthook install
 mise run check
 ```
 
-It runs gofmt, `go vet`, the generated golangci config drift check, `vlint` with every analyzer, golangci-lint, the race tests and Semgrep on new findings. lefthook runs it before every push. Repository rules for golangci-lint go in `lint/golangci.local.yml`; regenerate the config with `vlint golangci`.
+It runs gofmt, the typed govet analyzers through `vxlint`, the generated golangci config drift check, `vlint` with every analyzer, `vxlint` with the golangci config (`.golangci.yml`), the race tests and Semgrep on new findings. lefthook runs it before every push. Repository rules for golangci-lint go in `lint/golangci.local.yml`; regenerate the config with `vlint golangci`.
 
 ## Layout
 

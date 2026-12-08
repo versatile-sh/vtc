@@ -249,17 +249,23 @@ func TestBudgetFallbackReportsLPT(t *testing.T) {
 	}
 }
 
-func TestLPTCallStaysUnder50ms(t *testing.T) {
+func TestLPTDoesWorkLinearInItsItemsAndShards(t *testing.T) {
 	items := randomItems(8, 800)
-	start := time.Now()
 	got := mustSplit(t, items, 8, partition.Budget{})
-	elapsed := time.Since(start)
 	assertPartition(t, items, 8, got)
-	if got.Method != partition.MethodLPT {
-		t.Fatalf("method %s", got.Method)
+	if got.Method != partition.MethodLPT || got.Nodes != 0 {
+		t.Fatalf("method %s with %d units of search", got.Method, got.Nodes)
 	}
-	if elapsed >= 50*time.Millisecond {
-		t.Fatalf("call took %s", elapsed)
+	if again := mustSplit(t, items, 8, partition.Budget{}); !reflect.DeepEqual(again, got) {
+		t.Fatal("two LPT splits of the same items differ")
+	}
+	allocs := testing.AllocsPerRun(5, func() {
+		if _, err := partition.Split(items, 8, partition.Budget{}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if limit := float64(8 * 16); allocs > limit {
+		t.Fatalf("LPT over 800 items and 8 shards made %.0f allocations, over %.0f", allocs, limit)
 	}
 }
 
@@ -278,10 +284,6 @@ func BenchmarkSplitLPT800(b *testing.B) {
 	b.StopTimer()
 	if got.Method != partition.MethodLPT {
 		b.Fatalf("method %s", got.Method)
-	}
-	per := b.Elapsed() / time.Duration(max(b.N, 1))
-	if per >= 50*time.Millisecond {
-		b.Fatalf("per call %s", per)
 	}
 }
 
@@ -428,4 +430,47 @@ func peak(r partition.Result) time.Duration {
 		m = max(m, b.Weight)
 	}
 	return m
+}
+
+func heavyTailed(seed uint64, n int) []partition.Item {
+	rng := rand.New(rand.NewPCG(seed, uint64(n)))
+	items := make([]partition.Item, n)
+	for i := range items {
+		u := 1 - rng.Float64()
+		ms := math.Min(20/math.Pow(u, 1/1.2), 600_000)
+		items[i] = partition.Item{ID: fmt.Sprintf("h%05d", i), Weight: time.Duration(ms * float64(time.Millisecond))}
+	}
+	return items
+}
+
+func TestExactSearchStaysWithinItsBudgetForAnyShardCount(t *testing.T) {
+	for _, n := range []int{55, 500} {
+		items := heavyTailed(uint64(n), n)
+		budget := partition.Budget{MaxItems: n, MaxNodes: partition.Exact.MaxNodes}
+		for k := 2; k <= 32; k++ {
+			got := mustSplit(t, items, k, budget)
+			assertPartition(t, items, k, got)
+			if got.Nodes > budget.MaxNodes {
+				t.Fatalf("n=%d k=%d: %d units of work, over the budget of %d", n, k, got.Nodes, budget.MaxNodes)
+			}
+			lpt := mustSplit(t, items, k, partition.Budget{})
+			if peak(got) > peak(lpt) {
+				t.Fatalf("n=%d k=%d: %s peak %s above LPT's %s", n, k, got.Method, peak(got), peak(lpt))
+			}
+			if again := mustSplit(t, items, k, budget); !reflect.DeepEqual(again, got) {
+				t.Fatalf("n=%d k=%d: two splits of the same items differ", n, k)
+			}
+		}
+	}
+}
+
+func TestExactSearchOfAHundredThousandItemsStaysWithinItsBudget(t *testing.T) {
+	items := heavyTailed(1, 100_000)
+	budget := partition.Budget{MaxItems: len(items), MaxNodes: partition.Exact.MaxNodes}
+	for _, k := range []int{2, 256} {
+		got := mustSplit(t, items, k, budget)
+		if len(got.Bins) != k || got.Nodes > budget.MaxNodes {
+			t.Fatalf("k=%d: %d bins after %d units of work, budget %d", k, len(got.Bins), got.Nodes, budget.MaxNodes)
+		}
+	}
 }

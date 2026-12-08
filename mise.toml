@@ -1,3 +1,6 @@
+[env]
+VXLINT_REV = "9ccb1ec9131f90345e34758da9918834b5f75885"
+
 [tools]
 go = "1.27.3"
 golangci-lint = "2.15.0"
@@ -9,13 +12,13 @@ description = "Fast tier (pre-commit): goimports and revive on the staged files"
 run = "vlint fast -fix"
 
 [tasks.lint]
-description = "Full lint: gofmt, go vet, config drift, vlint (every analyzer) and golangci-lint"
+description = "Full lint: gofmt, the typed govet analyzers through vxlint, config drift, vlint (every analyzer) and vxlint with .golangci.yml (golangci-lint only for the linters vxlint lacks); vxlint is built from the vxc commit in VXLINT_REV"
 run = [
   "test -z \"$(gofmt -l .)\"",
-  "go vet ./...",
+  "tools/vxlint.sh -rules none -typed govet -no-config .",
   "vlint golangci -check",
   "vlint ./...",
-  "golangci-lint run ./...",
+  "tools/vxlint.sh .",
 ]
 
 [tasks.test]
