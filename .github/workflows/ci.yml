@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+    tags: ["v*"]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -25,7 +26,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      portability: ${{ steps.diff.outputs.portability }}
       e2e: ${{ steps.diff.outputs.e2e }}
       race: ${{ steps.diff.outputs.race }}
     steps:
@@ -36,43 +36,28 @@ jobs:
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
-          PORTABILITY_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'portability') }}
           RACE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'race') }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
         run: |
-          portability=true e2e=true race=true range=
-          shopt -s extglob
+          e2e=true race=true range=
           case "$EVENT" in
             pull_request) range="$BASE...$HEAD" race=$RACE_LABEL ;;
             push) [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && range="$BEFORE..$AFTER" ;;
           esac
           if [ -n "$range" ] && files=$(git diff --name-only --no-renames "$range") && [ -n "$files" ]; then
-            portability=$PORTABILITY_LABEL e2e=false
+            e2e=false
             while IFS= read -r f; do
               case "$f" in
-                go.mod|go.sum|mise.toml|shinsoku.yml|.gitattributes|.github/workflows/ci.yml)
-                  portability=true e2e=true ;;
-              esac
-              case "$f" in
-                *_windows.go|*_windows_test.go|*_unix.go|*_unix_test.go|*_darwin.go|*_darwin_test.go|*_linux.go|*_linux_test.go|*_bsd.go|*_other.go|*_other_test.go|*_posix.go) portability=true ;;
-                exec/*|gitrepo/*|gobin/*|tmpslot/*|tui/term/*|timing/*|split/jest/*|split/playwright/*) portability=true ;;
-                .github/workflows/*) portability=true ;;
-                *.go)
-                  if [ ! -f "$f" ] || grep -qE '^//go:build .*(windows|darwin|linux|unix|bsd|plan9)|"(syscall|os/signal|os/exec)"|"golang\.org/x/sys' "$f" \
-                    || compgen -G "$(dirname "$f")/*_@(windows|darwin|linux|unix|bsd|other|posix)?(_test).go" > /dev/null; then
-                    portability=true
-                  fi ;;
-              esac
-              case "$f" in
+                go.mod|go.sum|mise.toml|shinsoku.yml|.github/workflows/ci.yml) e2e=true ;;
                 split/playwright/*|split/jest/*|split/partition/*|balance/*|timing/*) e2e=true ;;
               esac
             done <<< "$files"
             [ "$EVENT" = push ] && e2e=true
           fi
-          { echo "portability=$portability"; echo "e2e=$e2e"; echo "race=$race"; } | tee -a "$GITHUB_OUTPUT"
+          { echo "e2e=$e2e"; echo "race=$race"; } | tee -a "$GITHUB_OUTPUT"
 
   check:
     runs-on: ubuntu-latest
@@ -269,8 +254,7 @@ jobs:
           key: shinsoku-times-race-${{ github.run_id }}-${{ github.run_attempt }}
 
   portability:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.portability == 'true') }}
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'portability')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
