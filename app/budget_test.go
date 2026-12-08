@@ -60,14 +60,17 @@ func TestMachineBudget(t *testing.T) {
 		cpus  int
 		want  [2]float64
 	}{
-		"cores and available memory":    {map[string]string{"/proc/meminfo": meminfo}, 8, [2]float64{8, 8000000}},
-		"a CPU quota under the cores":   {map[string]string{"/sys/fs/cgroup/cpu.max": "250000 100000\n"}, 8, [2]float64{2.5, 0}},
-		"a CPU quota above the cores":   {map[string]string{"/sys/fs/cgroup/cpu.max": "1600000 100000\n"}, 8, [2]float64{8, 0}},
-		"no quota":                      {map[string]string{"/sys/fs/cgroup/cpu.max": "max 100000\n"}, 4, [2]float64{4, 0}},
-		"a memory limit leaves less":    {map[string]string{"/proc/meminfo": meminfo, "/sys/fs/cgroup/memory.max": "4294967296\n", "/sys/fs/cgroup/memory.current": "1073741824\n"}, 4, [2]float64{4, 3 << 20}},
-		"a memory limit leaves more":    {map[string]string{"/proc/meminfo": meminfo, "/sys/fs/cgroup/memory.max": "68719476736\n"}, 4, [2]float64{4, 8000000}},
-		"a memory limit and no meminfo": {map[string]string{"/sys/fs/cgroup/memory.max": "2147483648\n"}, 4, [2]float64{4, 2 << 20}},
-		"nothing readable":              {nil, 0, [2]float64{0, 0}},
+		"cores and available memory":                   {map[string]string{"/proc/meminfo": meminfo}, 8, [2]float64{8, 8000000}},
+		"a CPU quota under the cores":                  {map[string]string{"/sys/fs/cgroup/cpu.max": "250000 100000\n"}, 8, [2]float64{2.5, 0}},
+		"a CPU quota above the cores":                  {map[string]string{"/sys/fs/cgroup/cpu.max": "1600000 100000\n"}, 8, [2]float64{8, 0}},
+		"no quota":                                     {map[string]string{"/sys/fs/cgroup/cpu.max": "max 100000\n"}, 4, [2]float64{4, 0}},
+		"page cache under a limit is reclaimable":      {map[string]string{"/proc/meminfo": meminfo, "/sys/fs/cgroup/memory.max": "4294967296\n", "/sys/fs/cgroup/memory.current": "4026531840\n", "/sys/fs/cgroup/memory.stat": "anon 805306368\nfile 3221225472\nactive_file 0\ninactive_file 3221225472\n"}, 4, [2]float64{4, 3407872}},
+		"no memory.stat counts the cache as used":      {map[string]string{"/proc/meminfo": meminfo, "/sys/fs/cgroup/memory.max": "4294967296\n", "/sys/fs/cgroup/memory.current": "4026531840\n"}, 4, [2]float64{4, 262144}},
+		"inactive_file above current leaves the limit": {map[string]string{"/sys/fs/cgroup/memory.max": "2147483648\n", "/sys/fs/cgroup/memory.current": "1073741824\n", "/sys/fs/cgroup/memory.stat": "inactive_file 2147483648\n"}, 4, [2]float64{4, 2 << 20}},
+		"a memory limit leaves less":                   {map[string]string{"/proc/meminfo": meminfo, "/sys/fs/cgroup/memory.max": "4294967296\n", "/sys/fs/cgroup/memory.current": "1073741824\n"}, 4, [2]float64{4, 3 << 20}},
+		"a memory limit leaves more":                   {map[string]string{"/proc/meminfo": meminfo, "/sys/fs/cgroup/memory.max": "68719476736\n"}, 4, [2]float64{4, 8000000}},
+		"a memory limit and no meminfo":                {map[string]string{"/sys/fs/cgroup/memory.max": "2147483648\n"}, 4, [2]float64{4, 2 << 20}},
+		"nothing readable":                             {nil, 0, [2]float64{0, 0}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

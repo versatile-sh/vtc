@@ -79,7 +79,25 @@ func cgroupMemoryUsed(p Probes) int64 {
 	if err != nil || n < 0 {
 		return 0
 	}
-	return n
+	return max(0, n-cgroupInactiveFile(p))
+}
+
+func cgroupInactiveFile(p Probes) int64 {
+	data, err := p.ReadFile("/sys/fs/cgroup/memory.stat")
+	if err != nil {
+		return 0
+	}
+	for line := range strings.Lines(string(data)) {
+		f := strings.Fields(line)
+		if len(f) == 2 && f[0] == "inactive_file" {
+			n, err := strconv.ParseInt(f[1], 10, 64)
+			if err != nil || n < 0 {
+				return 0
+			}
+			return n
+		}
+	}
+	return 0
 }
 
 func gateRuns(env Env, gate string) []schema.Report {
