@@ -113,9 +113,21 @@ func contentLine(path string) string {
 	return path + " " + hex.EncodeToString(sum[:])
 }
 
+func goFor(env Env, extra map[string]string) string {
+	path := environValue(env.Environ, "PATH")
+	if p, ok := extra["PATH"]; ok {
+		path = p
+	}
+	if bin := lookIn(path, "go", env.Dir); bin != "" {
+		return bin
+	}
+	return "go"
+}
+
 func goEnvRelevant(k string) bool {
 	switch k {
-	case "PATH", "CC", "CXX", "AR", "PKG_CONFIG", "FC", "GCCGO", "HOME", "XDG_CONFIG_HOME", "AppData", "USERPROFILE":
+	case "PATH", "CC", "CXX", "AR", "PKG_CONFIG", "FC", "GCCGO", "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "AppData", "LocalAppData",
+		"USERPROFILE":
 		return true
 	}
 	return strings.HasPrefix(k, "GO") || strings.HasPrefix(k, "CGO")
