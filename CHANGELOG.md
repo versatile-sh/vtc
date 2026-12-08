@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- A split `go test` step whose flags end on `-count=1` keeps its test binaries between runs by default (`binaries: link` keeps plain `go test`). `shinsoku go-test` is now `go test` itself with `-o` into a locked folder of the user cache, so go skips the link of every package whose build ID still matches and the events are go test's own; it no longer lists, builds with `go test -c` or runs `test2json` itself.
+
 ### Added
 
 - An unchanged tree is read in process, from `.git/index`, the object store and a per-file stat cache, with no `git status` or `git ls-files`; an unsupported layout, an unreadable index or any doubt falls back to git. Stale-answer tests cover a same-size edit, an mtime-preserving edit, a new untracked file and an index change.
