@@ -15,7 +15,8 @@ import (
 // LevelFile keeps every test file whole on one shard.
 const LevelFile = "file"
 
-// LevelTest also cuts a file that outweighs a fair shard into groups of tests; a test its file's latest run lacked is dropped.
+// LevelTest also cuts a file that outweighs a fair shard (its per-worker share when Workers > 1) into groups of tests;
+// a test its file's latest run lacked is dropped.
 const LevelTest = "test"
 
 // DefaultOverhead is the cost added to every file for Jest's per-file work that its own times do not show.
@@ -29,8 +30,8 @@ const (
 	exactNodes = 8_000_000
 )
 
-// Options is the suite to plan. Level defaults to LevelFile and a zero Overhead to DefaultOverhead. Files, when set,
-// replaces the listing; Repeats counts the files Jest runs in several projects. Args are Jest flags, as --flag=value.
+// Options is the suite to plan. Level defaults to LevelFile and a zero Overhead to DefaultOverhead. Files, when set, replaces the listing;
+// Repeats counts files Jest runs in several projects; Workers, above 1, is the parallel files of one shard. Args are --flag=value.
 type Options struct {
 	Dir      string
 	Args     []string
@@ -40,6 +41,7 @@ type Options struct {
 	Count    int
 	Level    string
 	Overhead time.Duration
+	Workers  int
 }
 
 // Unit is what one shard runs: a whole file, or one group of tests of a file cut by test.
@@ -61,7 +63,7 @@ type Shard struct {
 }
 
 // Plan is one split into exactly Count shards. Cut maps each file cut by test to its planned names and Repeats a file run in n projects to n.
-// Unknown lists the files costed from their size and Notes the files kept whole for a stated reason; Predicted is the heaviest shard and Ideal an even share.
+// Unknown lists files costed from their size, Notes files kept whole and why; Predicted is the heaviest shard (whole files at 1/Workers of their cost) and Ideal an even share.
 type Plan struct {
 	Dir       string
 	Args      []string
@@ -74,6 +76,7 @@ type Plan struct {
 	Method    string
 	Predicted time.Duration
 	Ideal     time.Duration
+	Workers   int `json:",omitempty"`
 }
 
 // Plan lists the suite and packs it into Count shards, minimizing the heaviest one.
@@ -140,11 +143,16 @@ func Build(opts Options) (Plan, error) {
 		}
 	}
 	plan.Ideal = (total + time.Duration(opts.Count) - 1) / time.Duration(opts.Count)
+	limit := plan.Ideal
+	if opts.Workers > 1 {
+		plan.Workers = opts.Workers
+		limit = max(time.Millisecond, plan.Ideal/time.Duration(opts.Workers))
+	}
 
 	var pieces []piece
 	for _, c := range costs {
-		if level == LevelTest && opts.Count > 1 && c.est+overhead > plan.Ideal && !c.guess && plan.Repeats[c.path] == 0 {
-			cut, note := cutFile(c, opts.Times, plan.Ideal, opts.Count, overhead)
+		if level == LevelTest && opts.Count > 1 && c.est+overhead > limit && !c.guess && plan.Repeats[c.path] == 0 {
+			cut, note := cutFile(c, opts.Times, limit, opts.Count, overhead)
 			if note != "" {
 				plan.Notes = append(plan.Notes, note)
 			}
@@ -163,9 +171,14 @@ func Build(opts Options) (Plan, error) {
 	}
 	items := make([]partition.Item, len(pieces))
 	byID := make(map[string]Unit, len(pieces))
+	weight := map[string]time.Duration{}
 	for i, p := range pieces {
-		items[i] = partition.Item{ID: p.id, Weight: p.unit.Cost}
-		byID[p.id] = p.unit
+		w := p.unit.Cost
+		if plan.Workers > 1 && p.unit.Pattern == "" {
+			w = max(1, w/time.Duration(plan.Workers))
+		}
+		items[i] = partition.Item{ID: p.id, Weight: w}
+		byID[p.id], weight[p.id] = p.unit, w
 	}
 	res, err := partition.Split(items, opts.Count, partition.Budget{MaxItems: exactItems, MaxNodes: exactNodes})
 	if err != nil {
@@ -177,7 +190,7 @@ func Build(opts Options) (Plan, error) {
 		for _, id := range bin.IDs {
 			u := byID[id]
 			shard.Units = append(shard.Units, u)
-			shard.Cost += u.Cost
+			shard.Cost += weight[id]
 		}
 		slices.SortFunc(shard.Units, func(a, b Unit) int {
 			if c := strings.Compare(a.File, b.File); c != 0 {

@@ -55,7 +55,7 @@ var (
 		{[]string{"workers"}, "<k>", "plan k shards and run all of them on this machine"},
 		{[]string{"shard"}, "<i/n>", "run only shard i of a plan of n (1 <= i <= n)"},
 		{[]string{"times"}, "<file>", "timing file from earlier runs (default " + jestTimesFile + "; a missing default is no times)"},
-		{[]string{"level"}, "<file|test>", "how finely a file may be cut across shards (default file)"},
+		{[]string{"level"}, "<file|test>", "how finely a file may be cut across shards (default: test for a --shard run in one Jest process, file otherwise)"},
 		{[]string{"out"}, "<dir>", "where to write shard records (default " + jestShardDir + "/<i>)"},
 		{[]string{"junit"}, "<file>", "merge jest-junit XML here; the project must have jest-junit installed"},
 		{[]string{"summary"}, "<file>", "write a Markdown summary"},
@@ -117,7 +117,7 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	workersText := fs.String("workers", "", "")
 	shardText := fs.String("shard", "", "")
 	timesPath := fs.String("times", "", "")
-	level := fs.String("level", jest.LevelFile, "")
+	level := fs.String("level", "", "")
 	outDir := fs.String("out", jestShardDir, "")
 	junitOut := fs.String("junit", "", "")
 	summaryOut := fs.String("summary", "", "")
@@ -138,6 +138,10 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	workers, shard, count, err := jestRunShape(*workersText, *shardText)
 	if err != nil {
 		return err
+	}
+	shardLevel := *level
+	if *level == "" {
+		*level, shardLevel = jest.LevelFile, jest.LevelTest
 	}
 	if *level != jest.LevelFile && *level != jest.LevelTest {
 		return badUsage(fmt.Sprintf("--level %q: use file or test", *level))
@@ -172,10 +176,11 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 		}
 		return emitJestCheck(env, []string{dir}, *junitOut, *summaryOut, stdout, env.Now().Sub(start), true, *timesPath, *level)
 	}
-	if shard != 0 && *level == jest.LevelFile && env.Exe != "" && !jestHasFlag(runArgs, "--testSequencer") && !jest.ConfiguresSequencer(env.Dir, runArgs) {
+	if shard != 0 && env.Exe != "" && !jestHasFlag(runArgs, "--testSequencer") && !jest.ConfiguresSequencer(env.Dir, runArgs) {
 		fmt.Fprintf(stdout, "times    %s\n", source)
 		dir := filepath.Join(env.pwPath(*outDir), strconv.Itoa(shard))
-		if err := runJestShardInJest(ctx, env, jest.Options{Dir: env.Dir, Args: runArgs, Times: times, Count: count, Level: jest.LevelFile}, shard, dir, *junitOut != "", stdout); err != nil {
+		opts := jest.Options{Dir: env.Dir, Args: runArgs, Times: times, Count: count, Level: shardLevel, Workers: jestWorkers(env, runArgs)}
+		if err := runJestShardInJest(ctx, env, opts, shard, dir, *junitOut != "", stdout); err != nil {
 			return jestArgUsage(err)
 		}
 		return finishJestShard(env, dir, stdout)
@@ -373,15 +378,19 @@ func runJestShard(ctx context.Context, env Env, plan jest.Plan, shard jest.Shard
 	if err != nil {
 		return err
 	}
-	return writeJestRecord(env, dir, planJSON, level, rec, reports)
+	return writeJestRecord(env, dir, planJSON, rec, reports)
 }
 
 func executeJest(ctx context.Context, env Env, dir string, argvs [][]string, junit bool, extra map[string]string, rec *jestRecord) ([]jest.Results, error) {
-	rec.ExitCodes = []int{}
+	if rec.ExitCodes == nil {
+		rec.ExitCodes = []int{}
+	}
+	offset := len(rec.ExitCodes)
 	var reports []jest.Results
 	launch := jest.Launch(env.Dir)
 	start := env.Now()
 	for i, argv := range argvs {
+		i += offset
 		argv = jestLaunched(launch, argv)
 		host := jestHostTmp(env)
 		stepEnv := map[string]string{"TMPDIR": host}
@@ -422,15 +431,15 @@ func executeJest(ctx context.Context, env Env, dir string, argvs [][]string, jun
 		res, _ := readJestReport(env.Dir, filepath.Join(dir, fmt.Sprintf("report-%d.json", i)))
 		reports = append(reports, res)
 	}
-	rec.WallMS = env.Now().Sub(start).Milliseconds()
+	rec.WallMS += env.Now().Sub(start).Milliseconds()
 	return reports, nil
 }
 
-func writeJestRecord(env Env, dir string, planJSON []byte, level string, rec jestRecord, reports []jest.Results) error {
+func writeJestRecord(env Env, dir string, planJSON []byte, rec jestRecord, reports []jest.Results) error {
 	if err := pwWrite(filepath.Join(dir, jestPlanFile), append(slices.Clone(planJSON), '\n')); err != nil {
 		return err
 	}
-	if err := writeJestShardTimes(filepath.Join(dir, jestTimesName), env.Now().UTC(), level == jest.LevelTest, reports); err != nil {
+	if err := writeJestShardTimes(filepath.Join(dir, jestTimesName), env.Now().UTC(), reports); err != nil {
 		return err
 	}
 	encoded, err := json.MarshalIndent(rec, "", "  ")
@@ -483,7 +492,7 @@ func runJestWhole(ctx context.Context, env Env, args []string, times timing.File
 	}
 	rec.Plan = id
 	fmt.Fprintf(stdout, "plan     %s in 1 process\n", plural(len(plan.Files), "file"))
-	return dir, writeJestRecord(env, dir, raw, level, rec, reports)
+	return dir, writeJestRecord(env, dir, raw, rec, reports)
 }
 
 type jestAssignRequest struct {
@@ -541,10 +550,44 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 	}
 	if plan.EmptyShard(index) && rec.ExitCodes[0] != 0 {
 		if res, ok := readJestReport(env.Dir, filepath.Join(dir, "report-0.json")); !ok || len(res.Files) == 0 {
-			rec.Invocations, rec.ExitCodes, rec.Empty, reports = 0, []int{}, true, nil
+			rec.Invocations, rec.ExitCodes, reports = 0, []int{}, nil
 		}
 	}
-	return writeJestRecord(env, dir, planJSON, jest.LevelFile, rec, reports)
+	var groups [][]string
+	if index <= len(plan.Shards) {
+		for _, inv := range plan.Shards[index-1].Invocations() {
+			if inv.Pattern == "" {
+				continue
+			}
+			argv, err := inv.Command(filepath.Join(dir, fmt.Sprintf("report-%d.json", len(rec.ExitCodes)+len(groups))), plan.Args)
+			if err != nil {
+				return err
+			}
+			groups = append(groups, argv)
+		}
+	}
+	if len(groups) > 0 {
+		fmt.Fprintf(stdout, "cut      shard %d runs %s of files cut by test\n", index, plural(len(groups), "group"))
+		more, err := executeJest(ctx, env, dir, groups, junit, nil, &rec)
+		if err != nil {
+			return err
+		}
+		reports = append(reports, more...)
+	}
+	rec.Invocations = len(rec.ExitCodes)
+	rec.Empty = rec.Invocations == 0
+	return writeJestRecord(env, dir, planJSON, rec, reports)
+}
+
+func jestWorkers(env Env, args []string) int {
+	for _, arg := range args {
+		if name, value, ok := strings.Cut(arg, "="); ok && (name == "--maxWorkers" || name == "-w") {
+			if n, err := strconv.Atoi(value); err == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return max(1, env.CPUs-1)
 }
 
 func jestAssignCmd(args []string, stdout io.Writer) error {
@@ -641,9 +684,9 @@ func readJestReport(dir, path string) (jest.Results, bool) {
 	return res, true
 }
 
-func writeJestShardTimes(path string, at time.Time, tests bool, reports []jest.Results) error {
+func writeJestShardTimes(path string, at time.Time, reports []jest.Results) error {
 	var f timing.File
-	if err := f.Record(jest.Timings(at, tests, reports...)); err != nil {
+	if err := f.Record(jest.Timings(at, true, reports...)); err != nil {
 		return err
 	}
 	return timing.Write(path, f)
@@ -846,7 +889,7 @@ func emitJestCheck(env Env, dirs []string, junitOut, summaryOut string, stdout i
 		if path == "" {
 			path = jestTimesFile
 		}
-		if err := recordJestTimes(env, path, level, all); err != nil {
+		if err := recordJestTimes(env, path, all); err != nil {
 			return err
 		}
 	}
@@ -955,7 +998,7 @@ func readJestPlan(dir, id string) (jest.Plan, error) {
 	return plan, nil
 }
 
-func recordJestTimes(env Env, path, level string, reports []jest.Results) error {
+func recordJestTimes(env Env, path string, reports []jest.Results) error {
 	full := env.pwPath(path)
 	f, err := timing.Read(full)
 	if err != nil {
@@ -964,7 +1007,7 @@ func recordJestTimes(env Env, path, level string, reports []jest.Results) error 
 		}
 		f = timing.File{}
 	}
-	if err := f.Record(jest.Timings(env.Now().UTC(), level == jest.LevelTest, reports...)); err != nil {
+	if err := f.Record(jest.Timings(env.Now().UTC(), true, reports...)); err != nil {
 		return err
 	}
 	return timing.Write(full, f)
