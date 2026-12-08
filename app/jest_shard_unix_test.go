@@ -144,6 +144,69 @@ func TestJestShardKeepsTheListingPathWhenTheProjectConfiguresASequencer(t *testi
 	}
 }
 
+func TestJestShardReportsEachTestOfACutFileOnceInItsJUnit(t *testing.T) {
+	env, dir := jestProject(t)
+	env.Exe = builtShinsoku(t)
+	if whole := cli(t, env, "jest", "run", "--", "--maxWorkers=2"); whole.code != app.ExitFail {
+		t.Fatalf("whole: %d\n%s%s", whole.code, whole.stdout, whole.stderr)
+	}
+	for _, spec := range []string{"1/2", "2/2"} {
+		n := strings.SplitN(spec, "/", 2)[0]
+		r := cli(t, env, "jest", "run", "--shard", spec, "--junit", "out/shard-"+n+".xml", "--", "--maxWorkers=2")
+		if r.code != app.ExitOK && r.code != app.ExitFail {
+			t.Fatalf("shard %s: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
+		}
+	}
+	check := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2", "--junit", "out/all.xml")
+	if check.code != app.ExitFail {
+		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+	parts, err := filepath.Glob(filepath.Join(dir, ".shinsoku", "jest", "*", "junit-*.xml"))
+	if err != nil || len(parts) < 3 {
+		t.Fatalf("junit parts %q %v: slow.test.js was not cut", parts, err)
+	}
+	ran, skipped := 0, 0
+	for _, part := range parts {
+		r, s := slowCases(string(mustRead(t, part)))
+		ran, skipped = ran+r, skipped+s
+	}
+	if ran != 6 || skipped != 0 {
+		t.Fatalf("the 6 tests of the cut tests/slow.test.js appear %d times run and %d times skipped across the shards' JUnit", ran, skipped)
+	}
+	if r, s := slowCases(string(mustRead(t, filepath.Join(dir, "out", "all.xml")))); r != 6 || s != 0 {
+		t.Fatalf("merged JUnit has %d run and %d skipped slow cases, want 6 and 0", r, s)
+	}
+}
+
+func slowCases(doc string) (ran, skipped int) {
+	for _, c := range strings.Split(doc, "<testcase")[1:] {
+		open, _, _ := strings.Cut(c, ">")
+		if !strings.Contains(open, "spins ") {
+			continue
+		}
+		if strings.HasSuffix(open, "/") {
+			ran++
+			continue
+		}
+		body, _, _ := strings.Cut(c, "</testcase>")
+		if strings.Contains(body, "<skipped") {
+			skipped++
+		} else {
+			ran++
+		}
+	}
+	return ran, skipped
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 func TestJestShardCutsTheFileThatOutweighsItsWorkersShareAndStillMatchesTheWholeRun(t *testing.T) {
 	env, _ := jestProject(t)
 	env.Exe = builtShinsoku(t)
