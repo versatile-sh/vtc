@@ -75,13 +75,16 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		env.Terminal = os.Stdin
 	}
 	env.Registry = DefaultRegistry(env.Environ)
-	env.Registry.Repo = gitrepo.Repo{Now: env.Now}
 	env.Learn = func(dir, gate, step string) { spawnLearn(env.Environ, dir, gate, step) }
 	return Run(ctx, env, args, stdout, stderr)
 }
 
 // Run dispatches one command line and returns the exit code.
 func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
+	if r, ok := env.Registry.Repo.(gitrepo.Repo); ok && r.Now == nil {
+		r.Now, r.Environ = env.Now, env.Environ
+		env.Registry.Repo = r
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(stdout, usageText())
 		return ExitOK

@@ -28,7 +28,61 @@ import (
 // Repo implements port.Repo with the git found on PATH; with Now set, a hash made by one call spares the next call
 // from re-reading files whose stat is unchanged and that were not modified within 2 seconds of that call.
 type Repo struct {
-	Now port.Clock
+	Now     port.Clock
+	Environ []string
+}
+
+type snapshot struct {
+	native *nativeState
+	head   string
+}
+
+func (p *prefetched) lstat(path, full string) (os.FileInfo, error) {
+	if p != nil && p.native != nil {
+		if k, ok := p.native.known[path]; ok && k.info != nil {
+			return k.info, nil
+		}
+	}
+	return os.Lstat(full)
+}
+
+func (p *prefetched) knownSHA(path string, f format, fi os.FileInfo) []byte {
+	if p == nil || p.native == nil {
+		return nil
+	}
+	k, ok := p.native.known[path]
+	if !ok {
+		return nil
+	}
+	if at, seen := stampOf(f.name, fi); !seen || at != k.at {
+		return nil
+	}
+	return k.sha
+}
+
+func skippedState(p, prefix string) bool {
+	state := prefix + ".shinsoku"
+	return p == state || strings.HasPrefix(p, state+"/")
+}
+
+func (r Repo) inProcess(dir string) (snapshot, error) {
+	if r.Now == nil || r.Environ == nil {
+		return snapshot{}, fallback("no clock or environment")
+	}
+	return native(dir, r.Now(), r.Environ)
+}
+
+func (r Repo) headNative(ctx context.Context, dir string, snap snapshot) (schema.Git, bool) {
+	n := snap.native
+	out := schema.Git{Head: snap.head, Dirty: n.list.dirty}
+	pre := prefetched{head: snap.head, top: n.top, prefix: n.prefix, f: n.f, paths: n.paths, gitlinks: map[string]string{}, native: n}
+	hash, err := tree(ctx, dir, 0, n.list, r.now(), nil, &pre)
+	if err != nil {
+		out.TreeError = err.Error()
+		return out, true
+	}
+	out.Tree = hash
+	return out, true
 }
 
 const ignoreState = ":(exclude).shinsoku"
@@ -47,6 +101,12 @@ func (r Repo) Snapshot(ctx context.Context, dir string) (schema.Git, map[string]
 }
 
 func (r Repo) head(ctx context.Context, dir string, collect bool) (schema.Git, map[string]string, bool) {
+	if !collect {
+		if snap, err := r.inProcess(dir); err == nil {
+			git, ok := r.headNative(ctx, dir, snap)
+			return git, nil, ok
+		}
+	}
 	if pre, ok := probe(ctx, dir); ok {
 		return r.headFast(ctx, dir, collect, pre)
 	}
@@ -87,6 +147,7 @@ type prefetched struct {
 	paths     []string
 	gitlinks  map[string]string
 	listedErr error
+	native    *nativeState
 }
 
 func probe(ctx context.Context, dir string) (prefetched, bool) {
@@ -383,14 +444,13 @@ func walk(ctx context.Context, top, prefix string, f format, st listing, pre *pr
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	state := prefix + ".shinsoku"
 	leaves := map[string]bool{}
 	for _, p := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(paths, st.untracked)))) {
-		if p == state || strings.HasPrefix(p, state+"/") || under(leaves, p) {
+		if skippedState(p, prefix) || under(leaves, p) {
 			continue
 		}
 		full := filepath.Join(top, p)
-		fi, err := os.Lstat(full)
+		fi, err := pre.lstat(p, full)
 		if err == nil && !fi.IsDir() {
 			leaves[p] = true
 		}
@@ -398,7 +458,7 @@ func walk(ctx context.Context, top, prefix string, f format, st listing, pre *pr
 		case err != nil:
 			continue
 		case fi.Mode()&os.ModeSymlink != 0:
-			entries = append(entries, entry{mode: "120000", path: p, file: full, link: true})
+			entries = append(entries, entry{mode: "120000", path: p, file: full, link: true, sha: pre.knownSHA(p, f, fi)})
 			line, err := outsideLink(top, p)
 			if err != nil {
 				return nil, nil, nil, nil, err
@@ -426,7 +486,7 @@ func walk(ctx context.Context, top, prefix string, f format, st listing, pre *pr
 			nested = append(nested, full)
 		case fi.Mode().IsRegular():
 			at, seen := stampOf(f.name, fi)
-			entries = append(entries, entry{mode: fileMode(fi), path: p, file: full, at: at, seen: seen})
+			entries = append(entries, entry{mode: fileMode(fi), path: p, file: full, at: at, seen: seen, sha: pre.knownSHA(p, f, fi)})
 		}
 	}
 	for _, p := range st.ignored {
@@ -510,7 +570,7 @@ func hashFiles(ctx context.Context, f format, entries []entry, since time.Time) 
 	var jobs []int
 	for i := range entries {
 		e := &entries[i]
-		if e.file == "" {
+		if e.file == "" || e.sha != nil {
 			continue
 		}
 		if e.seen {
@@ -577,9 +637,17 @@ func blob(f format, e entry, buf []byte) ([]byte, error) {
 		return nil, err
 	}
 	fmt.Fprintf(h, "blob %d\x00", fi.Size())
-	n, err := io.CopyBuffer(h, file, buf)
-	if err != nil {
-		return nil, err
+	var n int64
+	for {
+		read, err := file.Read(buf)
+		_, _ = h.Write(buf[:read])
+		n += int64(read)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if n != fi.Size() {
 		return nil, fmt.Errorf("%s changed while it was hashed", e.path)

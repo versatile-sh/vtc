@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-type stamp struct{}
+type stamp struct{ mtime, ctime int64 }
 
 func stampOf(string, os.FileInfo) (stamp, bool) { return stamp{}, false }
 
