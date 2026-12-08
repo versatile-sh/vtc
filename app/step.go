@@ -387,7 +387,7 @@ func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invoc
 		r.note(inv.Log, reason)
 		return port.Outcome{Status: schema.StatusFailed, ExitCode: schema.NoExit, Reason: reason}
 	}
-	inv.TmpDir, inv.Hold = tmp.path, tmp.hold()
+	inv.TmpDir, inv.Hold, inv.Shared = tmp.path, tmp.hold(), tmp.base != ""
 	var tree string
 	if step.Isolate == port.IsolateWorktree {
 		if tree, err = r.addTree(ctx, step.ID); err != nil {

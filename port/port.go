@@ -200,7 +200,7 @@ type StepSource interface {
 }
 
 // Invocation is one step to execute, with the absolute paths it runs in and writes to; Results, when set, is $SHINSOKU_RESULTS.
-// Hold, when set, is a file every process of the step inherits, so a lock on it lasts as long as any of them lives.
+// Hold, when set, is a file every process of the step inherits; Shared marks a TmpDir other steps use now, left for the caller to remove.
 type Invocation struct {
 	Step    Step
 	Dir     string
@@ -208,6 +208,7 @@ type Invocation struct {
 	TmpDir  string
 	Results string
 	Hold    *os.File
+	Shared  bool
 }
 
 // Outcome is how one execution ended and what the kernel accounted for it.
