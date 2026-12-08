@@ -1,0 +1,97 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"strings"
+
+	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
+	"github.com/versatile-sh/shinsoku/split/gotest"
+	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
+)
+
+type goEnvCLI struct {
+	cli   gotestsplit.CLI
+	cache string
+}
+
+func (c goEnvCLI) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+	if out, ok := c.answer(ctx, dir, name, args); ok {
+		return out, nil
+	}
+	return c.cli.Run(ctx, dir, name, args...)
+}
+
+func (c goEnvCLI) WithEnv(env map[string]string) gotest.Runner {
+	inner := c.cli.WithEnv(env)
+	if cli, ok := inner.(gotestsplit.CLI); ok {
+		return goEnvCLI{cli: cli, cache: c.cache}
+	}
+	return inner
+}
+
+func (c goEnvCLI) answer(ctx context.Context, dir, name string, args []string) ([]byte, bool) {
+	if name != "go" || len(args) < 2 || args[0] != "env" {
+		return nil, false
+	}
+	names, asJSON := args[1:], args[1] == "-json"
+	if asJSON {
+		names = args[2:]
+	}
+	if len(names) == 0 {
+		return nil, false
+	}
+	for _, n := range names {
+		if _, perRun := perRunGoEnv[n]; perRun || n == "" || strings.HasPrefix(n, "-") {
+			return nil, false
+		}
+	}
+	out, err := goEnvOutput(ctx, Env{Dir: dir, Environ: c.cli.Environ, Cache: c.cache}, nil)
+	if err != nil {
+		return nil, false
+	}
+	var vars map[string]string
+	if json.Unmarshal(out, &vars) != nil {
+		return nil, false
+	}
+	picked := make(map[string]string, len(names))
+	var b strings.Builder
+	for _, n := range names {
+		v, ok := vars[n]
+		if !ok {
+			return nil, false
+		}
+		picked[n] = v
+		b.WriteString(v + "\n")
+	}
+	if !asJSON {
+		return []byte(b.String()), true
+	}
+	data, err := json.MarshalIndent(picked, "", "\t")
+	if err != nil {
+		return nil, false
+	}
+	return append(data, '\n'), true
+}
+
+func (r Registry) withGoEnvCache(dir string) Registry {
+	wrap := func(run gotest.Runner) gotest.Runner {
+		if c, ok := run.(gotestsplit.CLI); ok {
+			return goEnvCLI{cli: c, cache: dir}
+		}
+		return run
+	}
+	r.Commands = wrap(r.Commands)
+	if s, ok := r.Splitters[gotestsplit.Name].(gotestsplit.Splitter); ok {
+		r.Splitters = maps.Clone(r.Splitters)
+		s.Runner = wrap(s.Runner)
+		r.Splitters[gotestsplit.Name] = s
+	}
+	if s, ok := r.Selectors[gotestselect.Name].(gotestselect.Selector); ok {
+		r.Selectors = maps.Clone(r.Selectors)
+		s.Runner = wrap(s.Runner)
+		r.Selectors[gotestselect.Name] = s
+	}
+	return r
+}
