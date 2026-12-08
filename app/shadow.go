@@ -84,7 +84,7 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return refused(stderr, err)
 	}
 	fullSpec := base
-	fullSpec.gate, fullSpec.label = g, "shadow-full"
+	fullSpec.gate, fullSpec.label = freshGate(env.Registry, g), "shadow-full"
 	if !*independent {
 		fullSpec.reuse = newReuse(selDir, selRep)
 	}
@@ -121,7 +121,6 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		}
 		steps = shadow.Confirm(steps, again)
 	}
-	steps = replayedProvesNothing(env.Registry, g, steps)
 	entry := schema.ShadowEntry{
 		Schema: schema.LedgerSchema, Time: env.Now().UTC(), Gate: g.Name, Base: sel.selection.Base, Since: since,
 		Changed: sel.selection.Changed, ChangedHash: sel.selection.ChangedHash, SelectedRun: selRep.Name, FullRun: fullRep.Name, Steps: steps,
@@ -139,26 +138,22 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	return nil
 }
 
-type replayer interface {
-	Replays(step port.Step) bool
+type freshener interface {
+	Fresh(step port.Step) port.Step
 }
 
-const replayedReason = "its split runs go test without -count=1, so go test may replay results from its cache and an agreement proves nothing"
-
-func replayedProvesNothing(reg Registry, g port.Gate, steps []schema.ShadowStep) []schema.ShadowStep {
-	for i, s := range steps {
-		if s.Verdict != schema.VerdictAgree {
+func freshGate(reg Registry, g port.Gate) port.Gate {
+	out := g
+	out.Steps = slices.Clone(g.Steps)
+	for i, st := range out.Steps {
+		if st.Split == nil {
 			continue
 		}
-		at := slices.IndexFunc(g.Steps, func(st port.Step) bool { return st.ID == s.ID })
-		if at < 0 || g.Steps[at].Split == nil {
-			continue
-		}
-		if r, ok := reg.Splitters[g.Steps[at].Split.By].(replayer); ok && r.Replays(g.Steps[at]) {
-			steps[i].Verdict, steps[i].Reason = schema.VerdictUnproven, replayedReason
+		if f, ok := reg.Splitters[st.Split.By].(freshener); ok {
+			out.Steps[i] = f.Fresh(st)
 		}
 	}
-	return steps
+	return out
 }
 
 func side(r schema.Report, dir port.RunDir, reg Registry) (shadow.Side, error) {
@@ -184,7 +179,7 @@ func sameInputs(a, b string) error {
 }
 
 func confirmRuns(ctx context.Context, env Env, base runSpec, g port.Gate, sel selected, ref schema.Report, selSide shadow.Side, disputed []string, stdout, stderr io.Writer) ([]schema.ShadowStep, error) {
-	fullGate, err := plan.Select(g, disputed)
+	fullGate, err := plan.Select(freshGate(env.Registry, g), disputed)
 	if err != nil {
 		return nil, err
 	}

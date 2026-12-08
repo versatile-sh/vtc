@@ -1,0 +1,103 @@
+//go:build unix
+
+package app_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func spawnLog(t *testing.T) string {
+	t.Helper()
+	needGo(t)
+	return spawnLogOf(t, "go")
+}
+
+func spawnLogOf(t *testing.T, tool string) string {
+	t.Helper()
+	real, err := exec.LookPath(tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, log := t.TempDir(), filepath.Join(t.TempDir(), tool+"-spawns.log")
+	script := "#!/bin/sh\necho \"$@\" >> '" + log + "'\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, tool), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndSixQuestions(t *testing.T) {
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2, tests: true, overhead: 1ms}\n"
+	dir := goCacheRepo(t, yml)
+	seedTimes(t, dir)
+	log := spawnLog(t)
+	env := goCacheEnv(t, dir)
+	timedCLI(t, env, "run", "--json")
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	timedCLI(t, env, "run", "--json")
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var questions, tests []string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if strings.HasPrefix(line, "test ") {
+			tests = append(tests, line)
+		} else {
+			questions = append(questions, line)
+		}
+	}
+	for _, line := range tests {
+		if !strings.HasPrefix(line, "test -json ") {
+			t.Fatalf("go test started outside a shard command: %q", tests)
+		}
+	}
+	if len(questions) > 6 {
+		t.Fatalf("an unchanged run asked go %d questions, want at most 6 (GOFLAGS three times, env -json for the inputs, list, list of test files): %q", len(questions), questions)
+	}
+	for _, q := range questions {
+		if strings.HasPrefix(q, "version") {
+			t.Fatalf("go version started on its own: go env -json already carries GOVERSION: %q", questions)
+		}
+	}
+}
+
+func TestAnUnchangedUnsplitRunStartsAtMostNineGitProcessesAndOneGoQuestion(t *testing.T) {
+	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n")
+	gitLog := spawnLogOf(t, "git")
+	goLog := spawnLog(t)
+	env := goCacheEnv(t, dir)
+	timedCLI(t, env, "run", "--json")
+	for _, l := range []string{gitLog, goLog} {
+		if err := os.Remove(l); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	timedCLI(t, env, "run", "--json")
+	lines := func(path string) []string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		return strings.Split(strings.TrimSpace(string(data)), "\n")
+	}
+	if git := lines(gitLog); len(git) > 9 {
+		t.Fatalf("an unchanged unsplit run started git %d times, want at most 9 (probe, sparse check, status, ls-files, prefix; the first four again at the end): %q", len(git), git)
+	}
+	var questions int
+	for _, l := range lines(goLog) {
+		if !strings.HasPrefix(l, "test ") {
+			questions++
+		}
+	}
+	if questions > 1 {
+		t.Fatalf("go answered %d questions, want one go env -json: %q", questions, lines(goLog))
+	}
+}
