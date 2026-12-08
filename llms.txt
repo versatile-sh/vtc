@@ -1,0 +1,23 @@
+# shinsoku (vtc)
+
+> shinsoku orchestrates the tests of a project: it splits them into time-balanced shards, runs them in parallel, records every step and proves that a faster run is the same check as the serial one. Configuration: shinsoku.yml. Every result command takes --json; every error has a stable code.
+
+## Docs
+
+- [AGENTS.md](AGENTS.md): the agent contract: commands with --json, exit statuses, the JSON error line and every error code
+- [README.md](README.md): the full reference: configuration, commands, flags, CI sharding, selection and trust
+
+## Commands an agent uses
+
+- `shinsoku ls --json`: the tasks of the gate
+- `shinsoku plan [--affected] --json`: what a run would do, and what a change reaches
+- `shinsoku run [--affected] --json`: run the gate; report on stdout
+- `shinsoku explain <task|package|package.TestName|code> --json`: why something runs, is narrowed or skipped; what an error code means
+- `shinsoku explain --codes --json`: every error code with its cause and fix
+- `shinsoku report --json`, `shinsoku compare --json`, `shinsoku history --json`: recorded runs
+
+## Exit status
+
+- 0: passed or agreed
+- 1: a verdict (a step failed, DIFF, a dropped unit); the stdout document says which
+- 2: an error with a code VTC-E0xx; with --json it is one JSON line on stderr

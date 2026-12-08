@@ -18,8 +18,10 @@ func (g *Go) planCount(ctx context.Context, opts Options, tmpl string, pkgs []st
 	in := AssignInput{Packages: pkgs, Times: opts.Times, Count: opts.Count, Overhead: opts.Overhead, Previous: opts.Previous}
 	if opts.CutTests {
 		in.Tests = map[string][]string{}
-		for _, p := range newModel(in).heavy(opts.Times) {
-			tests, note, err := g.listTests(ctx, opts.Dir, p)
+		heavy := newModel(in).heavy(opts.Times)
+		known := g.testFilesOf(ctx, opts.Dir, heavy)
+		for _, p := range heavy {
+			tests, note, err := g.listTests(ctx, opts.Dir, p, known)
 			if note != "" {
 				plan.Notes = append(plan.Notes, p+": "+note)
 			}

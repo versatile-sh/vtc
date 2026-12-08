@@ -168,15 +168,6 @@ func profileFiles(env Env, dir string) []string {
 	return out
 }
 
-func wantsJSON(args []string) bool {
-	for _, a := range args {
-		if name, value, _ := strings.Cut(strings.TrimLeft(a, "-"), "="); strings.HasPrefix(a, "-") && name == "json" && value != "false" {
-			return true
-		}
-	}
-	return false
-}
-
 func writeProfile(env Env, out string, top, runs int) (string, insight.Report, error) {
 	recent, err := env.store().Recent(runs+1, func(r schema.Report) bool { return r.Status != "" })
 	if err != nil {

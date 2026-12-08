@@ -137,8 +137,13 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 	if err != nil {
 		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
+	if len(req.Only) > 0 {
+		listing.Tests = slices.DeleteFunc(listing.Tests, func(test pw.Test) bool {
+			return !slices.Contains(req.Only, test.ID) && !slices.Contains(o.Shared, test.Project)
+		})
+	}
 	in := pw.Input{Listing: listing, Args: o.Args, Times: req.Times, Count: 1, Level: o.Level, Mode: pw.ModeGrep,
-		Reporters: []string{"line"}, Shared: o.Shared, Overhead: o.Overhead, Default: o.Default}
+		Reporters: []string{"line"}, Shared: o.Shared, Overhead: o.Overhead, Default: o.Default, Narrowed: len(req.Only) > 0}
 	if supported {
 		in.Mode = pw.ModeList
 	}
@@ -223,7 +228,7 @@ func shardRun(p pw.Plan, sh pw.Shard) (string, error) {
 	return `l=$(mktemp) || exit 1; printf '%s\n' ` + strings.Join(rows, " ") + ` > "$l"; ` + line + `; s=$?; rm -f "$l"; exit $s`, nil
 }
 
-// Plan lists the suite and packs it into Split.Shards shards, or enough shards of Split.Target time each, by recorded time.
+// Plan lists the suite, or only the tests of req.Only, and packs it into Split.Shards shards, or shards of Split.Target time each.
 // With no time recorded it hands the split to Playwright's own --shard i/n over Fallback shards and says so in the note.
 func (s Splitter) Plan(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
 	_, out, err := s.plan(ctx, req)
