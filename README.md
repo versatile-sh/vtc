@@ -64,7 +64,7 @@ Each feature has one state:
 
 | State | Features |
 |---|---|
-| **In `main` today** | Parallel steps with `needs`, `locks` and a per-step `TMPDIR`, stable across runs for `go test`; run records; split `go test` steps with the completeness check and the parity proof (`compare`, `verify`), packed by recorded time or into exactly `shards` shards with a learned per-package overhead; `shadow` and the selectors with their trust ledger; `--affected` and `--filter`; a trusted `go test` step running only what changed since its last pass, with `--all` and `affected: false`; `--cpus` and `--mem` budgets; `plan`; `ls`; `init --from mise`; `isolate: worktree`; split Playwright steps and `playwright plan`, `test`, `check` and `times merge` for a CI matrix; the `split/jest` library; the flaky recheck, timing, JUnit, coverage and partition libraries |
+| **In `main` today** | Parallel steps with `needs`, `locks` and a per-step `TMPDIR`, stable across runs for `go test`; run records; split `go test` steps with the completeness check and the parity proof (`compare`, `verify`), packed by recorded time or into exactly `shards` shards with a learned per-package overhead; `shadow` and the selectors with their trust ledger; `--affected` and `--filter`; a trusted `go test` step running only what changed since its last pass, with `--all` and `affected: false`; `--cpus` and `--mem` budgets; `plan`; `ls`; `init --from mise`; `isolate: worktree`; split Playwright steps and `playwright plan`, `test`, `check` and `times merge` for a CI matrix; `inputs` for a result-caching task runner; the `split/jest` library; the flaky recheck, timing, JUnit, coverage and partition libraries |
 | **In review** | Sharding `go test` across CI machines (`plan --shards`, `test --shard`, `times merge`, `check`, pull request #58) |
 | **Not wired** | Jest as a `split` option and as commands |
 
@@ -164,6 +164,7 @@ shinsoku verify                            # every package and test of a split s
 | `shinsoku verify` | Checks, without running a step, that every split step runs each unit exactly once; exit 1 when a unit is dropped or doubled |
 | `shinsoku report [run]` | Prints the last run, or the named one |
 | `shinsoku compare [runA] [runB]` | `SAME` or `DIFF` per step; a split step is one row, compared package by package and test by test. With no run named, it compares the newest serial run with the newest parallel run that selected nothing; with one, that run with the newest other run. `--allow-different-tree` accepts runs of different trees and says so in the output ([Proving a parallel gate](#proving-a-parallel-gate)) |
+| `shinsoku inputs <step> [--format list\|turbo\|shinsoku] [--hash]` | Prints what a step reads, repo-relative and sorted ([Under a task runner](#usage)): for a `go test` step, every file of the project packages its tests build (the Go files of every dependency, embeds, `testdata`, every file in a package folder and in its subfolders that hold no other package, except files git ignores), `go.mod`, `go.sum`, the configuration and the files its `inputs` select, then the variables that change the result as `$NAME`; for another step, the files its `inputs` select. `--format turbo` prints the `inputs` and `env` of a `turbo.json` task, `--format shinsoku` the `go` and `inputs` keys of a task runner step. `--hash` prints one digest of the files, the values of those variables, the Go version and the vtc version |
 | `shinsoku playwright plan\|test\|check\|times` | The CI flow of a split Playwright step ([Split steps](#split-steps)) |
 | `shinsoku --version` | Prints the version |
 
@@ -189,6 +190,41 @@ Every command takes `--cwd <dir>` (run as if started there: read its configurati
 A run always keeps going after a failure, so one run reports every failing step; steps that depend on a failed one are skipped. The live lines print the start and end of each step, and the logs on disk and the report hold the rest.
 
 The default gate is the only one in the file, or the one called `check`. A run is named by its folder name or its path.
+
+**Under a task runner.** A runner that caches results can skip a test step, or one CI shard, when nothing it reads changed. `shinsoku inputs <step> --hash` names everything the step reads in one digest, in about 30 ms once the package listing is remembered: put it in a variable the runner keys on. A step reruns when any file it reads, the Go version, a build variable or the vtc version changes. A file the tests open outside their package folders and the step's `inputs` is not seen: add it to `inputs`. The listing is remembered under the user cache folder, never in the project, and is listed again when any Go file, module file or file name of the project changes.
+
+```sh
+VTC_INPUTS=$(shinsoku inputs test --hash) turbo run test
+```
+
+```json
+{
+  "tasks": {
+    "test": {
+      "env": ["VTC_INPUTS", "GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT"],
+      "inputs": ["$TURBO_ROOT$/*", "$TURBO_ROOT$/internal/*", "$TURBO_ROOT$/internal/testdata/**"],
+      "outputs": []
+    }
+  }
+}
+```
+
+`shinsoku inputs test --format turbo` prints the `inputs` and `env` of that task for the current packages. A list of files is a picture of today's imports, so keep `VTC_INPUTS` in `env`: a new import changes the digest even before the list is printed again. A task runner that lists Go packages itself takes the `go` and `inputs` keys from `shinsoku inputs test --format shinsoku`:
+
+```yaml
+      - id: test
+        run: shinsoku run test
+        go:
+          packages: ["./..."]
+          flags: "-count=1"
+        inputs: ["*", "internal/*", "internal/testdata/**"]
+```
+
+A CI cache key needs no runner:
+
+```sh
+echo "key=test-$(shinsoku inputs test --hash)" >> "$GITHUB_OUTPUT"
+```
 
 <a id="comparison"></a>
 
@@ -326,7 +362,7 @@ Not available in `main` yet. The names of commands, options and variables below 
 
 | Feature | State | What it does |
 |---|---|---|
-| **Sharding `go test` across CI machines** | In review, #58 | `shinsoku plan --shards <n> --out plan.json` writes one plan balanced by recorded time; every machine runs `shinsoku test --plan plan.json --shard <i>`; `shinsoku times merge` joins the unit times of all machines for the next plan; `shinsoku check <records...>` fails when a package or test ran on no machine or on two |
+| **Sharding `go test` across CI machines** | In review, #58 | `shinsoku plan --shards <n> --out plan.json` writes one plan balanced by recorded time; every machine runs `shinsoku test --plan plan.json --shard <i>`; `shinsoku times merge` joins the unit times of all machines for the next plan; `shinsoku check <records...>` fails when a package or test ran on no machine or on two; `shinsoku inputs --plan plan.json --shard <i>` prints what shard i reads, so a runner skips a shard whose packages did not change |
 | **Jest** | Library merged, not wired | `split: {by: jest}` shards a Jest suite like a Go one: files come from `jest --listTests --json`, times from the `--json` report or jest-junit into the same store (p75 of the last five), a file with no time costs its size, and exactly the asked number of shards are packed by `split/partition` with a per-file overhead. A shard runs its files through `--runTestsByPath`; a check proves every listed file ran exactly once and names a file added after planning; JUnit XML and Istanbul `coverage-final.json` merge, and a Markdown summary is written. The `split/jest` package does all of it today; the step option and the commands are not wired. Cutting a slow file by test (`--testNamePattern` groups) is opt in, keeps names that JavaScript folds together in one group, runs a file whole (and says so in the plan notes) when a name pattern would pass 24 KiB, and adds one module load per extra process to the coverage counts of the modules it requires. |
 
 <a id="split-steps"></a>
