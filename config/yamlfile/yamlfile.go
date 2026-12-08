@@ -14,6 +14,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/versatile-sh/shinsoku/core/plan"
+	"github.com/versatile-sh/shinsoku/core/resource"
 	"github.com/versatile-sh/shinsoku/port"
 )
 
@@ -42,6 +43,7 @@ type file struct {
 	Version  int                `yaml:"version"`
 	UI       *runnerKey         `yaml:"ui"`
 	Affected *bool              `yaml:"affected"`
+	Budget   *budgetDef         `yaml:"budget"`
 	Gates    map[string]gateDef `yaml:"gates"`
 }
 
@@ -52,6 +54,11 @@ type gateDef struct {
 	Trust  *trustDef         `yaml:"trust"`
 	Cache  *cacheDef         `yaml:"cache"`
 	Tools  []string          `yaml:"tools"`
+}
+
+type budgetDef struct {
+	CPUs string `yaml:"cpus"`
+	Mem  string `yaml:"mem"`
 }
 
 type cacheDef struct {
@@ -200,6 +207,12 @@ func Parse(path string, data []byte) (port.Config, error) {
 		return port.Config{}, wrap(path, err)
 	}
 	cfg := port.Config{NoAffected: f.Affected != nil && !*f.Affected}
+	if f.Budget != nil {
+		if err := checkBudget(*f.Budget); err != nil {
+			return port.Config{}, wrap(path, err)
+		}
+		cfg.Budget = port.Budget{CPUs: f.Budget.CPUs, Mem: f.Budget.Mem}
+	}
 	for _, name := range order {
 		def := f.Gates[name]
 		g := port.Gate{Name: name, Always: def.Always}
@@ -295,6 +308,8 @@ func kind(t string) string {
 		return "trust"
 	case "cacheDef":
 		return "cache"
+	case "budgetDef":
+		return "budget"
 	default:
 		return "file"
 	}
@@ -308,10 +323,12 @@ func allowed(t string) string {
 		return "a gate takes env, steps, always, trust, cache and tools"
 	case "cacheDef":
 		return "cache takes ignore-env"
+	case "budgetDef":
+		return "budget takes cpus and mem"
 	case "trustDef":
 		return "trust takes agreements"
 	default:
-		return "the file takes version, affected and gates"
+		return "the file takes version, affected, budget and gates"
 	}
 }
 
@@ -351,6 +368,9 @@ func Encode(cfg port.Config) ([]byte, error) {
 	head := []any{"version", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: fmt.Sprint(Version)}}
 	if cfg.NoAffected {
 		head = append(head, "affected", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+	}
+	if b := budgetNode(cfg.Budget); b != nil {
+		head = append(head, "budget", b)
 	}
 	doc := mapping(append(head, "gates", gates)...)
 	var buf bytes.Buffer
@@ -483,3 +503,31 @@ gates:
         needs: [build]
         timeout: 30m
 `
+
+func checkBudget(b budgetDef) error {
+	if b.CPUs != "" {
+		if _, err := resource.ParseCPUs(b.CPUs); err != nil {
+			return fmt.Errorf("budget: cpus %w", err)
+		}
+	}
+	if b.Mem != "" {
+		if _, err := resource.ParseMem(b.Mem); err != nil {
+			return fmt.Errorf("budget: mem %w", err)
+		}
+	}
+	return nil
+}
+
+func budgetNode(b port.Budget) *yaml.Node {
+	var pairs []any
+	if b.CPUs != "" {
+		pairs = append(pairs, "cpus", str(b.CPUs))
+	}
+	if b.Mem != "" {
+		pairs = append(pairs, "mem", str(b.Mem))
+	}
+	if len(pairs) == 0 {
+		return nil
+	}
+	return flow(mapping(pairs...))
+}

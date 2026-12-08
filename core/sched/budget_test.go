@@ -225,3 +225,25 @@ func TestStepAboveTheBudgetRunsAloneAndTheRunPasses(t *testing.T) {
 		t.Fatalf("%d ran together, want one at a time", l.maxRun)
 	}
 }
+
+func TestABudgetThatNeverBindsStartsStepsInTheOrderOfNoBudget(t *testing.T) {
+	lock := func(id string, needs ...string) port.Step {
+		s := step(id, needs...)
+		s.Locks = []string{"db"}
+		return s
+	}
+	wide := sched.Budget{CPUs: 1000, MemKiB: 1 << 40, Estimate: func(string) (resource.Estimate, bool) {
+		return resource.Estimate{CPUs: 1, MemKiB: 10}, true
+	}}
+	for name, g := range map[string]port.Gate{
+		"a step ready late": {Name: "check", Steps: []port.Step{step("x"), step("a", "x"), step("b"), step("c")}},
+		"locks":             {Name: "check", Steps: []port.Step{lock("x"), step("a", "x"), lock("b"), step("c"), lock("d", "x")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := startOrder(g, sched.Options{Jobs: 1})
+			if got := startOrder(g, sched.Options{Jobs: 1, Budget: wide}); !slices.Equal(got, want) {
+				t.Fatalf("start order %v with a budget, %v without", got, want)
+			}
+		})
+	}
+}

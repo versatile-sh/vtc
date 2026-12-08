@@ -111,6 +111,36 @@ func (s Store) Reports(keep func(schema.Report) bool) ([]schema.Report, error) {
 	return out, err
 }
 
+// Recent reads at most n runs keep accepts, those with the newest folder names (they start with the UTC start time), oldest first.
+func (s Store) Recent(n int, keep func(schema.Report) bool) ([]schema.Report, error) {
+	entries, err := os.ReadDir(s.Root)
+	if err != nil && !errors.Is(err, iofs.ErrNotExist) {
+		return nil, fmt.Errorf("list runs: %w", err)
+	}
+	var runs []stored
+	for i := len(entries) - 1; i >= 0 && len(runs) < n; i-- {
+		if !entries[i].IsDir() {
+			continue
+		}
+		r, d, err := read(filepath.Join(s.Root, entries[i].Name()))
+		if err != nil || (keep != nil && !keep(r)) {
+			continue
+		}
+		runs = append(runs, stored{r, d})
+	}
+	sort.Slice(runs, func(i, j int) bool {
+		if !runs[i].report.Start.Equal(runs[j].report.Start) {
+			return runs[i].report.Start.Before(runs[j].report.Start)
+		}
+		return runs[i].dir.Name < runs[j].dir.Name
+	})
+	out := make([]schema.Report, len(runs))
+	for i, r := range runs {
+		out[i] = r.report
+	}
+	return out, nil
+}
+
 type stored struct {
 	report schema.Report
 	dir    port.RunDir

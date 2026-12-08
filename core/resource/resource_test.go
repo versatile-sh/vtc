@@ -53,3 +53,26 @@ func TestEstimates(t *testing.T) {
 		}
 	})
 }
+
+func TestParseBudget(t *testing.T) {
+	for text, want := range map[string]float64{"4": 4, "3.5": 3.5, "0": 0, " 2 ": 2} {
+		if got, err := resource.ParseCPUs(text); err != nil || got != want {
+			t.Errorf("ParseCPUs(%q) = %v, %v; want %v", text, got, err, want)
+		}
+	}
+	for _, text := range []string{"", "-1", "x", "NaN", "Inf"} {
+		if _, err := resource.ParseCPUs(text); err == nil {
+			t.Errorf("ParseCPUs(%q) took a bad value", text)
+		}
+	}
+	for text, want := range map[string]int64{"512M": 512 << 10, "2GiB": 2 << 20, "4096": 4, "1": 1, "0": 0, "0G": 0, "1T": 1 << 30} {
+		if got, err := resource.ParseMem(text); err != nil || got != want {
+			t.Errorf("ParseMem(%q) = %v, %v; want %v", text, got, err, want)
+		}
+	}
+	for _, text := range []string{"", "-1G", "lots", "4X", "NaNG"} {
+		if _, err := resource.ParseMem(text); err == nil {
+			t.Errorf("ParseMem(%q) took a bad value", text)
+		}
+	}
+}
