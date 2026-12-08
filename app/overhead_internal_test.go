@@ -26,7 +26,7 @@ func TestASplitShardRecordsItsPerPackageOverheadForTheNextPlan(t *testing.T) {
 	if !ok || got != 300*time.Millisecond {
 		t.Fatalf("overhead %s %v, want 300ms: (1s wall - 400ms of tests) / 2 packages, replayed shards and cached packages left out", got, ok)
 	}
-	req, err := env.request(port.Step{ID: "test", Split: &port.Split{By: "gotest"}}, 2, nil, io.Discard)
+	req, err := env.request(port.Step{ID: "test", Split: &port.Split{By: "gotest"}}, 2, nil, nil, io.Discard)
 	if err != nil || req.Overhead != 300*time.Millisecond {
 		t.Fatalf("request overhead %s err %v, want the learned 300ms", req.Overhead, err)
 	}
