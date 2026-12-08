@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -153,10 +155,17 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err := writeFile(path, data); err != nil {
 		return err
 	}
+	units := 0
+	for _, s := range plan.Shards {
+		units += len(s.Units)
+	}
+	if w := emptyShardWarning(*shards, units); w != "" {
+		fmt.Fprint(stderr, w)
+	}
 	fmt.Fprintf(stdout, "plan     %s: %s\n", t.step.ID, plan.Summary())
 	fmt.Fprintf(stdout, "times    %s\n", source)
 	for _, s := range plan.Shards {
-		fmt.Fprintf(stdout, "shard %d  %s, estimate %s\n", s.Index, plural(len(s.Units), "unit"), time.Duration(s.EstimateMS)*time.Millisecond)
+		fmt.Fprintf(stdout, "shard %d  %s, estimate %s\n", s.Index, plural(len(s.Units), "unit"), estimateLabel(s.EstimateMS))
 	}
 	fmt.Fprintf(stdout, "written  %s\n", path)
 	return nil
@@ -349,20 +358,73 @@ func ciBuildEnv(goenv map[string]string) string {
 }
 
 func toolVersion() string {
-	v := "shinsoku " + Version
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
-		return v
+		return formatToolVersion(nil, executableDigest())
 	}
+	return formatToolVersion(info, executableDigest())
+}
+
+func formatToolVersion(info *debug.BuildInfo, exeHash string) string {
+	v := "shinsoku " + Version
+	if info == nil {
+		return withExeHash(v, exeHash)
+	}
+	var rev, dirty string
 	for _, s := range info.Settings {
-		switch {
-		case s.Key == "vcs.revision":
-			v += " " + s.Value
-		case s.Key == "vcs.modified" && s.Value == "true":
-			v += "+dirty"
+		switch s.Key {
+		case "vcs.revision":
+			if s.Value != "" {
+				rev = s.Value
+			}
+		case "vcs.modified":
+			if s.Value == "true" {
+				dirty = "+dirty"
+			}
 		}
 	}
-	return v
+	if rev != "" {
+		return v + " " + rev + dirty
+	}
+	if ver := info.Main.Version; ver != "" && ver != "(devel)" {
+		return v + " " + ver
+	}
+	return withExeHash(v, exeHash)
+}
+
+func withExeHash(v, exeHash string) string {
+	if exeHash == "" {
+		return v
+	}
+	return v + " " + exeHash
+}
+
+func executableDigest() string {
+	path, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return digestFile(path)
+}
+
+func digestFile(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func emptyShardWarning(shards, units int) string {
+	if units >= shards {
+		return ""
+	}
+	return fmt.Sprintf("shinsoku: warning: --shards %d is above the %d units, so %s will be empty\n", shards, units, plural(shards-units, "shard"))
 }
 
 func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) error {
@@ -410,7 +472,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	if d := t.identity.Diff(plan.Identity); len(d) > 0 {
-		return fmt.Errorf("shard %d refused: this machine does not match the plan: %s (fix: pin the same Go, GOFLAGS, CGO_ENABLED and shinsoku on every job, check out the planned commit, and keep plan files under .shinsoku/)", shard, strings.Join(d, "; "))
+		return identityRefusal(shard, d)
 	}
 	dir := *out
 	if dir == "" {
@@ -807,7 +869,7 @@ func ciCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 		}
 	}
 	if *junitOut != "" {
-		x, err := junit.JUnit(streams()...)
+		x, err := junit.JUnitWithGaps(checkGaps(v), streams()...)
 		if err != nil {
 			return err
 		}
@@ -897,18 +959,34 @@ func verdictWord(v ci.Verdict) string {
 	}
 }
 
+func identityRefusal(shard int, diff []string) error {
+	fix := "fix: pin the same Go, GOFLAGS, CGO_ENABLED and shinsoku on every job, check out the planned commit, and keep plan files under .shinsoku/"
+	for _, d := range diff {
+		if strings.HasPrefix(d, "tool:") {
+			fix += "; a tool mismatch usually means one binary was built without vcs data: pass -buildvcs"
+			break
+		}
+	}
+	return fmt.Errorf("shard %d refused: this machine does not match the plan: %s (%s)", shard, strings.Join(diff, "; "), fix)
+}
+
+func checkGaps(v ci.Verdict) []junit.Gap {
+	var gaps []junit.Gap
+	for _, i := range v.MissingShards {
+		gaps = append(gaps, junit.Gap{Name: fmt.Sprintf("shard %d", i), Message: fmt.Sprintf("shard %d: no record", i)})
+	}
+	for _, u := range v.Missing {
+		gaps = append(gaps, junit.Gap{Name: u, Message: u + " ran in no shard"})
+	}
+	return gaps
+}
+
 func checkText(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "check    %s: %s, %s\n", p.Task, plural(len(p.Shards), "planned shard"), plural(len(shards), "record"))
 	for _, s := range shards {
-		state := "pass"
-		switch {
-		case slices.Contains(v.Failed, s.rec.Shard):
-			state = "FAIL"
-		case slices.Contains(v.Flaky, s.rec.Shard):
-			state = "pass by --flaky-pass"
-		}
-		fmt.Fprintf(&b, "shard %d  %s in %s (estimate %s)\n", s.rec.Shard, state, textDuration(s.rec.WallMS), time.Duration(estimate(p, s.rec.Shard))*time.Millisecond)
+		state := shardState(p, v, s.rec.Shard, "FAIL", "pass by --flaky-pass")
+		fmt.Fprintf(&b, "shard %d  %s in %s (estimate %s)\n", s.rec.Shard, state, textDuration(s.rec.WallMS), estimateLabel(estimate(p, s.rec.Shard)))
 	}
 	for _, r := range v.Retried {
 		fmt.Fprintf(&b, "retried  shard %d: the same record twice, counted once\n", r)
@@ -927,21 +1005,47 @@ func estimate(p ci.Plan, i int) int64 {
 	return p.Shards[i].EstimateMS
 }
 
+func estimateLabel(ms int64) string {
+	if ms == 0 {
+		return "n/a"
+	}
+	return (time.Duration(ms) * time.Millisecond).String()
+}
+
+func shardState(p ci.Plan, v ci.Verdict, shard int, failed, flaky string) string {
+	state := "pass"
+	switch {
+	case slices.Contains(v.Failed, shard):
+		state = failed
+	case slices.Contains(v.Flaky, shard):
+		state = flaky
+	}
+	if shard >= 0 && shard < len(p.Shards) && len(p.Shards[shard].Units) == 0 {
+		if state == "pass" {
+			return "empty on purpose"
+		}
+		return state + "; empty on purpose"
+	}
+	return state
+}
+
 func checkMarkdown(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## shinsoku check: %s\n\n", p.Task)
 	fmt.Fprintf(&b, "**%s**\n\n", verdictWord(v))
 	fmt.Fprintf(&b, "%s\n\n", p.Summary())
 	b.WriteString("| Shard | Verdict | Estimate | Wall |\n|---|---|---|---|\n")
+	recorded := map[int]bool{}
 	for _, s := range shards {
-		state := "pass"
-		switch {
-		case slices.Contains(v.Failed, s.rec.Shard):
-			state = "fail"
-		case slices.Contains(v.Flaky, s.rec.Shard):
-			state = "pass by --flaky-pass"
+		recorded[s.rec.Shard] = true
+		state := shardState(p, v, s.rec.Shard, "fail", "pass by --flaky-pass")
+		fmt.Fprintf(&b, "| %d | %s | %s | %s |\n", s.rec.Shard, state, estimateLabel(estimate(p, s.rec.Shard)), textDuration(s.rec.WallMS))
+	}
+	for _, sh := range p.Shards {
+		if len(sh.Units) > 0 || recorded[sh.Index] {
+			continue
 		}
-		fmt.Fprintf(&b, "| %d | %s | %s | %s |\n", s.rec.Shard, state, time.Duration(estimate(p, s.rec.Shard))*time.Millisecond, textDuration(s.rec.WallMS))
+		fmt.Fprintf(&b, "| %d | empty on purpose | %s | n/a |\n", sh.Index, estimateLabel(sh.EstimateMS))
 	}
 	if len(v.Problems) > 0 {
 		b.WriteString("\nProblems:\n\n")

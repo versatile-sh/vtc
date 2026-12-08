@@ -254,6 +254,57 @@ func TestRejectsAPlainLog(t *testing.T) {
 	}
 }
 
+func TestJUnitWithGapsAddsAnErrorPerMissingShardAndUnit(t *testing.T) {
+	raw := []byte("{\"Action\":\"pass\",\"Package\":\"example.com/p\",\"Test\":\"TestA\",\"Elapsed\":0.1}\n{\"Action\":\"pass\",\"Package\":\"example.com/p\",\"Elapsed\":0.1}\n")
+	plain, err := junit.JUnit(junit.Stream{Name: "shard 0", Reader: bytes.NewReader(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := junit.JUnitWithGaps(nil, junit.Stream{Name: "shard 0", Reader: bytes.NewReader(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(plain, same) {
+		t.Fatalf("empty gaps changed the report\n%s", same)
+	}
+	gaps := []junit.Gap{
+		{Name: "shard 2", Message: "shard 2: no record"},
+		{Name: "example.com/q", Message: "example.com/q ran in no shard"},
+	}
+	got, err := junit.JUnitWithGaps(gaps, junit.Stream{Name: "shard 0", Reader: bytes.NewReader(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`errors="2"`,
+		`<error message="shard 2: no record" type="error">`,
+		`<error message="example.com/q ran in no shard" type="error">`,
+		`name="TestA"`,
+		`name="shinsoku"`,
+	} {
+		if !bytes.Contains(got, []byte(want)) {
+			t.Fatalf("report missing %s\n%s", want, got)
+		}
+	}
+	swapped, err := junit.JUnitWithGaps(
+		[]junit.Gap{gaps[1], gaps[0]},
+		junit.Stream{Name: "shard 0", Reader: bytes.NewReader(raw)},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, swapped) {
+		t.Fatalf("gap order changed the report\n%s\n%s", got, swapped)
+	}
+	only, err := junit.JUnitWithGaps(gaps[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(only, []byte(`tests="1"`)) || !bytes.Contains(only, []byte(`errors="1"`)) || bytes.Contains(only, []byte(`name="TestA"`)) {
+		t.Fatalf("gaps alone:\n%s", only)
+	}
+}
+
 func TestEmptyStream(t *testing.T) {
 	got, err := junit.JUnit(junit.Stream{Reader: strings.NewReader("")})
 	if err != nil {

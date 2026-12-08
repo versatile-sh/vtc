@@ -474,7 +474,12 @@ jobs:
           git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
           cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/shinsoku" ./cmd/shinsoku
       - uses: actions/cache/restore@v4
-        with: {path: .shinsoku/times.json, key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}", restore-keys: "shinsoku-times-${{ env.TASK }}-"}
+        with:
+          path: |
+            .shinsoku/times.json
+            !.shinsoku/times.json.lock
+          key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}"
+          restore-keys: "shinsoku-times-${{ env.TASK }}-"
       - run: shinsoku plan "$TASK" --shards 4
       - uses: actions/upload-artifact@v4
         with: {name: plan, path: .shinsoku/plan.json, include-hidden-files: true}
@@ -514,13 +519,29 @@ jobs:
         with: {pattern: shard-*, path: .shinsoku/shards}
       - run: shinsoku check .shinsoku/plan.json .shinsoku/shards/shard-* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY" --cover cover.out
       - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-reports
+          path: |
+            junit.xml
+            cover.out
+      - if: ${{ !cancelled() }}
         uses: actions/cache/restore@v4
-        with: {path: .shinsoku/times.json, key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}", restore-keys: "shinsoku-times-${{ env.TASK }}-"}
+        with:
+          path: |
+            .shinsoku/times.json
+            !.shinsoku/times.json.lock
+          key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}"
+          restore-keys: "shinsoku-times-${{ env.TASK }}-"
       - if: ${{ !cancelled() }}
         run: shinsoku times merge .shinsoku/times.json .shinsoku/shards/shard-* --task "$TASK"
       - if: ${{ !cancelled() }}
         uses: actions/cache/save@v4
-        with: {path: .shinsoku/times.json, key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}"}
+        with:
+          path: |
+            .shinsoku/times.json
+            !.shinsoku/times.json.lock
+          key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}"
 ```
 
 The check job runs even when a shard failed, so a missing record fails the check instead of skipping it, and it checks before it merges the timings, so a merge problem never hides the verdict. The timings are merged and saved even when the check fails, because a failed run still measured its tests. `times merge` skips, with a warning that names the file, an input it cannot read (a missing first cache, a shard killed before it wrote its timings) and the timings of another step, and writes nothing when no input is left. The vtc repository is public, so the clone needs no credentials. Building it needs the Go version its own `go.mod` names, which can differ from your project's: with the default `GOTOOLCHAIN=auto` go fetches it, and where `GOTOOLCHAIN=local` is set (newer `setup-go` releases do this) install that Go too. A GitLab pipeline with `parallel`, where `CI_NODE_INDEX` counts from 1, set up the same way (an image with the Go of `go.mod`). The check job keeps the exit status of `check`, still merges the timings, and only then exits:

@@ -593,19 +593,38 @@ func Quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// Summary is one line on the plan's balance: shards, method, predicted slowest shard against the ideal.
+// Summary is one line on the plan's balance: shards, method, the predicted slowest shard next to ideal_ms,
+// and a note when a shard is empty on purpose.
 func (p Plan) Summary() string {
 	units := len(p.units())
+	note := emptyShardNote(p)
 	if p.Even {
-		return fmt.Sprintf("%d units in %d shards, spread by the size of their test files: no timing is recorded for any of them", units, len(p.Shards))
+		return fmt.Sprintf("%d units in %d shards, spread by the size of their test files: no timing is recorded for any of them", units, len(p.Shards)) + note
 	}
-	line := fmt.Sprintf("%d units in %d shards by %s: predicted slowest shard %s, ideal %s", units, len(p.Shards), p.Method,
+	line := fmt.Sprintf("%d units in %d shards by %s: predicted slowest shard %s, ideal_ms %s", units, len(p.Shards), p.Method,
 		ms(p.PredictedMS), ms(p.IdealMS))
 	line += fmt.Sprintf(" (with %s of compile, link and start per package)", ms(p.OverheadMS))
 	if n := len(p.Unknown); n > 0 {
 		line += fmt.Sprintf("; %d never timed, estimated from their package's tests or the median", n)
 	}
-	return line
+	return line + note
+}
+
+func emptyShardNote(p Plan) string {
+	n := 0
+	for _, s := range p.Shards {
+		if len(s.Units) == 0 {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "; 1 shard is empty on purpose"
+	default:
+		return fmt.Sprintf("; %d shards are empty on purpose", n)
+	}
 }
 
 func ms(v int64) string {
