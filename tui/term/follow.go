@@ -19,17 +19,21 @@ type Chunk struct {
 	Data []byte
 }
 
+const streamPerPoll = 256 << 10
+
 type followed struct {
-	path string
-	file *os.File
-	done bool
+	path   string
+	file   *os.File
+	done   bool
+	noSkip bool
 }
 
 // Follower tails the log files of running tasks by offset, reading at most 1 MiB of each per poll.
 type Follower struct {
-	files map[string]*followed
-	order []string
-	buf   []byte
+	files  map[string]*followed
+	order  []string
+	buf    []byte
+	noSkip bool
 }
 
 // NewFollower returns a follower with nothing to follow.
@@ -37,12 +41,18 @@ func NewFollower() *Follower {
 	return &Follower{files: map[string]*followed{}, buf: make([]byte, readPerPoll)}
 }
 
+// NewStreamFollower returns a follower for result streams: it reads at most 256 KiB of each per poll and never skips ahead,
+// because a skipped part would lose test results.
+func NewStreamFollower() *Follower {
+	return &Follower{files: map[string]*followed{}, buf: make([]byte, streamPerPoll), noSkip: true}
+}
+
 // Add starts following the log at path for task id.
 func (f *Follower) Add(id, path string) {
 	if _, ok := f.files[id]; ok || path == "" {
 		return
 	}
-	f.files[id] = &followed{path: path}
+	f.files[id] = &followed{path: path, noSkip: f.noSkip}
 	f.order = append(f.order, id)
 }
 
@@ -96,7 +106,7 @@ func (t *followed) read(buf []byte) ([]byte, bool) {
 		t.file = file
 	}
 	var note []byte
-	if info, err := t.file.Stat(); err == nil {
+	if info, err := t.file.Stat(); err == nil && !t.noSkip {
 		if at, err := t.file.Seek(0, io.SeekCurrent); err == nil && info.Size()-at > skipBehind {
 			skip := info.Size() - readPerPoll - at
 			if _, err := t.file.Seek(skip, io.SeekCurrent); err == nil {

@@ -152,7 +152,7 @@ func TestPseudoTerminalEndToEnd(t *testing.T) {
 	scr.waitFor(t, "\x1b[30;1H")
 	p.Started(port.Step{ID: "lint"})
 	p.Finished(schema.StepRun{ID: "lint", Status: schema.StatusFailed, Reason: "exit 1", WallMS: 1500})
-	p.Ended(schema.StatusFailed, 2*time.Second)
+	p.Ended(schema.StatusFailed, 2*time.Second, 0, 0)
 	scr.waitFor(t, "q quits and prints the summary")
 	if _, err := master.Write([]byte("j")); err != nil {
 		t.Fatal(err)

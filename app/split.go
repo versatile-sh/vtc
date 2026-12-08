@@ -23,7 +23,7 @@ func (env Env) times() fs.Times {
 	return fs.Times{Root: filepath.Join(env.Dir, ".shinsoku", "times")}
 }
 
-func (env Env) request(step port.Step, jobs int, only []string, warn io.Writer) (port.SplitRequest, error) {
+func (env Env) request(step port.Step, jobs int, only []string, tests map[string][]string, warn io.Writer) (port.SplitRequest, error) {
 	times, err := env.times().Load(step.ID, step.Split.By)
 	if errors.Is(err, fs.ErrCorruptTimes) {
 		fmt.Fprintf(warn, "shinsoku: %v; planning %s as if no time were recorded\n", err, step.ID)
@@ -32,7 +32,12 @@ func (env Env) request(step port.Step, jobs int, only []string, warn io.Writer) 
 	if err != nil {
 		return port.SplitRequest{}, err
 	}
-	return port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, Only: only}, nil
+	overhead, _ := env.times().Overhead(step.ID, step.Split.By)
+	req := port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, Only: only, OnlyTests: tests, Overhead: overhead}
+	if len(only) == 0 && len(tests) == 0 {
+		req.Previous = env.times().Layout(step.ID, step.Split.By)
+	}
+	return req, nil
 }
 
 const estimateNote = "estimate: planned before its needs ran; shinsoku run plans it again once they pass"
@@ -79,24 +84,24 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-func expandGate(ctx context.Context, env Env, g port.Gate, jobs int, only map[string][]string, lenient, warn io.Writer) (port.Gate, []port.SplitSummary, error) {
+func expandPlans(ctx context.Context, env Env, g port.Gate, jobs int, only map[string][]string, tests map[string]map[string][]string, lenient, warn io.Writer) (port.Gate, []port.SplitSummary, map[string]port.SplitPlan, error) {
 	steps := shard.Steps(g)
 	if len(steps) == 0 {
-		return g, nil, nil
+		return g, nil, nil, nil
 	}
 	plans := map[string]port.SplitPlan{}
 	for _, s := range steps {
 		sp, err := env.Registry.splitter(s.Split.By)
 		if err != nil {
-			return port.Gate{}, nil, err
+			return port.Gate{}, nil, nil, err
 		}
 		whole, err := sp.Whole(s)
 		if err != nil {
-			return port.Gate{}, nil, err
+			return port.Gate{}, nil, nil, err
 		}
-		req, err := env.request(s, jobs, only[s.ID], warn)
+		req, err := env.request(s, jobs, only[s.ID], tests[s.ID], warn)
 		if err != nil {
-			return port.Gate{}, nil, err
+			return port.Gate{}, nil, nil, err
 		}
 		p, err := sp.Plan(ctx, req)
 		switch {
@@ -104,7 +109,7 @@ func expandGate(ctx context.Context, env Env, g port.Gate, jobs int, only map[st
 			p.Note = narrowNote(p.Note, req.Only)
 			plans[s.ID] = p
 		case lenient == nil || errors.Is(err, port.ErrInvalid):
-			return port.Gate{}, nil, err
+			return port.Gate{}, nil, nil, err
 		default:
 			fmt.Fprintf(lenient, "split    %s  cannot be planned, so it runs unsplit as one shard: %v\n", s.ID, err)
 			plans[s.ID] = port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Note: "planning failed: " + err.Error()}
@@ -115,7 +120,8 @@ func expandGate(ctx context.Context, env Env, g port.Gate, jobs int, only map[st
 			plans[s.ID] = p
 		}
 	}
-	return shard.Expand(g, plans)
+	expanded, summaries, err := shard.Expand(g, plans)
+	return expanded, summaries, plans, err
 }
 
 func narrowNote(note string, only []string) string {
@@ -148,14 +154,44 @@ func wholeGate(ctx context.Context, env Env, g port.Gate) (port.Gate, error) {
 }
 
 type collector struct {
-	env   Env
-	mu    sync.Mutex
-	times map[string]map[string]time.Duration
-	owner map[string]string
+	env    Env
+	mu     sync.Mutex
+	times  map[string]map[string]time.Duration
+	owner  map[string]string
+	extra  map[string][]time.Duration
+	layout map[string][][]string
 }
 
 func newCollector(env Env) *collector {
-	return &collector{env: env, times: map[string]map[string]time.Duration{}, owner: map[string]string{}}
+	return &collector{env: env, times: map[string]map[string]time.Duration{}, owner: map[string]string{}, extra: map[string][]time.Duration{},
+		layout: map[string][][]string{}}
+}
+
+func (c *collector) planned(step string, req port.SplitRequest, p port.SplitPlan) {
+	if len(req.Only) > 0 || len(req.OnlyTests) > 0 || len(p.Layout) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.layout[step] = p.Layout
+}
+
+func (c *collector) overhead(step string, run schema.StepRun, got port.ShardResults) {
+	if run.ReusedFrom != "" || len(got.Packages) == 0 {
+		return
+	}
+	var spent time.Duration
+	for _, p := range got.Packages {
+		d, ok := got.Times[p.Name]
+		if !ok || p.Cached {
+			return
+		}
+		spent += d
+	}
+	per := max(time.Duration(run.WallMS)*time.Millisecond-spent, 0) / time.Duration(len(got.Packages))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.extra[step] = append(c.extra[step], per)
 }
 
 func (c *collector) collect(step port.Step, results, logPath string) (port.ShardResults, bool) {
@@ -201,7 +237,7 @@ func (c *collector) save(live io.Writer, shown func(string) string) {
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		path, err := c.env.times().Merge(id, c.owner[id], c.times[id])
+		path, err := c.env.times().Merge(id, c.owner[id], c.times[id], c.layout[id], c.extra[id]...)
 		if err != nil {
 			fmt.Fprintf(live, "shinsoku: record times of %s: %v\n", id, err)
 			continue
@@ -318,7 +354,7 @@ func verifyStep(ctx context.Context, env Env, s port.Step, jobs int, stdout io.W
 	if _, err := sp.Whole(s); err != nil {
 		return err
 	}
-	req, err := env.request(s, jobs, nil, stdout)
+	req, err := env.request(s, jobs, nil, nil, stdout)
 	if err != nil {
 		return err
 	}

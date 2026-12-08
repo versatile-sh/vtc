@@ -1,0 +1,620 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/split/playwright"
+	playwrightsplit "github.com/versatile-sh/shinsoku/splitter/playwright"
+	"github.com/versatile-sh/shinsoku/timing"
+)
+
+const (
+	playwrightPlanFile  = ".shinsoku/playwright-plan.json"
+	playwrightTimesFile = ".shinsoku/playwright-times.json"
+	playwrightShardDir  = ".shinsoku/playwright"
+	playwrightRecord    = "record.json"
+	playwrightReport    = "report.json"
+	playwrightJUnit     = "junit.xml"
+	playwrightLog       = "log.txt"
+	playwrightTimes     = "times.json"
+	playwrightList      = "list.txt"
+	recordSchema        = 1
+)
+
+var playwrightCommand = command{
+	name: "playwright", args: "plan|test|check|times ...", example: "shinsoku playwright plan e2e --shards 4",
+	summary: "Shard a split: playwright task across CI machines: plan, run one shard, check, merge timings.",
+	about: "shinsoku playwright plan <task> --shards n   lists the suite with npx playwright test --list (no browser starts), packs it into\n" +
+		"n shards by recorded time, keeping every serial group whole, and writes the plan.\n" +
+		"shinsoku playwright test --plan <file> --shard <i>   runs shard i, from 0, with the plan's test list; writes its record.\n" +
+		"shinsoku playwright check <plan> <record...>   proves every listed test ran exactly once, merges the reports and\n" +
+		"writes the JUnit and the Markdown summary.\n" +
+		"shinsoku playwright times merge <file|record dir...>   merges the timings of many shards for the next plan.\n" +
+		"With no timing recorded yet, a plan hands the split to Playwright's own --shard i/n and says so.\n" +
+		"Flags: --gate, --cwd, --out, --times, --level, --shards, --plan, --shard, --junit, --summary (see each form above).",
+	options: []option{gateOption, cwdOption},
+}
+
+var (
+	playwrightPlanForm = command{name: "playwright plan", options: []option{
+		{[]string{"shards"}, "<n>", "the number of shards, one per machine or CI job"},
+		{[]string{"out"}, "<file>", "where to write the plan (default " + playwrightPlanFile + ")"},
+		{[]string{"times"}, "<file>", "the timing file merged from earlier shards (default " + playwrightTimesFile + ")"},
+		{[]string{"level"}, "<auto|file|test>", "how finely a file may be cut across shards (default the step's level, else auto)"},
+		gateOption, cwdOption,
+	}}
+	playwrightTestForm = command{name: "playwright test", options: []option{
+		{[]string{"plan"}, "<file>", "the plan file (default " + playwrightPlanFile + ")"},
+		{[]string{"shard"}, "<i>", "the shard to run, from 0"},
+		{[]string{"out"}, "<dir>", "where to write the record (default " + playwrightShardDir + "/<i>)"},
+		gateOption, cwdOption,
+	}}
+	playwrightCheckForm = command{name: "playwright check", options: []option{
+		{[]string{"junit"}, "<file>", "write the merged JUnit XML"},
+		{[]string{"summary"}, "<file>", "write a Markdown summary, for example to $GITHUB_STEP_SUMMARY"},
+		cwdOption,
+	}}
+	playwrightTimesForm = command{name: "playwright times", options: []option{
+		{[]string{"out"}, "<file>", "where to write the merged file (default " + playwrightTimesFile + ")"},
+		cwdOption,
+	}}
+)
+
+type shardRecord struct {
+	Schema   int    `json:"schema"`
+	Plan     string `json:"plan"`
+	Task     string `json:"task"`
+	Shard    int    `json:"shard"`
+	Of       int    `json:"of"`
+	Version  string `json:"version"`
+	ExitCode int    `json:"exit_code"`
+	WallMS   int64  `json:"wall_ms"`
+	Empty    bool   `json:"empty,omitempty"`
+}
+
+func playwrightCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
+	if len(args) == 0 {
+		return helpError{playwrightCommand}
+	}
+	switch args[0] {
+	case "plan":
+		return playwrightPlanCmd(ctx, env, args[1:], stdout)
+	case "test":
+		return playwrightTestCmd(ctx, env, args[1:], stdout)
+	case "check":
+		return playwrightCheckCmd(env, args[1:], stdout)
+	case "times":
+		return playwrightTimesCmd(env, args[1:], stdout)
+	case "-h", "--help", "help":
+		return helpError{playwrightCommand}
+	}
+	return badUsage(fmt.Sprintf("unknown playwright command %q: use plan, test, check or times", args[0]))
+}
+
+func (env Env) pwPath(p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(env.Dir, p)
+}
+
+func pwWrite(path string, data []byte) error {
+	clean := filepath.Clean(path)
+	if err := os.MkdirAll(filepath.Dir(clean), 0o750); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(clean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+type playwrightTarget struct {
+	gate    string
+	step    port.Step
+	dir     string
+	opts    playwrightsplit.Options
+	environ []string
+	tests   *playwright.Tests
+}
+
+func playwrightTask(env Env, gateName, id string) (playwrightTarget, error) {
+	cfg, err := loadConfig(env)
+	if err != nil {
+		return playwrightTarget{}, err
+	}
+	g, err := pickGate(cfg, gateName)
+	if err != nil {
+		return playwrightTarget{}, err
+	}
+	i := slices.IndexFunc(g.Steps, func(s port.Step) bool { return s.ID == id })
+	if i < 0 {
+		return playwrightTarget{}, badUsage(fmt.Sprintf("no task %q in gate %s", id, g.Name))
+	}
+	s := g.Steps[i]
+	if s.Split == nil || s.Split.By != playwrightsplit.Name {
+		return playwrightTarget{}, badUsage(fmt.Sprintf("task %q is not a split playwright step (fix: give it split: with by: playwright)", id))
+	}
+	opts, err := playwrightsplit.ParseOptions(s)
+	if err != nil {
+		return playwrightTarget{}, err
+	}
+	t := playwrightTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), opts: opts, environ: slices.Clone(env.Environ)}
+	for k, v := range s.Env {
+		t.environ = slices.DeleteFunc(t.environ, func(kv string) bool { return strings.HasPrefix(kv, k+"=") })
+		t.environ = append(t.environ, k+"="+v)
+	}
+	var runner playwright.Runner = playwright.ExecEnv(t.environ)
+	if sp, ok := env.Registry.Splitters[playwrightsplit.Name].(playwrightsplit.Splitter); ok && sp.Runner != nil {
+		runner = sp.Runner
+		if e, ok := runner.(interface {
+			WithEnv(map[string]string) playwright.Runner
+		}); ok && len(s.Env) > 0 {
+			runner = e.WithEnv(s.Env)
+		}
+	}
+	if t.tests, err = playwright.New(runner); err != nil {
+		return playwrightTarget{}, err
+	}
+	return t, nil
+}
+
+func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
+	c := playwrightPlanForm
+	fs := flagSet(c)
+	shards := fs.Int("shards", 0, "")
+	out := fs.String("out", playwrightPlanFile, "")
+	timesPath := fs.String("times", "", "")
+	level := fs.String("level", "", "")
+	gate := fs.String("gate", "", "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, args)
+	if err != nil {
+		return err
+	}
+	if len(positional) != 1 {
+		return badUsage("playwright plan takes one task: shinsoku playwright plan <task> --shards n")
+	}
+	if *shards < 1 {
+		return badUsage("--shards must be at least 1")
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	t, err := playwrightTask(env, *gate, positional[0])
+	if err != nil {
+		return err
+	}
+	times, source, err := loadPlaywrightTimes(env, t.step.ID, *timesPath)
+	if err != nil {
+		return err
+	}
+	listing, err := t.tests.List(ctx, t.dir, t.opts.Args)
+	if err != nil {
+		return fmt.Errorf("task %q: %w", t.step.ID, err)
+	}
+	version, err := t.tests.Version(ctx, t.dir)
+	if err != nil {
+		return fmt.Errorf("task %q: %w", t.step.ID, err)
+	}
+	supported, err := t.tests.TestListSupported(ctx, t.dir)
+	if err != nil {
+		return fmt.Errorf("task %q: %w", t.step.ID, err)
+	}
+	in := playwright.Input{Listing: listing, Args: t.opts.Args, Times: times, Count: *shards, Level: cmpOr(*level, t.opts.Level), Mode: playwright.ModeGrep,
+		Reporters: []string{"junit", "line"}, Shared: t.opts.Shared, Overhead: t.opts.Overhead, Default: t.opts.Default}
+	if supported {
+		in.Mode = playwright.ModeList
+	}
+	plan, err := playwright.Build(in)
+	if err != nil {
+		return fmt.Errorf("task %q: %w", t.step.ID, err)
+	}
+	plan.Dir = t.step.Dir
+	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Plan: plan}.Bytes()
+	if err != nil {
+		return err
+	}
+	path := env.pwPath(*out)
+	if err := pwWrite(path, data); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "plan     %s: %s in %s by %s%s\n", t.step.ID, plural(len(plan.Tests), "test"), plural(len(plan.Shards), "shard"), plan.Mode, methodText(plan))
+	fmt.Fprintf(stdout, "times    %s\n", source)
+	if plan.Mode == playwright.ModeShard {
+		fmt.Fprintf(stdout, "note     %s\n", plan.Reason)
+	}
+	for _, n := range plan.Notes {
+		fmt.Fprintf(stdout, "note     %s\n", n)
+	}
+	for _, s := range plan.Shards {
+		if plan.Mode == playwright.ModeShard {
+			fmt.Fprintf(stdout, "shard %d  Playwright's own --shard %d/%d\n", s.Index-1, s.Index, s.Count)
+			continue
+		}
+		fmt.Fprintf(stdout, "shard %d  %s, estimate %s\n", s.Index-1, plural(len(s.IDs), "test"), s.Cost.Round(time.Millisecond))
+	}
+	fmt.Fprintf(stdout, "written  %s\n", path)
+	return nil
+}
+
+func methodText(p playwright.Plan) string {
+	if p.Method == "" {
+		return ""
+	}
+	return " (" + p.Method + ")"
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func loadPlaywrightTimes(env Env, task, path string) (playwright.Times, string, error) {
+	explicit := path != ""
+	if !explicit {
+		path = playwrightTimesFile
+	}
+	f, err := timing.Read(env.pwPath(path))
+	switch {
+	case err == nil:
+		times := playwright.TimesOf(f)
+		return times, fmt.Sprintf("%s timed in %s", plural(len(times), "test"), path), nil
+	case explicit || !errors.Is(err, os.ErrNotExist):
+		return nil, "", fmt.Errorf("read timings: %w", err)
+	}
+	local, err := env.times().Load(task, playwrightsplit.Name)
+	if err != nil {
+		return nil, "", err
+	}
+	times := make(playwright.Times, len(local))
+	for id, d := range local {
+		times[id] = d
+	}
+	return times, fmt.Sprintf("%s timed by local runs under .shinsoku/times", plural(len(times), "test")), nil
+}
+
+func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
+	c := playwrightTestForm
+	fs := flagSet(c)
+	planPath := fs.String("plan", playwrightPlanFile, "")
+	shardText := fs.String("shard", "", "")
+	outDir := fs.String("out", "", "")
+	gate := fs.String("gate", "", "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, args)
+	if err != nil {
+		return err
+	}
+	if len(positional) > 0 {
+		return badUsage("playwright test takes no arguments: shinsoku playwright test --plan <file> --shard <i>")
+	}
+	shard, err := strconv.Atoi(*shardText)
+	if err != nil || shard < 0 {
+		return badUsage("--shard takes the index of a shard, from 0")
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Clean(env.pwPath(*planPath)))
+	if err != nil {
+		return err
+	}
+	file, err := playwright.ParseFile(data)
+	if err != nil {
+		return err
+	}
+	plan := file.Plan
+	if shard >= len(plan.Shards) {
+		return badUsage(fmt.Sprintf("--shard %d: the plan has %s", shard, plural(len(plan.Shards), "shard")))
+	}
+	t, err := playwrightTask(env, cmpOr(*gate, file.Gate), file.Task)
+	if err != nil {
+		return err
+	}
+	if err := refuseStalePlan(ctx, t, file); err != nil {
+		return fmt.Errorf("shard %d refused: %w", shard, err)
+	}
+	dir := *outDir
+	if dir == "" {
+		dir = filepath.Join(playwrightShardDir, strconv.Itoa(shard))
+	}
+	dir = env.pwPath(dir)
+	if err := cleanPlaywrightRecord(dir); err != nil {
+		return err
+	}
+	rec := shardRecord{Schema: recordSchema, Plan: playwright.PlanID(data), Task: file.Task, Shard: shard, Of: len(plan.Shards), Version: file.Version}
+	listPath := filepath.Join(dir, playwrightList)
+	argv, err := plan.Select(shard+1, listPath)
+	if err != nil {
+		return err
+	}
+	reportPath := filepath.Join(dir, playwrightReport)
+	start := env.Now()
+	if argv == nil {
+		rec.Empty = true
+		if err := pwWrite(reportPath, []byte(`{"suites":[]}`)); err != nil {
+			return err
+		}
+	} else {
+		var log bytes.Buffer
+		environ := append(slices.Clone(t.environ), "PLAYWRIGHT_JSON_OUTPUT_FILE="+reportPath, "PLAYWRIGHT_JUNIT_OUTPUT_FILE="+filepath.Join(dir, playwrightJUnit))
+		code, err := playwright.Execute(ctx, t.dir, environ, argv, &log)
+		if werr := pwWrite(filepath.Join(dir, playwrightLog), log.Bytes()); werr != nil {
+			return werr
+		}
+		if err != nil {
+			return err
+		}
+		rec.ExitCode = code
+	}
+	rec.WallMS = env.Now().Sub(start).Milliseconds()
+	verdict, err := recordShard(env, dir, reportPath, plan, shard, &rec)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "shard %d of %d: %s in %s, %s; record %s\n", shard, len(plan.Shards), verdict, textDuration(rec.WallMS), plural(len(plan.Shards[shard].IDs), "test"), dir)
+	if rec.ExitCode != 0 || verdict != "PASS" {
+		fmt.Fprintf(stdout, "log      %s\n", filepath.Join(dir, playwrightLog))
+		return errFailed
+	}
+	return nil
+}
+
+func recordShard(env Env, dir, reportPath string, plan playwright.Plan, shard int, rec *shardRecord) (string, error) {
+	verdict := "PASS"
+	raw, err := os.ReadFile(filepath.Clean(reportPath))
+	var report playwright.Report
+	if err == nil {
+		report, err = playwright.ReadReport(raw)
+	}
+	switch {
+	case err != nil && !rec.Empty:
+		verdict = "FAIL (no readable JSON report: " + err.Error() + ")"
+	case err == nil:
+		ran := map[string]bool{}
+		for _, r := range report.Results {
+			ran[r.ID] = true
+			if r.Outcome == playwright.OutcomeFailed || r.Outcome == playwright.OutcomeDidNotRun {
+				verdict = "FAIL"
+			}
+		}
+		for _, id := range plan.Shards[shard].IDs {
+			if !ran[id] {
+				verdict = "FAIL (a planned test has no result)"
+			}
+		}
+		times := timing.File{Schema: timing.Schema, Splitter: playwright.Splitter, Step: rec.Task}
+		if err := times.Record(playwright.TimingRun(report.Results, env.Now().UTC())); err != nil {
+			return "", err
+		}
+		if err := timing.Write(filepath.Join(dir, playwrightTimes), times); err != nil {
+			return "", err
+		}
+	}
+	if rec.ExitCode != 0 {
+		verdict = "FAIL"
+	}
+	encoded, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return verdict, pwWrite(filepath.Join(dir, playwrightRecord), append(encoded, '\n'))
+}
+
+func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.File) error {
+	if v, err := t.tests.Version(ctx, t.dir); err != nil {
+		return err
+	} else if file.Version != "" && v != file.Version {
+		return fmt.Errorf("this machine has Playwright %s and the plan was made with %s (fix: plan again here, or install the same version)", v, file.Version)
+	}
+	listing, err := t.tests.List(ctx, t.dir, file.Plan.Args)
+	if err != nil {
+		return err
+	}
+	if listing.Digest() == file.Plan.Digest {
+		return nil
+	}
+	planned := map[string]bool{}
+	for _, id := range file.Plan.IDs() {
+		planned[id] = true
+	}
+	var added []string
+	for _, id := range listing.IDs() {
+		if !planned[id] {
+			added = append(added, id)
+		}
+		delete(planned, id)
+	}
+	var gone []string
+	for id := range planned {
+		gone = append(gone, id)
+	}
+	slices.Sort(gone)
+	return fmt.Errorf("this tree lists other tests than the plan: %d added%s, %d gone%s (fix: plan again on this tree)", len(added), firstOf(added), len(gone), firstOf(gone))
+}
+
+func firstOf(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	return " (first: " + ids[0] + ")"
+}
+
+func cleanPlaywrightRecord(dir string) error {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	for _, f := range []string{playwrightRecord, playwrightReport, playwrightJUnit, playwrightLog, playwrightTimes, playwrightList} {
+		if err := os.Remove(filepath.Join(dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func playwrightCheckCmd(env Env, args []string, stdout io.Writer) error {
+	c := playwrightCheckForm
+	fs := flagSet(c)
+	junitOut := fs.String("junit", "", "")
+	summaryOut := fs.String("summary", "", "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, args)
+	if err != nil {
+		return err
+	}
+	if len(positional) < 2 {
+		return badUsage("playwright check takes a plan and the records of its shards: shinsoku playwright check <plan> <record...>")
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Clean(env.pwPath(positional[0])))
+	if err != nil {
+		return err
+	}
+	file, err := playwright.ParseFile(data)
+	if err != nil {
+		return err
+	}
+	var inputs []playwright.ShardInput
+	var reports, junits [][]byte
+	seen := map[int]bool{}
+	for _, arg := range positional[1:] {
+		dir := env.pwPath(arg)
+		if filepath.Base(dir) == playwrightRecord {
+			dir = filepath.Dir(dir)
+		}
+		rec, err := readShardRecord(dir)
+		if err != nil {
+			return err
+		}
+		switch {
+		case rec.Plan != playwright.PlanID(data):
+			return fmt.Errorf("record %s ran another plan (%s, not %s)", arg, rec.Plan, playwright.PlanID(data))
+		case seen[rec.Shard]:
+			return fmt.Errorf("shard %d has two records", rec.Shard)
+		}
+		seen[rec.Shard] = true
+		report, err := os.ReadFile(filepath.Clean(filepath.Join(dir, playwrightReport)))
+		if err != nil {
+			return fmt.Errorf("record %s has no report: %w", arg, err)
+		}
+		reports = append(reports, report)
+		if j, err := os.ReadFile(filepath.Clean(filepath.Join(dir, playwrightJUnit))); err == nil {
+			junits = append(junits, j)
+		}
+		inputs = append(inputs, playwright.ShardInput{Name: strconv.Itoa(rec.Shard), Report: report, Wall: time.Duration(rec.WallMS) * time.Millisecond, ExitCode: rec.ExitCode})
+	}
+	var complete error
+	for i := range file.Plan.Shards {
+		if !seen[i] {
+			complete = errors.Join(complete, fmt.Errorf("shard %d has no record", i))
+		}
+	}
+	complete = errors.Join(complete, file.Plan.Check(reports))
+	slices.SortFunc(inputs, func(a, b playwright.ShardInput) int { return strings.Compare(a.Name, b.Name) })
+	summary, err := playwright.Summarize(inputs)
+	if err != nil {
+		return err
+	}
+	if *junitOut != "" && len(junits) > 0 {
+		merged, err := playwright.MergeJUnit(junits)
+		if err != nil {
+			return err
+		}
+		if err := pwWrite(env.pwPath(*junitOut), merged); err != nil {
+			return err
+		}
+	}
+	md := summary.Markdown(complete)
+	if *summaryOut != "" {
+		if err := pwWrite(env.pwPath(*summaryOut), []byte(md)); err != nil {
+			return err
+		}
+	}
+	total := summary.Passed + summary.Flaky + summary.Failed + summary.Skipped + summary.DidNotRun
+	fmt.Fprintf(stdout, "check    %s: %d passed, %d flaky, %d failed, %d skipped, %d did not run\n", file.Task, summary.Passed, summary.Flaky, summary.Failed, summary.Skipped, summary.DidNotRun)
+	if complete != nil {
+		fmt.Fprintf(stdout, "FAIL     %s\n", strings.ReplaceAll(complete.Error(), "\n", "; "))
+	} else {
+		fmt.Fprintf(stdout, "ok       every one of the %s ran exactly once\n", plural(total, "test"))
+	}
+	for _, r := range summary.Results {
+		switch r.Outcome {
+		case playwright.OutcomeFailed, playwright.OutcomeDidNotRun:
+			fmt.Fprintf(stdout, "fail     %s (%s)\n", r.ID, r.Outcome)
+		case playwright.OutcomeFlaky:
+			fmt.Fprintf(stdout, "flaky    %s\n", r.ID)
+		}
+	}
+	if complete != nil || !summary.OK() {
+		return errFailed
+	}
+	return nil
+}
+
+func readShardRecord(dir string) (shardRecord, error) {
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, playwrightRecord)))
+	if err != nil {
+		return shardRecord{}, fmt.Errorf("read record: %w", err)
+	}
+	var rec shardRecord
+	if err := json.Unmarshal(data, &rec); err != nil || rec.Schema != recordSchema {
+		return shardRecord{}, fmt.Errorf("%s is not a shard record of this version", filepath.Join(dir, playwrightRecord))
+	}
+	return rec, nil
+}
+
+func playwrightTimesCmd(env Env, args []string, stdout io.Writer) error {
+	c := playwrightTimesForm
+	fs := flagSet(c)
+	out := fs.String("out", playwrightTimesFile, "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, args)
+	if err != nil {
+		return err
+	}
+	if len(positional) < 2 || positional[0] != "merge" {
+		return badUsage("playwright times takes merge and the files to merge: shinsoku playwright times merge <file|record dir...>")
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	var paths []string
+	for _, arg := range positional[1:] {
+		p := env.pwPath(arg)
+		if info, err := os.Stat(p); err == nil && info.IsDir() {
+			p = filepath.Join(p, playwrightTimes)
+		}
+		paths = append(paths, p)
+	}
+	merged, err := timing.Merge(paths...)
+	if err != nil {
+		return err
+	}
+	if err := timing.Write(env.pwPath(*out), merged); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "times    %s merged into %s\n", plural(len(merged.Units), "test"), env.pwPath(*out))
+	return nil
+}

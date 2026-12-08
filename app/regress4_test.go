@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -175,7 +176,7 @@ func TestEveryGoEnvironmentKeyThatChangesABuildReachesTheInputs(t *testing.T) {
 	writeTree(t, filepath.Dir(work), map[string]string{"go.work": "go 1.21\n\nuse " + dir + "\n"})
 	base := runReport(t, cli(t, newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK="+work), "run", "--json"))
 	for name, extra := range map[string][]string{
-		"GOAMD64":           {"GOAMD64=v3"},
+		"arch level":        {archLevelEnv()},
 		"CGO_CFLAGS":        {"CGO_CFLAGS=-O0"},
 		"GODEBUG":           {"GODEBUG=panicnil=1"},
 		"GOWORK":            {"GOWORK=off"},
@@ -323,7 +324,7 @@ import (
 
 func TestLinksOutsideMidRun(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
-	if err := os.Symlink("%s", "../escape"); err != nil {
+	if err := os.Symlink(%s, "../escape"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -331,7 +332,7 @@ func TestLinksOutsideMidRun(t *testing.T) {
 
 func TestARunWhoseEndTreeCannotBeHashedIsADiffEvenWithAllowDifferentTree(t *testing.T) {
 	_, env := goModule(t, map[string]string{
-		"a/a_test.go":  fmt.Sprintf(escapesMidRun, t.TempDir()),
+		"a/a_test.go":  fmt.Sprintf(escapesMidRun, strconv.Quote(t.TempDir())),
 		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
 		"shinsoku.yml": oneSplitStep,
 	})

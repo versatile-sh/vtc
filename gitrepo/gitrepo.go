@@ -28,7 +28,61 @@ import (
 // Repo implements port.Repo with the git found on PATH; with Now set, a hash made by one call spares the next call
 // from re-reading files whose stat is unchanged and that were not modified within 2 seconds of that call.
 type Repo struct {
-	Now port.Clock
+	Now     port.Clock
+	Environ []string
+}
+
+type snapshot struct {
+	native *nativeState
+	head   string
+}
+
+func (p *prefetched) lstat(path, full string) (os.FileInfo, error) {
+	if p != nil && p.native != nil {
+		if k, ok := p.native.known[path]; ok && k.info != nil {
+			return k.info, nil
+		}
+	}
+	return os.Lstat(full)
+}
+
+func (p *prefetched) knownSHA(path string, f format, fi os.FileInfo) []byte {
+	if p == nil || p.native == nil {
+		return nil
+	}
+	k, ok := p.native.known[path]
+	if !ok {
+		return nil
+	}
+	if at, seen := stampOf(f.name, fi); !seen || at != k.at {
+		return nil
+	}
+	return k.sha
+}
+
+func skippedState(p, prefix string) bool {
+	state := prefix + ".shinsoku"
+	return p == state || strings.HasPrefix(p, state+"/")
+}
+
+func (r Repo) inProcess(dir string) (snapshot, error) {
+	if r.Now == nil || r.Environ == nil {
+		return snapshot{}, fallback("no clock or environment")
+	}
+	return native(dir, r.Now(), r.Environ)
+}
+
+func (r Repo) headNative(ctx context.Context, dir string, snap snapshot) (schema.Git, bool) {
+	n := snap.native
+	out := schema.Git{Head: snap.head, Dirty: n.list.dirty}
+	pre := prefetched{head: snap.head, top: n.top, prefix: n.prefix, f: n.f, paths: n.paths, gitlinks: map[string]string{}, native: n}
+	hash, err := tree(ctx, dir, 0, n.list, r.now(), nil, &pre)
+	if err != nil {
+		out.TreeError = err.Error()
+		return out, true
+	}
+	out.Tree = hash
+	return out, true
 }
 
 const ignoreState = ":(exclude).shinsoku"
@@ -36,8 +90,28 @@ const ignoreState = ":(exclude).shinsoku"
 // Head returns the short head commit ("" before the first commit), whether the tree has changes (.shinsoku never counts)
 // and the content hash of the tree, outside symlink targets included ("" when it cannot be made); ok is false outside git.
 func (r Repo) Head(ctx context.Context, dir string) (schema.Git, bool) {
+	git, _, ok := r.head(ctx, dir, false)
+	return git, ok
+}
+
+// Snapshot is Head with the digest of every file its tree hash reads, by path relative to dir ("../" above it), from the
+// same walk, plus every other file git ignores by its mode, size and modification time; nil when either cannot be read.
+func (r Repo) Snapshot(ctx context.Context, dir string) (schema.Git, map[string]string, bool) {
+	return r.head(ctx, dir, true)
+}
+
+func (r Repo) head(ctx context.Context, dir string, collect bool) (schema.Git, map[string]string, bool) {
+	if !collect {
+		if snap, err := r.inProcess(dir); err == nil {
+			git, ok := r.headNative(ctx, dir, snap)
+			return git, nil, ok
+		}
+	}
+	if pre, ok := probe(ctx, dir); ok {
+		return r.headFast(ctx, dir, collect, pre)
+	}
 	if !r.IsRepo(ctx, dir) {
-		return schema.Git{}, false
+		return schema.Git{}, nil, false
 	}
 	var out schema.Git
 	if head, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD").Output(); err == nil {
@@ -47,15 +121,125 @@ func (r Repo) Head(ctx context.Context, dir string) (schema.Git, bool) {
 	out.Dirty = err != nil || st.dirty
 	if err != nil {
 		out.TreeError = err.Error()
-		return out, true
+		return out, nil, true
 	}
-	hash, err := tree(ctx, dir, 0, st, r.now())
+	var files map[string]string
+	if collect {
+		files = map[string]string{}
+	}
+	hash, err := tree(ctx, dir, 0, st, r.now(), files, nil)
 	if err != nil {
 		out.TreeError = err.Error()
-		return out, true
+		return out, nil, true
 	}
 	out.Tree = hash
-	return out, true
+	if collect && ignoredFiles(ctx, dir, files, nil) != nil {
+		files = nil
+	}
+	return out, files, true
+}
+
+type prefetched struct {
+	head      string
+	top       string
+	prefix    string
+	f         format
+	paths     []string
+	gitlinks  map[string]string
+	listedErr error
+	native    *nativeState
+}
+
+func probe(ctx context.Context, dir string) (prefetched, bool) {
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree", "--path-format=absolute", "--show-toplevel", "--show-object-format", "--show-prefix", "--short", "HEAD").Output()
+	if err != nil {
+		return prefetched{}, false
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) != 5 || lines[0] != "true" {
+		return prefetched{}, false
+	}
+	f, ok := formats[lines[2]]
+	if !ok {
+		return prefetched{}, false
+	}
+	return prefetched{head: lines[4], top: lines[1], prefix: lines[3], f: f}, true
+}
+
+func sparse(ctx context.Context, dir string) bool {
+	out, _ := exec.CommandContext(ctx, "git", "-C", dir, "config", "--bool", "core.sparseCheckout").Output()
+	return strings.TrimSpace(string(out)) == "true"
+}
+
+func (r Repo) headFast(ctx context.Context, dir string, collect bool, pre prefetched) (schema.Git, map[string]string, bool) {
+	out := schema.Git{Head: pre.head}
+	sparseCh := make(chan bool, 1)
+	go func() { sparseCh <- sparse(ctx, dir) }()
+	listedCh := make(chan prefetched, 1)
+	go func() {
+		l := pre
+		l.paths, l.gitlinks, l.listedErr = listed(ctx, pre.top)
+		listedCh <- l
+	}()
+	st, err := status(ctx, dir, ignoreState)
+	isSparse, withList := <-sparseCh, <-listedCh
+	out.Dirty = err != nil || st.dirty
+	if err != nil {
+		out.TreeError = err.Error()
+		return out, nil, true
+	}
+	if isSparse {
+		out.TreeError = fmt.Sprintf("%s is a sparse checkout, whose files outside the cone are not on disk, so its tree cannot be proved", pre.top)
+		return out, nil, true
+	}
+	var files map[string]string
+	if collect {
+		files = map[string]string{}
+	}
+	hash, err := tree(ctx, dir, 0, st, r.now(), files, &withList)
+	if err != nil {
+		out.TreeError = err.Error()
+		return out, nil, true
+	}
+	out.Tree = hash
+	if collect && ignoredFiles(ctx, dir, files, &withList) != nil {
+		files = nil
+	}
+	return out, files, true
+}
+
+func ignoredFiles(ctx context.Context, dir string, files map[string]string, pre *prefetched) error {
+	var top, prefix string
+	if pre != nil {
+		top, prefix = pre.top, pre.prefix
+	} else {
+		var err error
+		if top, prefix, _, err = layout(ctx, dir); err != nil {
+			return err
+		}
+	}
+	out, err := neutralGit(ctx, top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--full-name", "--", ":/").Output()
+	if err != nil {
+		return fmt.Errorf("git ls-files --ignored: %w", err)
+	}
+	name := relativeTo(top, prefix)
+	state := prefix + ".shinsoku"
+	for p := range strings.SplitSeq(string(out), "\x00") {
+		p = strings.TrimSuffix(p, "/")
+		if p == "" || p == state || strings.HasPrefix(p, state+"/") {
+			continue
+		}
+		key := name(p)
+		if _, seen := files[key]; seen {
+			continue
+		}
+		fi, err := os.Lstat(filepath.Join(top, filepath.FromSlash(p)))
+		if err != nil {
+			continue
+		}
+		files[key] = fmt.Sprintf("ignored %o %d %d", fi.Mode(), fi.Size(), fi.ModTime().UnixNano())
+	}
+	return nil
 }
 
 const nestedDepth = 8
@@ -63,6 +247,7 @@ const nestedDepth = 8
 var neutral = []string{
 	"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.autocrlf=false",
 	"-c", "core.safecrlf=false", "-c", "core.symlinks=true", "-c", "core.fileMode=true", "-c", "core.ignorecase=false",
+	"-c", "gc.auto=0", "-c", "maintenance.auto=false",
 }
 
 func neutralGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
@@ -133,15 +318,26 @@ func (r Repo) now() time.Time {
 	return r.Now()
 }
 
-func tree(ctx context.Context, dir string, depth int, st listing, since time.Time) (string, error) {
+// OutsideLinks and NestedPrefix name the Snapshot entries of the symlinks that leave the repository and of each nested
+// repository; both start above the project on purpose, so a change to them maps to no package.
+const (
+	OutsideLinks = "../(symlinks leaving the repository)"
+	NestedPrefix = "../(nested repository) "
+)
+
+func tree(ctx context.Context, dir string, depth int, st listing, since time.Time, files map[string]string, pre *prefetched) (string, error) {
 	if depth > nestedDepth {
 		return "", fmt.Errorf("repositories nested deeper than %d", nestedDepth)
 	}
-	top, prefix, f, err := layout(ctx, dir)
-	if err != nil {
+	var top, prefix string
+	var f format
+	var err error
+	if pre != nil {
+		top, prefix, f = pre.top, pre.prefix, pre.f
+	} else if top, prefix, f, err = layout(ctx, dir); err != nil {
 		return "", err
 	}
-	entries, ignored, nested, links, err := walk(ctx, top, prefix, f, st)
+	entries, ignored, nested, links, err := walk(ctx, top, prefix, f, st, pre)
 	if err != nil {
 		return "", err
 	}
@@ -151,6 +347,12 @@ func tree(ctx context.Context, dir string, depth int, st listing, since time.Tim
 	}
 	entries, ignored = all[:len(entries)], all[len(entries):]
 	root := hex.EncodeToString(writeTree(f, entries))
+	name := relativeTo(top, prefix)
+	if files != nil {
+		for _, e := range all {
+			files[name(e.path)] = fmt.Sprintf("%s %x", e.mode, e.sha)
+		}
+	}
 	for _, e := range ignored {
 		links = append(links, fmt.Sprintf("ignored %s %x %s", e.mode, e.sha, e.path))
 	}
@@ -165,11 +367,44 @@ func tree(ctx context.Context, dir string, depth int, st listing, since time.Tim
 			return "", err
 		}
 		field(sum, "nested "+hash+" "+p)
+		if files != nil {
+			files[NestedPrefix+name(repoPath(top, p))] = hash
+		}
 	}
+	outside := sha256.New()
 	for _, line := range links {
 		field(sum, line)
+		field(outside, line)
+	}
+	if files != nil && len(links) > len(ignored) {
+		files[OutsideLinks] = hex.EncodeToString(outside.Sum(nil))
 	}
 	return "nested-" + hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+func relativeTo(top, prefix string) func(string) string {
+	base := filepath.Join(top, filepath.FromSlash(prefix))
+	return func(p string) string {
+		if prefix == "" {
+			return p
+		}
+		if rest, ok := strings.CutPrefix(p, prefix); ok {
+			return rest
+		}
+		rel, err := filepath.Rel(base, filepath.Join(top, filepath.FromSlash(p)))
+		if err != nil {
+			return "../" + p
+		}
+		return filepath.ToSlash(rel)
+	}
+}
+
+func repoPath(top, full string) string {
+	rel, err := filepath.Rel(top, full)
+	if err != nil {
+		return full
+	}
+	return filepath.ToSlash(rel)
 }
 
 func field(w io.Writer, s string) {
@@ -199,19 +434,24 @@ func layout(ctx context.Context, dir string) (top, prefix string, f format, err 
 	return lines[0], prefix, f, nil
 }
 
-func walk(ctx context.Context, top, prefix string, f format, st listing) (entries, ignored []entry, nested, links []string, err error) {
-	paths, gitlinks, err := listed(ctx, top)
+func walk(ctx context.Context, top, prefix string, f format, st listing, pre *prefetched) (entries, ignored []entry, nested, links []string, err error) {
+	var paths []string
+	var gitlinks map[string]string
+	if pre != nil {
+		paths, gitlinks, err = pre.paths, pre.gitlinks, pre.listedErr
+	} else {
+		paths, gitlinks, err = listed(ctx, top)
+	}
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	state := prefix + ".shinsoku"
 	leaves := map[string]bool{}
 	for _, p := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(paths, st.untracked)))) {
-		if p == state || strings.HasPrefix(p, state+"/") || under(leaves, p) {
+		if skippedState(p, prefix) || under(leaves, p) {
 			continue
 		}
 		full := filepath.Join(top, p)
-		fi, err := os.Lstat(full)
+		fi, err := pre.lstat(p, full)
 		if err == nil && !fi.IsDir() {
 			leaves[p] = true
 		}
@@ -219,7 +459,7 @@ func walk(ctx context.Context, top, prefix string, f format, st listing) (entrie
 		case err != nil:
 			continue
 		case fi.Mode()&os.ModeSymlink != 0:
-			entries = append(entries, entry{mode: "120000", path: p, file: full, link: true})
+			entries = append(entries, entry{mode: "120000", path: p, file: full, link: true, sha: pre.knownSHA(p, f, fi)})
 			line, err := outsideLink(top, p)
 			if err != nil {
 				return nil, nil, nil, nil, err
@@ -247,7 +487,7 @@ func walk(ctx context.Context, top, prefix string, f format, st listing) (entrie
 			nested = append(nested, full)
 		case fi.Mode().IsRegular():
 			at, seen := stampOf(f.name, fi)
-			entries = append(entries, entry{mode: fileMode(fi), path: p, file: full, at: at, seen: seen})
+			entries = append(entries, entry{mode: fileMode(fi), path: p, file: full, at: at, seen: seen, sha: pre.knownSHA(p, f, fi)})
 		}
 	}
 	for _, p := range st.ignored {
@@ -281,7 +521,30 @@ func under(leaves map[string]bool, p string) bool {
 
 func isTop(ctx context.Context, dir string) bool {
 	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel").Output()
-	return err == nil && filepath.Clean(strings.TrimSpace(string(out))) == filepath.Clean(dir)
+	return err == nil && samePath(strings.TrimSpace(string(out)), dir)
+}
+
+var resolvedPaths sync.Map
+
+func resolvedPath(p string) (string, bool) {
+	if v, ok := resolvedPaths.Load(p); ok {
+		return v.(string), true
+	}
+	r, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", false
+	}
+	resolvedPaths.Store(p, r)
+	return r, true
+}
+
+func samePath(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ar, aok := resolvedPath(a)
+	br, bok := resolvedPath(b)
+	return aok && bok && filepath.Clean(ar) == filepath.Clean(br)
 }
 
 func listed(ctx context.Context, top string) ([]string, map[string]string, error) {
@@ -308,7 +571,7 @@ func hashFiles(ctx context.Context, f format, entries []entry, since time.Time) 
 	var jobs []int
 	for i := range entries {
 		e := &entries[i]
-		if e.file == "" {
+		if e.file == "" || e.sha != nil {
 			continue
 		}
 		if e.seen {
@@ -375,9 +638,17 @@ func blob(f format, e entry, buf []byte) ([]byte, error) {
 		return nil, err
 	}
 	fmt.Fprintf(h, "blob %d\x00", fi.Size())
-	n, err := io.CopyBuffer(h, file, buf)
-	if err != nil {
-		return nil, err
+	var n int64
+	for {
+		read, err := file.Read(buf)
+		_, _ = h.Write(buf[:read])
+		n += int64(read)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if n != fi.Size() {
 		return nil, fmt.Errorf("%s changed while it was hashed", e.path)
@@ -474,14 +745,14 @@ func nestedTree(ctx context.Context, p string, depth int, since time.Time) (stri
 	if out, err := exec.CommandContext(ctx, "git", "-C", p, "rev-parse", "--show-toplevel").Output(); err == nil {
 		top = filepath.Clean(strings.TrimSpace(string(out)))
 	}
-	if top != filepath.Clean(p) {
+	if !samePath(top, p) {
 		return "unchecked-out", nil
 	}
 	st, err := status(ctx, p)
 	if err != nil {
 		return "", err
 	}
-	return tree(ctx, p, depth+1, st, since)
+	return tree(ctx, p, depth+1, st, since, nil, nil)
 }
 
 // AddWorktree checks HEAD of the repository at dir out into a new detached worktree at path.
@@ -579,12 +850,29 @@ func (Repo) IsRepo(ctx context.Context, dir string) bool {
 }
 
 // Prefix returns the path of dir relative to the top of its working tree, with a trailing slash, or "" at the top.
-func (Repo) Prefix(ctx context.Context, dir string) (string, error) {
+func (r Repo) Prefix(ctx context.Context, dir string) (string, error) {
+	if prefix, ok := r.prefixInProcess(dir); ok {
+		return prefix, nil
+	}
 	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-prefix").Output()
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse --show-prefix: %w", err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+func (r Repo) prefixInProcess(dir string) (string, bool) {
+	if r.Now == nil || r.Environ == nil || !statSupported || checkEnv(r.Environ) != nil {
+		return "", false
+	}
+	loc, err := discover(dir)
+	if err != nil {
+		return "", false
+	}
+	if _, err := loadSettings(loc.common, environ(r.Environ)); err != nil {
+		return "", false
+	}
+	return loc.prefix, true
 }
 
 // DefaultBranch names the branch a change is measured against: the HEAD of origin when it is known, else main, else master.

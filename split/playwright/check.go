@@ -1,0 +1,90 @@
+package playwright
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/versatile-sh/shinsoku/balance"
+)
+
+// CheckRan fails unless each planned test ran exactly once and nothing unplanned ran.
+// A shared id must run once in every shard that ran a non-shared test; ran holds the ids each shard executed.
+func CheckRan(planned, shared []string, ran [][]string) error {
+	isShared := make(map[string]bool, len(shared))
+	for _, id := range shared {
+		isShared[id] = true
+	}
+	given := make(map[string]bool, len(planned))
+	for _, id := range planned {
+		if id == "" || given[id] {
+			return fmt.Errorf("%w: planned id %q", ErrInvalidInput, id)
+		}
+		given[id] = true
+	}
+	count := map[string]int{}
+	active := 0
+	for _, ids := range ran {
+		busy := false
+		for _, id := range ids {
+			count[id]++
+			busy = busy || !isShared[id]
+		}
+		if busy {
+			active++
+		}
+	}
+	var missing, doubled, unexpected []string
+	for _, id := range planned {
+		want := 1
+		if isShared[id] {
+			want = active
+		}
+		switch n := count[id]; {
+		case n < want:
+			missing = append(missing, id)
+		case n > want:
+			doubled = append(doubled, id)
+		}
+	}
+	for id := range count {
+		if !given[id] {
+			unexpected = append(unexpected, id)
+		}
+	}
+	return balance.Problem(missing, doubled, unexpected)
+}
+
+// Check reads the shards' JSON reports and fails unless every listed test ran exactly once across them.
+// A test retried and passed is one test, labelled flaky; a test with no result did not run.
+func (p Plan) Check(reports [][]byte) error {
+	ran := make([][]string, len(reports))
+	for i, raw := range reports {
+		rep, err := ReadReport(raw)
+		if err != nil {
+			return err
+		}
+		for _, r := range rep.Results {
+			ran[i] = append(ran[i], r.ID)
+		}
+	}
+	return CheckRan(p.IDs(), p.sharedIDs(), ran)
+}
+
+// IDs returns the planned test ids in listing order.
+func (p Plan) IDs() []string {
+	ids := make([]string, len(p.Tests))
+	for i, t := range p.Tests {
+		ids[i] = t.ID
+	}
+	return ids
+}
+
+func (p Plan) sharedIDs() []string {
+	var ids []string
+	for _, t := range p.Tests {
+		if slices.Contains(p.Shared, t.Project) {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids
+}

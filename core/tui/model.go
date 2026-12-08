@@ -1,4 +1,4 @@
-// Package tui is the pure model of the interactive run view: tasks in plan order, their state, the log pane and the keys.
+// Package tui is the pure model of the interactive run view: tasks and shards in plan order, their test counts, the failures, the log pane and the keys.
 // State is owned by one goroutine: Update returns the next state and may reuse the output rings it holds.
 package tui
 
@@ -26,6 +26,7 @@ type Focus int
 const (
 	FocusList Focus = iota
 	FocusLog
+	FocusFailures
 )
 
 type mode int
@@ -37,18 +38,21 @@ const (
 	modeHelp
 )
 
-// Planned is one step of the run in plan order; Split marks a step that runs as shards.
+// Planned is one step of the run in plan order; Split marks a step that runs as shards and Est is its predicted time.
 type Planned struct {
 	ID    string
 	Split bool
+	Est   time.Duration
 }
 
-// Options configure a new state: the run start, colour, the lines kept per task and the run directory shown to the user.
+// Options configure a new state: the run start, colour, the lines kept per task, the run directory shown to the user and
+// the number of steps that run at once, which the ETA divides the remaining planned time by.
 type Options struct {
 	Start   time.Time
 	Color   bool
 	Lines   int
 	RunPath string
+	Jobs    int
 }
 
 // Task is one row: a step, a shard, or a split step grouping its shards.
@@ -63,6 +67,12 @@ type Task struct {
 	Shards   []string
 	Group    bool
 	Out      *Ring
+	Est      time.Duration
+	Pkgs     int
+	PkgDone  int
+	Passed   int
+	Failed   int
+	Skipped  int
 	started  bool
 }
 
@@ -92,17 +102,33 @@ type State struct {
 	note       string
 	cancel     bool
 	quitting   bool
+	jobs       int
+	failures   []*failed
+	failTotal  int
+	failAt     int
+	onFailure  bool
+	cpu        time.Duration
+	rssKiB     int64
 }
+
+type failed struct {
+	Failure
+	out *Ring
+}
+
+const maxFailures = 200
+
+const failureLines = 64
 
 // New returns the state of a run about to start with the given steps.
 func New(opts Options, steps []Planned) State {
-	st := State{tasks: map[string]*Task{}, expanded: map[string]bool{}, follow: true, start: opts.Start, now: opts.Start, color: opts.Color, lines: opts.Lines, runPath: opts.RunPath, width: 80, height: 24}
+	st := State{tasks: map[string]*Task{}, expanded: map[string]bool{}, follow: true, start: opts.Start, now: opts.Start, color: opts.Color, lines: opts.Lines, runPath: opts.RunPath, jobs: max(1, opts.Jobs), width: 80, height: 24}
 	if st.lines <= 0 {
 		st.lines = DefaultLines
 	}
 	for _, s := range steps {
 		t := st.task(s.ID, "")
-		t.Group = s.Split
+		t.Group, t.Est = s.Split, s.Est
 	}
 	if len(st.order) > 0 {
 		st.selected = st.order[0]
@@ -121,10 +147,35 @@ type Started struct {
 	At      time.Time
 }
 
+// Shard is one planned shard of a split step: its predicted time and the packages it will run.
+type Shard struct {
+	ID   string
+	Est  time.Duration
+	Pkgs int
+}
+
 // Expanded says a split step was planned into these shards.
 type Expanded struct {
 	ID     string
-	Shards []string
+	Shards []Shard
+}
+
+// Failure is a test or package that failed in a shard; Output is the first lines it printed.
+type Failure struct {
+	ID      string
+	Package string
+	Test    string
+	Output  string
+}
+
+// Progress is the absolute test counts of a shard so far and the failures found since the last one.
+type Progress struct {
+	ID       string
+	PkgDone  int
+	Passed   int
+	Failed   int
+	Skipped  int
+	Failures []Failure
 }
 
 // Output is a chunk of what a task wrote to its log.
@@ -143,10 +194,12 @@ type Finished struct {
 	Wall    time.Duration
 }
 
-// Ended says the whole run ended.
+// Ended says the whole run ended; CPU and PeakRSSKiB are the totals of the run record.
 type Ended struct {
-	Status schema.Status
-	Wall   time.Duration
+	Status     schema.Status
+	Wall       time.Duration
+	CPU        time.Duration
+	PeakRSSKiB int64
 }
 
 // Note is a line the run printed for the user, such as a split plan.
@@ -163,6 +216,7 @@ type Tick struct{ Now time.Time }
 
 func (Started) event()    {}
 func (Expanded) event()   {}
+func (Progress) event()   {}
 func (Output) event()     {}
 func (Finished) event()   {}
 func (Ended) event()      {}
@@ -187,6 +241,7 @@ const (
 	KeyEnd
 	KeyEnter
 	KeyEsc
+	KeyTab
 	KeyBackspace
 	KeyCtrlC
 )
@@ -239,9 +294,13 @@ func Update(st State, ev Event) State {
 			t.Log = e.Log
 		}
 	case Expanded:
-		for _, id := range e.Shards {
-			st.task(id, e.ID)
+		for _, sh := range e.Shards {
+			t := st.task(sh.ID, e.ID)
+			t.Est, t.Pkgs = sh.Est, sh.Pkgs
 		}
+		st.expanded[e.ID] = true
+	case Progress:
+		st.progressOf(e)
 	case Output:
 		if t := st.tasks[e.ID]; t != nil {
 			_, _ = t.Out.Write(e.Data)
@@ -249,7 +308,7 @@ func Update(st State, ev Event) State {
 	case Finished:
 		st.finish(e)
 	case Ended:
-		st.ended, st.runStatus, st.wall = true, e.Status, e.Wall
+		st.ended, st.runStatus, st.wall, st.cpu, st.rssKiB = true, e.Status, e.Wall, e.CPU, e.PeakRSSKiB
 		if st.mode == modeConfirm {
 			st.mode = modeNormal
 		}
@@ -264,6 +323,23 @@ func Update(st State, ev Event) State {
 	}
 	st.clamp()
 	return st
+}
+
+func (st *State) progressOf(e Progress) {
+	t := st.tasks[e.ID]
+	if t == nil {
+		return
+	}
+	t.PkgDone, t.Passed, t.Failed, t.Skipped = e.PkgDone, e.Passed, e.Failed, e.Skipped
+	for _, f := range e.Failures {
+		st.failTotal++
+		if len(st.failures) >= maxFailures {
+			continue
+		}
+		out := NewRing(failureLines)
+		_, _ = out.Write([]byte(f.Output))
+		st.failures = append(st.failures, &failed{Failure: f, out: out})
+	}
 }
 
 func (st *State) finish(e Finished) {
@@ -304,11 +380,14 @@ func (st *State) key(k Key) {
 		st.quit()
 		return
 	}
-	if st.focus == FocusLog {
+	switch st.focus {
+	case FocusLog:
 		st.logKey(k)
-		return
+	case FocusFailures:
+		st.failKey(k)
+	default:
+		st.listKey(k)
 	}
-	st.listKey(k)
 }
 
 func (st *State) quit() {
@@ -342,10 +421,49 @@ func (st *State) listKey(k Key) {
 			}
 			st.expanded[st.selected] = false
 		}
+	case k.Code == KeyTab:
+		st.focusFailures()
 	case k.Code == KeyEnter:
 		st.focus, st.follow = FocusLog, true
 	case k.Code == KeyRune:
 		st.command(k.Rune)
+	}
+}
+
+func (st *State) focusFailures() {
+	if len(st.failures) == 0 {
+		st.message = "no failures yet"
+		return
+	}
+	st.focus, st.onFailure, st.follow, st.top = FocusFailures, true, false, 0
+}
+
+func (st *State) failKey(k Key) {
+	switch {
+	case k.Code == KeyUp || k.Code == KeyRune && k.Rune == 'k':
+		st.pickFailure(st.failAt - 1)
+	case k.Code == KeyDown || k.Code == KeyRune && k.Rune == 'j':
+		st.pickFailure(st.failAt + 1)
+	case k.Code == KeyHome:
+		st.pickFailure(0)
+	case k.Code == KeyEnd:
+		st.pickFailure(len(st.failures) - 1)
+	case k.Code == KeyTab || k.Code == KeyEsc:
+		st.focus, st.onFailure, st.follow, st.top = FocusList, false, true, 0
+	case k.Code == KeyEnter:
+		st.focus = FocusLog
+	case k.Code == KeyRune:
+		st.command(k.Rune)
+	}
+}
+
+func (st *State) pickFailure(i int) {
+	if len(st.failures) == 0 {
+		return
+	}
+	i = min(max(i, 0), len(st.failures)-1)
+	if i != st.failAt {
+		st.failAt, st.top = i, 0
 	}
 }
 
@@ -375,6 +493,9 @@ func (st *State) logKey(k Key) {
 	switch {
 	case k.Code == KeyEsc:
 		st.focus = FocusList
+		if st.onFailure {
+			st.focus = FocusFailures
+		}
 	case k.Code == KeyUp || k.Code == KeyRune && k.Rune == 'k':
 		st.scroll(-1)
 	case k.Code == KeyDown || k.Code == KeyRune && k.Rune == 'j':
@@ -432,8 +553,8 @@ func (st *State) selectAt(rows []row, i int) {
 		return
 	}
 	i = min(max(i, 0), len(rows)-1)
-	if rows[i].id != st.selected {
-		st.selected, st.follow, st.top = rows[i].id, true, 0
+	if rows[i].id != st.selected || st.onFailure {
+		st.selected, st.follow, st.top, st.onFailure = rows[i].id, true, 0, false
 	}
 }
 
@@ -442,12 +563,25 @@ func (st *State) clamp() {
 	if len(rows) > 0 && indexOf(rows, st.selected) < 0 {
 		st.selected = rows[0].id
 	}
+	if st.failAt >= len(st.failures) {
+		st.failAt = max(0, len(st.failures)-1)
+	}
+	if st.onFailure {
+		st.top = min(max(st.top, 0), st.tailTop())
+		return
+	}
 	if t := st.tasks[st.selected]; t != nil && !st.follow {
 		st.top = min(max(st.top, t.Out.Dropped()), st.tailTop())
 	}
 }
 
 func (st *State) tailTop() int {
+	if st.onFailure {
+		if st.failAt >= len(st.failures) {
+			return 0
+		}
+		return max(0, st.failures[st.failAt].out.Total()-st.logLines())
+	}
 	t := st.tasks[st.selected]
 	if t == nil {
 		return 0
@@ -557,10 +691,7 @@ func (st *State) progress(t *Task) (done, total int) {
 	return done, total
 }
 
-func (st *State) paneHeight() int {
-	return max(0, st.height-2)
-}
-
 func (st *State) logLines() int {
-	return max(1, st.paneHeight()-2)
+	_, _, _, pane := st.layout(max(0, st.height-2))
+	return max(1, pane-2)
 }

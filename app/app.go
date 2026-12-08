@@ -28,8 +28,8 @@ const (
 	ExitUsage = 2
 )
 
-// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache hold per-step temporary
-// directories and kept worktrees, empty for the system ones; Terminal is what --ui=tui takes over, nil when none.
+// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache are the folders for step
+// temporaries and kept worktrees, Build and Probes replace what the binary reads of itself and of the machine; Terminal is what --ui=tui takes over.
 type Env struct {
 	Now      port.Clock
 	Dir      string
@@ -38,6 +38,9 @@ type Env struct {
 	Registry Registry
 	Temp     string
 	Cache    string
+	Learn    func(dir, gate, step string)
+	Build    *BuildInfo
+	Probes   *Probes
 	Terminal *os.File
 }
 
@@ -72,14 +75,28 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		env.Terminal = os.Stdin
 	}
 	env.Registry = DefaultRegistry(env.Environ)
-	env.Registry.Repo = gitrepo.Repo{Now: env.Now}
+	env.Learn = func(dir, gate, step string) { spawnLearn(env.Environ, dir, gate, step) }
 	return Run(ctx, env, args, stdout, stderr)
 }
 
 // Run dispatches one command line and returns the exit code.
 func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
+	if r, ok := env.Registry.Repo.(gitrepo.Repo); ok && r.Now == nil {
+		r.Now, r.Environ = env.Now, env.Environ
+		env.Registry.Repo = r
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(stdout, usageText())
+		return ExitOK
+	}
+	if args[0] == "go-test" {
+		return goTestCmd(ctx, env, args[1:], stdout, stderr)
+	}
+	if args[0] == "learn-impact" {
+		if err := learnCmd(ctx, env, args[1:], stdout, stderr); err != nil {
+			fmt.Fprintln(stderr, "shinsoku:", err)
+			return ExitFail
+		}
 		return ExitOK
 	}
 	var err error
@@ -89,26 +106,48 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 	case "run":
 		err = runCmd(ctx, env, args[1:], stdout, stderr)
 	case "plan":
-		err = planCmd(ctx, env, args[1:], stdout, stderr)
+		if hasFlag(args[1:], "shards") {
+			err = ciPlanCmd(ctx, env, args[1:], stdout, stderr)
+		} else {
+			err = planCmd(ctx, env, args[1:], stdout, stderr)
+		}
+	case "playwright":
+		err = playwrightCmd(ctx, env, args[1:], stdout)
+	case "jest":
+		err = jestCmd(ctx, env, args[1:], stdout)
+	case "test":
+		err = ciTestCmd(ctx, env, args[1:], stdout, stderr)
+	case "times":
+		if isTimesMerge(args[1:]) {
+			err = timesCmd(env, args[1:], stdout, stderr)
+		} else {
+			err = timesViewCmd(env, args[1:], stdout)
+		}
+	case "check":
+		err = ciCheckCmd(ctx, env, args[1:], stdout)
 	case "ls":
 		err = lsCmd(ctx, env, args[1:], stdout, stderr)
 	case "verify":
 		err = verifyCmd(ctx, env, args[1:], stdout, stderr)
-	case "graph":
-		err = graphCmd(ctx, env, args[1:], stdout, stderr)
-	case "watch":
-		err = watchCmd(ctx, env, args[1:], stdout, stderr)
-	case "prune":
-		err = pruneCmd(ctx, env, args[1:], stdout, stderr)
+	case "inputs":
+		err = inputsCmd(ctx, env, args[1:], stdout, stderr)
 	case "shadow":
 		err = shadowCmd(ctx, env, args[1:], stdout, stderr)
-	case "cache":
-		err = cacheCmd(env, args[1:], stdout, stderr)
 	case "report":
 		err = reportCmd(env, args[1:], stdout, stderr)
 	case "compare":
 		err = compareCmd(env, args[1:], stdout, stderr)
-	case "version", "--version", "-v":
+	case "version":
+		err = versionCmd(ctx, env, args[1:], stdout)
+	case "history":
+		err = historyCmd(env, args[1:], stdout)
+	case "doctor":
+		err = doctorCmd(ctx, env, args[1:], stdout)
+	case "flaky":
+		err = flakyCmd(env, args[1:], stdout)
+	case "explain":
+		err = explainCmd(ctx, env, args[1:], stdout)
+	case "--version", "-v":
 		fmt.Fprintln(stdout, "shinsoku", Version)
 	case "help", "-h", "--help":
 		err = helpCmd(args[1:], stdout)

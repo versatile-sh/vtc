@@ -1,0 +1,40 @@
+|shinsoku  12.3s  eta 8.0s  running 3  passed 2  failed 1  tests ✓158 ✗2 ○5  cached 1  unaffected 1                      |
+|─ shards 5/9 done ──────────────────────────────────────────────────────────────────────────────────────────────────────|
+|    lint                                                          passed        1.2s [██████]                           |
+|    vet                                                           failed        3.4s                                    |
+|  ▾ test 1/3                                                      running      11.3s [████··]    16/30 ✓158 ✗2 ○5       |
+|    test.1                                                        passed        9.0s [██████]    12/12 ✓118 ✗0 ○4       |
+|    test.2                                                        running      11.3s [██████]     4/10 ✓40 ✗2 ○1        |
+|    test.3                                                        pending            [······]      0/8                  |
+|    integration:a-very-long-task-name-that-never-fits-in-the-list running      10.3s                                    |
+|    docs:日本語                                                   running      10.3s                                    |
+|    cache-hit                                                     cached                                                |
+|    deploy                                                        unaffected                                            |
+|─ failures 2 ───────────────────────────────────────────────────────────────────────────────────────────────────────────|
+|> example.com/app/store TestSave  store_test.go:41: want 3 rows, got 2                                                  |
+|  example.com/app/store TestLoad  store_test.go:77: nil record                                                          |
+|failed example.com/app/store TestSave                                                                                   |
+|failure 1 of 2, from shard test.2                                                                                       |
+|=== RUN   TestSave                                                                                                      |
+|    store_test.go:41: want 3 rows, got 2                                                                                |
+|--- FAIL: TestSave (0.01s)                                                                                              |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|up/down select a failure  enter read it  tab shards  esc back  ? keys                                                   |

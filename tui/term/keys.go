@@ -41,6 +41,8 @@ func decode(b []byte) (tui.Key, int, bool) {
 	switch {
 	case c == 0x1b:
 		return escape(b)
+	case c == '\t':
+		return tui.Key{Code: tui.KeyTab}, 1, true
 	case c == '\r' || c == '\n':
 		return tui.Key{Code: tui.KeyEnter}, 1, true
 	case c == 0x7f || c == 0x08:

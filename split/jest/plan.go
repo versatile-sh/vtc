@@ -1,0 +1,325 @@
+package jest
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/versatile-sh/shinsoku/split/partition"
+	"github.com/versatile-sh/shinsoku/timing"
+)
+
+// LevelFile keeps every test file whole on one shard.
+const LevelFile = "file"
+
+// LevelTest also cuts a file that outweighs a fair shard into groups of tests; a test its file's latest run lacked is dropped.
+const LevelTest = "test"
+
+// DefaultOverhead is the cost added to every file for Jest's per-file work that its own times do not show.
+const DefaultOverhead = 5 * time.Millisecond
+
+// DefaultRate is the time per byte of a test file used for a file with no recorded time when no file has one.
+const DefaultRate = 8 * time.Microsecond
+
+const (
+	exactItems = 64
+	exactNodes = 8_000_000
+)
+
+// Options is the suite to plan. Level defaults to LevelFile and a zero Overhead to DefaultOverhead.
+// Files, when set, replaces the listing. Args are Jest flags, written as --flag=value.
+type Options struct {
+	Dir      string
+	Args     []string
+	Files    []File
+	Times    timing.File
+	Count    int
+	Level    string
+	Overhead time.Duration
+}
+
+// Unit is what one shard runs: a whole file, or one group of tests of a file cut by test.
+// Pattern is the --testNamePattern of a group; Tests are the names it was planned with.
+type Unit struct {
+	File      string
+	Tests     []string
+	Pattern   string
+	Cost      time.Duration
+	Estimated bool
+}
+
+// Shard is one part of a plan: its 1-based index, its units in path order and their total cost.
+type Shard struct {
+	Index int
+	Count int
+	Units []Unit
+	Cost  time.Duration
+}
+
+// Plan is one split into exactly Count shards. Cut maps each file cut by test to the names it was planned with.
+// Unknown lists the files costed from their size and Notes the files kept whole for a stated reason; Predicted is the heaviest shard and Ideal an even share.
+type Plan struct {
+	Dir       string
+	Args      []string
+	Files     []string
+	Shards    []Shard
+	Cut       map[string][]string
+	Unknown   []string
+	Notes     []string
+	Method    string
+	Predicted time.Duration
+	Ideal     time.Duration
+}
+
+// Plan lists the suite and packs it into Count shards, minimizing the heaviest one.
+func (t *Tests) Plan(ctx context.Context, opts Options) (Plan, error) {
+	if opts.Files == nil {
+		files, err := t.List(ctx, opts.Dir, opts.Args)
+		if err != nil {
+			return Plan{}, err
+		}
+		opts.Files = files
+	}
+	return Build(opts)
+}
+
+type piece struct {
+	unit Unit
+	id   string
+}
+
+// Build plans opts.Files into opts.Count shards without running Jest. A file costs its recorded estimate plus the
+// overhead; a file with none costs its size at the median bytes-per-time of the known files, or DefaultRate.
+func Build(opts Options) (Plan, error) {
+	if opts.Count < 1 {
+		return Plan{}, fmt.Errorf("%w: count must be positive", ErrInvalidInput)
+	}
+	if err := checkArgs(opts.Args); err != nil {
+		return Plan{}, err
+	}
+	level := opts.Level
+	if level == "" {
+		level = LevelFile
+	}
+	if level != LevelFile && level != LevelTest {
+		return Plan{}, fmt.Errorf("%w: level %q", ErrInvalidInput, level)
+	}
+	overhead := opts.Overhead
+	if overhead == 0 {
+		overhead = DefaultOverhead
+	}
+	if overhead < 0 {
+		return Plan{}, fmt.Errorf("%w: negative overhead", ErrInvalidInput)
+	}
+	files := slices.Clone(opts.Files)
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	plan := Plan{Dir: opts.Dir, Args: slices.Clone(opts.Args), Cut: map[string][]string{}}
+	for i, f := range files {
+		if f.Path == "" || f.Size < 0 || (i > 0 && files[i-1].Path == f.Path) {
+			return Plan{}, fmt.Errorf("%w: file %q", ErrInvalidInput, f.Path)
+		}
+		plan.Files = append(plan.Files, f.Path)
+	}
+	costs := costFiles(files, opts.Times)
+	var total time.Duration
+	for _, c := range costs {
+		total += c.est + overhead
+		if c.guess {
+			plan.Unknown = append(plan.Unknown, c.path)
+		}
+	}
+	plan.Ideal = (total + time.Duration(opts.Count) - 1) / time.Duration(opts.Count)
+
+	var pieces []piece
+	for _, c := range costs {
+		if level == LevelTest && opts.Count > 1 && c.est+overhead > plan.Ideal && !c.guess {
+			cut, note := cutFile(c, opts.Times, plan.Ideal, opts.Count, overhead)
+			if note != "" {
+				plan.Notes = append(plan.Notes, note)
+			}
+			if len(cut) > 0 {
+				names := []string{}
+				for _, p := range cut {
+					names = append(names, p.unit.Tests...)
+				}
+				slices.Sort(names)
+				plan.Cut[c.path] = names
+				pieces = append(pieces, cut...)
+				continue
+			}
+		}
+		pieces = append(pieces, piece{id: c.path, unit: Unit{File: c.path, Cost: c.est + overhead, Estimated: c.guess}})
+	}
+	items := make([]partition.Item, len(pieces))
+	byID := make(map[string]Unit, len(pieces))
+	for i, p := range pieces {
+		items[i] = partition.Item{ID: p.id, Weight: p.unit.Cost}
+		byID[p.id] = p.unit
+	}
+	res, err := partition.Split(items, opts.Count, partition.Budget{MaxItems: exactItems, MaxNodes: exactNodes})
+	if err != nil {
+		return Plan{}, err
+	}
+	plan.Method = res.Method
+	for i, bin := range res.Bins {
+		shard := Shard{Index: i + 1, Count: opts.Count}
+		for _, id := range bin.IDs {
+			u := byID[id]
+			shard.Units = append(shard.Units, u)
+			shard.Cost += u.Cost
+		}
+		slices.SortFunc(shard.Units, func(a, b Unit) int {
+			if c := strings.Compare(a.File, b.File); c != 0 {
+				return c
+			}
+			return strings.Compare(a.Pattern, b.Pattern)
+		})
+		plan.Predicted = max(plan.Predicted, shard.Cost)
+		plan.Shards = append(plan.Shards, shard)
+	}
+	return plan, nil
+}
+
+type fileCost struct {
+	path  string
+	est   time.Duration
+	guess bool
+}
+
+func costFiles(files []File, times timing.File) []fileCost {
+	out := make([]fileCost, len(files))
+	var rates []float64
+	for i, f := range files {
+		out[i].path = f.Path
+		if d, ok := times.Estimate(f.Path); ok {
+			out[i].est = d
+			if f.Size > 0 {
+				rates = append(rates, float64(d)/float64(f.Size))
+			}
+		} else {
+			out[i].guess = true
+		}
+	}
+	rate := float64(DefaultRate)
+	if len(rates) > 0 {
+		slices.Sort(rates)
+		rate = rates[len(rates)/2]
+	}
+	for i, f := range files {
+		if out[i].guess {
+			out[i].est = time.Duration(rate * float64(f.Size))
+		}
+	}
+	return out
+}
+
+// MaxPatternBytes is the longest name pattern a group may carry; a file that would need more runs whole.
+const MaxPatternBytes = 24 << 10
+
+func foldKey(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		low := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			low = min(low, f)
+		}
+		b.WriteRune(low)
+	}
+	return b.String()
+}
+
+type atom struct {
+	names []string
+	est   time.Duration
+}
+
+func cutFile(c fileCost, times timing.File, ideal time.Duration, k int, overhead time.Duration) ([]piece, string) {
+	prefix := c.path + Sep
+	atoms := map[string]*atom{}
+	var sum time.Duration
+	fileAt := newest(times, c.path)
+	for id := range times.Units {
+		name, ok := strings.CutPrefix(id, prefix)
+		if !ok || newest(times, id).Before(fileAt) {
+			continue
+		}
+		d, _ := times.Estimate(id)
+		key := foldKey(name)
+		if atoms[key] == nil {
+			atoms[key] = &atom{}
+		}
+		atoms[key].names = append(atoms[key].names, name)
+		atoms[key].est += d
+		sum += d
+	}
+	groups := min(k, len(atoms), int((c.est+overhead+ideal-1)/ideal))
+	if groups < 2 {
+		return nil, ""
+	}
+	load := max(0, c.est-sum)
+	list := make([]*atom, 0, len(atoms))
+	for _, a := range atoms {
+		slices.Sort(a.names)
+		list = append(list, a)
+	}
+	slices.SortFunc(list, func(a, b *atom) int {
+		if a.est != b.est {
+			return int(b.est - a.est)
+		}
+		return slices.Compare(a.names, b.names)
+	})
+	type bucket struct {
+		names []string
+		cost  time.Duration
+	}
+	buckets := make([]bucket, groups)
+	for _, a := range list {
+		best := 0
+		for i := 1; i < groups; i++ {
+			if buckets[i].cost < buckets[best].cost {
+				best = i
+			}
+		}
+		buckets[best].names = append(buckets[best].names, a.names...)
+		buckets[best].cost += a.est
+	}
+	slices.SortFunc(buckets, func(a, b bucket) int {
+		if a.cost != b.cost {
+			return int(b.cost - a.cost)
+		}
+		return slices.Compare(a.names, b.names)
+	})
+	rest := len(buckets) - 1
+	var others []string
+	for _, b := range buckets[:rest] {
+		others = append(others, b.names...)
+	}
+	out := make([]piece, groups)
+	for i, b := range buckets {
+		slices.Sort(b.names)
+		u := Unit{File: c.path, Tests: b.names, Cost: load + b.cost + overhead}
+		if i == rest {
+			u.Pattern = restPattern(others)
+		} else {
+			u.Pattern = namesPattern(b.names)
+		}
+		if len(u.Pattern) > MaxPatternBytes {
+			return nil, fmt.Sprintf("%s runs whole: cutting it needs a name pattern over %d bytes", c.path, MaxPatternBytes)
+		}
+		out[i] = piece{id: fmt.Sprintf("%s%s#%d", c.path, Sep, i), unit: u}
+	}
+	return out, ""
+}
+
+func newest(times timing.File, unit string) time.Time {
+	var at time.Time
+	for _, s := range times.Units[unit].Samples {
+		if s.At.After(at) {
+			at = s.At
+		}
+	}
+	return at
+}

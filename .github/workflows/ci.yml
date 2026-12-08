@@ -1,0 +1,134 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MISE_DISABLE_TOOLS: go
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+      - id: vxlint
+        run: echo "rev=$(sed -n 's/^VXLINT_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/vtc/vxlint
+          key: vxlint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ steps.vxlint.outputs.rev }}
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - run: git fetch --no-tags origin main:refs/remotes/origin/main
+      - run: go build ./...
+      - run: mise run lint
+      - run: mise run test
+      - run: pipx install semgrep
+      - run: mise run semgrep
+
+  portability:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            part: all
+          - os: windows-latest
+            part: rest
+          - os: windows-latest
+            part: app-0
+          - os: windows-latest
+            part: app-1
+          - os: windows-latest
+            part: app-2
+          - os: windows-latest
+            part: app-3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exclude the work folders from Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP, $env:GITHUB_WORKSPACE, $env:TEMP, "$env:LOCALAPPDATA\go-build"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go build ./...
+      - name: Test
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            all)
+              go test -count=1 -timeout 45m ./...
+              ;;
+            rest)
+              go test -count=1 -timeout 45m $(go list ./... | tr -d '\r' | grep -v '/app$')
+              ;;
+            app-*)
+              names=$(go test -list '^Test' ./app | tr -d '\r' | grep '^Test' | sort | awk -v s="${PART#app-}" 'NR % 4 == s' | paste -sd'|')
+              go test -count=1 -timeout 45m -run "^($names)\$" ./app
+              ;;
+          esac
+
+  e2e-browsers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install Playwright browsers
+        working-directory: split/playwright/testdata/project
+        run: |
+          npm ci --no-fund --no-audit
+          npx playwright install --with-deps chromium
+      - name: Jest fixture
+        working-directory: split/jest/testdata/project
+        run: npm ci --no-fund --no-audit --ignore-scripts
+      - name: Playwright end-to-end
+        env:
+          SHINSOKU_PLAYWRIGHT_E2E: "1"
+        run: go test -count=1 -v -run TestPlaywrightEndToEnd ./split/playwright/
+      - name: Jest end-to-end
+        run: go test -count=1 -v ./split/jest/

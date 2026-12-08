@@ -44,8 +44,8 @@ func New(r Runner) (*Go, error) {
 	return &Go{run: r}, nil
 }
 
-// Options describes what to plan: packages, recorded times, one of Target or Count, the command, and whether
-// a package over the target is cut by test (CutTests); Listed, when not nil, is the package list already resolved.
+// Options describes what to plan: packages, recorded times, one of Target or Count, the command, whether a package may
+// be cut by test (CutTests), the cost of one invocation and the Previous layout for Count; Listed, when not nil, is the package list resolved.
 type Options struct {
 	Dir      string
 	Patterns []string
@@ -56,12 +56,15 @@ type Options struct {
 	Command  string
 	Flags    string
 	CutTests bool
+	Overhead time.Duration
+	Previous [][]string
 }
 
 // PatternBudget is the longest -run or -skip pattern a bucket may carry; a package whose cut needs more stays whole.
 const PatternBudget = 64 << 10
 
-// Shard is one command to run: whole packages, a -run bucket or the -skip remainder of one package.
+// Shard is one command to run: whole packages, a -run bucket or the -skip remainder of one package; with Plan.Bins,
+// Bin is the index of the bin that runs it with the other commands of that bin.
 type Shard struct {
 	Packages []string
 	Tests    []string
@@ -69,6 +72,7 @@ type Shard struct {
 	Skip     string
 	Cost     time.Duration
 	Command  string
+	Bin      int
 }
 
 // Unsplit names an oversized package that stays whole, and why.
@@ -78,7 +82,7 @@ type Unsplit struct {
 }
 
 // Plan is the ordered list of shards, the packages left whole and cut by test, and notes on how tests were listed;
-// Listing is the one listing it was made from: every package, with the listed tests of each cut package.
+// Listing is the one listing it was made from. Bins, when not zero, groups the shards into that many bins (Count).
 type Plan struct {
 	Dir      string
 	Patterns []string
@@ -88,12 +92,16 @@ type Plan struct {
 	Quality  balance.Quality
 	Cut      []string
 	Listing  Listing
+	Bins     int
+	Ideal    time.Duration
 }
 
-// Listing is the package universe of one split step, resolved once: every package, and the tests of the packages cut by test.
+// Listing is the package universe of one split step, resolved once: every package, the tests of packages cut by test,
+// and Narrowed, the packages whose Tests list is a deliberate subset (tests left off it are not missing).
 type Listing struct {
 	Packages []string
 	Tests    map[string][]string
+	Narrowed []string
 }
 
 // WithOverlay returns a Go that reads test files through the go -overlay file at path, relative to the listing directory.
@@ -167,6 +175,9 @@ func (g *Go) Plan(ctx context.Context, opts Options) (Plan, error) {
 	listing := Listing{Packages: slices.Clone(pkgs), Tests: map[string][]string{}}
 	if len(pkgs) == 0 {
 		return Plan{Dir: opts.Dir, Patterns: slices.Clone(opts.Patterns), Listing: listing}, nil
+	}
+	if opts.Count > 0 {
+		return g.planCount(ctx, opts, tmpl, pkgs)
 	}
 	units := make([]balance.Unit, len(pkgs))
 	for i, p := range pkgs {
@@ -431,7 +442,7 @@ type Ran struct {
 }
 
 // CheckRan fails unless each package of the frozen listing ran in exactly one shard and no shard ran a package outside
-// it; for a package in cut, or reported by several shards, each test the listing holds for it must have run exactly once.
+// it; a package in cut or Narrowed, or reported by several shards, must run each listed test once and no listed test twice.
 func CheckRan(listing Listing, ran []Ran, cut []string) error {
 	shardsOf := map[string][]int{}
 	for i, r := range ran {
@@ -442,11 +453,12 @@ func CheckRan(listing Listing, ran []Ran, cut []string) error {
 	var missing, doubled, unexpected []string
 	for _, p := range listing.Packages {
 		tests, listed := listing.Tests[p]
+		narrowed := slices.Contains(listing.Narrowed, p)
 		switch {
 		case len(shardsOf[p]) == 0:
 			missing = append(missing, p)
-		case len(shardsOf[p]) == 1 && !slices.Contains(cut, p):
-		case !listed:
+		case len(shardsOf[p]) == 1 && !slices.Contains(cut, p) && !narrowed:
+		case !listed && !narrowed:
 			doubled = append(doubled, p)
 		default:
 			m, d := checkTests(pkgTests(p, shardsOf[p], ran), p, tests)
@@ -464,7 +476,7 @@ func CheckRan(listing Listing, ran []Ran, cut []string) error {
 func pkgTests(pkg string, shards []int, ran []Ran) map[string]int {
 	where := map[string]int{}
 	for _, i := range shards {
-		for _, name := range slices.Compact(slices.Sorted(slices.Values(ran[i].Tests[pkg]))) {
+		for _, name := range ran[i].Tests[pkg] {
 			where[name]++
 		}
 	}

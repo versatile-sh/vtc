@@ -25,8 +25,10 @@ type selected struct {
 	gate      port.Gate
 	skipped   []port.Step
 	only      map[string][]string
+	onlyTests map[string]map[string][]string
 	changed   []string
 	selection *schema.Selection
+	whole     []filterLine
 }
 
 func (env Env) ledger() fs.Ledger {
@@ -127,6 +129,9 @@ func printSelection(live io.Writer, sel *schema.Selection) {
 			continue
 		}
 		fmt.Fprintf(live, "%-10s %s  %s\n", d.Decision, d.ID, d.Rule)
+		if d.Decision == schema.DecisionNarrowed && len(d.Unaffected) > 0 {
+			fmt.Fprintf(live, "%-10s %s  %s\n", schema.DecisionUnaffected, d.ID, strings.Join(d.Unaffected, " "))
+		}
 	}
 }
 

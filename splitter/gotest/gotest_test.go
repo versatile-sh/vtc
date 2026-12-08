@@ -54,7 +54,7 @@ func (r *recorder) calls() []string {
 }
 
 func (f fakeRunner) Run(_ context.Context, dir, name string, args ...string) ([]byte, error) {
-	out, ok := f[dir+"|"+name+" "+strings.Join(args, " ")]
+	out, ok := f[filepath.ToSlash(dir)+"|"+name+" "+strings.Join(args, " ")]
 	if !ok && name == "go" && strings.Join(args, " ") == "env GOFLAGS" {
 		return []byte("\n"), nil
 	}
@@ -690,6 +690,53 @@ func TestCheckFollowsEveryTestOfACutPackage(t *testing.T) {
 	if err := (gotest.Splitter{Runner: listed}).Check(t.Context(), req, ran); err == nil || !strings.Contains(err.Error(), "missing m/b.TestTwo") {
 		t.Fatalf("err = %v, want TestTwo missing from the cut package", err)
 	}
+}
+
+func TestOnlyTestsRunsAnAnchoredPatternAndCheckDropsTheOmittedTest(t *testing.T) {
+	s := step(port.Split{Target: time.Hour})
+	r := fakeRunner{"/repo/sub|go list -race m/a m/z m/b": "m/a\nm/z\nm/b\n"}
+	req := port.SplitRequest{
+		Step: s, Root: "/repo", Fallback: 2, Only: []string{"m/a", "m/z", "m/b"},
+		OnlyTests: map[string][]string{"m/a": {"TestOther", "TestHit"}, "m/z": {}},
+		Times:     map[string]time.Duration{"m/a": time.Millisecond, "m/z": time.Millisecond, "m/b": time.Millisecond},
+	}
+	p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := commands(p)
+	if !commandHas(got, "m/a", "-run '^(TestHit|TestOther)$'") || !commandHas(got, "m/z", "-run '^$'") || commandHas(got, "m/b", "-run ") {
+		t.Fatalf("commands =\n%s\nwant m/a anchored to its tests, m/z built with ^$, m/b whole", strings.Join(got, "\n"))
+	}
+	req.Units, req.Cut = p.Units, p.Cut
+	pkg := func(name string) port.TestResult { return port.TestResult{Name: name, Result: "pass", Package: name} }
+	hit := port.TestResult{Name: "m/a.TestHit", Result: "pass", Package: "m/a"}
+	other := port.TestResult{Name: "m/a.TestOther", Result: "pass", Package: "m/a"}
+	ran := []port.ShardResults{
+		{Packages: []port.TestResult{pkg("m/a")}, Tests: []port.TestResult{hit, other}},
+		{Packages: []port.TestResult{pkg("m/z")}},
+		{Packages: []port.TestResult{pkg("m/b")}, Tests: []port.TestResult{{Name: "m/b.TestB", Result: "pass", Package: "m/b"}}},
+	}
+	if err := (gotest.Splitter{}).Check(t.Context(), req, ran); err != nil {
+		t.Fatalf("a test left off the narrowed list is not missing: %v", err)
+	}
+	ran[0].Tests = []port.TestResult{hit}
+	if err := (gotest.Splitter{}).Check(t.Context(), req, ran); err == nil || !strings.Contains(err.Error(), "missing m/a.TestOther") {
+		t.Fatalf("err = %v, want the selected test missing", err)
+	}
+	ran[0].Tests = []port.TestResult{hit, other, other}
+	if err := (gotest.Splitter{}).Check(t.Context(), req, ran); err == nil || !strings.Contains(err.Error(), "doubled m/a.TestOther") {
+		t.Fatalf("err = %v, want the selected test doubled", err)
+	}
+}
+
+func commandHas(commands []string, pkg, fragment string) bool {
+	for _, c := range commands {
+		if strings.Contains(c, pkg) && strings.Contains(c, fragment) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestANarrowedSplitStaysCompleteOverTheSelectedPackagesOnly(t *testing.T) {
