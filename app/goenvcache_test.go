@@ -1,0 +1,115 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+func goEnvFixture(t *testing.T) (Env, string) {
+	t.Helper()
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	dir := filepath.Join(root, "proj")
+	for _, d := range []string{bin, dir, filepath.Join(root, "cfg")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{filepath.Join(bin, exe("go")), filepath.Join(bin, exe("gcc"))} {
+		if err := os.WriteFile(f, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := Env{Dir: dir, Environ: []string{"PATH=" + bin, "HOME=" + root, "AppData=" + root, "GOFLAGS=-v", "CGO_ENABLED=1", "CC=gcc", "OTHER=1"}}
+	return env, root
+}
+
+func TestTheGoEnvAnswerIsAskedAgainWhenAnyKeyChanges(t *testing.T) {
+	env, root := goEnvFixture(t)
+	base := goEnvKey(env, nil)
+	if goEnvKey(env, nil) != base {
+		t.Fatal("the same inputs gave two keys")
+	}
+	withEnv := func(kv ...string) Env {
+		e := env
+		e.Environ = append(append([]string{}, env.Environ...), kv...)
+		return e
+	}
+	touch := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		name  string
+		key   func() string
+		stays bool
+	}{
+		{"a GOFLAGS value", func() string { return goEnvKey(withEnv("GOFLAGS=-x"), nil) }, false},
+		{"a CGO value", func() string { return goEnvKey(withEnv("CGO_CFLAGS=-O3"), nil) }, false},
+		{"GOROOT", func() string { return goEnvKey(withEnv("GOROOT=/elsewhere"), nil) }, false},
+		{"CC", func() string { return goEnvKey(withEnv("CC=clang"), nil) }, false},
+		{"CXX", func() string { return goEnvKey(withEnv("CXX=clang++"), nil) }, false},
+		{"PATH", func() string {
+			return goEnvKey(withEnv("PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+filepath.Join(root, "proj")), nil)
+		}, false},
+		{"a step env value", func() string { return goEnvKey(env, map[string]string{"GOOS": "plan9"}) }, false},
+		{"an unrelated variable", func() string { return goEnvKey(withEnv("OTHER=2"), nil) }, true},
+		{"the go binary stat", func() string {
+			touch(filepath.Join(root, "bin", exe("go")), "#!/bin/sh\n# new\n")
+			return goEnvKey(env, nil)
+		}, false},
+		{"the cc binary stat", func() string {
+			touch(filepath.Join(root, "bin", exe("gcc")), "#!/bin/sh\n# new\n")
+			return goEnvKey(env, nil)
+		}, false},
+		{"the user config file", func() string {
+			f := userGoEnv(map[string]string{"HOME": root, "AppData": root})
+			if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			touch(f, "GOFLAGS=-n\n")
+			return goEnvKey(env, nil)
+		}, false},
+		{"the GOENV file", func() string {
+			f := filepath.Join(root, "cfg", "env")
+			touch(f, "GOFLAGS=-n\n")
+			return goEnvKey(withEnv("GOENV="+f), nil)
+		}, false},
+		{"a go.mod above the directory", func() string { touch(filepath.Join(root, "go.mod"), "module m\n"); return goEnvKey(env, nil) }, false},
+		{"a go.work above the directory", func() string { touch(filepath.Join(root, "go.work"), "go 1.22\n"); return goEnvKey(env, nil) }, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := c.key()
+			if c.stays && got != base {
+				t.Fatalf("%s changed the key", c.name)
+			}
+			if !c.stays && got == base {
+				t.Fatalf("%s left the key unchanged: a stale answer would be served", c.name)
+			}
+			base = goEnvKey(env, nil)
+		})
+	}
+}
+
+func TestACachedGoEnvAnswerIsServedWithoutRunningGo(t *testing.T) {
+	env, _ := goEnvFixture(t)
+	env.Cache = t.TempDir()
+	key := goEnvKey(env, nil)
+	writeGoEnvCache(env, key, []byte(`{"GOARCH":"x"}`))
+	out, err := goEnvOutput(t.Context(), env, nil)
+	if err != nil || string(out) != `{"GOARCH":"x"}` {
+		t.Fatalf("out %q err %v", out, err)
+	}
+}
+
+func exe(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}

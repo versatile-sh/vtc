@@ -60,12 +60,20 @@ func withGoEnvMemo(ctx context.Context) context.Context {
 
 func goEnvOutput(ctx context.Context, env Env, extra map[string]string) ([]byte, error) {
 	read := func() ([]byte, error) {
+		key := goEnvKey(env, extra)
+		if out, ok := readGoEnvCache(env, key); ok {
+			return out, nil
+		}
 		cmd := exec.CommandContext(ctx, "go", "env", "-json")
 		cmd.Dir, cmd.Env = env.Dir, slices.Clone(env.Environ)
 		for _, k := range slices.Sorted(maps.Keys(extra)) {
 			cmd.Env = append(cmd.Env, k+"="+extra[k])
 		}
-		return cmd.Output()
+		out, err := cmd.Output()
+		if err == nil {
+			writeGoEnvCache(env, key, out)
+		}
+		return out, err
 	}
 	m, _ := ctx.Value(goEnvMemoKey{}).(*goEnvMemo)
 	if m == nil {

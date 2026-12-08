@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- An unchanged tree is read in process, from `.git/index`, the object store and a per-file stat cache, with no `git status` or `git ls-files`; an unsupported layout, an unreadable index or any doubt falls back to git. Stale-answer tests cover a same-size edit, an mtime-preserving edit, a new untracked file and an index change.
+- The `go env -json` answer is cached on disk, keyed on the go binary and its stat, the C compiler's stat, every `GO*`, `CGO*`, `CC`, `CXX` and `PATH` value, the `go.env` and user config stats and the `go.mod` and `go.work` files above the directory; any change asks go again. A warm unsplit run starts one git process and asks go nothing before `go test`.
 - A run reads the git state of the tree with 4 git processes instead of 6 each time it hashes it (twice per run): one `rev-parse` for the repository check, head, top, object format and prefix, then the sparse-checkout check, `status` and `ls-files` side by side; a repository the single call cannot describe (no commit yet, bare) takes the earlier path.
 
 - `shinsoku shadow` runs the full side of every split `go test` step with `-count=1`, so an agreement of a step that replays from go test's cache earns trust instead of staying unproven; a trusted `shinsoku run` of an unchanged tree then skips the step and starts go only to read its environment. A run asks `go env -json` once, not once per consumer.
