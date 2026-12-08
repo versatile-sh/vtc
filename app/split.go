@@ -80,24 +80,24 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-func expandGate(ctx context.Context, env Env, g port.Gate, jobs int, only map[string][]string, lenient, warn io.Writer) (port.Gate, []port.SplitSummary, error) {
+func expandPlans(ctx context.Context, env Env, g port.Gate, jobs int, only map[string][]string, lenient, warn io.Writer) (port.Gate, []port.SplitSummary, map[string]port.SplitPlan, error) {
 	steps := shard.Steps(g)
 	if len(steps) == 0 {
-		return g, nil, nil
+		return g, nil, nil, nil
 	}
 	plans := map[string]port.SplitPlan{}
 	for _, s := range steps {
 		sp, err := env.Registry.splitter(s.Split.By)
 		if err != nil {
-			return port.Gate{}, nil, err
+			return port.Gate{}, nil, nil, err
 		}
 		whole, err := sp.Whole(s)
 		if err != nil {
-			return port.Gate{}, nil, err
+			return port.Gate{}, nil, nil, err
 		}
 		req, err := env.request(s, jobs, only[s.ID], warn)
 		if err != nil {
-			return port.Gate{}, nil, err
+			return port.Gate{}, nil, nil, err
 		}
 		p, err := sp.Plan(ctx, req)
 		switch {
@@ -105,7 +105,7 @@ func expandGate(ctx context.Context, env Env, g port.Gate, jobs int, only map[st
 			p.Note = narrowNote(p.Note, req.Only)
 			plans[s.ID] = p
 		case lenient == nil || errors.Is(err, port.ErrInvalid):
-			return port.Gate{}, nil, err
+			return port.Gate{}, nil, nil, err
 		default:
 			fmt.Fprintf(lenient, "split    %s  cannot be planned, so it runs unsplit as one shard: %v\n", s.ID, err)
 			plans[s.ID] = port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Note: "planning failed: " + err.Error()}
@@ -116,7 +116,8 @@ func expandGate(ctx context.Context, env Env, g port.Gate, jobs int, only map[st
 			plans[s.ID] = p
 		}
 	}
-	return shard.Expand(g, plans)
+	expanded, summaries, err := shard.Expand(g, plans)
+	return expanded, summaries, plans, err
 }
 
 func narrowNote(note string, only []string) string {
