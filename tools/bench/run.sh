@@ -87,7 +87,7 @@ trusted_setup() {
   "$VTC" shadow --base HEAD >/dev/null 2>&1
   git checkout -q -- "$file"
   "$VTC" run >/dev/null 2>&1
-  if "$VTC" run 2>&1 | grep -q 'NOTHING AFFECTED'; then TRUSTED[$fixture]=1; else echo "trust not earned on $fixture" >&2; fi
+  if "$VTC" run 2>&1 | grep -q 'nothing changed since the last pass'; then TRUSTED[$fixture]=1; else echo "trust not earned on $fixture" >&2; fi
   cd "$D/$fixture" || return 1
 }
 
@@ -96,7 +96,7 @@ trusted_cached() {
   [ "${TRUSTED[$fixture]:-}" = 1 ] || return 0
   cd "$D/$fixture-trusted" || return 1
   report "$fixture" "single machine, nothing changed, trusted" "go test" "$rep" "$(timed go test ./...)"
-  report "$fixture" "single machine, nothing changed, trusted" "vtc trusted skip" "$rep" "$(timed "$VTC" run)"
+  report "$fixture" "single machine, nothing changed, trusted" "vtc trusted" "$rep" "$(timed "$VTC" run)"
   cd "$D/$fixture" || return 1
 }
 
