@@ -208,7 +208,8 @@ func TestPlanDerivesTheShardCountFromTheTarget(t *testing.T) {
 }
 
 func TestPlanUsesGrepWhenPlaywrightIsOlder(t *testing.T) {
-	sp := playwright.Splitter{Runner: fake{list: listing(t), version: "Version 1.49.1"}}
+	older := bytes.Replace(listing(t), []byte(`"version": "1.56.1"`), []byte(`"version": "1.49.1"`), 1)
+	sp := playwright.Splitter{Runner: fake{list: older, version: "Version 1.56.1"}}
 	plan, err := sp.Plan(t.Context(), port.SplitRequest{Step: step(2, nil), Root: "/repo", Times: allTimes(t)})
 	if err != nil {
 		t.Fatal(err)

@@ -133,7 +133,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 	if err != nil {
 		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
-	supported, err := t.TestListSupported(ctx, dir)
+	_, supported, err := t.Support(ctx, dir, listing)
 	if err != nil {
 		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
