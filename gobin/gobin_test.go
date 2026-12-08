@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -20,6 +21,13 @@ import (
 
 	"github.com/versatile-sh/shinsoku/gobin"
 )
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "go-keep" {
+		os.Exit(gobin.Keep(os.Args[2], os.Args[3:], os.Environ()))
+	}
+	os.Exit(m.Run())
+}
 
 func module(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -49,12 +57,14 @@ var suite = map[string]string{
 	"w/w_test.go":    "package w\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestWhere(t *testing.T) { t.Log(\"ran \" + os.Args[0]) }\n",
 	"x/v2/v_test.go": "package v2\n\nimport \"testing\"\n\nfunc TestV(t *testing.T) {}\n",
 	"d/d_test.go":    "package d\n\nimport \"testing\"\n\nfunc TestPanic(t *testing.T) { panic(\"boom\") }\n",
+	"f/f_test.go":    "package f\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestFirst(t *testing.T) {}\n\nfunc TestExit(t *testing.T) { os.Exit(1) }\n",
+	"g/g_test.go":    "package g\n\nimport (\n\t\"log\"\n\t\"testing\"\n)\n\nfunc TestFirst(t *testing.T) {}\n\nfunc TestFatal(t *testing.T) { log.Fatal(\"boom\") }\n",
 	"e/e_test.go":    "package e\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(3) }\n\nfunc TestE(t *testing.T) {}\n",
 	"x/a/a.go":       "package a\n",
 	"x/a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestOther(t *testing.T) {}\n",
 }
 
-var volatile = regexp.MustCompile(`0x[0-9a-f]+|goroutine [0-9]+`)
+var volatile = regexp.MustCompile(`0x[0-9a-f]+|goroutine [0-9]+|[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9:]+`)
 
 type outcome struct {
 	code   int
@@ -66,7 +76,7 @@ func events(t *testing.T, data []byte) []string {
 	var out []string
 	for line := range strings.Lines(string(data)) {
 		var ev struct {
-			Action, Package, Test, Output string
+			Action, Package, Test, Output, OutputType string
 		}
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
 			t.Fatalf("not a JSON event: %q", line)
@@ -79,7 +89,7 @@ func events(t *testing.T, data []byte) []string {
 			text = strings.Fields(text)[0]
 		}
 		text = volatile.ReplaceAllString(text, "#")
-		out = append(out, fmt.Sprintf("%s|%s|%s|%s", ev.Package, ev.Test, ev.Action, text))
+		out = append(out, fmt.Sprintf("%s|%s|%s|%s|%s", ev.Package, ev.Test, ev.Action, text, ev.OutputType))
 	}
 	slices.Sort(out)
 	return out
@@ -132,6 +142,53 @@ func TestRunGivesGoTestsEventsAndExitCode(t *testing.T) {
 			same(t, want, cached(t, dir, cache, pkgs, flags))
 			same(t, want, cached(t, dir, cache, pkgs, flags))
 		})
+	}
+}
+
+func TestRunMatchesGoTestWhenATestEndsTheProcess(t *testing.T) {
+	dir := module(t, suite)
+	cache := t.TempDir()
+	for _, pkgs := range [][]string{{"m/f"}, {"m/g"}, {"m/a", "m/f", "m/g"}} {
+		flags := []string{"-json", "-count=1"}
+		want := goTest(t, dir, pkgs, flags)
+		if want.code == 0 {
+			t.Fatalf("go test passed %v", pkgs)
+		}
+		same(t, want, cached(t, dir, cache, pkgs, flags))
+	}
+}
+
+func TestRunBatchGivesEachJobGoTestsEventsFromOneBuild(t *testing.T) {
+	dir := module(t, suite)
+	cache := t.TempDir()
+	flags := []string{"-json", "-count=1"}
+	args := [][]string{
+		slices.Concat(flags, []string{"m/a", "m/c"}),
+		slices.Concat(flags, []string{"-run", "^TestFail$", "m/b"}),
+		slices.Concat(flags, []string{"-run", "^TestOK$", "m/b"}),
+		slices.Concat(flags, []string{"m/f"}),
+	}
+	outs := make([]bytes.Buffer, len(args))
+	jobs := make([]gobin.Job, len(args))
+	for i, a := range args {
+		jobs[i] = gobin.Job{Args: a, Stdout: &outs[i], Stderr: io.Discard}
+	}
+	codes, _ := gobin.RunBatch(context.Background(), gobin.Request{Dir: dir, Environ: os.Environ(), Now: time.Now, Cache: cache}, jobs)
+	for i, a := range args {
+		i := i
+		var pkgs []string
+		var rest []string
+		for _, w := range a {
+			if strings.HasPrefix(w, "m/") {
+				pkgs = append(pkgs, w)
+			} else {
+				rest = append(rest, w)
+			}
+		}
+		same(t, goTest(t, dir, pkgs, rest), outcome{codes[i], events(t, outs[i].Bytes())})
+	}
+	if got := binaries(t, cache); len(got) != 3 {
+		t.Fatalf("kept %d binaries, want one for each of a, b and f", len(got))
 	}
 }
 
@@ -258,4 +315,31 @@ func sameFiles(a, b map[string]os.FileInfo) bool {
 		}
 	}
 	return true
+}
+
+func TestAColdRunIsGoTestItselfAndTheRunsAfterItKeepEveryBinary(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := module(t, suite)
+	cache := t.TempDir()
+	pkgs, flags := []string{"m/a", "m/b", "m/c", "m/f", "m/g", "m/x/v2"}, []string{"-json", "-count=1"}
+	run := func() outcome {
+		var out, errs bytes.Buffer
+		code := gobin.Run(context.Background(), gobin.Request{Dir: dir, Args: slices.Concat(flags, pkgs), Environ: os.Environ(), Now: time.Now, Stdout: &out, Stderr: &errs, Cache: cache, Self: self})
+		return outcome{code, events(t, out.Bytes())}
+	}
+	want := goTest(t, dir, pkgs, flags)
+	same(t, want, run())
+	kept := binaries(t, cache)
+	if len(kept) != 5 {
+		t.Fatalf("kept %d binaries after the cold run, want one for each package with tests", len(kept))
+	}
+	same(t, want, run())
+	relinked := binaries(t, cache)
+	same(t, want, run())
+	if after := binaries(t, cache); !sameFiles(relinked, after) {
+		t.Fatal("a third run linked a package again")
+	}
 }

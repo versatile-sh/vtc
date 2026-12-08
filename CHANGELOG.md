@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- A split `go test` step whose flags end on `-count=1` keeps its test binaries between runs by default (`binaries: link` keeps plain `go test`), and `shinsoku test --shard` runs all the commands of a shard in one `shinsoku go-test` process that lists and builds the shard's packages once. A `go-test` run with no kept binary is `go test` itself, keeping the binaries it builds through `-exec shinsoku go-keep`. `shinsoku go-test` now writes go test's own events when a test ends the process: no failure event for the test that was running, and the framed `FAIL` line.
+
 ### Added
 
 - `shinsoku shadow` runs the full side of every split `go test` step with `-count=1`, so an agreement of a step that replays from go test's cache earns trust instead of staying unproven; a trusted `shinsoku run` of an unchanged tree then skips the step and starts go only to read its environment. A run asks `go env -json` once, not once per consumer.

@@ -604,17 +604,23 @@ func (p Plan) Invocations(i int) ([]Invocation, error) {
 	return out, nil
 }
 
-// Command returns the shell line that runs inv with go test -json, the flags, the -run pattern and the extra words,
-// every word quoted for sh.
-func (inv Invocation) Command(flags string, extra ...string) string {
-	words := append([]string{"go", "test", "-json"}, strings.Fields(flags)...)
+// Words returns the words after go test that run inv: -json, the flags, -p when the lane sets it, the -run pattern, the
+// extra words and the packages.
+func (inv Invocation) Words(flags string, extra ...string) []string {
+	words := append([]string{"-json"}, strings.Fields(flags)...)
 	if inv.P > 0 && !hasPFlag(words) {
 		words = append(words, "-p", strconv.Itoa(inv.P))
 	}
 	if inv.Run != "" {
 		words = append(words, "-run", inv.Run)
 	}
-	words = append(append(words, extra...), inv.Packages...)
+	return append(append(words, extra...), inv.Packages...)
+}
+
+// Command returns the shell line that runs inv with go test -json, the flags, the -run pattern and the extra words,
+// every word quoted for sh.
+func (inv Invocation) Command(flags string, extra ...string) string {
+	words := append([]string{"go", "test"}, inv.Words(flags, extra...)...)
 	for i, w := range words {
 		words[i] = Quote(w)
 	}
@@ -622,7 +628,7 @@ func (inv Invocation) Command(flags string, extra ...string) string {
 }
 
 func hasPFlag(words []string) bool {
-	for _, w := range words[3:] {
+	for _, w := range words {
 		name, _, _ := strings.Cut(strings.TrimLeft(w, "-"), "=")
 		if strings.HasPrefix(w, "-") && name == "p" {
 			return true

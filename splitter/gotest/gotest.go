@@ -80,14 +80,16 @@ type envRunner interface {
 }
 
 type options struct {
-	packages []string
-	flags    string
-	cutTests bool
-	template string
-	wrapper  bool
-	min      *time.Duration
-	overhead time.Duration
-	reuse    bool
+	packages      []string
+	flags         string
+	cutTests      bool
+	template      string
+	wrapper       bool
+	min           *time.Duration
+	overhead      time.Duration
+	reuse         bool
+	plainTemplate string
+	linked        bool
 }
 
 // DefaultCommand is the command template of a split step without command: in its split options.
@@ -141,7 +143,7 @@ func parseOptions(step port.Step) (options, string, error) {
 			if len(vals) != 1 || (vals[0] != "reuse" && vals[0] != "link") {
 				return options{}, "", invalid(step.ID, "has binaries that is not reuse or link", "set binaries: reuse to keep each package's test binary between runs, or remove it")
 			}
-			o.reuse = vals[0] == "reuse"
+			o.reuse, o.linked = vals[0] == "reuse", vals[0] == "link"
 		case "command":
 			if len(vals) != 1 || !strings.Contains(vals[0], "{flags}") || !strings.Contains(vals[0], "{packages}") {
 				return options{}, "", invalid(step.ID, "has a command without both {flags} and {packages}", "write a template such as "+DefaultCommand+"; the command must accept -json, -run and -skip where {flags} stands")
@@ -160,6 +162,9 @@ func parseOptions(step port.Step) (options, string, error) {
 		o.template, o.flags = DefaultCommand, strings.Join(slices.Concat(prefix, strings.Fields(o.flags)), " ")
 	}
 	o.wrapper = wrapper
+	if !o.reuse && !o.linked && !wrapper && countOne(o.flags) {
+		o.reuse = true
+	}
 	if o.reuse && wrapper {
 		return options{}, "", invalid(step.ID, "has binaries: reuse with a wrapper command", "remove binaries: reuse, or run go test directly")
 	}
@@ -341,6 +346,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if o.wrapper {
 		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, patterns(o, req))}}, Note: wrapperNote, Whole: true}, nil
 	}
+	o.plainTemplate = o.template
 	if o.reuse && s.Self != "" {
 		o.template = strings.Replace(o.template, "go test", quote(s.Self)+" go-test", 1)
 	}
@@ -395,6 +401,8 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 
 func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options) (gotest.Plan, port.SplitPlan, error) {
 	pkgs := opts.Listed
+	plain := o
+	plain.template = o.plainTemplate
 	balanced, unknown := covered(pkgs, opts.Times)
 	note := ""
 	if !balanced {
@@ -408,14 +416,14 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 		return gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	if len(inner.Shards) == 0 {
-		return inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, o.packages)}}, Note: emptyNote, Whole: true}, nil
+		return inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(plain, o.packages)}}, Note: emptyNote, Whole: true}, nil
 	}
 	measured := ""
 	if balanced && len(unknown) > 0 {
 		measured = fmt.Sprintf("%s never measured, so estimated: %s (a package is measured only when its shard passes)", plural(len(unknown), "package"), listed(unknown))
 	}
 	if why := cannotPay(o, req, inner, pkgs, opts.Times, unknown, balanced); why != "" {
-		one, out := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, with go's own parallelism, because "+why, measured))
+		one, out := unsplit(plain, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, with go's own parallelism, because "+why, measured))
 		return one, out, nil
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
@@ -796,4 +804,10 @@ func appendNote(a, b string) string {
 
 func invalid(step, problem, fix string) error {
 	return fmt.Errorf("step %q %s (fix: %s): %w", step, problem, fix, port.ErrInvalid)
+}
+
+// Reuse reports whether the shards of step run through go-test, keeping each package's test binary between runs.
+func Reuse(step port.Step) bool {
+	o, err := parse(step)
+	return err == nil && o.reuse
 }
