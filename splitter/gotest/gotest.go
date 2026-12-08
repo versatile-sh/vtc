@@ -393,7 +393,7 @@ func unsplit(o options, inner gotest.Plan, pkgs []string, times gotest.Times, no
 	cost := recorded(pkgs, times)
 	one := gotest.Plan{Dir: inner.Dir, Patterns: inner.Patterns, Listing: gotest.Listing{Packages: pkgs, Tests: map[string][]string{}},
 		Shards: []gotest.Shard{{Packages: pkgs, Cost: cost, Command: run}}}
-	out := port.SplitPlan{Shards: []port.Shard{{Run: []string{run}, Estimate: cost}}, Balanced: true, Note: note,
+	out := port.SplitPlan{Shards: []port.Shard{{Run: []string{run}, Estimate: cost, Units: units(one.Shards[0])}}, Balanced: true, Note: note,
 		Units: port.Units{All: pkgs, Parts: map[string][]string{}}}
 	return one, out
 }
