@@ -36,6 +36,7 @@ const stderrLines = 10
 // Splitter implements port.Splitter over the go tool, which it runs through Runner.
 type Splitter struct {
 	Runner gotest.Runner
+	Self   string
 }
 
 // CLI runs a command with environ and returns its standard output; a failure carries the last lines of standard error.
@@ -86,6 +87,7 @@ type options struct {
 	wrapper  bool
 	min      *time.Duration
 	overhead time.Duration
+	reuse    bool
 }
 
 // DefaultCommand is the command template of a split step without command: in its split options.
@@ -135,13 +137,18 @@ func parseOptions(step port.Step) (options, string, error) {
 				return options{}, "", invalid(step.ID, "has an overhead that is not a positive duration", "set overhead: 300ms, the cost of one more go test package invocation in a shard, or remove it")
 			}
 			o.overhead = d
+		case "binaries":
+			if len(vals) != 1 || (vals[0] != "reuse" && vals[0] != "link") {
+				return options{}, "", invalid(step.ID, "has binaries that is not reuse or link", "set binaries: reuse to keep each package's test binary between runs, or remove it")
+			}
+			o.reuse = vals[0] == "reuse"
 		case "command":
 			if len(vals) != 1 || !strings.Contains(vals[0], "{flags}") || !strings.Contains(vals[0], "{packages}") {
 				return options{}, "", invalid(step.ID, "has a command without both {flags} and {packages}", "write a template such as "+DefaultCommand+"; the command must accept -json, -run and -skip where {flags} stands")
 			}
 			o.template = strings.Join(strings.Fields(vals[0]), " ")
 		default:
-			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead and allow-cached")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries and allow-cached")
 		}
 	}
 	prefix, wrapper, err := checkTemplate(step.ID, templateFields(o.template), o.cutTests)
@@ -153,6 +160,9 @@ func parseOptions(step port.Step) (options, string, error) {
 		o.template, o.flags = DefaultCommand, strings.Join(slices.Concat(prefix, strings.Fields(o.flags)), " ")
 	}
 	o.wrapper = wrapper
+	if o.reuse && wrapper {
+		return options{}, "", invalid(step.ID, "has binaries: reuse with a wrapper command", "remove binaries: reuse, or run go test directly")
+	}
 	if err := checkFlags(step.ID, o); err != nil {
 		return options{}, "", err
 	}
@@ -306,6 +316,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	}
 	if o.wrapper {
 		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, patterns(o, req))}}, Note: wrapperNote, Whole: true}, nil
+	}
+	if o.reuse && s.Self != "" {
+		o.template = strings.Replace(o.template, "go test", quote(s.Self)+" go-test", 1)
 	}
 	g, err := s.gotest(o.flags, req.Step.Env)
 	if err != nil {

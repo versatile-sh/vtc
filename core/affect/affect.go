@@ -13,7 +13,7 @@ import (
 
 // DefaultAlways are the files that reach every step whatever the gate says: the configuration, the task runners and the tool versions.
 var DefaultAlways = []string{
-	"shinsoku.yml", "shinsoku.json", "mise.toml", ".mise.toml", "mise.*.toml", ".mise.*.toml", "mise/**", ".mise/**",
+	"shinsoku.yml", "mise.toml", ".mise.toml", "mise.*.toml", ".mise.*.toml", "mise/**", ".mise/**",
 	".config/mise.toml", ".config/mise/**", ".tool-versions",
 	"Makefile", "GNUmakefile", "makefile", "justfile", ".justfile", "Justfile", "Taskfile.yml", "Taskfile.yaml",
 }

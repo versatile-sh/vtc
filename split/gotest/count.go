@@ -119,3 +119,80 @@ func Commands(cmds []string, redirect string) string {
 	b.WriteString(redirect)
 	return b.String()
 }
+
+const (
+	groupStart = "{ s=0; "
+	groupJoin  = " || s=$?; "
+	groupEnd   = "exit $s; }"
+)
+
+// Plain reports whether command runs nothing but go test: one go test of plain or single-quoted words, or a Commands
+// group of them, with an optional trailing redirect; then only go test reads what $TMPDIR holds.
+func Plain(command, redirect string) bool {
+	body := strings.TrimSuffix(command, redirect)
+	inner, grouped := strings.CutPrefix(body, groupStart)
+	if !grouped {
+		return plainGoTest(body)
+	}
+	inner, closed := strings.CutSuffix(inner, groupEnd)
+	parts := strings.Split(inner, groupJoin)
+	if !closed || len(parts) < 2 || parts[len(parts)-1] != "" {
+		return false
+	}
+	for _, p := range parts[:len(parts)-1] {
+		if !plainGoTest(p) {
+			return false
+		}
+	}
+	return true
+}
+
+func plainGoTest(command string) bool {
+	words, ok := shellWords(command)
+	if !ok || len(words) < 2 || words[0] != "go" || words[1] != "test" {
+		return false
+	}
+	for _, w := range words[2:] {
+		name, _, _ := strings.Cut(strings.TrimLeft(w, "-"), "=")
+		if strings.HasPrefix(w, "-") && (name == "exec" || name == "toolexec") {
+			return false
+		}
+	}
+	return true
+}
+
+func shellWords(command string) ([]string, bool) {
+	var words []string
+	var word strings.Builder
+	inWord := false
+	for i := 0; i < len(command); i++ {
+		c := command[i]
+		switch {
+		case c == ' ':
+			if inWord {
+				words, inWord = append(words, word.String()), false
+				word.Reset()
+			}
+		case c == '\'':
+			end := strings.IndexByte(command[i+1:], '\'')
+			if end < 0 {
+				return nil, false
+			}
+			word.WriteString(command[i+1 : i+1+end])
+			i, inWord = i+1+end, true
+		case plainByte(c):
+			word.WriteByte(c)
+			inWord = true
+		default:
+			return nil, false
+		}
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words, true
+}
+
+func plainByte(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("_./:@%+=,-", c) >= 0
+}

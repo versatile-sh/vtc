@@ -17,7 +17,6 @@ const (
 	StatusTimedOut   Status = "timed-out"
 	StatusCancelled  Status = "cancelled"
 	StatusUnaffected Status = "unaffected"
-	StatusCached     Status = "cached"
 )
 
 // Mode says how the steps of a run were scheduled.
@@ -58,13 +57,11 @@ type Report struct {
 	Inputs    string     `json:"inputs,omitempty"`
 	Mode      Mode       `json:"mode"`
 	Jobs      int        `json:"jobs"`
-	FailFast  bool       `json:"fail_fast"`
 	HostCPUs  int        `json:"host_cpus"`
 	Start     time.Time  `json:"start"`
 	WallMS    int64      `json:"wall_ms"`
 	Status    Status     `json:"status,omitempty"`
 	Selection *Selection `json:"selection,omitempty"`
-	Cache     *RunCache  `json:"cache,omitempty"`
 	Steps     []StepRun  `json:"steps"`
 }
 
@@ -94,8 +91,6 @@ type StepRun struct {
 	Stopped       bool     `json:"stopped,omitempty"`
 	Whole         []string `json:"whole,omitempty"`
 	ReusedFrom    string   `json:"reused_from,omitempty"`
-
-	Cache *StepCache `json:"cache,omitempty"`
 }
 
 // Passed reports whether every step of the run passed.
@@ -103,7 +98,7 @@ func (r Report) Passed() bool {
 	return r.Status == StatusPassed
 }
 
-// Succeeded reports whether the run exits 0: every step that ran passed, or nothing ran because nothing was affected or all was cached.
+// Succeeded reports whether the run exits 0: every step that ran passed, or nothing ran because nothing was affected.
 func (r Report) Succeeded() bool {
-	return r.Status == StatusPassed || r.Status == StatusUnaffected || r.Status == StatusCached
+	return r.Status == StatusPassed || r.Status == StatusUnaffected
 }
