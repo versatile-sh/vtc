@@ -18,6 +18,11 @@ def timed(*a):
     return p, time.time() - t, (r1.ru_utime + r1.ru_stime) - (r0.ru_utime + r0.ru_stime), r1.ru_maxrss / 1024
 
 
+def rewrite(path, a, b):
+    text = open(path).read()
+    open(path, "w").write(text.replace(a, b))
+
+
 subprocess.run(["go", "build", "-o", shk, "./cmd/shinsoku"], check=True)
 shutil.rmtree(fx, ignore_errors=True)
 os.makedirs(os.path.join(fx, "core"))
@@ -54,7 +59,7 @@ sh("git", "switch", "-q", "-c", "leaf")
 src = os.path.join(fx, "core", "core.go")
 body = "func F(x int) int { return x + 1 }"
 edit = "func F(x int) int { return 1 + x }"
-open(src, "w").write(open(src).read().replace(body, edit))
+rewrite(src, body, edit)
 sh("git", "-c", "user.email=b@b", "-c", "user.name=b", "commit", "-qam", "leaf")
 p, *_ = timed(shk, "shadow", "--since", "main")
 print(p.stdout, p.stderr)
@@ -80,7 +85,7 @@ for i in range(5):
             shutil.copytree(os.path.join(hold, d), os.path.join(fx, ".shinsoku", d))
         if mode == "pkg":
             os.remove(mp)
-        open(src, "w").write(open(src).read().replace(body, edit))
+        rewrite(src, body, edit)
         p, wall, cpu, rss = timed(shk, "run")
         if p.returncode != 0:
             sys.exit("run failed: " + p.stdout + p.stderr)
