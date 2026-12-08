@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- The `shard-accept` workflow measures plain `go test ./...`, `run --serial`, `run` with 4 shards and a 4-job matrix on cobra, echo and a 300-package module, n = 5, and fails on any `compare` DIFF or failed `check`. The README publishes the first run: on 300 packages the matrix cuts the wall time by 73% for 4% more CPU, with the slowest shard 1.1% above the mean.
+
 - On Linux the project prefix (`rev-parse --show-prefix`) is answered in process from the same repository discovery as the tree read, so a warm unsplit nothing-changed run starts no git process; any doubt asks git, including a config the tree read refuses (`core.worktree`, `core.bare`) and a folder inside a bare repository nested in the work tree.
 - An unchanged tree is read in process, from `.git/index`, the object store and a per-file stat cache, with no `git status` or `git ls-files`; an unsupported layout, an unreadable index or any doubt falls back to git. Stale-answer tests cover a same-size edit, an mtime-preserving edit, a new untracked file and an index change.
 - The `go env -json` answer is cached on disk, keyed on the go binary and its stat, the C compiler's stat, every `GO*`, `CGO*`, `CC`, `CXX` and `PATH` value, the `go.env` and user config stats and the `go.mod` and `go.work` files above the directory; any change asks go again. A warm unsplit run starts one git process and asks go nothing before `go test`.
