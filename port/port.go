@@ -172,11 +172,18 @@ type Gate struct {
 	Tools     []string
 }
 
-// Config is a whole configuration file, whatever its format: its gates in file order and NoAffected, set by
-// affected: false, which makes every run take every package of its go test steps.
+// Config is a whole configuration file, whatever its format: its gates in file order, NoAffected (set by affected:
+// false, every run takes every package of its go test steps) and the run Budget the file sets.
 type Config struct {
 	Gates      []Gate
 	NoAffected bool
+	Budget     Budget
+}
+
+// Budget is the CPU and memory budget of a configuration file as written ("8", "4G"): empty is not set, "0" is no limit.
+type Budget struct {
+	CPUs string
+	Mem  string
 }
 
 // ConfigFormat reads and writes one configuration file format into Config; File is the name it has at the project root.

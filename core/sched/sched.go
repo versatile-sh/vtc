@@ -195,8 +195,6 @@ func (s Scheduler) admit(ctx context.Context, st *state, b Budget, jobs int, don
 		}
 		cands = append(cands, i)
 	}
-	slices.SortStableFunc(cands, func(a, c int) int { return st.since[st.order[a].ID] - st.since[st.order[c].ID] })
-	head := -1
 	for _, i := range cands {
 		step := st.order[i]
 		if st.running >= jobs {
@@ -208,16 +206,13 @@ func (s Scheduler) admit(ctx context.Context, st *state, b Budget, jobs int, don
 		expands := step.Split != nil && s.Split != nil
 		need, ok := st.admission(step, b, expands)
 		if !ok {
-			if head < 0 {
-				head = i
-			}
 			continue
 		}
-		if head >= 0 {
-			if st.bypass[st.order[head].ID] >= bypassPerJob*jobs {
+		if head := st.waiting(cands, i, b, s.Split != nil); head != "" {
+			if st.bypass[head] >= bypassPerJob*jobs {
 				continue
 			}
-			st.bypass[st.order[head].ID]++
+			st.bypass[head]++
 		}
 		st.started[i] = true
 		st.hold(step, true)
@@ -236,6 +231,20 @@ func (s Scheduler) admit(ctx context.Context, st *state, b Budget, jobs int, don
 		}
 		go s.launch(ctx, step, done)
 	}
+}
+
+func (st *state) waiting(cands []int, at int, b Budget, split bool) string {
+	head, oldest := "", st.since[st.order[at].ID]
+	for _, c := range cands {
+		step := st.order[c]
+		if st.started[c] || st.since[step.ID] >= oldest || st.locked(step) {
+			continue
+		}
+		if _, ok := st.admission(step, b, step.Split != nil && split); !ok {
+			head, oldest = step.ID, st.since[step.ID]
+		}
+	}
+	return head
 }
 
 func (st *state) admission(step port.Step, b Budget, expands bool) (resource.Estimate, bool) {

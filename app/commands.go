@@ -363,8 +363,7 @@ func resourceBudget(env Env, gate string, spec runSpec) sched.Budget {
 	if spec.serial || (spec.cpus <= 0 && spec.memKiB <= 0) {
 		return sched.Budget{}
 	}
-	runs, _ := env.store().Reports(func(r schema.Report) bool { return r.Gate == gate })
-	known := resource.Estimates(runs)
+	known := resource.Estimates(gateRuns(env, gate))
 	return sched.Budget{CPUs: spec.cpus, MemKiB: spec.memKiB, Estimate: func(id string) (resource.Estimate, bool) {
 		e, ok := known[id]
 		return e, ok
