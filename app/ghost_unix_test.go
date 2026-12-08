@@ -26,6 +26,7 @@ func TestMain(m *testing.M) {
 			Temp: os.Getenv("SHINSOKU_TEST_HELPER_TEMP"), Cache: os.Getenv("SHINSOKU_TEST_HELPER_CACHE")}
 		os.Exit(app.Run(context.Background(), env, []string{"run"}, os.Stdout, os.Stderr))
 	}
+	runAsShinsoku()
 	os.Exit(m.Run())
 }
 

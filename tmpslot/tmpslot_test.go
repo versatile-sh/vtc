@@ -155,3 +155,31 @@ func TestPruneRemovesFreeEmptySlotsAboveZero(t *testing.T) {
 	}
 	release(t, held[3])
 }
+
+func TestKeepHandsBackWhatTheLastHolderLeftAndNeverSharesASlot(t *testing.T) {
+	base := t.TempDir()
+	first, err := tmpslot.Keep(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(first.Path, "kept"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other, err := tmpslot.Keep(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Path == first.Path {
+		t.Fatalf("slot %q handed out twice while held", first.Path)
+	}
+	release(t, other)
+	release(t, first)
+	again, err := tmpslot.Keep(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release(t, again)
+	if _, err := os.Stat(filepath.Join(again.Path, "kept")); again.Path != first.Path || err != nil {
+		t.Fatalf("got %q (%v), want %q with its file kept", again.Path, err, first.Path)
+	}
+}
