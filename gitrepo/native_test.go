@@ -477,3 +477,24 @@ func skipUnlessNative(t *testing.T) {
 		t.Skip("the in-process read is Linux only; other systems read through git")
 	}
 }
+
+func TestThePrefixReadInProcessEqualsGitsAtTheTopAndInASubfolder(t *testing.T) {
+	skipUnlessNative(t)
+	dir := repo(t, map[string]string{"a.go": "package a\n", "sub/deep/b.go": "package b\n"})
+	r := Repo{Now: time.Now, Environ: os.Environ()}
+	for _, d := range []string{dir, filepath.Join(dir, "sub"), filepath.Join(dir, "sub", "deep")} {
+		got, err := r.Prefix(t.Context(), d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := strings.TrimSpace(run(t, d, "rev-parse", "--show-prefix")); got != want {
+			t.Fatalf("prefix of %s: got %q, git says %q", d, got, want)
+		}
+		if _, ok := r.prefixInProcess(d); !ok {
+			t.Fatalf("prefix of %s fell back to git", d)
+		}
+	}
+	if _, ok := r.prefixInProcess(t.TempDir()); ok {
+		t.Fatal("a folder outside any repository was answered in process")
+	}
+}

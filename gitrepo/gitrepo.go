@@ -850,12 +850,26 @@ func (Repo) IsRepo(ctx context.Context, dir string) bool {
 }
 
 // Prefix returns the path of dir relative to the top of its working tree, with a trailing slash, or "" at the top.
-func (Repo) Prefix(ctx context.Context, dir string) (string, error) {
+func (r Repo) Prefix(ctx context.Context, dir string) (string, error) {
+	if prefix, ok := r.prefixInProcess(dir); ok {
+		return prefix, nil
+	}
 	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-prefix").Output()
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse --show-prefix: %w", err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+func (r Repo) prefixInProcess(dir string) (string, bool) {
+	if r.Now == nil || r.Environ == nil || !statSupported || checkEnv(r.Environ) != nil {
+		return "", false
+	}
+	loc, err := discover(dir)
+	if err != nil {
+		return "", false
+	}
+	return loc.prefix, true
 }
 
 // DefaultBranch names the branch a change is measured against: the HEAD of origin when it is known, else main, else master.
