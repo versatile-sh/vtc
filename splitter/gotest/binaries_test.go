@@ -45,3 +45,29 @@ func TestBinariesRefusesAnUnknownValueAndAWrapper(t *testing.T) {
 		}
 	}
 }
+
+func TestBinariesAreReusedByDefaultOnlyWhenEveryRunIsCountOne(t *testing.T) {
+	self := gotest.Splitter{Runner: runner(), Self: "/opt/shinsoku"}
+	plan := func(s port.Step) []string {
+		p, err := self.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return commands(p)
+	}
+	def := plan(step(port.Split{Target: 2 * time.Minute}))
+	if !strings.HasPrefix(def[0], "/opt/shinsoku go-test -json -race -count=1") {
+		t.Fatalf("default shard = %q, want it to run through go-test", def[0])
+	}
+	link := step(port.Split{Target: 2 * time.Minute})
+	link.Split.Options["binaries"] = []string{"link"}
+	if got := plan(link); !strings.HasPrefix(got[0], "go test -json") {
+		t.Fatalf("binaries: link shard = %q, want go test", got[0])
+	}
+	cached := step(port.Split{Target: 2 * time.Minute})
+	cached.Split.Options["flags"] = []string{"-race -timeout 75m"}
+	cached.Run = []string{"go test -race -timeout 75m ./..."}
+	if got := plan(cached); !strings.HasPrefix(got[0], "go test -json") {
+		t.Fatalf("shard that may replay the cache = %q, want go test", got[0])
+	}
+}

@@ -308,3 +308,15 @@ func TestBuildKeepsAPackageWholeWhenItsRunPatternIsTooLong(t *testing.T) {
 		t.Fatalf("cut %v, m/slow in shard %d, gate %q", p.Cut, shardOf(p, "m/slow"), p.Gate)
 	}
 }
+
+func TestInvocationWordsAreTheCommandWithoutGoTest(t *testing.T) {
+	inv := ci.Invocation{Packages: []string{"example.com/m/a"}, Run: "^(TestA|TestB)$"}
+	words := inv.Words("-race -count=1", "-coverprofile=c.out")
+	want := []string{"-json", "-race", "-count=1", "-run", "^(TestA|TestB)$", "-coverprofile=c.out", "example.com/m/a"}
+	if !slices.Equal(words, want) {
+		t.Fatalf("Words = %q, want %q", words, want)
+	}
+	if cmd := inv.Command("-race -count=1"); !strings.HasPrefix(cmd, "go test -json -race -count=1 -run '^(TestA|TestB)$' ") {
+		t.Fatalf("Command = %q", cmd)
+	}
+}
