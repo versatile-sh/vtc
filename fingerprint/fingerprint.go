@@ -111,6 +111,18 @@ func (t Tree) walk(rel string, visit func(rel string) error) error {
 	})
 }
 
+// File returns the digest of one file by its slash path under the root; a path or symlink that leaves the root, an
+// untracked file when Tracked is set and an unreadable file are errors wrapping ErrUnhashable.
+func (t Tree) File(rel string) (cache.File, error) {
+	if !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return cache.File{}, fmt.Errorf("%w: %s is outside the project", ErrUnhashable, rel)
+	}
+	if t.Tracked != nil && !t.Tracked[rel] {
+		return cache.File{}, fmt.Errorf("%w: %s is not tracked", ErrUnhashable, rel)
+	}
+	return t.file(rel)
+}
+
 func (t Tree) file(rel string) (cache.File, error) {
 	abs := filepath.Join(t.Root, filepath.FromSlash(rel))
 	info, err := os.Lstat(abs)

@@ -45,11 +45,11 @@ func goEnvKey(env Env, extra map[string]string) (string, bool) {
 		cc = "gcc"
 	}
 	fmt.Fprintf(sum, "cc %s\n", statLine(lookIn(path, strings.Fields(cc + " ")[0], env.Dir)))
-	fmt.Fprintf(sum, "goenv %s\n", statLine(filepath.Join(goroot, "go.env")))
-	fmt.Fprintf(sum, "config %s\n", statLine(userGoEnv(vars)))
+	fmt.Fprintf(sum, "goenv %s\n", contentLine(filepath.Join(goroot, "go.env")))
+	fmt.Fprintf(sum, "config %s\n", contentLine(userGoEnv(vars)))
 	for dir := env.Dir; dir != ""; {
 		for _, name := range []string{"go.mod", "go.work"} {
-			fmt.Fprintf(sum, "up %s\n", statLine(filepath.Join(dir, name)))
+			fmt.Fprintf(sum, "up %s\n", contentLine(filepath.Join(dir, name)))
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
