@@ -140,7 +140,7 @@ shinsoku verify                            # every package and test of a split s
 
 `shinsoku run` without a flag runs a trusted `go test` step only on the packages that changed since that step last passed on this machine; `--all` runs every package. `--affected` narrows a step only when its selection is trusted. Trust is earned by `shinsoku shadow`, which runs the selection and the full check on one tree and compares them (see [Selection and trust](#selection-and-how-it-earns-trust)). Until then `--affected` says why a step still runs whole.
 
-`shinsoku` with no arguments, `shinsoku --help` and `shinsoku <command> --help` print the help on standard output and exit 0. `run`, `plan`, `ls`, `report`, `compare` and `shadow status` take `--json`. A usage error prints one line and `(see shinsoku <command> --help)`.
+`shinsoku` with no arguments, `shinsoku --help` and `shinsoku <command> --help` print the help on standard output and exit 0. `run`, `plan`, `ls`, `report`, `compare`, `shadow status`, `history`, `times` (the view), `explain`, `flaky`, `doctor` and `version` take `--json`. Colours appear only on a terminal and never when `NO_COLOR` is set. A usage error prints one line and `(see shinsoku <command> --help)`.
 
 **Exit status.**
 
@@ -156,12 +156,13 @@ shinsoku verify                            # every package and test of a split s
 |---|---|
 | `shinsoku init [--from <source>:<arg>] [--expand t,t\|all] [--independent t,t\|all] [--force]` | Writes `shinsoku.yml`. `--from mise:<step>` expands a mise step; `--expand` and `--independent` give one step per command of a nested step ([From mise](#from-mise)). Without `--from`, a `mise.toml` with a `check` step is used, otherwise a commented starter file is written. Refuses to overwrite without `--force`. Writes `.shinsoku/.gitignore` (`*`) so run records never show in `git status`; the project's own `.gitignore` is never edited |
 | `shinsoku run [step...] [--gate <name>]` | Runs the gate: every step, split and balanced ([run flags](#usage)), or the steps named and the steps they need |
-| `shinsoku plan [--gate <name>]` | Prints the plan: the waves, each split step's shards with their estimates and balance, the selection with `--affected`, the filter. Takes the flags of `run` that shape a plan. With `--shards`, it writes a plan for a CI matrix instead ([CI sharding](#ci-sharding)) |
+| `shinsoku plan [--units] [--gate <name>]` | Prints the plan: the waves, each split step's shards with their estimates and balance, a table of each shard's units, estimate and distance from the mean with the spread between the slowest and fastest (`--units` lists every unit; `--json` carries them all), the selection with `--affected`, the filter. Takes the flags of `run` that shape a plan. With `--shards`, it writes a plan for a CI matrix instead ([CI sharding](#ci-sharding)) |
 | `shinsoku plan <step> --shards <n> [--out <file>] [--times <file>]` | Freezes the packages of a split `go test` step and the top-level tests of each, assigns them to `n` shards by recorded time and writes the plan with the tree hash, the flags and the listing digest. Prints the predicted slowest shard and the ideal ([CI sharding](#ci-sharding)) |
 | `shinsoku test --shard <i> [--plan <file>] [--out <dir>] [--cover] [--flaky <n> [--flaky-pass]]` | Runs exactly shard `i` of the plan on this machine and writes its record; refuses when the commit, the tree hash, the flags, `GOFLAGS`, the go toolchain, the build environment or the vtc build differ from the plan's |
+| `shinsoku times [filter] [--top <n>] [--sort wall\|cpu] [--runs <n>] [--steps] [--packages] [--tests]` | The slowest packages and tests (or, with `--steps`, steps) of the latest run, against the median of the earlier `--runs` runs, with a sparkline of them. `--sort cpu` needs `--steps`: CPU time is recorded per step |
 | `shinsoku times merge <file\|record dir...> [--out <file>] [--keep-plans <n>] [--task <task>]` | Merges the timing files of many shards, and the previous merged file, into one for the next plan; drops the units none of the last `n` plans listed (default 5). Skips, with a warning naming the file, an input it cannot read and the timings of another step |
 | `shinsoku check <plan> <record...> [--junit <file>] [--summary <file>] [--cover <file>]` | Fails when a planned package or test ran in no shard or in two, a shard has no record or two, or a record ran on another commit, tree, toolchain, build environment or with other flags; writes the merged JUnit XML, a Markdown summary and the merged coverage. Exit 1 when the check fails or any shard failed |
-| `shinsoku go-test <go test words>` | Runs `go test -json -count=1` with the test binaries of unchanged packages kept in the user cache, linked again only when their build changes; any other form runs `go test` itself. The shards of a split step whose flags end on `-count=1` run through it unless the step sets `binaries: link` |
+| `shinsoku go-test <go test words>` | Runs `go test -json -count=1` with the test binaries of unchanged packages kept in the user cache, linked again only when their build changes; any other form runs `go test` itself. The shards of a split step with `binaries: reuse` run through it |
 | `shinsoku ls [--packages]` | Lists the steps with their dependencies, split, selector, folder and commands; `--packages` adds the Go packages of each `go test` step |
 | `shinsoku shadow [--base <rev>]` | Runs the selection and the full gate on the same tree, compares them step by step, package by package and test by test, and appends one line to `.shinsoku/shadow/ledger.jsonl`. `--base` defaults to the default branch (`origin/HEAD`, then `main`, then `master`); `--since` is an alias. `--independent-full` reruns every step instead of reusing identical ones; `--confirm=false` skips the rerun of a disagreement |
 | `shinsoku shadow status` | Per step: agreements in a row since the last miss, whether that reaches `trust`, agreements, misses, flaky disagreements and the time the selection saved |
@@ -170,7 +171,65 @@ shinsoku verify                            # every package and test of a split s
 | `shinsoku compare [runA] [runB]` | `SAME` or `DIFF` per step; a split step is one row, compared package by package and test by test. With no run named, it compares the newest serial run with the newest parallel run that selected nothing; with one, that run with the newest other run. `--allow-different-tree` accepts runs of different trees and says so in the output ([Proving a parallel gate](#proving-a-parallel-gate)) |
 | `shinsoku inputs <step> [--format list\|turbo\|shinsoku] [--hash] [--plan <file> --shard <i>]` | Prints what a step reads, repo-relative and sorted ([Under a task runner](#usage)): for a `go test` step, every file of the project packages its tests build (the Go files of every dependency, embeds, `testdata`, every file in a package folder and in its subfolders that hold no other package, except files git ignores), `go.mod`, `go.sum`, the configuration and the files its `inputs` select, then the variables that change the result as `$NAME`; for another step, the files its `inputs` select. `--format turbo` prints the `inputs` and `env` of a `turbo.json` task, `--format shinsoku` the `go` and `inputs` keys of a task runner step. `--hash` prints one digest of the files, the values of those variables, the Go version and the vtc version. With `--plan` and `--shard`, it prints what that shard of a [CI sharding](#ci-sharding) plan reads |
 | `shinsoku playwright plan\|test\|check\|times` | The CI flow of a split Playwright step ([Split steps](#split-steps)) |
-| `shinsoku --version` | Prints the version |
+| `shinsoku explain <package\|package.TestName> [--affected] [--base <rev>]` | Why a package or test runs, or is left out, in the next run: the step, the decision and its rule (the same selection `run` takes), the last pass of the step and the last result recorded |
+| `shinsoku flaky [--top <n>]` | Tests that failed and then passed on one tree across runs, and the tests a shard rerun labelled flaky or passes-alone |
+| `shinsoku doctor` | Go, `GOFLAGS`, `GOCACHE`, `TMPDIR`, the state folder, cgroup limits, CPUs, the configuration and git, each ok, warn or fail with a fix line; exit 1 when a check fails |
+| `shinsoku history [-n <count>]` | The past runs and CI shard records, newest first: when, commit (`+` when the tree was dirty), mode, shards, wall, CPU, largest peak memory of a step, verdict, tests run and failed |
+| `shinsoku version` | The version, commit, build date, Go version and platform; set the commit and date with `-ldflags "-X github.com/versatile-sh/shinsoku/app.Commit=<sha> -X github.com/versatile-sh/shinsoku/app.Date=<UTC time>"`, or let a `go build` inside the repository stamp them |
+| `shinsoku --version` | Prints one line, the version |
+| `shinsoku help <command>` | The flags of a command and an example of it |
+
+**Inspecting.** `history`, `times`, `explain` and `flaky` read the records a run already left; nothing new is stored.
+
+```
+$ shinsoku history -n 3
+WHEN    REF       MODE      SHARDS   WALL    CPU  MAX RSS  VERDICT  TESTS  FAILED
+3h ago  c3d4e5f+  parallel       1  26.0s  29.5s   300 MB  failed       3       1
+2d ago  b2c3d4e   parallel       1  21.0s  24.5s   300 MB  passed       1       0
+3d ago  a1b2c3d   parallel       1  20.0s  23.5s   300 MB  passed       1       0
+
+$ shinsoku times --top 3
+KIND  NAME          WALL  PREV  TREND  LAST RUNS
+pkg   p/a           8.0s  4.0s  +100%  ▁▂█
+pkg   p/b           6.0s  6.0s      =  ▁▁▁
+test  p/a TestFast  3.0s     -      -  ▁
+
+$ shinsoku plan
+test: 3 shards, slowest 1m40s, fastest 1m30s, spread 10.0s (10%)
+SHARD    UNITS    EST  VS MEAN  FIRST UNITS
+test#01      1  1m40s      +7%  m/a
+test#02      2  1m30s      -3%  m/b m/e
+test#03      2  1m30s      -3%  m/c m/d
+
+$ shinsoku explain m/b --since main
+m/b
+  step      test
+  next run  skipped (narrowed)
+  why       gotest: 1 of 5 packages reached; not run and not passed
+  last pass none recorded on this machine
+  last run  never recorded
+
+$ shinsoku flaky
+TEST          FAILED  SOURCE  LABEL  LAST
+p/b.TestRace     1/4  rerun   flaky  1h ago
+p/a.TestBad      1/2  runs    -      4h ago
+
+$ shinsoku doctor
+CHECK    STATUS  DETAIL
+go       ok      go1.27.3 linux/amd64
+GOFLAGS  warn    -mod=vendor
+cgroup   warn    CPU 2.0 cores, memory 8.0 GB
+config   ok      1 gate, 4 steps
+fix GOFLAGS: GOFLAGS changes every go command and is part of the plan identity: set it the same on every machine, or unset it
+fix cgroup: the quota lets 2.0 of 4 CPUs run: pass --concurrency 2, or --cpus 2.0, so steps do not queue on throttled cores
+
+$ shinsoku version
+shinsoku 0.1.0
+commit    0123456789ab
+built     2026-12-01T10:00:00Z
+go        go1.27.3
+platform  linux/amd64
+```
 
 Every command takes `--cwd <dir>` (run as if started there: read its configuration, keep its records under its `.shinsoku`) and `--gate <name>` where it reads a gate. `--concurrency` takes a count or a percentage of the CPUs (`50%`), with `--jobs` as an alias.
 
@@ -402,7 +461,7 @@ split test by gotest: 3 shards, est max 700ms min 310ms, balance 0.44
 - **A fixed shard count.** With `shards: N` the packages are packed into N shards so the slowest is as short as it can be: an exact search when the step is small enough, else longest first, and the same times always give the same shards. Every package in a shard costs its recorded time plus an overhead, the load, link and start of one more test binary: `overhead` when set, else the p75 of what passing shards recorded (each shard's wall minus its package times, over its packages, the latest 20 kept in the times file), else 300ms. With `tests: true`, the heaviest package is cut into test buckets, each paying the overhead, only when that shortens the slowest shard; cutting stops at the first package whose cut does not pay, so many small packages stay whole. A shard left empty then gets a bucket when that does not lengthen the slowest shard. A shard may hold several `go test` commands: they run one after another into the one stream, each runs even when an earlier one fails, and the shard exits with the last failure. When no package is left to cut, the step gets fewer shards than N and `shinsoku plan` says so. `shinsoku run --dry=json` reports each split's predicted slowest shard (`max_ms`), the ideal (`ideal_ms`, every estimate summed over the shard count) and their ratio (`max_ideal`).
 - **Timeouts.** The step's `timeout:` is one budget for the whole group, spent only while at least one of its shards runs: time when none of its shards runs (all wait for a free job slot or a lock) is not counted. When it is spent every running and pending shard is `timed-out`, and so is the step. `-timeout` in `flags` bounds one package binary in both modes. With `tests: true` only `-timeout=0` (no limit in either mode) is accepted, and any other value is refused, because a cut package runs in several processes that no `-timeout` bounds together. Without `-timeout`, go test's default 10 minutes per binary still applies in both modes; that limit is outside the parity claim, and compare catches it as a test `DIFF`. Time limits are outside the parity claim: see [Proving a split step](#proving-a-parallel-gate).
 - **Only when it pays.** Each shard is its own `go test`, which pays its startup and builds what it shares with other shards again, while one `go test` already runs up to `-p` packages side by side. So the step runs as one unsplit `go test` of its listed packages, as one shard still judged by the completeness check, when the plan has one shard, when every listed package has a recorded time and their total is under `min` (default twice the `target`), or, by `target` with no package cut by test, when it lists no more packages than `--concurrency` jobs. `shinsoku plan` says which. `shards: N` is a count you chose, so neither `min` nor the package count rule applies to it; an explicit `min` turns the package count rule off; `min: 0s` always splits by `target`.
-- **Reusing test binaries.** A split step whose flags end on `-count=1` has `binaries: reuse` by default (a step that may replay go's result cache, a wrapper command or `binaries: link` keeps plain `go test`): each shard runs `shinsoku go-test` instead of `go test`: it builds the shard's test binaries with `go test -c` into the user cache (`shinsoku/testbin` under the user cache directory), where go links a package again only when its build changed, then runs each binary through `test2json` in its package directory with the shard's test flags, `-p` binaries at a time, and writes the same `-json` events go test writes. An unchanged package skips its link, about 150 ms each on a small package. Without `-json -count=1`, with any flag it cannot pass to a test binary (`-cover` among them), or when a package fails to build or vet, it runs `go test` with the same words, so its output is go test's own. The unsplit reference run (`--serial`) stays `go test`. `binaries: link` keeps plain `go test`; measured on 200 packages, a run with every binary kept costs about a tenth of the CPU of `go test -count=1`, because the link of a test binary is most of its cost.
+- **Reusing test binaries.** With `binaries: reuse` each shard runs `shinsoku go-test` instead of `go test`: it builds the shard's test binaries with `go test -c` into the user cache (`shinsoku/testbin` under the user cache directory), where go links a package again only when its build changed, then runs each binary through `test2json` in its package directory with the shard's test flags, `-p` binaries at a time, and writes the same `-json` events go test writes. An unchanged package skips its link, about 150 ms each on a small package. Without `-json -count=1`, with any flag it cannot pass to a test binary (`-cover` among them), or when a package fails to build or vet, it runs `go test` with the same words, so its output is go test's own. The unsplit reference run (`--serial`) stays `go test`. `binaries: link` (the default) keeps plain `go test`. Measured on a hosted runner (200 trivial packages, split in 4, `-count=1`, binaries kept from the run before): 2.8 s of CPU against 17.7 s for `go test -count=1 ./...`, and 6.4 s of wall against 14.3 s. It is not the default yet: the stream of a test binary that exits inside a test marks that test failed where `go test` fails only the package, and a package whose tests listed by overlay or whose TMPDIR must stay the same between runs is not covered by it.
 - **No package.** When the patterns match no package (an empty module, a directory without Go files, every package excluded by build tags), the step runs its unsplit command as its only shard, so it fails with `no packages to test` exactly as the serial run does.
 - **Nothing is left out.** For every package cut by test, a bucket runs that package with `-skip` of every listed test, so a test the listing did not see still runs; with `shards: N`, one bucket of each cut package runs with `-skip` of the tests of its other buckets instead, which runs its own tests and any unlisted one without one more command. When all shards have ended, vtc fails the step, as `<id>#check` with its own log, when a package of the frozen list ran in no shard, a package outside it ran, a whole package ran in two shards or a test ran in two; every test of a package the plan cut is checked. A shard command longer than 32 KiB is written to `steps/<shard id>.<n>.sh` in the run folder and run as `sh <file>`, so no command line grows past the kernel's limit for one argument.
 - **Times.** After every run, the time of each unit is recorded in `.shinsoku/times/<step id>.json` (packages and top-level tests for `gotest`), merged over the earlier record; for a split step only when every shard passed and its completeness check passed. A package whose shard never passes is never measured: `shinsoku plan` names the packages it estimates without a time. A cached result (`(cached)`) never replaces a measured time. A times file that cannot be read is treated as no times, with a warning. With no recorded time for any listed unit, the units are spread evenly by count over `--concurrency` shards and `shinsoku plan` says `UNBALANCED` until one run has really run them: a package go test replays from its cache records no time, so when everything replays, one run with `-count=1` records the times. Delete the file to start over.
