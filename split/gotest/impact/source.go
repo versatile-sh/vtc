@@ -8,7 +8,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -179,6 +181,26 @@ var processStarters = map[string][]string{
 	"syscall":                  {"Exec", "ForkExec", "StartProcess", "CreateProcess", "CreateProcessAsUser"},
 	"golang.org/x/sys/unix":    {"Exec", "ForkExec"},
 	"golang.org/x/sys/windows": {"CreateProcess", "CreateProcessAsUser"},
+}
+
+func fileStartsProcess(abs string) bool {
+	src, err := os.ReadFile(filepath.Clean(abs))
+	if err != nil {
+		return true
+	}
+	fset := token.NewFileSet()
+	head, err := parser.ParseFile(fset, abs, src, parser.ImportsOnly)
+	if err != nil {
+		return true
+	}
+	if !slices.ContainsFunc(head.Imports, func(imp *ast.ImportSpec) bool {
+		_, ok := processStarters[strings.Trim(imp.Path.Value, `"`)]
+		return ok
+	}) {
+		return false
+	}
+	f, err := parser.ParseFile(fset, abs, src, parser.SkipObjectResolution)
+	return err != nil || startsProcess(f)
 }
 
 func startsProcess(f *ast.File) bool {

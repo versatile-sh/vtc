@@ -171,3 +171,25 @@ func TestBinaryFlagsAreTheRunTimeFlagsAsTestFlags(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestGOFLAGSBinaryFlagsSplitsByGosQuotingRules(t *testing.T) {
+	got, err := gotest.GOFLAGSBinaryFlags(`-mod=mod  '-ldflags=-s -w' -short "-timeout=5m" -count=2 -tags=x`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-test.short", "-test.timeout=5m", "-test.count=2"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if _, err := gotest.GOFLAGSBinaryFlags(`-short '-ldflags=-s`); err == nil {
+		t.Fatal("an unterminated quote was accepted")
+	}
+}
+
+func TestCompileFlagsKeepAQuotedValueWhole(t *testing.T) {
+	got := gotest.CompileFlags(`-short -ldflags "-s -w" -count=1`)
+	want := []string{"-ldflags=-s -w"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

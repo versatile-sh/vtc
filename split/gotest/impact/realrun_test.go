@@ -3,6 +3,7 @@ package impact_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,6 +32,68 @@ func TestLearningSeesTheBranchesTheStepsTestFlagsTake(t *testing.T) {
 	dir = copyTree(t, root)
 	rewrite(t, dir, "s.go", "func LongPath() int { return 3 }", "func LongPath() int { return 30 }")
 	allOf(t, m.Select(dir, []string{"s.go"}, []string{"example.com/s"})["example.com/s"])
+}
+
+func TestLearningSeesTheTestFlagsOfGOFLAGS(t *testing.T) {
+	root := writeModule(t, map[string]string{
+		"go.mod": "module example.com/s\n\ngo 1.24\n",
+		"s.go":   "package s\n\nfunc ShortPath() int { return 2 }\n\nfunc LongPath() int { return 3 }\n",
+		"s_test.go": "package s\n\nimport \"testing\"\n\n" +
+			"func TestShortBranch(t *testing.T) {\n\tif testing.Short() {\n\t\tif ShortPath() != 2 {\n\t\t\tt.Fatal(\"short\")\n\t\t}\n\t\treturn\n\t}\n\tif LongPath() != 3 {\n\t\tt.Fatal(\"long\")\n\t}\n}\n\n" +
+			"func TestShortPlain(t *testing.T) {\n\tif ShortPath() != 2 {\n\t\tt.Fatal(\"plain\")\n\t}\n}\n",
+	})
+	goenv := filepath.Join(t.TempDir(), "go.env")
+	if err := os.WriteFile(goenv, []byte("GOFLAGS=-short\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, extra := range map[string][]string{
+		"step env":  {"GOFLAGS=-short"},
+		"go env -w": {"GOENV=" + goenv},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := append(slices.Clone(toolEnv), extra...)
+			m, err := impact.Learn(t.Context(), goRun{env: env}, impact.LearnOptions{
+				Root: root, Dir: root, Packages: []string{"example.com/s"}, Flags: gotest.CompileFlags(""),
+				TestFlags: gotest.BinaryFlags(""), Env: env, Key: "goflags", Files: digests(t, root), Twice: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := copyTree(t, root)
+			rewrite(t, dir, "s.go", "func ShortPath() int { return 2 }", "func ShortPath() int { return 20 }")
+			exactly(t, m.Select(dir, []string{"s.go"}, []string{"example.com/s"})["example.com/s"], "TestShortBranch", "TestShortPlain")
+		})
+	}
+}
+
+func TestAPackageBuiltWithADependencyThatStartsAProcessIsOpaque(t *testing.T) {
+	root := writeModule(t, map[string]string{
+		"go.mod":           "module example.com/r\n\ngo 1.24\n\nrequire example.com/reexec v0.0.0\n\nreplace example.com/reexec => ./reexec\n",
+		"reexec/go.mod":    "module example.com/reexec\n\ngo 1.24\n",
+		"reexec/reexec.go": "package reexec\n\nimport \"syscall\"\n\nfunc Again(path string) error { return syscall.Exec(path, []string{path}, nil) }\n",
+		"plain/plain.go":   "package plain\n\nfunc Plain() int { return 1 }\n",
+		"plain/plain_test.go": "package plain\n\nimport \"testing\"\n\n" +
+			"func TestPlain(t *testing.T) {\n\tif Plain() != 1 {\n\t\tt.Fatal(\"plain\")\n\t}\n}\n",
+		"uses/uses.go": "package uses\n\nimport \"example.com/reexec\"\n\nvar _ = reexec.Again\n\nfunc U() int { return 1 }\n",
+		"uses/uses_test.go": "package uses\n\nimport \"testing\"\n\n" +
+			"func TestU(t *testing.T) {\n\tif U() != 1 {\n\t\tt.Fatal(\"u\")\n\t}\n}\n",
+	})
+	pkgs := []string{"example.com/r/plain", "example.com/r/uses"}
+	m, err := impact.Learn(t.Context(), goRun{env: toolEnv}, impact.LearnOptions{
+		Root: root, Dir: root, Packages: pkgs, Env: toolEnv, Key: "dep", Files: digests(t, root),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := copyTree(t, root)
+	rewrite(t, dir, "plain/plain.go", "func Plain() int { return 1 }", "func Plain() int { return 10 }")
+	picks := m.Select(dir, []string{"plain/plain.go"}, pkgs)
+	exactly(t, picks["example.com/r/plain"], "TestPlain")
+	got := picks["example.com/r/uses"]
+	allOf(t, got)
+	if want := "depends on example.com/reexec, which starts a process"; !strings.Contains(got.Reason, want) {
+		t.Fatalf("reason %q, want %q", got.Reason, want)
+	}
 }
 
 func TestATestThatSkipsWhileLearningIsAlwaysSelected(t *testing.T) {

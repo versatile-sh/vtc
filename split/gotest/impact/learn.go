@@ -66,7 +66,12 @@ func Learn(ctx context.Context, r gotest.Runner, o LearnOptions) (Map, error) {
 	if err != nil {
 		return Map{}, err
 	}
-	listed, closure, err := listModule(ctx, r, o.Dir, o.Flags)
+	testFlags, err := goflagsTestFlags(ctx, r, o.Dir)
+	if err != nil {
+		return Map{}, err
+	}
+	testFlags = append(testFlags, o.TestFlags...)
+	listed, closure, deps, err := listModule(ctx, r, o.Dir, o.Flags)
 	if err != nil {
 		return Map{}, err
 	}
@@ -75,6 +80,11 @@ func Learn(ctx context.Context, r gotest.Runner, o LearnOptions) (Map, error) {
 		return Map{}, err
 	}
 	spawning := spawningPackages(listed, files)
+	for _, d := range deps {
+		if dependencySpawns(d) {
+			spawning[d.ImportPath] = true
+		}
+	}
 	m := Map{
 		GoVersion: version,
 		Key:       o.Key,
@@ -100,7 +110,7 @@ func Learn(ctx context.Context, r gotest.Runner, o LearnOptions) (Map, error) {
 	defer os.RemoveAll(tmp)
 	for i, pkg := range o.Packages {
 		st, err := learnPackage(ctx, r, learnIn{
-			dir: o.Dir, root: root, pkg: pkg, flags: o.Flags, testFlags: o.TestFlags, tmp: tmp, index: i,
+			dir: o.Dir, root: root, pkg: pkg, flags: o.Flags, testFlags: testFlags, tmp: tmp, index: i,
 			parallel: parallel, twice: o.Twice, files: files, listed: byImport[pkg], why: closureOpaque(closure[pkg], spawning),
 		})
 		if err != nil {
@@ -465,6 +475,18 @@ func packageOpaque(pkg *listedPackage, files []fileInfo) string {
 	return ""
 }
 
+func goflagsTestFlags(ctx context.Context, r gotest.Runner, dir string) ([]string, error) {
+	out, err := r.Run(ctx, dir, "go", "env", "GOFLAGS")
+	if err != nil {
+		return nil, fmt.Errorf("learn impact: go env GOFLAGS: %w", err)
+	}
+	flags, err := gotest.GOFLAGSBinaryFlags(strings.TrimSpace(string(out)))
+	if err != nil {
+		return nil, fmt.Errorf("learn impact: %w", err)
+	}
+	return flags, nil
+}
+
 func goVersion(ctx context.Context, r gotest.Runner, dir string) (string, error) {
 	out, err := r.Run(ctx, dir, "go", "env", "GOVERSION")
 	if err != nil {
@@ -511,15 +533,15 @@ type listedPackage struct {
 	}
 }
 
-func listModule(ctx context.Context, r gotest.Runner, dir string, flags []string) ([]listedPackage, map[string][]string, error) {
+func listModule(ctx context.Context, r gotest.Runner, dir string, flags []string) ([]listedPackage, map[string][]string, []listedPackage, error) {
 	args := append([]string{"list", "-json", "-deps", "-test"}, flags...)
 	args = append(args, "./...")
 	out, err := r.Run(ctx, dir, "go", args...)
 	if err != nil {
-		return nil, nil, fmt.Errorf("learn impact: go list: %w", err)
+		return nil, nil, nil, fmt.Errorf("learn impact: go list: %w", err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(out))
-	var pkgs []listedPackage
+	var pkgs, deps []listedPackage
 	closure := map[string][]string{}
 	for {
 		var p listedPackage
@@ -528,11 +550,14 @@ func listModule(ctx context.Context, r gotest.Runner, dir string, flags []string
 			break
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("learn impact: go list: %w", err)
+			return nil, nil, nil, fmt.Errorf("learn impact: go list: %w", err)
 		}
 		if p.ForTest != "" {
 			closure[p.ForTest] = append(closure[p.ForTest], p.Deps...)
 			continue
+		}
+		if p.DepOnly && !p.Standard && p.ImportPath != "" {
+			deps = append(deps, p)
 		}
 		if p.Standard || p.DepOnly || p.ImportPath == "" || strings.Contains(p.ImportPath, " ") || (p.Name == "main" && strings.HasSuffix(p.ImportPath, ".test")) {
 			continue
@@ -547,7 +572,7 @@ func listModule(ctx context.Context, r gotest.Runner, dir string, flags []string
 		slices.Sort(deps)
 		closure[k] = slices.Compact(deps)
 	}
-	return pkgs, closure, nil
+	return pkgs, closure, deps, nil
 }
 
 func spawningPackages(pkgs []listedPackage, files []fileInfo) map[string]bool {
@@ -562,6 +587,18 @@ func spawningPackages(pkgs []listedPackage, files []fileInfo) map[string]bool {
 		}
 	}
 	return out
+}
+
+func dependencySpawns(p listedPackage) bool {
+	if _, wrapper := processStarters[p.ImportPath]; wrapper {
+		return false
+	}
+	for _, name := range slices.Concat(p.GoFiles, p.CgoFiles) {
+		if fileStartsProcess(filepath.Join(p.Dir, name)) {
+			return true
+		}
+	}
+	return false
 }
 
 func closureOpaque(deps []string, spawning map[string]bool) string {

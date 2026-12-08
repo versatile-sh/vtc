@@ -295,7 +295,7 @@ func (s Splitter) goflags(ctx context.Context, req port.SplitRequest) (string, e
 }
 
 func overlay(flags, goflags string) string {
-	fields, _ := splitQuoted(goflags)
+	fields, _ := gotest.SplitQuoted(goflags)
 	path := lastValue(fields, "overlay")
 	if p := lastValue(strings.Fields(flags), "overlay"); p != "" {
 		path = p

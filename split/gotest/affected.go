@@ -307,8 +307,12 @@ func CompileFlags(flags string) []string {
 // BinaryFlags returns the flags of a go test flag string that a test binary reads while it runs, as -test.name:
 // -short, -cpu, -count, -parallel, -timeout.
 func BinaryFlags(flags string) []string {
+	return binaryFlags(parseFlags(flags))
+}
+
+func binaryFlags(words []flagWord) []string {
 	var out []string
-	for _, f := range parseFlags(flags) {
+	for _, f := range words {
 		switch f.name {
 		case "short":
 			out = append(out, "-test."+f.raw()[1:])
@@ -338,9 +342,51 @@ var valueFlags = []string{
 	"vet", "covermode", "coverpkg", "benchtime", "blockprofilerate", "memprofilerate", "mutexprofilefraction", "run", "skip",
 }
 
+// GOFLAGSBinaryFlags returns the test binary flags of a GOFLAGS value, split by go's quoting rules, as BinaryFlags does.
+func GOFLAGSBinaryFlags(goflags string) ([]string, error) {
+	fields, err := SplitQuoted(goflags)
+	if err != nil {
+		return nil, fmt.Errorf("GOFLAGS: %w", err)
+	}
+	return binaryFlags(parseFields(fields)), nil
+}
+
+// SplitQuoted splits s into words the way go splits GOFLAGS: by white space, with single or double quotes around a word.
+func SplitQuoted(s string) ([]string, error) {
+	var out []string
+	for {
+		s = strings.TrimLeft(s, " \t\n\r")
+		if s == "" {
+			return out, nil
+		}
+		if q := s[0]; q == '"' || q == '\'' {
+			end := strings.IndexByte(s[1:], q)
+			if end < 0 {
+				return nil, fmt.Errorf("unterminated %c string", q)
+			}
+			out = append(out, s[1:end+1])
+			s = s[end+2:]
+			continue
+		}
+		end := strings.IndexAny(s, " \t\n\r")
+		if end < 0 {
+			end = len(s)
+		}
+		out = append(out, s[:end])
+		s = s[end:]
+	}
+}
+
 func parseFlags(flags string) []flagWord {
+	fields, err := SplitQuoted(flags)
+	if err != nil {
+		fields = strings.Fields(flags)
+	}
+	return parseFields(fields)
+}
+
+func parseFields(fields []string) []flagWord {
 	var out []flagWord
-	fields := strings.Fields(flags)
 	for i := 0; i < len(fields); i++ {
 		body, ok := strings.CutPrefix(fields[i], "--")
 		if !ok {
