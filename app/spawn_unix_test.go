@@ -69,7 +69,7 @@ func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndSixQuestion
 	}
 }
 
-func TestAnUnchangedUnsplitRunStartsAtMostNineGitProcessesAndOneGoQuestion(t *testing.T) {
+func TestAnUnchangedUnsplitRunStartsAtMostOneGitProcessAndAsksGoNothing(t *testing.T) {
 	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n")
 	gitLog := spawnLogOf(t, "git")
 	goLog := spawnLog(t)
@@ -88,8 +88,8 @@ func TestAnUnchangedUnsplitRunStartsAtMostNineGitProcessesAndOneGoQuestion(t *te
 		}
 		return strings.Split(strings.TrimSpace(string(data)), "\n")
 	}
-	if git := lines(gitLog); len(git) > 9 {
-		t.Fatalf("an unchanged unsplit run started git %d times, want at most 9 (probe, sparse check, status, ls-files, prefix; the first four again at the end): %q", len(git), git)
+	if git := lines(gitLog); len(git) > 1 {
+		t.Fatalf("an unchanged unsplit run started git %d times, want at most 1 (the prefix; the tree is read in process): %q", len(git), git)
 	}
 	var questions int
 	for _, l := range lines(goLog) {
@@ -97,7 +97,7 @@ func TestAnUnchangedUnsplitRunStartsAtMostNineGitProcessesAndOneGoQuestion(t *te
 			questions++
 		}
 	}
-	if questions > 1 {
-		t.Fatalf("go answered %d questions, want one go env -json: %q", questions, lines(goLog))
+	if questions != 0 {
+		t.Fatalf("a warm run asked go %d questions, want none: the go env -json answer is cached: %q", questions, lines(goLog))
 	}
 }
