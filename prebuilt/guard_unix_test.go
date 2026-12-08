@@ -58,7 +58,7 @@ func TestTheBuildCompilesEveryGroupOnceAndAShardRunsNoGoCommand(t *testing.T) {
 	flags := []string{"-json", "-count=1"}
 	run(t, dir, out, os.Environ(), suitePackages, flags)
 	if got := calls(t, log); len(got) != 0 {
-		t.Fatalf("a shard with a matching build ran the go command, which compiles test2json on demand in a fresh cache: %q", got)
+		t.Fatalf("a shard with a matching build ran the go command: %q", got)
 	}
 }
 
