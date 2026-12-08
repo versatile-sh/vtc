@@ -22,14 +22,25 @@ func goEnvFixture(t *testing.T) (Env, string) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(root, "VERSION"), []byte("go1.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	env := Env{Dir: dir, Environ: []string{"PATH=" + bin, "HOME=" + root, "AppData=" + root, "GOFLAGS=-v", "CGO_ENABLED=1", "CC=gcc", "OTHER=1"}}
 	return env, root
 }
 
+func keyOf(env Env, extra map[string]string) string {
+	key, ok := goEnvKey(env, extra)
+	if !ok {
+		return "not cached"
+	}
+	return key
+}
+
 func TestTheGoEnvAnswerIsAskedAgainWhenAnyKeyChanges(t *testing.T) {
 	env, root := goEnvFixture(t)
-	base := goEnvKey(env, nil)
-	if goEnvKey(env, nil) != base {
+	base := keyOf(env, nil)
+	if keyOf(env, nil) != base {
 		t.Fatal("the same inputs gave two keys")
 	}
 	withEnv := func(kv ...string) Env {
@@ -48,23 +59,31 @@ func TestTheGoEnvAnswerIsAskedAgainWhenAnyKeyChanges(t *testing.T) {
 		key   func() string
 		stays bool
 	}{
-		{"a GOFLAGS value", func() string { return goEnvKey(withEnv("GOFLAGS=-x"), nil) }, false},
-		{"a CGO value", func() string { return goEnvKey(withEnv("CGO_CFLAGS=-O3"), nil) }, false},
-		{"GOROOT", func() string { return goEnvKey(withEnv("GOROOT=/elsewhere"), nil) }, false},
-		{"CC", func() string { return goEnvKey(withEnv("CC=clang"), nil) }, false},
-		{"CXX", func() string { return goEnvKey(withEnv("CXX=clang++"), nil) }, false},
+		{"a GOFLAGS value", func() string { return keyOf(withEnv("GOFLAGS=-x"), nil) }, false},
+		{"a CGO value", func() string { return keyOf(withEnv("CGO_CFLAGS=-O3"), nil) }, false},
+		{"GOROOT", func() string { return keyOf(withEnv("GOROOT=/elsewhere"), nil) }, false},
+		{"CC", func() string { return keyOf(withEnv("CC=clang"), nil) }, false},
+		{"CXX", func() string { return keyOf(withEnv("CXX=clang++"), nil) }, false},
+		{"AR", func() string { return keyOf(withEnv("AR=llvm-ar"), nil) }, false},
+		{"PKG_CONFIG", func() string { return keyOf(withEnv("PKG_CONFIG=pkgconf"), nil) }, false},
+		{"FC", func() string { return keyOf(withEnv("FC=gfortran"), nil) }, false},
+		{"GCCGO", func() string { return keyOf(withEnv("GCCGO=gccgo-14"), nil) }, false},
 		{"PATH", func() string {
-			return goEnvKey(withEnv("PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+filepath.Join(root, "proj")), nil)
+			return keyOf(withEnv("PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+filepath.Join(root, "proj")), nil)
 		}, false},
-		{"a step env value", func() string { return goEnvKey(env, map[string]string{"GOOS": "plan9"}) }, false},
-		{"an unrelated variable", func() string { return goEnvKey(withEnv("OTHER=2"), nil) }, true},
+		{"a step env value", func() string { return keyOf(env, map[string]string{"GOOS": "plan9"}) }, false},
+		{"an unrelated variable", func() string { return keyOf(withEnv("OTHER=2"), nil) }, true},
 		{"the go binary stat", func() string {
 			touch(filepath.Join(root, "bin", exe("go")), "#!/bin/sh\n# new\n")
-			return goEnvKey(env, nil)
+			return keyOf(env, nil)
+		}, false},
+		{"the VERSION of the toolchain", func() string {
+			touch(filepath.Join(root, "VERSION"), "go1.0.1\n")
+			return keyOf(env, nil)
 		}, false},
 		{"the cc binary stat", func() string {
 			touch(filepath.Join(root, "bin", exe("gcc")), "#!/bin/sh\n# new\n")
-			return goEnvKey(env, nil)
+			return keyOf(env, nil)
 		}, false},
 		{"the user config file", func() string {
 			f := userGoEnv(map[string]string{"HOME": root, "AppData": root})
@@ -72,15 +91,15 @@ func TestTheGoEnvAnswerIsAskedAgainWhenAnyKeyChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			touch(f, "GOFLAGS=-n\n")
-			return goEnvKey(env, nil)
+			return keyOf(env, nil)
 		}, false},
 		{"the GOENV file", func() string {
 			f := filepath.Join(root, "cfg", "env")
 			touch(f, "GOFLAGS=-n\n")
-			return goEnvKey(withEnv("GOENV="+f), nil)
+			return keyOf(withEnv("GOENV="+f), nil)
 		}, false},
-		{"a go.mod above the directory", func() string { touch(filepath.Join(root, "go.mod"), "module m\n"); return goEnvKey(env, nil) }, false},
-		{"a go.work above the directory", func() string { touch(filepath.Join(root, "go.work"), "go 1.22\n"); return goEnvKey(env, nil) }, false},
+		{"a go.mod above the directory", func() string { touch(filepath.Join(root, "go.mod"), "module m\n"); return keyOf(env, nil) }, false},
+		{"a go.work above the directory", func() string { touch(filepath.Join(root, "go.work"), "go 1.22\n"); return keyOf(env, nil) }, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -91,7 +110,7 @@ func TestTheGoEnvAnswerIsAskedAgainWhenAnyKeyChanges(t *testing.T) {
 			if !c.stays && got == base {
 				t.Fatalf("%s left the key unchanged: a stale answer would be served", c.name)
 			}
-			base = goEnvKey(env, nil)
+			base = keyOf(env, nil)
 		})
 	}
 }
@@ -99,7 +118,10 @@ func TestTheGoEnvAnswerIsAskedAgainWhenAnyKeyChanges(t *testing.T) {
 func TestACachedGoEnvAnswerIsServedWithoutRunningGo(t *testing.T) {
 	env, _ := goEnvFixture(t)
 	env.Cache = t.TempDir()
-	key := goEnvKey(env, nil)
+	key, ok := goEnvKey(env, nil)
+	if !ok {
+		t.Fatal("a go binary inside a toolchain was not cached")
+	}
 	writeGoEnvCache(env, key, []byte(`{"GOARCH":"x"}`))
 	out, err := goEnvOutput(t.Context(), env, nil)
 	if err != nil || string(out) != `{"GOARCH":"x"}` {

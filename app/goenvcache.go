@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-func goEnvKey(env Env, extra map[string]string) string {
+func goEnvKey(env Env, extra map[string]string) (string, bool) {
 	vars := map[string]string{}
 	for _, kv := range env.Environ {
 		k, v, _ := strings.Cut(kv, "=")
@@ -33,17 +33,17 @@ func goEnvKey(env Env, extra map[string]string) string {
 		fmt.Fprintf(sum, "env %q %q\n", k, vars[k])
 	}
 	path := vars["PATH"]
-	goBin := lookIn(path, "go", env.Dir)
+	goBin, goroot, ok := realToolchain(lookIn(path, "go", env.Dir), vars["GOROOT"])
+	if !ok {
+		return "", false
+	}
 	fmt.Fprintf(sum, "go %s\n", statLine(goBin))
+	fmt.Fprintf(sum, "version %s\n", contentLine(filepath.Join(goroot, "VERSION")))
 	cc := vars["CC"]
 	if cc == "" {
 		cc = "gcc"
 	}
 	fmt.Fprintf(sum, "cc %s\n", statLine(lookIn(path, strings.Fields(cc + " ")[0], env.Dir)))
-	goroot := vars["GOROOT"]
-	if goroot == "" && goBin != "" {
-		goroot = filepath.Dir(filepath.Dir(goBin))
-	}
 	fmt.Fprintf(sum, "goenv %s\n", statLine(filepath.Join(goroot, "go.env")))
 	fmt.Fprintf(sum, "config %s\n", statLine(userGoEnv(vars)))
 	for dir := env.Dir; dir != ""; {
@@ -56,12 +56,49 @@ func goEnvKey(env Env, extra map[string]string) string {
 		}
 		dir = parent
 	}
-	return hex.EncodeToString(sum.Sum(nil))
+	return hex.EncodeToString(sum.Sum(nil)), true
+}
+
+func realToolchain(goBin, goroot string) (string, string, bool) {
+	if goBin == "" {
+		return "", "", false
+	}
+	real, err := filepath.EvalSymlinks(goBin)
+	if err != nil {
+		return "", "", false
+	}
+	if base := filepath.Base(real); base != "go" && base != "go.exe" {
+		return "", "", false
+	}
+	bin := filepath.Dir(real)
+	root := filepath.Dir(bin)
+	if filepath.Base(bin) != "bin" {
+		return "", "", false
+	}
+	if fi, err := os.Stat(filepath.Join(root, "VERSION")); err != nil || !fi.Mode().IsRegular() {
+		return "", "", false
+	}
+	if goroot != "" {
+		set, err := filepath.EvalSymlinks(goroot)
+		if err != nil || set != root {
+			return "", "", false
+		}
+	}
+	return real, root, true
+}
+
+func contentLine(path string) string {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return path + " absent"
+	}
+	sum := sha256.Sum256(data)
+	return path + " " + hex.EncodeToString(sum[:])
 }
 
 func goEnvRelevant(k string) bool {
 	switch k {
-	case "PATH", "CC", "CXX", "HOME", "XDG_CONFIG_HOME", "AppData", "USERPROFILE":
+	case "PATH", "CC", "CXX", "AR", "PKG_CONFIG", "FC", "GCCGO", "HOME", "XDG_CONFIG_HOME", "AppData", "USERPROFILE":
 		return true
 	}
 	return strings.HasPrefix(k, "GO") || strings.HasPrefix(k, "CGO")

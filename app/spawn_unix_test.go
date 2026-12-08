@@ -24,12 +24,36 @@ func spawnLogOf(t *testing.T, tool string) string {
 		t.Fatal(err)
 	}
 	dir, log := t.TempDir(), filepath.Join(t.TempDir(), tool+"-spawns.log")
+	if tool == "go" {
+		dir = toolchainShaped(t, real, dir)
+	}
 	script := "#!/bin/sh\necho \"$@\" >> '" + log + "'\nexec '" + real + "' \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(dir, tool), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return log
+}
+
+func toolchainShaped(t *testing.T, real, root string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(resolved)), "VERSION"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "VERSION"), version, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOROOT", "")
+	bin := filepath.Join(root, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
 }
 
 func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndSixQuestions(t *testing.T) {
