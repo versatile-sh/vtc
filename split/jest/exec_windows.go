@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 )
 
+// ExecCommand builds the command for argv in dir, running jest through node on its script so cmd.exe never rewrites the arguments.
 func ExecCommand(ctx context.Context, dir string, argv []string) *exec.Cmd {
 	args := argv
 	if len(args) > 0 && args[0] == "npx" {
