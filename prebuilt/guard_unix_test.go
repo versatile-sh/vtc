@@ -45,7 +45,7 @@ func compiles(lines []string) []string {
 	})
 }
 
-func TestTheBuildCompilesEveryGroupOnceAndAShardRunsNoGoCommand(t *testing.T) {
+func TestTheBuildCompilesEveryGroupOnceAndAShardRunsOnlyGoEnv(t *testing.T) {
 	dir := module(t, suite)
 	log := countingGo(t)
 	out, _ := build(t, dir, "-count=1", suitePackages)
@@ -57,8 +57,24 @@ func TestTheBuildCompilesEveryGroupOnceAndAShardRunsNoGoCommand(t *testing.T) {
 	}
 	flags := []string{"-json", "-count=1"}
 	run(t, dir, out, os.Environ(), suitePackages, flags)
-	if got := calls(t, log); len(got) != 0 {
-		t.Fatalf("a shard with a matching build ran the go command, which compiles test2json on demand in a fresh cache: %q", got)
+	got := calls(t, log)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "env -json ") || got[1] != "tool -n test2json" {
+		t.Fatalf("a shard with a matching build must run one go env, to check it builds as the plan did, and find go's test2json, nothing else: %q", got)
+	}
+}
+
+func TestAShardInAnotherCheckoutRunsGoTest(t *testing.T) {
+	dir := module(t, suite)
+	build(t, dir, "-count=1", []string{"m/a"})
+	moved := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	flags := []string{"-json", "-count=1"}
+	log := countingGo(t)
+	same(t, goTest(t, moved, []string{"m/a"}, flags), run(t, moved, filepath.Join(moved, ".shinsoku", "build"), os.Environ(), []string{"m/a"}, flags))
+	if got := compiles(calls(t, log)); !slices.Contains(got, "test -json -count=1 m/a") {
+		t.Fatalf("a build made for %s must not run in %s: %q", dir, moved, got)
 	}
 }
 
