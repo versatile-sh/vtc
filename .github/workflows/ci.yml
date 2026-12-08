@@ -61,23 +61,16 @@ jobs:
         include:
           - os: macos-latest
             part: all
-            experimental: true
           - os: windows-latest
             part: rest
-            experimental: true
           - os: windows-latest
             part: app-0
-            experimental: true
           - os: windows-latest
             part: app-1
-            experimental: true
           - os: windows-latest
             part: app-2
-            experimental: true
           - os: windows-latest
             part: app-3
-            experimental: true
-    continue-on-error: ${{ matrix.experimental }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,7 +100,7 @@ jobs:
               ;;
             app-*)
               names=$(go test -list '^Test' ./app | tr -d '\r' | grep '^Test' | sort | awk -v s="${PART#app-}" 'NR % 4 == s' | paste -sd'|')
-              go test -count=1 -timeout 45m -v -run "^($names)\$" ./app
+              go test -count=1 -timeout 45m -run "^($names)\$" ./app
               ;;
           esac
 
