@@ -18,9 +18,7 @@ on:
   schedule:
     - cron: "43 5 * * 1"
   pull_request:
-    paths:
-      - tools/bench/**
-      - .github/workflows/bench.yml
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -29,8 +27,38 @@ concurrency:
   group: bench-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      perf: ${{ steps.diff.outputs.perf }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BENCH_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'bench') }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          perf=true
+          if [ "$BENCH_LABEL" != true ] && files=$(git diff --name-only --no-renames "$BASE...$HEAD") && [ -n "$files" ]; then
+            perf=false
+            grep -qE '^(app|splitter|core|tools/bench)/|^\.github/workflows/bench\.yml$|^go\.(mod|sum)$' <<< "$files" && perf=true
+          fi
+          echo "perf=$perf" | tee -a "$GITHUB_OUTPUT"
+
   bench:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.perf == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
