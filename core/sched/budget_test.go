@@ -110,12 +110,13 @@ func TestDefaultOptionsStartEverythingInGateOrder(t *testing.T) {
 	var mu sync.Mutex
 	var cur, peak int
 	release := make(chan struct{})
+	var once sync.Once
 	run := func(ctx context.Context, s port.Step) port.Outcome {
 		mu.Lock()
 		cur++
 		peak = max(peak, cur)
 		if cur == 3 {
-			close(release)
+			once.Do(func() { close(release) })
 		}
 		mu.Unlock()
 		<-release
