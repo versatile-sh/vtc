@@ -88,9 +88,10 @@ type Split struct {
 	Options map[string][]string
 }
 
-// SplitRequest is one split step to plan, with recorded unit times and the fallback shard count; Only, when set, limits it
-// to the units a selector named; for Check, Cut and Units hold the units its plan cut further and the universe it froze.
+// SplitRequest is one split step to plan, with recorded unit times, the learned per-package overhead (zero when none) and
+// the fallback shard count; Only limits it to the units a selector named; for Check, Cut and Units hold its cut and universe.
 type SplitRequest struct {
+	Overhead time.Duration
 	Step     Step
 	Root     string
 	Times    map[string]time.Duration

@@ -11,8 +11,8 @@ import (
 	"github.com/versatile-sh/shinsoku/split/partition"
 )
 
-// DefaultOverhead is the measured cost of one more go test package invocation in a shard: link and start its test binary.
-const DefaultOverhead = 100 * time.Millisecond
+// DefaultOverhead is the cost of one go test package invocation (load, link, start) assumed until a shard records one.
+const DefaultOverhead = 300 * time.Millisecond
 
 const (
 	exactItems = 64

@@ -132,7 +132,7 @@ func parseOptions(step port.Step) (options, string, error) {
 		case "overhead":
 			d, err := time.ParseDuration(strings.Join(vals, ""))
 			if len(vals) != 1 || err != nil || d <= 0 {
-				return options{}, "", invalid(step.ID, "has an overhead that is not a positive duration", "set overhead: 100ms, the cost of one more go test package invocation in a shard, or remove it")
+				return options{}, "", invalid(step.ID, "has an overhead that is not a positive duration", "set overhead: 300ms, the cost of one more go test package invocation in a shard, or remove it")
 			}
 			o.overhead = d
 		case "command":
@@ -316,6 +316,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 		Dir: filepath.Join(req.Root, req.Step.Dir), Patterns: patterns(o, req), Times: unflatten(req.Times),
 		Target: req.Step.Split.Target, Count: req.Step.Split.Shards, Flags: strings.TrimSpace("-json " + o.flags),
 		Command: o.template + resultsRedirect, Overhead: o.overhead,
+	}
+	if opts.Overhead == 0 {
+		opts.Overhead = req.Overhead
 	}
 	pkgs, err := g.ListPackages(ctx, opts.Dir, opts.Patterns)
 	if err != nil {

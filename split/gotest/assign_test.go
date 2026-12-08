@@ -71,8 +71,8 @@ func TestAssignCutsOneDominantPackageIntoExactlyKBins(t *testing.T) {
 	if len(a.Bins) != 4 || !slices.Equal(a.Cut, []string{"m/big"}) {
 		t.Fatalf("bins %d cut %v, want 4 bins and m/big cut by test", len(a.Bins), a.Cut)
 	}
-	if whole := 8*time.Second + gotest.DefaultOverhead; a.Max >= whole || a.Max > 3*time.Second {
-		t.Fatalf("slowest bin %s, want well under the %s the whole package takes alone", a.Max, whole)
+	if bound := a.Ideal + time.Second + 2*gotest.DefaultOverhead; a.Max > bound {
+		t.Fatalf("slowest bin %s, want within one test and one invocation of the %s ideal (%s), not the 8s package alone", a.Max, a.Ideal, bound)
 	}
 	everyUnitOnce(t, in, a)
 }
@@ -239,5 +239,47 @@ func TestCommandsRunEveryCommandAndKeepTheFailure(t *testing.T) {
 	}
 	if one := gotest.Commands([]string{`a > "$R"`}, ` > "$R"`); one != `a > "$R"` {
 		t.Fatalf("one command %q, want it unchanged", one)
+	}
+}
+
+func invocationBound() gotest.AssignInput {
+	in := gotest.AssignInput{Packages: []string{"m/core", "m/mw", "m/tiny"}, Overhead: 360 * time.Millisecond,
+		Tests: map[string][]string{}, Times: gotest.Times{Packages: map[string]time.Duration{"m/core": ms(680), "m/mw": ms(1246), "m/tiny": ms(3)},
+			Tests: map[string]map[string]time.Duration{"m/core": {}, "m/mw": {}}}}
+	add := func(p, name string, d time.Duration) {
+		in.Tests[p] = append(in.Tests[p], name)
+		in.Times.Tests[p][name] = d
+	}
+	add("m/core", "TestBanner", ms(400))
+	add("m/core", "TestShutdown", ms(150))
+	add("m/mw", "TestProxyRetry", ms(1000))
+	for i := range 40 {
+		add("m/core", fmt.Sprintf("TestC%02d", i), ms(13))
+		add("m/mw", fmt.Sprintf("TestM%02d", i), ms(13))
+	}
+	return in
+}
+
+func TestAssignDoesNotCutWhenTheInvocationCostMakesTheSlowestShardWorse(t *testing.T) {
+	for _, k := range []int{2, 4, 8} {
+		in := invocationBound()
+		in.Count = k
+		whole := in
+		whole.Tests = nil
+		base, err := gotest.Assign(whole)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := gotest.Assign(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Max > base.Max {
+			t.Fatalf("k=%d: cutting gives a slowest shard of %s, over the %s of whole packages, under a 360ms invocation cost", k, a.Max, base.Max)
+		}
+		if k == 2 && len(a.Cut) != 0 {
+			t.Fatalf("k=2: cut %v; m/mw's 1s test plus one more 360ms invocation beats nothing over the whole packages", a.Cut)
+		}
+		everyUnitOnce(t, in, a)
 	}
 }

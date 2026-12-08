@@ -105,3 +105,34 @@ func TestOverheadMustBeAPositiveDuration(t *testing.T) {
 		t.Fatalf("overhead 250ms: %v", err)
 	}
 }
+
+func TestTheLearnedOverheadDecidesUnlessTheStepSetsOne(t *testing.T) {
+	dir := countModule(t)
+	environ := append(os.Environ(), "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
+	times := map[string]time.Duration{"example.com/k/big": 7 * time.Second, "example.com/k/s1": time.Second, "example.com/k/s2": time.Second, "example.com/k/late": time.Second}
+	for _, name := range []string{"A", "B", "C", "D", "E", "F", "Fails"} {
+		times["example.com/k/big Test"+name] = time.Second
+	}
+	plan := func(learned time.Duration, option string) port.SplitPlan {
+		t.Helper()
+		opts := map[string][]string{"flags": {"-count=1"}, "tests": {"true"}}
+		if option != "" {
+			opts["overhead"] = []string{option}
+		}
+		s := port.Step{ID: "test", Run: []string{"go test -count=1 ./..."}, Split: &port.Split{By: gotest.Name, Shards: 2, Options: opts}}
+		p, err := gotest.Splitter{Runner: gotest.CLI{Environ: environ}}.Plan(t.Context(), port.SplitRequest{Step: s, Root: dir, Times: times, Overhead: learned})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := plan(0, ""); len(p.Cut) != 1 {
+		t.Fatalf("cut %v with the default overhead, want the 7s package cut", p.Cut)
+	}
+	if p := plan(time.Minute, ""); len(p.Cut) != 0 {
+		t.Fatalf("cut %v with a learned 1m overhead, want packages whole", p.Cut)
+	}
+	if p := plan(time.Minute, "10ms"); len(p.Cut) != 1 {
+		t.Fatalf("cut %v: the step's own overhead wins over the learned one", p.Cut)
+	}
+}

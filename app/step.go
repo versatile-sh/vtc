@@ -509,6 +509,7 @@ func (r *stepRunner) Check(ctx context.Context, step port.Step, shards []schema.
 		r.mu.Unlock()
 		if ok {
 			r.collect.record(port.Step{ID: s.ID, SplitOf: step.ID, Splitter: step.Split.By}, got)
+			r.collect.overhead(step.ID, s, got)
 		}
 	}
 	return nil
