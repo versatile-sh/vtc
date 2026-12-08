@@ -70,7 +70,7 @@ const (
 )
 
 // Input is the listing, arguments, times and split shape; Mode is ModeList or ModeGrep, downgraded to ModeShard when it must.
-// Workers above 1 packs Count times Workers lanes, scheduled per file as Playwright does (per test when FullyParallel).
+// Workers above 1 cuts files into tests and packs worker lanes, scheduled per file as Playwright does (per test when FullyParallel).
 type Input struct {
 	Listing       Listing
 	Args          []string
@@ -212,7 +212,10 @@ func Build(in Input) (Plan, error) {
 		return p, nil
 	}
 	shared, free := splitShared(p.Tests, in.Shared)
-	pieces := piecesOf(free, costs, level, in)
+	if in.Workers > 1 && level == LevelAuto {
+		level = LevelTest
+	}
+	pieces := piecesOf(free, costs, level, in.lanesFree())
 	bins, lanes, err := p.pack(pieces, in)
 	if err != nil {
 		return Plan{}, err
@@ -260,6 +263,23 @@ func Build(in Input) (Plan, error) {
 	return p, nil
 }
 
+// DefaultLaneFile is what a file costs a worker lane when the default overhead-file is in force: a running worker loads another file in about 10 ms.
+const DefaultLaneFile = 50 * time.Millisecond
+
+func (in Input) laneFile() time.Duration {
+	if in.Overhead.File == DefaultOverhead.File {
+		return DefaultLaneFile
+	}
+	return in.Overhead.File
+}
+
+func (in Input) lanesFree() Input {
+	if in.Workers > 1 {
+		in.Overhead.File = 0
+	}
+	return in
+}
+
 func (p *Plan) pack(pieces []piece, in Input) ([][]int, [][]time.Duration, error) {
 	if in.Workers > 1 {
 		projects := map[string]int{}
@@ -268,7 +288,7 @@ func (p *Plan) pack(pieces []piece, in Input) ([][]int, [][]time.Duration, error
 				projects[t.Project] = len(projects)
 			}
 		}
-		shards, lanes := packLanes(pieces, jobsOf(pieces, projects, in.FullyParallel), in.Count, in.Workers)
+		shards, lanes := packLanes(pieces, jobsOf(pieces, projects, in.FullyParallel), in.Count, in.Workers, in.laneFile())
 		bins := make([][]int, len(shards))
 		for i, s := range shards {
 			bins[i] = s.pieces

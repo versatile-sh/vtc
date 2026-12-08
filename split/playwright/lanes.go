@@ -37,12 +37,13 @@ func jobOrder(a, b job) int {
 	return cmp.Or(cmp.Compare(a.rank, b.rank), fileOrder(a.file, b.file), strings.Compare(a.key, b.key))
 }
 
-func (s laneShard) with(j job) []job {
+func (s laneShard) with(j job, file time.Duration) []job {
 	out := slices.Clone(s.jobs)
 	if i := slices.IndexFunc(out, func(o job) bool { return o.key == j.key }); i >= 0 {
 		out[i].cost += j.cost
 		return out
 	}
+	j.cost += file
 	i, _ := slices.BinarySearchFunc(out, j, jobOrder)
 	return slices.Insert(out, i, j)
 }
@@ -59,7 +60,7 @@ func schedule(jobs []job, workers int) []time.Duration {
 	return lanes
 }
 
-func packLanes(pieces []piece, jobs []job, count, workers int) ([]laneShard, [][]time.Duration) {
+func packLanes(pieces []piece, jobs []job, count, workers int, file time.Duration) ([]laneShard, [][]time.Duration) {
 	shards := make([]laneShard, count)
 	order := make([]int, len(pieces))
 	for i := range order {
@@ -70,19 +71,15 @@ func packLanes(pieces []piece, jobs []job, count, workers int) ([]laneShard, [][
 	})
 	for _, n := range order {
 		j := jobs[n]
-		free := slices.ContainsFunc(shards, func(s laneShard) bool { return !s.holds(j.key) })
 		best, bestSpan := -1, time.Duration(0)
 		for i, s := range shards {
-			if free && s.holds(j.key) {
-				continue
-			}
-			span := slices.Max(schedule(s.with(j), workers))
-			if best < 0 || span < bestSpan || span == bestSpan && s.sum < shards[best].sum {
+			span := slices.Max(schedule(s.with(j, file), workers))
+			if best < 0 || span < bestSpan || span == bestSpan && (s.holds(j.key) && !shards[best].holds(j.key) || s.holds(j.key) == shards[best].holds(j.key) && s.sum < shards[best].sum) {
 				best, bestSpan = i, span
 			}
 		}
 		s := &shards[best]
-		s.jobs = s.with(j)
+		s.jobs = s.with(j, file)
 		s.pieces = append(s.pieces, n)
 		s.sum += j.cost
 	}
