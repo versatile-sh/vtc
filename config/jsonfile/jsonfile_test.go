@@ -209,3 +209,38 @@ func TestTheUIKeyRefusesOtherValuesInBothFormats(t *testing.T) {
 		t.Fatalf("yml: %v", err)
 	}
 }
+
+func TestTheAffectedKeyIsTheSameInBothFormats(t *testing.T) {
+	fromJSON, err := jsonfile.Parse(jsonfile.Name, []byte(`{"affected": false, "tasks": {"test": {"command": "go test ./..."}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromYML, err := yamlfile.Parse(yamlfile.Name, []byte("version: 1\naffected: false\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fromJSON.NoAffected || !reflect.DeepEqual(fromJSON, fromYML) {
+		t.Fatalf("json\n%+v\nyml\n%+v", fromJSON, fromYML)
+	}
+	data, err := jsonfile.Encode(fromYML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := jsonfile.Parse(jsonfile.Name, data); err != nil || !reflect.DeepEqual(again, fromJSON) {
+		t.Fatalf("json round trip: %v\n%s", err, data)
+	}
+	yml, err := yamlfile.Encode(fromJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if viaYML, err := yamlfile.Parse(yamlfile.Name, yml); err != nil || !reflect.DeepEqual(viaYML, fromJSON) {
+		t.Fatalf("yml round trip: %v\n%s", err, yml)
+	}
+	on, err := yamlfile.Parse(yamlfile.Name, []byte("version: 1\naffected: true\ngates:\n  check:\n    steps:\n      - id: test\n        run: x\n"))
+	if err != nil || on.NoAffected {
+		t.Fatalf("affected: true: %v %+v", err, on)
+	}
+	if _, err := jsonfile.Parse(jsonfile.Name, []byte(`{"affected": "no", "tasks": {"test": {"command": "x"}}}`)); err == nil || !strings.Contains(err.Error(), "true or false") {
+		t.Fatalf("json: %v", err)
+	}
+}

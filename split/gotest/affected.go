@@ -13,10 +13,12 @@ import (
 	"strings"
 )
 
-// Affected is what a change reaches: All, or the listed packages it reaches (none means unaffected), and Reason in words.
+// Affected is what a change reaches: All, or the listed packages it reaches (none means unaffected) and the Others it
+// leaves out, and Reason in words.
 type Affected struct {
 	All      bool
 	Packages []string
+	Others   []string
 	Reason   string
 }
 
@@ -31,13 +33,15 @@ type listedPackage struct {
 	EmbedFiles      []string
 	TestEmbedFiles  []string
 	XTestEmbedFiles []string
+	TestGoFiles     []string
+	XTestGoFiles    []string
 }
 
 var moduleFiles = []string{"go.mod", "go.sum", "go.work", "go.work.sum"}
 
-// Affected maps files changed under root to the packages of patterns, listed in dir, that they reach through go list -deps -test.
-// It answers All for module files, vendor, a file in no package, a file outside root and any listing error.
-func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed []string) Affected {
+// Affected maps changed files to the packages of patterns they reach through go list -deps -test, a test file its own only;
+// strict maps only Go source of a package folder and answers All for any other file, which any test may read.
+func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed []string, strict bool) Affected {
 	if len(changed) == 0 {
 		return Affected{Reason: "no changed file"}
 	}
@@ -63,11 +67,21 @@ func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed [
 	if err != nil {
 		return Affected{All: true, Reason: err.Error()}
 	}
-	reached := map[string]bool{}
+	reached, tested := map[string]bool{}, map[string]bool{}
 	for _, f := range changed {
-		hit := slices.Clone(idx.embeds[f])
-		if p := idx.nearest(f); p != nil {
+		if p, ok := idx.tests[f]; ok {
+			tested[p] = true
+			continue
+		}
+		var hit []string
+		if !strict {
+			hit = slices.Clone(idx.embeds[f])
+		}
+		if p := idx.owner(f, strict); p != nil {
 			hit = append(hit, p...)
+		}
+		if len(hit) == 0 && strict {
+			return Affected{All: true, Reason: f + " is no Go source of a package folder, and a test of any package may read it"}
 		}
 		if len(hit) == 0 {
 			return Affected{All: true, Reason: f + " is in no package"}
@@ -88,15 +102,16 @@ func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed [
 		if slices.Contains(affected, r) {
 			continue
 		}
-		if reached[bare(p.ImportPath)] || slices.ContainsFunc(p.Deps, func(d string) bool { return reached[bare(d)] }) {
+		if tested[r] || reached[bare(p.ImportPath)] || slices.ContainsFunc(p.Deps, func(d string) bool { return reached[bare(d)] }) {
 			affected = append(affected, r)
 		}
 	}
 	slices.Sort(affected)
+	others := slices.DeleteFunc(slices.Sorted(slices.Values(roots)), func(r string) bool { return slices.Contains(affected, r) })
 	if len(affected) == 0 {
-		return Affected{Reason: fmt.Sprintf("no package of %d reached", len(roots))}
+		return Affected{Others: others, Reason: fmt.Sprintf("no package of %d reached", len(roots))}
 	}
-	return Affected{Packages: affected, Reason: fmt.Sprintf("%d of %d packages reached", len(affected), len(roots))}
+	return Affected{Packages: affected, Others: others, Reason: fmt.Sprintf("%d of %d packages reached", len(affected), len(roots))}
 }
 
 func decodeList(data []byte) ([]listedPackage, error) {
@@ -118,6 +133,7 @@ func decodeList(data []byte) ([]listedPackage, error) {
 type packageIndex struct {
 	dirs   map[string][]string
 	embeds map[string][]string
+	tests  map[string]string
 }
 
 func index(root string, pkgs []listedPackage) (packageIndex, error) {
@@ -125,7 +141,7 @@ func index(root string, pkgs []listedPackage) (packageIndex, error) {
 	if err != nil {
 		return packageIndex{}, fmt.Errorf("resolve %s: %w", root, err)
 	}
-	idx := packageIndex{dirs: map[string][]string{}, embeds: map[string][]string{}}
+	idx := packageIndex{dirs: map[string][]string{}, embeds: map[string][]string{}, tests: map[string]string{}}
 	for _, p := range pkgs {
 		if p.Standard || p.Dir == "" || p.ForTest != "" || strings.Contains(p.ImportPath, " ") || (p.Name == "main" && strings.HasSuffix(p.ImportPath, ".test")) {
 			continue
@@ -138,6 +154,9 @@ func index(root string, pkgs []listedPackage) (packageIndex, error) {
 		for _, e := range slices.Concat(p.EmbedFiles, p.TestEmbedFiles, p.XTestEmbedFiles) {
 			f := path.Join(dir, e)
 			idx.embeds[f] = append(idx.embeds[f], p.ImportPath)
+		}
+		for _, t := range slices.Concat(p.TestGoFiles, p.XTestGoFiles) {
+			idx.tests[path.Join(dir, t)] = p.ImportPath
 		}
 	}
 	return idx, nil
@@ -153,6 +172,18 @@ func relative(realRoot, dir string) (string, bool) {
 	}
 	return filepath.ToSlash(rel), true
 }
+
+func (idx packageIndex) owner(file string, strict bool) []string {
+	if !strict {
+		return idx.nearest(file)
+	}
+	if !slices.Contains(sourceExts, path.Ext(file)) {
+		return nil
+	}
+	return idx.dirs[path.Dir(file)]
+}
+
+var sourceExts = []string{".go", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx", ".m", ".s", ".S", ".sx", ".f", ".F", ".for", ".f90", ".swig", ".swigcxx", ".syso"}
 
 func (idx packageIndex) nearest(file string) []string {
 	for d := path.Dir(file); ; d = path.Dir(d) {

@@ -63,7 +63,7 @@ Each feature has one state:
 | State | Features |
 |---|---|
 | **In `main` today** | Parallel tasks with `needs`, `locks` and per-task `TMPDIR`; run records; split `go test` steps and split `playwright` steps with the completeness check; `shinsoku playwright`; `compare`; `verify`; `init --from mise`; `isolate: worktree`; the result cache and its trust (`cache`, `--force`, `--no-cache`, `shinsoku cache status` and `clear`); the interactive terminal view (`--ui=tui`); `graph` and `run --graph`; `watch`; `prune` |
-| **Merged next** | `--affected`, the selectors and `shadow` with its trust ledger; the Turborepo-style command surface (`run [task...]`, `--filter`, `--dry`, `--continue`, `ls`, `plan`); `shinsoku.json` next to `shinsoku.yml` |
+| **Merged next** | `--affected`, the selectors and `shadow` with its trust ledger; a trusted `go test` task running only what changed since its last pass, `--all` and `affected: false`; the Turborepo-style command surface (`run [task...]`, `--filter`, `--dry`, `--continue`, `ls`, `plan`); `shinsoku.json` next to `shinsoku.yml` |
 | **Being wired** | Restore of a task's outputs, remote cache and its server |
 
 "Merged next" is implemented and tested on the branch that lands next in `main`; its commands and flags are in `shinsoku --help` there. "Being wired" is not available yet: [Being wired](#being-wired) describes it, and its names may change.
@@ -136,7 +136,7 @@ shinsoku run --affected --dry              # what a change since the default bra
 shinsoku verify                            # every package and test of a split task is in exactly one shard
 ```
 
-`--affected` narrows a task only when its selection is trusted. Trust is earned by `shinsoku shadow`, which runs the selection and the full check on one tree and compares them (see [Selection and trust](#selection-and-how-it-earns-trust)). Until then `--affected` says why a task still runs whole.
+`shinsoku run` without a flag runs a trusted `go test` task only on the packages that changed since that task last passed on this machine; `--all` runs every package. `--affected` narrows a task only when its selection is trusted. Trust is earned by `shinsoku shadow`, which runs the selection and the full check on one tree and compares them (see [Selection and trust](#selection-and-how-it-earns-trust)). Until then `--affected` says why a task still runs whole.
 
 `shinsoku` with no arguments, `shinsoku --help` and `shinsoku <command> --help` print the help on standard output and exit 0. `run`, `ls`, `report`, `compare`, `shadow status` and `cache status` take `--json`. A usage error prints one line and `(see shinsoku <command> --help)`.
 
@@ -179,11 +179,12 @@ Every command takes `--cwd <dir>` (run as if started there: read its configurati
 | `--filter <pattern>` | Run only the Go packages that match: an import path, a `./dir/...` pattern relative to the project root, or any `go list` pattern. Repeatable. Narrows each `go test` task (one with a `gotest` `select` or `split`) to its matching packages, keeps the tasks they depend on whole, and drops tasks without packages unless named. A split task's completeness check judges the shards against the filtered packages |
 | `--affected` | Run only what the change since `--base` reaches, on the tasks whose selection is trusted ([Selection](#selection-and-how-it-earns-trust)). With `--filter`, a task runs the packages both keep, or the filtered ones when they share none |
 | `--base <rev>` | The revision `--affected` measures from; default the default branch. Needs `--affected` |
+| `--all` | Run every package of every `go test` task: without it, a trusted `go test` task runs only what changed since its last pass ([Selection](#selection-and-how-it-earns-trust)). Refuses `--affected`; `affected: false` in the file does the same for every run |
 | `--since <rev>` | Alias of `--affected --base <rev>` |
 | `--force-selection` | With `--affected`, narrow untrusted tasks too; recorded in the report |
 | `--dry`, `--dry-run`, `--dry=json` | Print the plan (waves, shards, the selection with `--affected`, the filter) and run nothing. `--dry --json` is `--dry=json` |
 | `--graph[=file]` | Print the task graph of the selected tasks instead of running: DOT on standard output, or written to a file ending in `.dot`, `.mmd` or `.json`. HTML is refused. Takes no `--dry` |
-| `--force` | Read no cached result: every task runs, and passing results are still stored ([Result cache](#the-result-cache-and-how-it-earns-trust)) |
+| `--force` | Read no cached result: every task runs, every package of it as with `--all`, and passing results are still stored ([Result cache](#the-result-cache-and-how-it-earns-trust)) |
 | `--no-cache` | Neither read nor store cached results |
 | `--concurrency <n\|N%>`, `--jobs` | The jobs limit; default half the CPUs. `--concurrency 1` runs one task at a time but still splits |
 | `--cpus <n>` | CPU budget in cores, default `0`: none, so without `--cpus` and `--mem` tasks start as before. With a budget, a task starts only when the cores it used in the last five passed runs (CPU time over wall time, p75) fit what the running tasks leave. A task with no passed run counts as 1 core and no memory; a task above the budget starts only when nothing else runs. The jobs limit still applies, and no ready task is passed over for more than twice the jobs limit starts. Flag only: `shinsoku.yml` and `shinsoku.json` take no `cpus` key yet |
@@ -316,6 +317,7 @@ Both give the same plan: `shinsoku run --dry=json` prints identical output for t
 | `trust` | `{"agreements": N}`, as in `shinsoku.yml` |
 | `cache` (top level), `tools` | `{"agreements": N, "store": "fs", "ignore-env": [...]}` and a list of commands, as `cache` and `tools` in `shinsoku.yml` |
 | `ui` | `"stream"` or `"tui"`, as `ui` in `shinsoku.yml` |
+| `affected` | `false` turns off running only what changed since a task's last pass, as `affected` in `shinsoku.yml` |
 | `dir`, `locks`, `isolate`, `timeout`, `split`, `select` | As in `shinsoku.yml`. Split and select options take a string, a list, a number or a boolean |
 | `outputs` | As in `shinsoku.yml`: the globs of the files the task makes for the tasks that depend on it |
 | `cache` (task) | `false` keeps the task out of the result cache, as `cache: false` in `shinsoku.yml`; `true` is the default |
@@ -362,6 +364,7 @@ gates:
 |---|---|
 | `version` | Always `1` |
 | `ui` | Optional, at the top: `stream` or `tui`, the default of `--ui` ([Usage](#usage)) |
+| `affected` | Optional, at the top: `false` makes every run take every package of its `go test` tasks, as `--all` does ([Selection](#selection-and-how-it-earns-trust)) |
 | `gates` | Named gates; each has `steps`, a list run in file order when serial, an optional `env` given to every step under the step's own `env` (the step's value wins), optionally `always` and `trust` ([Selection](#selection-and-how-it-earns-trust)), and `cache` and `tools` ([Result cache](#the-result-cache-and-how-it-earns-trust)) |
 | `id` | Unique in the gate: letters, digits, `.`, `_`, `:` and `-`. Names the log file |
 | `run` | One shell command, or a list run in order that stops at the first failure. Each runs with `sh -c` |
@@ -623,7 +626,7 @@ A step that a running step `needs` always runs. Unknown or unmappable changes al
 
 **The gotest selector.**
 
-`select: gotest` lists the step's packages with `go list -deps -test -json` (with the build flags of `flags`, as the splitter does) and returns every listed package that a changed package reaches, through its imports or its tests' imports. A changed file maps to every package that embeds it (`EmbedFiles`, `TestEmbedFiles`, `XTestEmbedFiles`) and to the package of its nearest folder, so `testdata/` and other non-Go files under a package count for that package. It answers "all" for `go.mod`, `go.sum`, `go.work`, `vendor/`, a file in no package, a file outside the project and any `go list` error. `packages` and `flags` default to those of a `gotest` split on the same step. On a step that is not split, `flags` may hold only the build flags that reach `go list` (`-tags`, `-race`, `-msan`, `-asan`, `-mod`, `-modfile`, `-overlay`), written literally; anything else is refused. On a split step the split's flag check runs first, before any listing, for `run`, `--filter`, `plan`, `shadow` and `ls --packages`. A change to a package's test file also reaches the packages that import it: the selector works at package level and errs wide.
+`select: gotest` lists the step's packages with `go list -deps -test -json` (with the build flags of `flags`, as the splitter does) and returns every listed package that a changed package reaches, through its imports or its tests' imports. A changed file maps to every package that embeds it (`EmbedFiles`, `TestEmbedFiles`, `XTestEmbedFiles`) and to the package of its nearest folder, so `testdata/` and other non-Go files under a package count for that package. It answers "all" for `go.mod`, `go.sum`, `go.work`, `vendor/`, a file in no package, a file outside the project and any `go list` error. `packages` and `flags` default to those of a `gotest` split on the same step. On a step that is not split, `flags` may hold only the build flags that reach `go list` (`-tags`, `-race`, `-msan`, `-asan`, `-mod`, `-modfile`, `-overlay`), written literally; anything else is refused. On a split step the split's flag check runs first, before any listing, for `run`, `--filter`, `plan`, `shadow` and `ls --packages`. A change to a package's own test file (`TestGoFiles`, `XTestGoFiles`) reaches that package only, since no other package compiles it; a change to its other files, `testdata` included, reaches the packages that import it too.
 
 **Running only what a change reaches.**
 
@@ -640,6 +643,28 @@ unaffected docs  inputs: no changed file matches
 ```
 
 A step that does not run is recorded with the status `unaffected` and the rule as its reason. It is never counted as passed: `shinsoku report` lists it apart (`UNAFFECTED docs: inputs: no changed file matches`), the summary counts it apart (`PASSED in 2.1s (3 ran, 1 unaffected)`), and `shinsoku compare` against a full run shows it as a `DIFF`. A run where nothing is affected exits 0 with `NOTHING AFFECTED` and the run status `unaffected`, not `passed`. A step that ran and failed fails the run as always. `--affected` refuses `--serial`, which stays the full reference; named tasks and `--only` are applied first, then `--filter`, then the selection.
+
+**Since the last pass (the default).**
+
+```sh
+shinsoku run          # a trusted go test task runs what changed since its last pass; every other task runs whole
+shinsoku run --all    # every package of every task
+```
+
+```text
+since last pass: 1 file changed
+affected   vet  not a go test task split and selected by gotest, so it runs whole
+narrowed   test  gotest: 2 of 4 packages reached
+unaffected test  example.com/m example.com/m/c
+```
+
+Without `--affected`, `--filter`, `--serial`, `--all` or `--force`, each `go test` task that has `select: gotest`, a `gotest` split and no `isolate`, and whose selection is trusted ([Trust](#selection-and-how-it-earns-trust)), is measured from its own last pass instead of a git revision. When such a task passes in full, or narrowed this way, on a run whose tree did not change while it ran, shinsoku writes `.shinsoku/passed/<gate>/<task>.json`: a digest of the content of every file the run's tree hash read (tracked, untracked and ignored Go files), the mode, size and modification time of every other file git ignores, ignored folders included, and a key of the task's definition, the variables it inherits, `go version` and the `go env` that changes a build. A failed, cancelled or unaffected task keeps its earlier record, so a failure runs again until it passes. The next run compares the tree with that record, file by file:
+
+- A changed, added or deleted file goes to the `gotest` selector in strict mode: only a Go source file (`.go`, assembly, cgo sources, `.syso`) in a package's own folder reaches that package and the packages that import it, or that package alone for its own `_test.go`. Any other file makes the task run every package, because a test of any package may read it: `testdata`, an embedded file, a fixture, a file git ignores, `go.mod`, `go.sum`, `go.work`, vendored code, a nested repository, a symlink that leaves the repository or an `always` file.
+- A different key (another `GOFLAGS`, build tag, variable, toolchain or task definition), or no record at all, makes the task run every package, and the run says why (`whole    test  ...`).
+- The packages the change does not reach are recorded as `unaffected` in the selection of `report.json` and printed by `shinsoku report` (`UNAFFECTED test: 2 packages, not run and not passed: ...`); a task that no change reaches is `unaffected`. Neither ever counts as passed.
+
+An untrusted task runs every package, still records its passes, and keeps earning trust through `shinsoku shadow` as below. A run that narrowed or skipped a task carries its selection with `since: "last pass"`, so `shinsoku compare` never takes it as the full parallel run, and shows what it left out as `DIFF` when it is named; prove a parallel gate with `shinsoku run --all`. The completeness check of a narrowed task judges its shards against the packages it ran. A test that reads another package's Go source files as data is not followed: run it with `--all`.
 
 **Shadow: earning trust.**
 

@@ -39,9 +39,10 @@ func (Format) Starter() []byte { return Starter() }
 const Version = 1
 
 type file struct {
-	Version int                `yaml:"version"`
-	UI      string             `yaml:"ui"`
-	Gates   map[string]gateDef `yaml:"gates"`
+	Version  int                `yaml:"version"`
+	UI       string             `yaml:"ui"`
+	Affected *bool              `yaml:"affected"`
+	Gates    map[string]gateDef `yaml:"gates"`
 }
 
 type gateDef struct {
@@ -200,7 +201,7 @@ func Parse(path string, data []byte) (port.Config, error) {
 	if err != nil {
 		return port.Config{}, wrap(path, err)
 	}
-	cfg := port.Config{UI: f.UI}
+	cfg := port.Config{UI: f.UI, NoAffected: f.Affected != nil && !*f.Affected}
 	for _, name := range order {
 		def := f.Gates[name]
 		g := port.Gate{Name: name, Always: def.Always}
@@ -300,7 +301,7 @@ func allowed(t string) string {
 	case "cacheDef":
 		return "cache takes agreements, store and ignore-env"
 	default:
-		return "the file takes version, ui and gates"
+		return "the file takes version, ui, affected and gates"
 	}
 }
 
@@ -340,6 +341,9 @@ func Encode(cfg port.Config) ([]byte, error) {
 	head := []any{"version", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: fmt.Sprint(Version)}}
 	if cfg.UI != "" {
 		head = append(head, "ui", str(cfg.UI))
+	}
+	if cfg.NoAffected {
+		head = append(head, "affected", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
 	}
 	doc := mapping(append(head, "gates", gates)...)
 	var buf bytes.Buffer
