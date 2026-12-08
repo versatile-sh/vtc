@@ -580,14 +580,25 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 }
 
 func jestWorkers(env Env, args []string) int {
-	for _, arg := range args {
-		if name, value, ok := strings.Cut(arg, "="); ok && (name == "--maxWorkers" || name == "-w") {
-			if n, err := strconv.Atoi(value); err == nil && n > 0 {
-				return n
+	workers := max(1, env.CPUs-1)
+	for i := 0; i < len(args); i++ {
+		name, value, ok := strings.Cut(args[i], "=")
+		if name != "--maxWorkers" && name != "--max-workers" && name != "-w" {
+			continue
+		}
+		if !ok && i+1 < len(args) {
+			i++
+			value = args[i]
+		}
+		if pct, isPct := strings.CutSuffix(value, "%"); isPct {
+			if n, err := strconv.Atoi(pct); err == nil && n > 0 {
+				workers = max(1, env.CPUs*n/100)
 			}
+		} else if n, err := strconv.Atoi(value); err == nil && n > 0 {
+			workers = n
 		}
 	}
-	return max(1, env.CPUs-1)
+	return workers
 }
 
 func jestAssignCmd(args []string, stdout io.Writer) error {
@@ -836,14 +847,14 @@ func emitJestCheck(env Env, dirs []string, junitOut, summaryOut string, stdout i
 		}
 	}
 	if summaryOut != "" {
-		if err := pwWrite(env.pwPath(summaryOut), []byte(jest.Summary(perShard...))); err != nil {
+		if err := pwWrite(env.pwPath(summaryOut), []byte(jest.Summary(plan.Fold(perShard)...))); err != nil {
 			return err
 		}
 	}
 	var files, tests, passed, failed, skipped int
 	seen := map[string]bool{}
 	var bad []string
-	for _, shard := range perShard {
+	for _, shard := range plan.Fold(perShard) {
 		for _, file := range shard.Files {
 			if !seen[file.Path] {
 				seen[file.Path] = true
