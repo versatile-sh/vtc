@@ -260,6 +260,9 @@ func TestWriteFileCreatesItsDirectory(t *testing.T) {
 }
 
 func TestWriteFileWritesThroughASymlinkIntoAnotherDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating a symlink needs a privilege Windows runners may lack")
+	}
 	dir := t.TempDir()
 	target := filepath.Join(dir, "b", "out.txt")
 	link := filepath.Join(dir, "a", "out.txt")
@@ -272,7 +275,7 @@ func TestWriteFileWritesThroughASymlinkIntoAnotherDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
+		t.Fatal(err)
 	}
 	if err := writeFile(link, []byte("new")); err != nil {
 		t.Fatalf("writeFile through a symlink: %v", err)
