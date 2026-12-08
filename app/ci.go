@@ -11,10 +11,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/versatile-sh/shinsoku/flaky"
@@ -57,6 +59,7 @@ var testCommand = command{
 	options: []option{
 		{[]string{"plan"}, "<file>", "the plan file (default " + defaultPlanFile + ")"},
 		{[]string{"shard"}, "<i>", "the shard to run, from 0"},
+		{[]string{"workers"}, "<n>", "lanes of this shard running at once (default the CPUs); a lane runs its go test commands in order"},
 		{[]string{"out"}, "<dir>", "where to write the record (default " + defaultShardDir + "/<i>)"},
 		{[]string{"cover"}, "", "write a coverage profile, cover.out, for shinsoku check --cover to merge"},
 		{[]string{"flaky"}, "<n>", "rerun each failed test alone up to n times and label it flaky, passes-alone or failing; the\nverdict stays fail"},
@@ -374,6 +377,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	withCover := fs.Bool("cover", false, "")
 	flakyN := fs.Int("flaky", 0, "")
 	flakyPass := fs.Bool("flaky-pass", false, "")
+	workers := fs.Int("workers", runtime.GOMAXPROCS(0), "")
 	gate := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
@@ -390,6 +394,9 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if *flakyN < 0 || (*flakyPass && *flakyN == 0) {
 		return badUsage("--flaky takes a count of at least 1, and --flaky-pass needs --flaky")
 	}
+	if *workers < 1 {
+		return badUsage("--workers takes a count of at least 1")
+	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
@@ -402,6 +409,10 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	invs, err := plan.Invocations(shard)
+	if err != nil {
+		return badUsage(err.Error())
+	}
+	lanes, err := plan.Lanes(shard, *workers, runtime.GOMAXPROCS(0))
 	if err != nil {
 		return badUsage(err.Error())
 	}
@@ -422,7 +433,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	rec := ci.Record{Schema: ci.Schema, Plan: ci.ID(data), Task: plan.Task, Shard: shard, Of: len(plan.Shards), Identity: t.identity, Cover: *withCover, FlakyPass: *flakyPass}
 	start := env.Now()
-	stream, parts, err := runShard(ctx, env, t, invs, dir, shard, *withCover, &rec)
+	stream, parts, err := runShard(ctx, env, t, lanes, dir, shard, *withCover, &rec)
 	if err != nil {
 		return err
 	}
@@ -444,7 +455,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 			rec.Passed = false
 		}
 	}
-	times, err := parsed.ShardTimes(plan, shard, env.Now().UTC(), t.cutTests, wall)
+	times, err := parsed.ShardTimes(plan, shard, env.Now().UTC(), t.cutTests, wall, rec.Lanes)
 	if err != nil {
 		return err
 	}
@@ -501,7 +512,9 @@ func cleanRecord(dir string) error {
 	}
 	stale, _ := filepath.Glob(filepath.Join(dir, "cover-*.out"))
 	parts, _ := filepath.Glob(filepath.Join(dir, "test-*.json"))
+	laneLogs, _ := filepath.Glob(filepath.Join(dir, "test-lane-*.log"))
 	stale = append(stale, parts...)
+	stale = append(stale, laneLogs...)
 	for _, f := range append(stale, ci.RecordFile, ci.StreamFile, ci.CoverFile, ci.TimesFile, ci.LogFile) {
 		if !filepath.IsAbs(f) {
 			f = filepath.Join(dir, f)
@@ -513,7 +526,7 @@ func cleanRecord(dir string) error {
 	return nil
 }
 
-func runShard(ctx context.Context, env Env, t ciTarget, invs []ci.Invocation, dir string, shard int, withCover bool, rec *ci.Record) ([]byte, []string, error) {
+func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir string, shard int, withCover bool, rec *ci.Record) ([]byte, []string, error) {
 	ex, ok := env.Registry.Executors["local"]
 	if !ok {
 		return nil, nil, errors.New("no local executor")
@@ -521,41 +534,133 @@ func runShard(ctx context.Context, env Env, t ciTarget, invs []ci.Invocation, di
 	runner := newStepRunner(env, ex, port.RunDir{Path: dir})
 	runner.gate = "ci"
 	defer runner.pruneSlots()
-	var stream, parts []string
-	for k, inv := range invs {
-		var extra []string
-		if withCover {
-			part := filepath.Join(dir, fmt.Sprintf("cover-%d.out", k))
-			parts = append(parts, part)
-			extra = append(extra, "-coverprofile="+part)
+	var steps []port.Step
+	var laneOf []int
+	var results, parts []string
+	for li, lane := range lanes {
+		for _, inv := range lane.Invocations {
+			k := len(steps)
+			var extra []string
+			if withCover {
+				part := filepath.Join(dir, fmt.Sprintf("cover-%d.out", k))
+				parts = append(parts, part)
+				extra = append(extra, "-coverprofile="+part)
+			}
+			results = append(results, filepath.Join(dir, fmt.Sprintf("test-%d.json", k)))
+			steps = append(steps, port.Step{
+				ID:      fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k),
+				Run:     []string{inv.Command(t.flags, extra...) + ` > "$SHINSOKU_RESULTS"`},
+				Env:     t.step.Env,
+				Timeout: t.step.Timeout,
+			})
+			laneOf = append(laneOf, li)
 		}
-		results := filepath.Join(dir, fmt.Sprintf("test-%d.json", k))
-		steps := []port.Step{{ID: fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k), Run: []string{inv.Command(t.flags, extra...) + ` > "$SHINSOKU_RESULTS"`}, Env: t.step.Env, Timeout: t.step.Timeout}}
-		if err := runner.scripts(steps); err != nil {
-			return nil, nil, err
+	}
+	if err := runner.scripts(steps); err != nil {
+		return nil, nil, err
+	}
+	if len(steps) > 0 {
+		rec.ExitCodes = make([]int, len(steps))
+	}
+	logs := make([]string, len(lanes))
+	units := make([][]string, len(lanes))
+	if len(lanes) > 0 {
+		rec.Lanes = make([]ci.LaneRun, len(lanes))
+	}
+	for li, lane := range lanes {
+		logs[li] = filepath.Join(dir, fmt.Sprintf("test-lane-%d.log", li))
+		units[li] = lane.Units()
+	}
+	now := env.Now
+	if now == nil {
+		now = time.Now
+	}
+	errs := make([]error, len(lanes))
+	var wg sync.WaitGroup
+	for li := range lanes {
+		var ks []int
+		for k, owner := range laneOf {
+			if owner == li {
+				ks = append(ks, k)
+			}
 		}
-		step := steps[0]
-		tmp, err := runner.takeTmp(step, step.ID)
+		wg.Add(1)
+		go func(li int, ks []int) {
+			defer wg.Done()
+			start := now()
+			defer func() {
+				rec.Lanes[li] = ci.LaneRun{Units: units[li], WallMS: now().Sub(start).Milliseconds()}
+			}()
+			for _, k := range ks {
+				if err := ctx.Err(); err != nil {
+					errs[li] = err
+					return
+				}
+				tmp, err := runner.takeTmp(steps[k], steps[k].ID)
+				if err != nil {
+					errs[li] = err
+					return
+				}
+				o := ex.Execute(ctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Results: results[k]})
+				tmp.release()
+				code := o.ExitCode
+				if o.Status != schema.StatusPassed && code == 0 {
+					code = -1
+				}
+				rec.ExitCodes[k] = code
+				if err := ctx.Err(); err != nil {
+					errs[li] = err
+					return
+				}
+			}
+		}(li, ks)
+	}
+	wg.Wait()
+	var first error
+	for _, err := range errs {
 		if err != nil {
-			return nil, nil, err
+			first = err
+			break
 		}
-		o := ex.Execute(ctx, port.Invocation{Step: step, Dir: t.dir, Log: filepath.Join(dir, ci.LogFile), TmpDir: tmp.path, Hold: tmp.hold(), Results: results})
-		tmp.release()
-		code := o.ExitCode
-		if o.Status != schema.StatusPassed && code == 0 {
-			code = -1
+	}
+	var log bytes.Buffer
+	wrote := false
+	for _, path := range logs {
+		data, err := os.ReadFile(filepath.Clean(path))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
-		rec.ExitCodes = append(rec.ExitCodes, code)
-		stream = append(stream, results)
+		if err != nil {
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		wrote = true
+		log.Write(data)
+		if err := os.Remove(path); err != nil && first == nil {
+			first = err
+		}
+	}
+	if wrote {
+		if err := writeFile(filepath.Join(dir, ci.LogFile), log.Bytes()); err != nil && first == nil {
+			first = err
+		}
 	}
 	var all bytes.Buffer
-	for _, p := range stream {
-		data, err := os.ReadFile(filepath.Clean(p))
+	for _, path := range results {
+		data, err := os.ReadFile(filepath.Clean(path))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, nil, err
+			if first == nil {
+				return nil, nil, err
+			}
+			continue
 		}
 		all.Write(data)
-		_ = os.Remove(p)
+		_ = os.Remove(path)
+	}
+	if first != nil {
+		return all.Bytes(), parts, first
 	}
 	return all.Bytes(), parts, nil
 }
@@ -581,7 +686,7 @@ func rerunTestMains(ctx context.Context, env Env, t ciTarget, plan ci.Plan, invs
 	}
 	defer os.RemoveAll(tmp)
 	var scratch ci.Record
-	stream, _, err := runShard(ctx, env, t, again, tmp, shard, false, &scratch)
+	stream, _, err := runShard(ctx, env, t, []ci.Lane{{Invocations: again}}, tmp, shard, false, &scratch)
 	if err != nil {
 		return nil, err
 	}
