@@ -83,18 +83,23 @@ func TestATrustedUnchangedRunStartsNoGoTestAndNoPackageListing(t *testing.T) {
 func TestEachInputClassEndsTheTrustedSkip(t *testing.T) {
 	cases := map[string]func(t *testing.T, r trustedRepo){
 		"a go file of a package": func(t *testing.T, r trustedRepo) {
+			t.Helper()
 			appendTo(t, filepath.Join(r.dir, "a", "a.go"), "\nconst Mutated = 1\n")
 		},
 		"a test file": func(t *testing.T, r trustedRepo) {
+			t.Helper()
 			appendTo(t, filepath.Join(r.dir, "b", "b_test.go"), "\nfunc TestMutated(t *testing.T) {}\n")
 		},
 		"go.mod": func(t *testing.T, r trustedRepo) {
+			t.Helper()
 			appendTo(t, filepath.Join(r.dir, "go.mod"), "\n")
 		},
 		"a testdata file": func(t *testing.T, r trustedRepo) {
+			t.Helper()
 			writeFiles(t, r.dir, map[string]string{"a/testdata/in.txt": "x"})
 		},
 		"the configuration": func(t *testing.T, r trustedRepo) {
+			t.Helper()
 			appendTo(t, filepath.Join(r.dir, "shinsoku.yml"), "\n")
 		},
 	}
