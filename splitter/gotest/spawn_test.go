@@ -42,3 +42,22 @@ func TestAnExplicitShardCountWithAMinStaysAsChosen(t *testing.T) {
 		t.Fatalf("%d shards, want the 4 asked for: a min is the owner taking control of the split", len(p.Shards))
 	}
 }
+
+func TestFreshAddsCountOneToTheFlagsAndTheRunAndLeavesAFreshStepAlone(t *testing.T) {
+	st := step(port.Split{Target: time.Minute, Options: map[string][]string{"packages": {"./..."}, "flags": {"-race -timeout 75m"}}})
+	st.Run = []string{"go test -race -timeout 75m ./..."}
+	fresh := gotest.Splitter{}.Fresh(st)
+	if got := fresh.Run[0]; got != "go test -race -timeout 75m -count=1 ./..." {
+		t.Fatalf("run %q, want -count=1 last", got)
+	}
+	if _, err := (gotest.Splitter{}).Whole(fresh); err != nil {
+		t.Fatalf("the fresh step must stay a valid split step: %v", err)
+	}
+	if strings.Join(st.Split.Options["flags"], " ") != "-race -timeout 75m" {
+		t.Fatalf("the original step changed: %v", st.Split.Options)
+	}
+	again := gotest.Splitter{}.Fresh(fresh)
+	if again.Run[0] != fresh.Run[0] {
+		t.Fatalf("a step that ends on -count=1 must stay as it is: %q", again.Run[0])
+	}
+}

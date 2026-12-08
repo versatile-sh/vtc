@@ -193,6 +193,27 @@ func (Splitter) Replays(step port.Step) bool {
 	return err == nil && !countOne(o.flags)
 }
 
+// Fresh returns step with -count=1 added last to its flags and to its run, so go test bypasses its cache; a step it cannot
+// change safely (a wrapper command, flags it refuses) comes back as it was.
+func (Splitter) Fresh(step port.Step) port.Step {
+	o, _, err := parseOptions(step)
+	if err != nil || o.wrapper || countOne(o.flags) {
+		return step
+	}
+	opts := maps.Clone(step.Split.Options)
+	flags := strings.Fields(strings.Join(opts["flags"], " "))
+	opts["flags"] = []string{strings.Join(append(flags, "-count=1"), " ")}
+	template := DefaultCommand
+	if v := opts["command"]; len(v) == 1 {
+		template = strings.Join(strings.Fields(v[0]), " ")
+	}
+	split := *step.Split
+	split.Options = opts
+	step.Split = &split
+	step.Run = []string{command(template, opts["flags"][0], o.packages)}
+	return step
+}
+
 func command(template, flags string, packages []string) string {
 	quoted := make([]string, len(packages))
 	for i, p := range packages {

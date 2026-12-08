@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `shinsoku shadow` runs the full side of every split `go test` step with `-count=1`, so an agreement of a step that replays from go test's cache earns trust instead of staying unproven; a trusted `shinsoku run` of an unchanged tree then skips the step and starts go only to read its environment. A run asks `go env -json` once, not once per consumer.
+- bench.yml measures that case (`nothing changed, trusted`): it earns trust in the job with a real `shinsoku shadow` before timing.
+
 - `shinsoku run --ui tui|stream|auto`: an interactive terminal view of a run with one row per step and shard (state, time, a progress bar of the elapsed time against the planned time, packages done, tests passed, failed and skipped), the ETA of the run from the plan, a list of failing tests as they fail, a bounded live log for the selected shard or failure, resize handling, a repaint rate of at most 10 frames a second and a final summary (wall, CPU, peak memory, slowest shard, balance spread). `auto` is the default: the view on a terminal outside CI, the unchanged start and end lines otherwise.
 - `shinsoku test --workers <n>` fans one shard into lanes that run at once (opt-in, default 1: the shard runs exactly as before) and cuts a heavy package by test across those lanes only when the plan's estimates say the slowest lane shrinks by more than one process overhead; `--workers 1` runs the shard as before.
 - The inputs hash no longer starts a separate `go version` (`go env -json` carries `GOVERSION`), a shard with no command starts no process, and `shards: N` with no `min` or `overhead` runs unsplit when the recorded time of every package totals under one second per shard.
