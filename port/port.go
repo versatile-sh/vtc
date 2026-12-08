@@ -51,17 +51,21 @@ type Select struct {
 	Options map[string][]string
 }
 
-// SelectRequest is one step to select for, the project root and the changed files, relative to the root.
+// SelectRequest is one step to select for, the project root and the changed files, relative to the root; Strict maps a
+// file only to a unit whose own folder, testdata or embeds hold it, and answers All for any other.
 type SelectRequest struct {
 	Step    Step
 	Root    string
 	Changed []string
+	Strict  bool
 }
 
-// Selection is what a selector answers: All, or the affected Units (none means unaffected), and Reason in words.
+// Selection is what a selector answers: All, or the affected Units (none means unaffected) and the Others the change
+// leaves out, and Reason in words.
 type Selection struct {
 	All    bool
 	Units  []string
+	Others []string
 	Reason string
 }
 
@@ -167,10 +171,12 @@ type Gate struct {
 	Tools  []string
 }
 
-// Config is a whole configuration file, whatever its format: its gates in file order and the run view (UI) it asks for.
+// Config is a whole configuration file, whatever its format: its gates in file order, the run view (UI) it asks for and
+// NoAffected, set by affected: false, which makes every run take every package of its go test tasks.
 type Config struct {
-	Gates []Gate
-	UI    string
+	Gates      []Gate
+	UI         string
+	NoAffected bool
 }
 
 // ConfigFormat reads and writes one configuration file format into Config; File is the name it has at the project root.

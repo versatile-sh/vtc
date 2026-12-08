@@ -100,7 +100,7 @@ func decide(s port.Step, files []string, ask Ask) (schema.StepSelection, error) 
 	case s.Split.By != s.Select.By:
 		d.Rule = fmt.Sprintf("%s; split by %s, so it runs whole", why, s.Split.By)
 	default:
-		d.Decision, d.Rule, d.Units = schema.DecisionNarrowed, why, slices.Clone(a.Units)
+		d.Decision, d.Rule, d.Units, d.Unaffected = schema.DecisionNarrowed, why, slices.Clone(a.Units), slices.Clone(a.Others)
 	}
 	return d, nil
 }
@@ -120,7 +120,7 @@ func Trust(sel []schema.StepSelection, streaks map[string]int, trust int, force 
 		if trust > 0 {
 			why = fmt.Sprintf("%d agreements in a row, trust needs %d", d.Streak, trust)
 		}
-		d.Decision, d.Units = schema.DecisionFull, nil
+		d.Decision, d.Units, d.Unaffected = schema.DecisionFull, nil, nil
 		d.Rule = fmt.Sprintf("selection not trusted yet (%s); it said %s", why, d.Rule)
 	}
 }

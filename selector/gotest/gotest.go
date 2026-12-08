@@ -41,8 +41,8 @@ func (s Selector) Select(ctx context.Context, req port.SelectRequest) (port.Sele
 	if err != nil {
 		return port.Selection{}, err
 	}
-	a := g.Affected(ctx, req.Root, filepath.Join(req.Root, req.Step.Dir), o.packages, req.Changed)
-	return port.Selection{All: a.All, Units: a.Packages, Reason: a.Reason}, nil
+	a := g.Affected(ctx, req.Root, filepath.Join(req.Root, req.Step.Dir), o.packages, req.Changed, req.Strict)
+	return port.Selection{All: a.All, Units: a.Packages, Others: a.Others, Reason: a.Reason}, nil
 }
 
 // Validate refuses select options the selector does not take, and on a step split by gotest, packages or flags that

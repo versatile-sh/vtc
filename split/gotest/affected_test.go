@@ -45,6 +45,8 @@ func TestAffectedFollowsReverseDependenciesIncludingTests(t *testing.T) {
 		{"an embedded file reaches its package", []string{"b/data.txt"}, []string{"example.com/m/b", "example.com/m/tool"}},
 		{"testdata reaches its package", []string{"b/testdata/x"}, []string{"example.com/m/b", "example.com/m/tool"}},
 		{"a package with no importer reaches itself", []string{"d/d_test.go"}, []string{"example.com/m/d"}},
+		{"a test file reaches its own package only", []string{"a/a_test.go"}, []string{"example.com/m/a"}},
+		{"an external test file reaches its own package only", []string{"b/b_test.go"}, []string{"example.com/m/b"}},
 		{"a deleted file maps by its folder", []string{"d/gone.go"}, []string{"example.com/m/d"}},
 	}
 	for _, c := range cases {
@@ -54,7 +56,7 @@ func TestAffectedFollowsReverseDependenciesIncludingTests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := g.Affected(t.Context(), root, root, []string{"./..."}, c.changed)
+			got := g.Affected(t.Context(), root, root, []string{"./..."}, c.changed, false)
 			if got.All || !slices.Equal(got.Packages, c.want) {
 				t.Fatalf("got %+v, want %v", got, c.want)
 			}
@@ -85,9 +87,53 @@ func TestAffectedWidensToAllWhenUnsure(t *testing.T) {
 			root, r := depsModule(t)
 			r.err = c.err
 			g, _ := gotest.New(r)
-			got := g.Affected(t.Context(), root, root, nil, c.changed)
+			got := g.Affected(t.Context(), root, root, nil, c.changed, false)
 			if !got.All || !strings.Contains(got.Reason, c.reason) {
 				t.Fatalf("got %+v, want all because %q", got, c.reason)
+			}
+		})
+	}
+}
+
+func TestAffectedNamesThePackagesItLeavesOut(t *testing.T) {
+	root, r := depsModule(t)
+	g, _ := gotest.New(r)
+	got := g.Affected(t.Context(), root, root, []string{"./..."}, []string{"a/a.go"}, true)
+	if !slices.Equal(got.Packages, []string{"example.com/m/a", "example.com/m/b", "example.com/m/tool"}) || !slices.Equal(got.Others, []string{"example.com/m/c", "example.com/m/d"}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestStrictAffectedMapsAFileOnlyToItsPackageFolderTestdataOrEmbeds(t *testing.T) {
+	cases := []struct {
+		name    string
+		changed string
+		want    []string
+	}{
+		{"a file in the package folder", "c/notes.txt", []string{"example.com/m/b", "example.com/m/c"}},
+		{"testdata", "b/testdata/deep/x", []string{"example.com/m/b", "example.com/m/tool"}},
+		{"an embedded file", "b/data.txt", []string{"example.com/m/b", "example.com/m/tool"}},
+		{"a test file", "a/a_test.go", []string{"example.com/m/a"}},
+		{"a file in a folder under a package that is no package", "c/fixtures/x.json", nil},
+		{"a Go file in a folder that is no package", "c/_skip/x.go", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root, r := depsModule(t)
+			g, _ := gotest.New(r)
+			got := g.Affected(t.Context(), root, root, []string{"./..."}, []string{c.changed}, true)
+			if c.want == nil {
+				if !got.All || !strings.Contains(got.Reason, "in no package") {
+					t.Fatalf("got %+v, want all", got)
+				}
+				return
+			}
+			if got.All || !slices.Equal(got.Packages, c.want) {
+				t.Fatalf("got %+v, want %v", got, c.want)
+			}
+			loose := g.Affected(t.Context(), root, root, []string{"./..."}, []string{c.changed}, false)
+			if loose.All {
+				t.Fatalf("without strict: %+v", loose)
 			}
 		})
 	}
@@ -96,7 +142,7 @@ func TestAffectedWidensToAllWhenUnsure(t *testing.T) {
 func TestAffectedWithNoChangeReachesNothingWithoutListing(t *testing.T) {
 	root, r := depsModule(t)
 	g, _ := gotest.New(r)
-	got := g.Affected(t.Context(), root, root, nil, nil)
+	got := g.Affected(t.Context(), root, root, nil, nil, false)
 	if got.All || len(got.Packages) != 0 || r.args != nil {
 		t.Fatalf("got %+v, listed %v", got, r.args)
 	}
@@ -105,7 +151,7 @@ func TestAffectedWithNoChangeReachesNothingWithoutListing(t *testing.T) {
 func TestBuildFlagsReachGoList(t *testing.T) {
 	root, r := depsModule(t)
 	g, _ := gotest.New(gotest.WithBuildFlags(r, gotest.BuildFlags("-race -count=1 -tags integration -run X")))
-	g.Affected(t.Context(), root, root, []string{"./..."}, []string{"a/a.go"})
+	g.Affected(t.Context(), root, root, []string{"./..."}, []string{"a/a.go"}, false)
 	if !slices.Equal(r.args, []string{"go", "list", "-race", "-tags", "integration", "-deps", "-test", "-json", "./..."}) {
 		t.Fatalf("args %v", r.args)
 	}

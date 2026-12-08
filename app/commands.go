@@ -107,6 +107,7 @@ type runSpec struct {
 	allowDirty bool
 	executor   port.Executor
 	reuse      *reuse
+	start      *gitState
 	logs       string
 	summarize  bool
 	cache      *cacheSpec
@@ -123,6 +124,10 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	inputs, starts := make(chan string, 1), make(chan gitState, 1)
 	go func() { inputs <- inputsHash(ctx, env, spec.inputs) }()
 	go func() {
+		if spec.start != nil {
+			starts <- *spec.start
+			return
+		}
 		git, ok := env.Registry.Repo.Head(ctx, env.Dir)
 		starts <- gitState{git, ok}
 	}()
@@ -346,7 +351,7 @@ func comparedRuns(store fs.Store, refs []string) (schema.Report, port.RunDir, sc
 		}
 		b, dirB, err = store.LatestWhere(func(r schema.Report) bool { return r.Mode == schema.ModeParallel && r.Selection == nil })
 		if err != nil {
-			return a, dirA, b, dirB, fmt.Errorf("no full parallel run to compare (fix: shinsoku run): %w", err)
+			return a, dirA, b, dirB, fmt.Errorf("no full parallel run to compare (fix: shinsoku run --all): %w", err)
 		}
 	case 1:
 		if a, dirA, err = store.Load(refs[0]); err != nil {
