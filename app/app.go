@@ -29,7 +29,7 @@ const (
 )
 
 // Env is everything shinsoku reads from the process; tests build their own. Temp and Cache hold per-step temporary
-// directories and kept worktrees, empty for the system ones; Terminal is what --ui=tui takes over, nil when there is none.
+// directories and kept worktrees, empty for the system ones; Build replaces the build information of the binary; Terminal is what --ui=tui takes over.
 type Env struct {
 	Now      port.Clock
 	Dir      string
@@ -38,6 +38,7 @@ type Env struct {
 	Registry Registry
 	Temp     string
 	Cache    string
+	Build    *BuildInfo
 	Terminal *os.File
 }
 
@@ -102,7 +103,11 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 	case "test":
 		err = ciTestCmd(ctx, env, args[1:], stdout, stderr)
 	case "times":
-		err = timesCmd(env, args[1:], stdout, stderr)
+		if isTimesMerge(args[1:]) {
+			err = timesCmd(env, args[1:], stdout, stderr)
+		} else {
+			err = timesViewCmd(env, args[1:], stdout)
+		}
 	case "check":
 		err = ciCheckCmd(ctx, env, args[1:], stdout)
 	case "ls":
@@ -117,7 +122,11 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		err = reportCmd(env, args[1:], stdout, stderr)
 	case "compare":
 		err = compareCmd(env, args[1:], stdout, stderr)
-	case "version", "--version", "-v":
+	case "version":
+		err = versionCmd(ctx, env, args[1:], stdout)
+	case "history":
+		err = historyCmd(env, args[1:], stdout)
+	case "--version", "-v":
 		fmt.Fprintln(stdout, "shinsoku", Version)
 	case "help", "-h", "--help":
 		err = helpCmd(args[1:], stdout)
