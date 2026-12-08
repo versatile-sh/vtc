@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/versatile-sh/shinsoku/core/affect"
 	"github.com/versatile-sh/shinsoku/core/cache"
@@ -142,12 +143,37 @@ func (t Tree) file(rel string) (cache.File, error) {
 	return cache.File{Path: rel, Digest: d}, nil
 }
 
-func inside(root, p string) bool {
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		realRoot = root
+var resolvedRoots sync.Map
+
+func resolvedRoot(root string) string {
+	if v, ok := resolvedRoots.Load(root); ok {
+		return v.(string)
 	}
-	rel, err := filepath.Rel(realRoot, p)
+	real := root
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		real = r
+	}
+	resolvedRoots.Store(root, real)
+	return real
+}
+
+func inside(root, p string) bool {
+	if under(root, p) {
+		return true
+	}
+	realRoot := resolvedRoot(root)
+	if realRoot != root && under(realRoot, p) {
+		return true
+	}
+	realP := p
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		realP = r
+	}
+	return under(realRoot, realP) || under(root, realP)
+}
+
+func under(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
@@ -244,10 +270,7 @@ func (t Tree) Go(dir string, pkgs []gotest.Package) ([]cache.File, []string, err
 }
 
 func (t Tree) name(abs string) string {
-	realRoot, err := filepath.EvalSymlinks(t.Root)
-	if err != nil {
-		realRoot = t.Root
-	}
+	realRoot := resolvedRoot(t.Root)
 	real, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		real = abs

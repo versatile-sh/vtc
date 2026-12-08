@@ -48,7 +48,7 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) ([]File, er
 	if err != nil {
 		return nil, err
 	}
-	abs, err := filepath.Abs(dir)
+	root, err := resolveDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
@@ -58,7 +58,7 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) ([]File, er
 		if err != nil {
 			return nil, fmt.Errorf("listed test file: %w", err)
 		}
-		files = append(files, File{Path: relative(abs, p), Size: info.Size()})
+		files = append(files, File{Path: relative(root, p), Size: info.Size()})
 	}
 	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	for i := 1; i < len(files); i++ {
@@ -82,10 +82,52 @@ func decodeList(raw []byte) ([]string, error) {
 	return nil, fmt.Errorf("%w: jest --listTests json", ErrInvalidInput)
 }
 
-func relative(absDir, p string) string {
-	rel, err := filepath.Rel(absDir, p)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return filepath.ToSlash(p)
+type dirRoot struct {
+	given    string
+	resolved string
+}
+
+func resolveDir(dir string) (dirRoot, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return dirRoot{}, err
 	}
-	return filepath.ToSlash(rel)
+	root := dirRoot{given: abs, resolved: abs}
+	if d, err := filepath.EvalSymlinks(abs); err == nil {
+		root.resolved = d
+	}
+	return root, nil
+}
+
+func relative(root dirRoot, p string) string {
+	if rel, ok := beneath(root.given, p); ok {
+		return rel
+	}
+	if root.resolved != root.given {
+		if rel, ok := beneath(root.resolved, p); ok {
+			return rel
+		}
+	}
+	if !filepath.IsAbs(p) && !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, `\`) {
+		joined := filepath.Join(root.given, p)
+		if rel, ok := beneath(root.resolved, joined); ok {
+			return rel
+		}
+		if rel, ok := beneath(root.given, joined); ok {
+			return rel
+		}
+	}
+	return filepath.ToSlash(p)
+}
+
+func beneath(dir, p string) (string, bool) {
+	rel, err := filepath.Rel(dir, p)
+	if err != nil || climbs(rel) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
+}
+
+func climbs(rel string) bool {
+	return rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, `..\`)
 }

@@ -209,11 +209,19 @@ func outside(rel string) bool {
 }
 
 func relative(realRoot, dir string) (string, bool) {
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
+	if rel, ok := underRoot(realRoot, dir); ok {
+		return rel, true
 	}
-	rel, err := filepath.Rel(realRoot, dir)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", false
+	}
+	return underRoot(realRoot, real)
+}
+
+func underRoot(root, dir string) (string, bool) {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || strings.HasPrefix(rel, "../") {
 		return "", false
 	}
 	return filepath.ToSlash(rel), true

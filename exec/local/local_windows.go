@@ -33,7 +33,7 @@ type Executor struct {
 // kills that command's process tree with taskkill /T /F.
 func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome {
 	out := port.Outcome{Status: schema.StatusPassed, ExitCode: 0}
-	log, err := os.OpenFile(inv.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	log, err := os.OpenFile(inv.Log, os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return failure(fmt.Sprintf("open log: %v", err))
 	}
@@ -185,6 +185,9 @@ func filetimeDuration(ft syscall.Filetime) time.Duration {
 func (e Executor) env(inv port.Invocation) []string {
 	env := slices.Clone(e.Environ)
 	env = setEnv(env, "TMPDIR", inv.TmpDir)
+	env = setEnv(env, "TEMP", inv.TmpDir)
+	env = setEnv(env, "TMP", inv.TmpDir)
+	env = excludePathConv(env)
 	if inv.Results != "" {
 		env = setEnv(env, "SHINSOKU_RESULTS", inv.Results)
 	}
@@ -192,6 +195,25 @@ func (e Executor) env(inv port.Invocation) []string {
 		env = setEnv(env, k, v)
 	}
 	return env
+}
+
+func excludePathConv(env []string) []string {
+	const extra = "TMP;TEMP;TMPDIR"
+	cur := ""
+	for _, kv := range env {
+		k, v, ok := strings.Cut(kv, "=")
+		if ok && strings.EqualFold(k, "MSYS2_ENV_CONV_EXCL") {
+			cur = v
+		}
+	}
+	if cur == "" {
+		return setEnv(env, "MSYS2_ENV_CONV_EXCL", extra)
+	}
+	upper := strings.ToUpper(cur)
+	if strings.Contains(upper, "TMPDIR") && strings.Contains(upper, "TEMP") && strings.Contains(upper, "TMP") {
+		return env
+	}
+	return setEnv(env, "MSYS2_ENV_CONV_EXCL", cur+";"+extra)
 }
 
 func setEnv(env []string, key, value string) []string {

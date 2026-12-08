@@ -150,9 +150,9 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	}
 	shown := func(path string) string {
 		if rel, err := filepath.Rel(env.Dir, path); err == nil {
-			return rel
+			return filepath.ToSlash(rel)
 		}
-		return path
+		return filepath.ToSlash(path)
 	}
 	fmt.Fprintf(live, "%s: %d steps, %s, run %s\n", g.Name, len(g.Steps), modeText(mode, jobs), shown(dir.Path))
 	printSelection(detail, spec.selection)

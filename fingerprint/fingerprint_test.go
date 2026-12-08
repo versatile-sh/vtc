@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -70,6 +71,9 @@ func TestFilesRefuseWhatLeavesTheProject(t *testing.T) {
 	}
 	if os.Getuid() == 0 {
 		return
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod cannot revoke the owner's read access on Windows")
 	}
 	if err := os.Chmod(filepath.Join(root, "in", "a.txt"), 0o000); err != nil {
 		t.Fatal(err)
