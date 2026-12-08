@@ -49,6 +49,7 @@ var ciPlanCommand = command{
 		{[]string{"shards"}, "<n>", "the number of shards, one per machine or CI job"},
 		{[]string{"out"}, "<file>", "where to write the plan (default " + defaultPlanFile + ")"},
 		{[]string{"times"}, "<file>", "the timing file of earlier shards, as shinsoku times merge writes it (default " + defaultTimesFile + ";\nwhen it does not exist, the times of local runs under .shinsoku/times)"},
+		{[]string{"build"}, "", "also build and vet every test binary once into build/ beside the plan, for shinsoku test to run\non each shard instead of compiling (-count=1 steps; ship build/ with the plan)"},
 		{[]string{"json"}, "", "print what was written as JSON"},
 		gateOption, cwdOption,
 	},
@@ -115,6 +116,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	shards := fs.Int("shards", 0, "")
 	out := fs.String("out", defaultPlanFile, "")
 	timesPath := fs.String("times", "", "")
+	build := fs.Bool("build", false, "")
 	gate := fs.String("gate", "", "")
 	asJSON := fs.Bool("json", false, "")
 	cwd := fs.String("cwd", "", "")
@@ -173,6 +175,9 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		fmt.Fprint(stderr, w)
 	}
 	if *asJSON {
+		if *build {
+			buildPlan(ctx, t, plan, path, data, stderr)
+		}
 		return printJSON(stdout, newShardPlanDoc(t.step.ID, path, source, plan))
 	}
 	fmt.Fprintf(stdout, "plan     %s: %s\n", t.step.ID, plan.Summary())
@@ -181,6 +186,9 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		fmt.Fprintf(stdout, "shard %d  %s, estimate %s\n", s.Index, plural(len(s.Units), "unit"), estimateLabel(s.EstimateMS))
 	}
 	fmt.Fprintf(stdout, "written  %s\n", path)
+	if *build {
+		buildPlan(ctx, t, plan, path, data, stdout)
+	}
 	return nil
 }
 
@@ -300,6 +308,7 @@ type ciTarget struct {
 	runner   gotest.Runner
 	identity ci.Identity
 	environ  []string
+	built    string
 }
 
 func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error) {
@@ -512,6 +521,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if d := t.identity.Diff(plan.Identity); len(d) > 0 {
 		return identityRefusal(shard, d)
 	}
+	t.built = trustedBuild(env.path(*planPath), data, t.flags, *withCover, stderr)
 	dir := *out
 	if dir == "" {
 		dir = filepath.Join(defaultShardDir, strconv.Itoa(shard))
@@ -669,7 +679,7 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 			results = append(results, filepath.Join(dir, fmt.Sprintf("test-%d.json", k)))
 			steps = append(steps, port.Step{
 				ID:      fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k),
-				Run:     []string{inv.Command(t.flags, extra...) + ` > "$SHINSOKU_RESULTS"`},
+				Run:     []string{builtCommand(inv.Command(t.flags, extra...), t.built) + ` > "$SHINSOKU_RESULTS"`},
 				Env:     t.step.Env,
 				Timeout: t.step.Timeout,
 			})
