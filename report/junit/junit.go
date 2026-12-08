@@ -25,14 +25,59 @@ type Stream struct {
 	Reader io.Reader
 }
 
+// Gap is one planned result no shard produced: a missing record or a unit that ran in no shard.
+type Gap struct {
+	// Name is the testcase name, a shard label or a unit id.
+	Name string
+	// Message is the error text shown in the report.
+	Message string
+}
+
 // JUnit renders streams as JUnit XML, one testsuite per package and one testcase per test.
 // The same events produce the same bytes in any stream order.
 func JUnit(streams ...Stream) ([]byte, error) {
+	return junitDoc(nil, streams)
+}
+
+// JUnitWithGaps renders streams as JUnit XML and adds one <error> testcase per gap.
+// The same events and gaps produce the same bytes in any stream order.
+func JUnitWithGaps(gaps []Gap, streams ...Stream) ([]byte, error) {
+	return junitDoc(gaps, streams)
+}
+
+func junitDoc(gaps []Gap, streams []Stream) ([]byte, error) {
 	m, err := assemble(streams)
 	if err != nil {
 		return nil, fmt.Errorf("junit: %w", err)
 	}
+	if s, ok := gapSuite(gaps); ok {
+		m.suites = append(m.suites, s)
+	}
 	return m.xml(), nil
+}
+
+const gapSuiteName = "shinsoku"
+
+func gapSuite(gaps []Gap) (suite, bool) {
+	var cases []cas
+	for _, g := range gaps {
+		name, msg := g.Name, g.Message
+		if name == "" {
+			name = msg
+		}
+		if msg == "" {
+			msg = name
+		}
+		if name == "" {
+			continue
+		}
+		cases = append(cases, cas{name: name, status: "error", output: msg})
+	}
+	if len(cases) == 0 {
+		return suite{}, false
+	}
+	slices.SortFunc(cases, compareCases)
+	return suite{name: gapSuiteName, cases: cases}, true
 }
 
 const maxLine = 16 << 20
@@ -382,21 +427,7 @@ func (p *pkg) suite() suite {
 			name: p.name, status: "fail", output: p.out.String(), elapsed: sumSorted(p.elapsed), build: p.build,
 		})
 	}
-	slices.SortFunc(out.cases, func(a, b cas) int {
-		if c := strings.Compare(a.name, b.name); c != 0 {
-			return c
-		}
-		if c := strings.Compare(seconds(a.elapsed), seconds(b.elapsed)); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.status, b.status); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.output, b.output); c != 0 {
-			return c
-		}
-		return cmp.Compare(boolRank(a.build), boolRank(b.build))
-	})
+	slices.SortFunc(out.cases, compareCases)
 	if len(p.elapsed) > 0 {
 		out.elapsed = sumSorted(p.elapsed)
 	} else {
@@ -405,6 +436,22 @@ func (p *pkg) suite() suite {
 		}
 	}
 	return out
+}
+
+func compareCases(a, b cas) int {
+	if c := strings.Compare(a.name, b.name); c != 0 {
+		return c
+	}
+	if c := strings.Compare(seconds(a.elapsed), seconds(b.elapsed)); c != 0 {
+		return c
+	}
+	if c := strings.Compare(a.status, b.status); c != 0 {
+		return c
+	}
+	if c := strings.Compare(a.output, b.output); c != 0 {
+		return c
+	}
+	return cmp.Compare(boolRank(a.build), boolRank(b.build))
 }
 
 func boolRank(v bool) int {
@@ -508,12 +555,13 @@ func escape(s string) string {
 }
 
 func (m model) xml() []byte {
-	var tests, failures, skipped int
+	var tests, failures, errors, skipped int
 	var elapsed float64
 	for _, s := range m.suites {
-		nt, nf, ns := tally(s.cases)
+		nt, nf, ne, ns := tally(s.cases)
 		tests += nt
 		failures += nf
+		errors += ne
 		skipped += ns
 		elapsed += s.elapsed
 	}
@@ -523,14 +571,14 @@ func (m model) xml() []byte {
 		fmt.Fprintf(&b, "<testsuites tests=\"0\" failures=\"0\" errors=\"0\" skipped=\"0\" time=\"%s\"/>\n", seconds(elapsed))
 		return b.Bytes()
 	}
-	fmt.Fprintf(&b, "<testsuites tests=\"%d\" failures=\"%d\" errors=\"0\" skipped=\"%d\" time=\"%s\">\n", tests, failures, skipped, seconds(elapsed))
+	fmt.Fprintf(&b, "<testsuites tests=\"%d\" failures=\"%d\" errors=\"%d\" skipped=\"%d\" time=\"%s\">\n", tests, failures, errors, skipped, seconds(elapsed))
 	for _, s := range m.suites {
-		nt, nf, ns := tally(s.cases)
+		nt, nf, ne, ns := tally(s.cases)
 		if len(s.cases) == 0 {
 			fmt.Fprintf(&b, "  <testsuite name=\"%s\" tests=\"0\" failures=\"0\" errors=\"0\" skipped=\"0\" time=\"%s\"/>\n", escape(s.name), seconds(s.elapsed))
 			continue
 		}
-		fmt.Fprintf(&b, "  <testsuite name=\"%s\" tests=\"%d\" failures=\"%d\" errors=\"0\" skipped=\"%d\" time=\"%s\">\n", escape(s.name), nt, nf, ns, seconds(s.elapsed))
+		fmt.Fprintf(&b, "  <testsuite name=\"%s\" tests=\"%d\" failures=\"%d\" errors=\"%d\" skipped=\"%d\" time=\"%s\">\n", escape(s.name), nt, nf, ne, ns, seconds(s.elapsed))
 		for _, c := range s.cases {
 			writeCase(&b, s.name, c)
 		}
@@ -540,17 +588,19 @@ func (m model) xml() []byte {
 	return b.Bytes()
 }
 
-func tally(cases []cas) (tests, failures, skipped int) {
+func tally(cases []cas) (tests, failures, errors, skipped int) {
 	tests = len(cases)
 	for _, c := range cases {
 		switch c.status {
 		case "fail":
 			failures++
+		case "error":
+			errors++
 		case "skip":
 			skipped++
 		}
 	}
-	return tests, failures, skipped
+	return tests, failures, errors, skipped
 }
 
 func writeCase(b *bytes.Buffer, pkgName string, c cas) {
@@ -572,6 +622,13 @@ func writeCase(b *bytes.Buffer, pkgName string, c cas) {
 		}
 		b.WriteString(escape(c.output))
 		b.WriteString("</skipped>\n")
+	case "error":
+		if msg == "" {
+			msg = "error"
+		}
+		fmt.Fprintf(b, "      <error message=\"%s\" type=\"error\">", escape(msg))
+		b.WriteString(escape(c.output))
+		b.WriteString("</error>\n")
 	default:
 		if msg == "" {
 			msg = "failed"

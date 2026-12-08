@@ -12,13 +12,15 @@ import (
 // Verdict is the result of checking the records of every shard against their plan. Complete is false when a
 // unit ran in no shard or in two, a shard is missing or doubled, or a record does not match the plan.
 type Verdict struct {
-	Complete bool
-	Passed   bool
-	Problems []string
-	Failed   []int
-	Flaky    []int
-	Kept     []int
-	Retried  []int
+	Complete      bool
+	Passed        bool
+	Problems      []string
+	Failed        []int
+	Flaky         []int
+	Kept          []int
+	Retried       []int
+	MissingShards []int
+	Missing       []string
 }
 
 // OK reports whether the run is complete and every shard counts as passed.
@@ -63,13 +65,18 @@ func Check(p Plan, planID string, all []Record) Verdict {
 		switch n := byShard[i]; {
 		case n == 0:
 			problem("shard %d: no record", i)
+			v.MissingShards = append(v.MissingShards, i)
+			v.Missing = append(v.Missing, p.Shards[i].Units...)
 		case n > 1:
-			problem("shard %d: %d different records: a retried job uploaded another result, so keep exactly one", i, n)
+			problem("shard %d: %d different records: a retried job uploaded another result, or two jobs were given the same index, so keep exactly one", i, n)
 		}
 	}
-	if err := Coverage(p, records); err != nil {
+	missing, doubled, unexpected := coverageLists(p, records)
+	if err := balance.Problem(missing, doubled, unexpected); err != nil {
 		problem("%v", err)
 	}
+	v.Missing = append(v.Missing, missing...)
+	v.Missing = slices.Compact(slices.Sorted(slices.Values(v.Missing)))
 	for _, r := range records {
 		ok, _ := Accepted(p, r)
 		switch {
@@ -114,7 +121,11 @@ func (p Plan) Expected(i int) map[string][]string {
 // Coverage fails unless every shard reported exactly its planned packages and every planned top-level test ran in
 // exactly one shard. A failed package owes no tests; a passed package with a TestMain that ran none skipped them.
 func Coverage(p Plan, records []Record) error {
-	var missing, doubled, unexpected []string
+	missing, doubled, unexpected := coverageLists(p, records)
+	return balance.Problem(missing, doubled, unexpected)
+}
+
+func coverageLists(p Plan, records []Record) (missing, doubled, unexpected []string) {
 	seenPkg := map[string]int{}
 	seenTest := map[string]int{}
 	skipped := map[string]bool{}
@@ -186,7 +197,9 @@ func Coverage(p Plan, records []Record) error {
 			doubled = append(doubled, id)
 		}
 	}
-	return balance.Problem(slices.Compact(slices.Sorted(slices.Values(missing))), doubled, slices.Compact(slices.Sorted(slices.Values(unexpected))))
+	missing = slices.Compact(slices.Sorted(slices.Values(missing)))
+	unexpected = slices.Compact(slices.Sorted(slices.Values(unexpected)))
+	return missing, doubled, unexpected
 }
 
 // Accepted reports whether shard r counts as passed, and why not: it passed, or it opted into --flaky-pass, every
