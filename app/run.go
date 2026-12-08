@@ -14,6 +14,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/core/plan"
 	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/report/term"
 	"github.com/versatile-sh/shinsoku/schema"
 )
 
@@ -37,6 +38,7 @@ type runOptions struct {
 	asJSON         bool
 	executor       string
 	cwd            string
+	units          bool
 }
 
 func parseRun(c command, args []string, cpus int) (runOptions, error) {
@@ -53,6 +55,9 @@ func parseRun(c command, args []string, cpus int) (runOptions, error) {
 	fs.StringVar(&jobs, "concurrency", jobs, "")
 	fs.StringVar(&jobs, "jobs", jobs, "")
 	cpusText, memText := "0", ""
+	if o.plan {
+		fs.BoolVar(&o.units, "units", false, "")
+	}
 	if !o.plan {
 		fs.StringVar(&cpusText, "cpus", cpusText, "")
 		fs.StringVar(&memText, "mem", "", "")
@@ -398,6 +403,7 @@ func dryRun(ctx context.Context, env Env, work narrowed, o runOptions, stdout, s
 	g := work.gate
 	var (
 		splits []port.SplitSummary
+		plans  map[string]port.SplitPlan
 		err    error
 	)
 	switch {
@@ -405,7 +411,7 @@ func dryRun(ctx context.Context, env Env, work narrowed, o runOptions, stdout, s
 	case o.serial:
 		g, err = wholeGate(ctx, env, g)
 	default:
-		g, splits, err = expandGate(ctx, env, g, o.jobs, work.only, nil, stderr)
+		g, splits, plans, err = expandPlans(ctx, env, g, o.jobs, work.only, nil, stderr)
 	}
 	if err != nil {
 		return err
@@ -414,11 +420,15 @@ func dryRun(ctx context.Context, env Env, work narrowed, o runOptions, stdout, s
 	if !asJSON {
 		printFiltered(stdout, work.filtered)
 	}
-	view := port.PlanView{Gate: g.Name, Splits: splits, Selection: work.selection}
+	view := port.PlanView{Gate: g.Name, Splits: splits, Shards: shardViews(g, plans), Selection: work.selection}
 	if len(g.Steps) > 0 {
 		view.Waves = plan.Waves(g)
 	}
-	return env.Registry.reporter(asJSON).Plan(stdout, view)
+	if err := env.Registry.reporter(asJSON).Plan(stdout, view); err != nil || asJSON {
+		return err
+	}
+	renderShards(stdout, term.PaletteFor(stdout, env.Environ), view, o.units)
+	return nil
 }
 
 func parseCPUs(text string) (float64, error) {

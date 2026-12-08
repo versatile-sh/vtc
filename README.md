@@ -140,7 +140,7 @@ shinsoku verify                            # every package and test of a split s
 
 `shinsoku run` without a flag runs a trusted `go test` step only on the packages that changed since that step last passed on this machine; `--all` runs every package. `--affected` narrows a step only when its selection is trusted. Trust is earned by `shinsoku shadow`, which runs the selection and the full check on one tree and compares them (see [Selection and trust](#selection-and-how-it-earns-trust)). Until then `--affected` says why a step still runs whole.
 
-`shinsoku` with no arguments, `shinsoku --help` and `shinsoku <command> --help` print the help on standard output and exit 0. `run`, `plan`, `ls`, `report`, `compare`, `shadow status`, `history`, `times` (the view) and `version` take `--json`. Colours appear only on a terminal and never when `NO_COLOR` is set. A usage error prints one line and `(see shinsoku <command> --help)`.
+`shinsoku` with no arguments, `shinsoku --help` and `shinsoku <command> --help` print the help on standard output and exit 0. `run`, `plan`, `ls`, `report`, `compare`, `shadow status`, `history`, `times` (the view), `explain`, `flaky`, `doctor` and `version` take `--json`. Colours appear only on a terminal and never when `NO_COLOR` is set. A usage error prints one line and `(see shinsoku <command> --help)`.
 
 **Exit status.**
 
@@ -156,7 +156,7 @@ shinsoku verify                            # every package and test of a split s
 |---|---|
 | `shinsoku init [--from <source>:<arg>] [--expand t,t\|all] [--independent t,t\|all] [--force]` | Writes `shinsoku.yml`. `--from mise:<step>` expands a mise step; `--expand` and `--independent` give one step per command of a nested step ([From mise](#from-mise)). Without `--from`, a `mise.toml` with a `check` step is used, otherwise a commented starter file is written. Refuses to overwrite without `--force`. Writes `.shinsoku/.gitignore` (`*`) so run records never show in `git status`; the project's own `.gitignore` is never edited |
 | `shinsoku run [step...] [--gate <name>]` | Runs the gate: every step, split and balanced ([run flags](#usage)), or the steps named and the steps they need |
-| `shinsoku plan [--gate <name>]` | Prints the plan: the waves, each split step's shards with their estimates and balance, the selection with `--affected`, the filter. Takes the flags of `run` that shape a plan. With `--shards`, it writes a plan for a CI matrix instead ([CI sharding](#ci-sharding)) |
+| `shinsoku plan [--units] [--gate <name>]` | Prints the plan: the waves, each split step's shards with their estimates and balance, a table of each shard's units, estimate and distance from the mean with the spread between the slowest and fastest (`--units` lists every unit; `--json` carries them all), the selection with `--affected`, the filter. Takes the flags of `run` that shape a plan. With `--shards`, it writes a plan for a CI matrix instead ([CI sharding](#ci-sharding)) |
 | `shinsoku plan <step> --shards <n> [--out <file>] [--times <file>]` | Freezes the packages of a split `go test` step and the top-level tests of each, assigns them to `n` shards by recorded time and writes the plan with the tree hash, the flags and the listing digest. Prints the predicted slowest shard and the ideal ([CI sharding](#ci-sharding)) |
 | `shinsoku test --shard <i> [--plan <file>] [--out <dir>] [--cover] [--flaky <n> [--flaky-pass]]` | Runs exactly shard `i` of the plan on this machine and writes its record; refuses when the commit, the tree hash, the flags, `GOFLAGS`, the go toolchain, the build environment or the vtc build differ from the plan's |
 | `shinsoku times [filter] [--top <n>] [--sort wall\|cpu] [--runs <n>] [--steps] [--packages] [--tests]` | The slowest packages and tests (or, with `--steps`, steps) of the latest run, against the median of the earlier `--runs` runs, with a sparkline of them. `--sort cpu` needs `--steps`: CPU time is recorded per step |
@@ -172,12 +172,15 @@ shinsoku verify                            # every package and test of a split s
 | `shinsoku inputs <step> [--format list\|turbo\|shinsoku] [--hash] [--plan <file> --shard <i>]` | Prints what a step reads, repo-relative and sorted ([Under a task runner](#usage)): for a `go test` step, every file of the project packages its tests build (the Go files of every dependency, embeds, `testdata`, every file in a package folder and in its subfolders that hold no other package, except files git ignores), `go.mod`, `go.sum`, the configuration and the files its `inputs` select, then the variables that change the result as `$NAME`; for another step, the files its `inputs` select. `--format turbo` prints the `inputs` and `env` of a `turbo.json` task, `--format shinsoku` the `go` and `inputs` keys of a task runner step. `--hash` prints one digest of the files, the values of those variables, the Go version and the vtc version. With `--plan` and `--shard`, it prints what that shard of a [CI sharding](#ci-sharding) plan reads |
 | `shinsoku playwright plan\|test\|check\|times` | The CI flow of a split Playwright step ([Split steps](#split-steps)) |
 | `shinsoku jest run\|check\|times` | Shards a Jest suite by recorded time, on one machine (`--workers k`) or as one CI shard (`--shard i/n`), checks and merges ([Split steps](#split-steps)) |
+| `shinsoku explain <package\|package.TestName> [--affected] [--base <rev>]` | Why a package or test runs, or is left out, in the next run: the step, the decision and its rule (the same selection `run` takes), the last pass of the step and the last result recorded |
+| `shinsoku flaky [--top <n>]` | Tests that failed and then passed on one tree across runs, and the tests a shard rerun labelled flaky or passes-alone |
+| `shinsoku doctor` | Go, `GOFLAGS`, `GOCACHE`, `TMPDIR`, the state folder, cgroup limits, CPUs, the configuration and git, each ok, warn or fail with a fix line; exit 1 when a check fails |
 | `shinsoku history [-n <count>]` | The past runs and CI shard records, newest first: when, commit (`+` when the tree was dirty), mode, shards, wall, CPU, largest peak memory of a step, verdict, tests run and failed |
 | `shinsoku version` | The version, commit, build date, Go version and platform; set the commit and date with `-ldflags "-X github.com/versatile-sh/shinsoku/app.Commit=<sha> -X github.com/versatile-sh/shinsoku/app.Date=<UTC time>"`, or let a `go build` inside the repository stamp them |
 | `shinsoku --version` | Prints one line, the version |
 | `shinsoku help <command>` | The flags of a command and an example of it |
 
-**Inspecting.** `history` and `times` read the records a run already left; nothing new is stored.
+**Inspecting.** `history`, `times`, `explain` and `flaky` read the records a run already left; nothing new is stored.
 
 ```
 $ shinsoku history -n 3
@@ -191,6 +194,35 @@ KIND  NAME          WALL  PREV  TREND  LAST RUNS
 pkg   p/a           8.0s  4.0s  +100%  ▁▂█
 pkg   p/b           6.0s  6.0s      =  ▁▁▁
 test  p/a TestFast  3.0s     -      -  ▁
+
+$ shinsoku plan
+test: 3 shards, slowest 1m40s, fastest 1m30s, spread 10.0s (10%)
+SHARD    UNITS    EST  VS MEAN  FIRST UNITS
+test#01      1  1m40s      +7%  m/a
+test#02      2  1m30s      -3%  m/b m/e
+test#03      2  1m30s      -3%  m/c m/d
+
+$ shinsoku explain m/b --since main
+m/b
+  step      test
+  next run  skipped (narrowed)
+  why       gotest: 1 of 5 packages reached; not run and not passed
+  last pass none recorded on this machine
+  last run  never recorded
+
+$ shinsoku flaky
+TEST          FAILED  SOURCE  LABEL  LAST
+p/b.TestRace     1/4  rerun   flaky  1h ago
+p/a.TestBad      1/2  runs    -      4h ago
+
+$ shinsoku doctor
+CHECK    STATUS  DETAIL
+go       ok      go1.27.3 linux/amd64
+GOFLAGS  warn    -mod=vendor
+cgroup   warn    CPU 2.0 cores, memory 8.0 GB
+config   ok      1 gate, 4 steps
+fix GOFLAGS: GOFLAGS changes every go command and is part of the plan identity: set it the same on every machine, or unset it
+fix cgroup: the quota lets 2.0 of 4 CPUs run: pass --concurrency 2, or --cpus 2.0, so steps do not queue on throttled cores
 
 $ shinsoku version
 shinsoku 0.1.0

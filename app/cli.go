@@ -59,8 +59,9 @@ var planCommand = command{
 	summary: "Print the plan of a run: waves, shards, estimates and the selection.",
 	options: []option{
 		filterOption, affectedOption, baseOption, sinceOption, forceSelectionOption, allOption, forceOption, concurrencyOption, serialOption,
+		{[]string{"units"}, "", "list every package and test of each shard instead of the first three"},
 		gateOption,
-		{[]string{"json"}, "", "print the plan as JSON"},
+		{[]string{"json"}, "", "print the plan as JSON, with the units of every shard"},
 		cwdOption,
 	},
 }
@@ -120,7 +121,7 @@ var commands = []command{
 			cwdOption,
 		}},
 	ciPlanCommand, testCommand, timesCommand, checkCommand,
-	inputsCommand, historyCommand, versionCommand,
+	inputsCommand, historyCommand, flakyCommand, explainCommand, doctorCommand, versionCommand,
 	{name: "go-test", args: "<go test flags> <package...>", summary: "Run go test -json -count=1, reusing the test binaries of unchanged packages.", example: "shinsoku go-test ./app/...",
 		about: "The shards of a split step with binaries: reuse run through it. Each package's test binary is kept under the user\ncache and linked again only when its build changes; words it cannot pass to a test binary run through go test itself."},
 	playwrightCommand,
