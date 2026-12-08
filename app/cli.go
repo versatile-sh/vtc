@@ -216,7 +216,7 @@ func parseArgs(c command, fs *flag.FlagSet, args []string) ([]string, error) {
 	case errors.Is(err, flag.ErrHelp):
 		return nil, helpError{c}
 	case err != nil:
-		return nil, badUsage(fmt.Sprintf("%v (see shinsoku %s --help)", err, c.name))
+		return nil, codedUsage(codeBadFlag, fmt.Sprintf("%v (see shinsoku %s --help)", err, c.name))
 	}
 	return positional, nil
 }
