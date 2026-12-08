@@ -43,6 +43,7 @@ var inputsCommand = command{
 		{[]string{"hash"}, "", "print one sha256 digest of the files, the variables' values and the versions instead"},
 		{[]string{"plan"}, "<file>", "a CI shard plan: read the units of --shard from it instead of the task's packages"},
 		{[]string{"shard"}, "<i>", "the shard of --plan, from 0"},
+		{[]string{"json"}, "", "print the files and variables as JSON; with --hash, the digest too"},
 		gateOption,
 		cwdOption,
 	},
@@ -74,6 +75,7 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	asHash := fs.Bool("hash", false, "")
 	planFile := fs.String("plan", "", "")
 	shardText := fs.String("shard", "", "")
+	asJSON := fs.Bool("json", false, "")
 	name := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(inputsCommand, fs, args)
@@ -89,6 +91,9 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	if *asHash && *format != "list" {
 		return badUsage("--hash prints one digest and takes no --format")
+	}
+	if *asJSON && *format != "list" {
+		return badUsage("--json prints the list as JSON and takes no --format")
 	}
 	if (*planFile == "") != (*shardText == "") {
 		return badUsage("--plan and --shard go together: the plan file and the shard index in it")
@@ -134,8 +139,14 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		if err != nil {
 			return err
 		}
+		if *asJSON {
+			return printJSON(stdout, newInputsDoc(task, set, digest))
+		}
 		fmt.Fprintln(stdout, digest)
 		return nil
+	}
+	if *asJSON {
+		return printJSON(stdout, newInputsDoc(task, set, ""))
 	}
 	switch *format {
 	case "turbo":

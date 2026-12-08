@@ -103,7 +103,7 @@ func doctorCmd(ctx context.Context, env Env, args []string, stdout io.Writer) er
 		failed = failed || ch.Status == "fail"
 	}
 	if *asJSON {
-		if err := printJSON(stdout, map[string]any{"ok": !failed, "checks": checks}); err != nil {
+		if err := printJSON(stdout, doctorDoc{OK: !failed, Checks: checks}); err != nil {
 			return err
 		}
 	} else {
