@@ -101,6 +101,7 @@ type runSpec struct {
 	reuse      *reuse
 	start      *gitState
 	ui         string
+	observe    func(id string, got port.ShardResults)
 	capture    map[string]bool
 }
 
@@ -166,7 +167,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		runner := newStepRunner(env, spec.executor, dir)
 		runner.jobs, runner.keepTmp, runner.live, runner.wholes, runner.prefix = jobs, spec.keepTmp, detail, wholes, projectPrefix(ctx, env)
 		runner.only, runner.onlyTests, runner.reuse, runner.splits = spec.only, spec.onlyTests, spec.reuse, splitSteps(spec.gate)
-		runner.capture = spec.capture
+		runner.capture, runner.observe = spec.capture, spec.observe
 		s := sched.Scheduler{
 			Now:      env.Now,
 			Observer: textreport.Live{W: live, Log: func(id string) string { return shown(runner.log(id)) }},

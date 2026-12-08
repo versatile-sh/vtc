@@ -198,6 +198,7 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `shinsoku jest run\|check\|times` | Shards a Jest suite by recorded time, on one machine (`--workers k`) or as one CI shard (`--shard i/n`), checks and merges ([Split steps](#split-steps)) |
 | `shinsoku explain <package\|package.TestName> [--affected] [--base <rev>]` | Why a package or test runs, or is left out, in the next run: the step, the decision and its rule (the same selection `run` takes), the last pass of the step and the last result recorded |
 | `shinsoku flaky [--top <n>]` | Tests that failed and then passed on one tree across runs, and the tests a shard rerun labelled flaky or passes-alone |
+| `shinsoku profile [step...] [--top <n>] [--runs <n>] [--out <dir>] [--last]` | Runs the gate (or, with `--last`, reads the last finished run) and writes `report.json` and `report.md`: where the time goes, what drifted from its history and what to fix first; see [Profiling for agents](#profiling-for-agents) |
 | `shinsoku doctor` | Go, `GOFLAGS`, `GOCACHE`, `TMPDIR`, the state folder, cgroup limits, CPUs, the configuration and git, each ok, warn or fail with a fix line; exit 1 when a check fails. It runs `go` in the project with its environment and writes nothing: a folder that does not exist yet is checked through its nearest parent |
 | `shinsoku history [-n <count>]` | The past runs and CI shard records, newest first: when, commit (`+` when the tree was dirty), mode, shards, wall, CPU, largest peak memory of a step, verdict (a CI shard accepted by `--flaky-pass` reads `passed by flaky-pass`, or `flaky-pass unchecked` when its plan is gone), tests run and failed tests; a package that failed with no failing test shows only in the verdict |
 | `shinsoku version` | The version, commit, build date, Go version and platform; set the commit and date with `-ldflags "-X github.com/versatile-sh/shinsoku/app.Commit=<sha> -X github.com/versatile-sh/shinsoku/app.Date=<UTC time>"`, or let a `go build` inside the repository stamp the commit, its dirty mark and its time (`committed`); the build date stays `unknown` without `-ldflags` |
@@ -255,6 +256,50 @@ built     2026-12-01T10:00:00Z
 go        go1.27.3
 platform  linux/amd64
 ```
+
+<a id="profiling-for-agents"></a>
+
+**Profiling for agents.** One command gives an agent, or a person, what it needs to speed up a test suite:
+
+```
+$ shinsoku profile --top 5
+...
+PASSED in 41.2s, 6 passed: shinsoku report 20261201T100000Z-c3d4e5f-parallel
+profile  .shinsoku/profile/20261201T100000Z-c3d4e5f-parallel/report.md
+finding  slow-tests: 3 slow tests take 55% of the test time
+finding  dominant-test: m/a.TestBig takes 67% of m/a
+finding  regression: m/a.TestBig took 12s against 4.2s over its last 3 runs
+```
+
+`shinsoku profile` takes the flags and steps of `shinsoku run`, runs the gate once and writes two files to `--out` (default `.shinsoku/profile/<run>/`); `--last` writes them for the last finished run without running anything. `report.md` is short and lists the findings first, each with its evidence, its metrics, the time at stake and the class of fix; `report.json` holds the same facts for a program. `VTC_PROFILE=<dir> shinsoku run` writes the same two files to `<dir>` after any run; it is off by default and costs nothing when off, and steps never see the variable. Neither file holds a step's command or an environment value.
+
+A run of at least 10s also prints one hint line on stderr when its own results show a bottleneck, for example `shinsoku hint: 3 slow tests take 55% of the test time; run "shinsoku profile --last" for details`. It reads no history, never changes stdout or the exit status, and `VTC_HINTS=0` turns it off.
+
+`report.json`, schema 1. Times are milliseconds, shares are fractions of `run.test_ms` (the summed package times) or, for steps, of `run.wall_ms`:
+
+| Key | Holds |
+|---|---|
+| `schema` | The version of this format; it changes when a key does |
+| `run` | `name`, `gate`, `status`, `start`, `wall_ms`, `cpu_ms`, `peak_rss_kib`, `test_ms`, and `steps`: each step or shard with `id`, `split_of`, `status`, `wall_ms`, `cpu_ms`, `peak_rss_kib`, `share`, slowest first |
+| `history_runs` | How many earlier finished runs of the gate were compared (`--runs`, default 20) |
+| `packages` | The slowest Go packages: `name`, `step`, `ms`, `tests`, `test_ms` (their top-level tests), `setup_ms` (the rest: build of fixtures, `TestMain`, init), `share` |
+| `tests` | The slowest top-level tests or specs: `name`, `package`, `step`, `ms`, `share`, `history_ms` (earlier runs, oldest first) |
+| `shards` | Per split step run in several shards: `step`, `shards`, `max_ms`, `mean_ms`, `imbalance` (max over mean), `slowest`, `top_unit`, `top_unit_ms` |
+| `cache` | `packages`, `cached` (replayed from the go test cache), `hit_rate` |
+| `flaky` | Tests that failed and passed on one tree, or that a shard rerun labelled: `name`, `failed`, `runs`, `source` |
+| `regressions` | Tests slower than their history: `name`, `ms`, `p75_ms` and `spread` of their earlier passing times, `samples`; a test regresses when it is 200ms and half its p75 (or its spread, if larger) above that p75, with at least 3 samples |
+| `findings` | Ordered by `impact_ms`, the time at stake: `kind`, `subject`, `detail`, `fix`, `evidence` (the metrics, in ms or counts) |
+
+| Finding | Fires when | Fix class |
+|---|---|---|
+| `slow-tests` | The 3 slowest tests take 30% of a test time of at least 10s | Profile them first and cut their work |
+| `dominant-test` | One test takes half of a package of at least 2s | Split it into parallel subtests or cut it by case |
+| `setup-heavy` | A package of at least 2s spends 1s and half its time outside its tests | Build the fixture once, or move setup into the tests that need it |
+| `serial-package` | 4 or more tests whose times add up to 90% of their package, none dominant | Mark the independent tests `t.Parallel` |
+| `wait-bound` | A step of at least 5s used less than 15% of its wall as CPU | Replace sleeps with signals or a fake clock; keep network and disk out of unit tests |
+| `shard-imbalance` | The slowest shard of at least 5s took 1.5 times the mean | Split the dominant unit by test, or refresh the recorded times |
+| `regression` | A test is slower than its history, as above | Find the change that slowed it |
+| `flaky` | As `shinsoku flaky` | Remove its dependence on order, time or shared state |
 
 Every command takes `--cwd <dir>` (run as if started there: read its configuration, keep its records under its `.shinsoku`) and `--gate <name>` where it reads a gate. `--concurrency` takes a count or a percentage of the CPUs (`50%`), with `--jobs` as an alias.
 

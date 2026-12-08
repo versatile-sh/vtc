@@ -85,6 +85,7 @@ type stepRunner struct {
 	scripted  map[string]bool
 	units     map[string]int
 	capture   map[string]bool
+	observe   func(id string, got port.ShardResults)
 }
 
 func newStepRunner(env Env, executor port.Executor, dir port.RunDir) *stepRunner {
@@ -386,6 +387,9 @@ func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invoc
 }
 
 func (r *stepRunner) keepResults(step port.Step, got port.ShardResults, passed bool) {
+	if r.observe != nil {
+		r.observe(step.ID, got)
+	}
 	r.mu.Lock()
 	g, grouped := r.groups[step.SplitOf]
 	if grouped {

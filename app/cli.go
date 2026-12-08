@@ -88,6 +88,7 @@ var commands = []command{
 		cwdOption,
 	}},
 	runCommand,
+	profileCommand,
 	{name: "ls", summary: "List the steps: their needs, how they split and select, and their command.", example: "shinsoku ls --packages", options: []option{
 		{[]string{"packages"}, "", "also list the Go packages each step covers"},
 		gateOption,
