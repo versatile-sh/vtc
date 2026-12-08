@@ -135,7 +135,7 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 
 	writeFiles(t, dir, map[string]string{"fixtures/data.txt": "broken\n"})
 	broken := lastPassCLI(t, env)
-	if broken.code != app.ExitFail || !slices.Equal(broken.packages, lp("", "/a", "/b", "/c", "/d")) || !strings.Contains(broken.out, "fixtures/data.txt is no Go source of a package folder") {
+	if broken.code != app.ExitFail || !slices.Equal(broken.packages, lp("", "/a", "/b", "/c", "/d")) || !strings.Contains(broken.out, "fixtures/data.txt is no Go file of a package folder") {
 		t.Fatalf("an edit to a fixture at the root runs every package and its failure shows: %d %v\n%s", broken.code, broken.packages, broken.out)
 	}
 	writeFiles(t, dir, map[string]string{"fixtures/data.txt": "ok\n"})
@@ -175,6 +175,11 @@ var hiddenFailureModule = map[string]string{
 	"c/c.go":           "package c\n",
 	"c/c_test.go":      "package c\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestCrossTestdata(t *testing.T) {\n\tb, _ := os.ReadFile(\"../a/testdata/x.txt\")\n\tif string(b) != \"ok\\n\" {\n\t\tt.Fatalf(\"%q\", b)\n\t}\n}\n",
 	"e/e.go":           "package e\n",
+	"s/shared.go":      "package l\n\nfunc L() int { return 1 }\n",
+	"l/l_test.go":      "package l\n\nimport \"testing\"\n\nfunc TestL(t *testing.T) {\n\tif L() != 1 {\n\t\tt.Fatal(L())\n\t}\n}\n",
+	"m/m.go":           "package m\n\nimport _ \"embed\"\n\n//go:embed sub/x.go\nvar Src string\n",
+	"m/sub/x.go":       "package sub\n\nconst X = 1\n",
+	"m/m_test.go":      "package m\n\nimport (\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestEmbed(t *testing.T) {\n\tif !strings.Contains(Src, \"X = 1\") {\n\t\tt.Fatal(Src)\n\t}\n}\n",
 	"e/e_test.go":      "package e\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestLocalConf(t *testing.T) {\n\tb, _ := os.ReadFile(\"../local.conf\")\n\tif string(b) != \"ok\\n\" {\n\t\tt.Fatalf(\"%q\", b)\n\t}\n}\n",
 }
 
@@ -186,6 +191,9 @@ func TestABareRunNeverPassesWhereRunAllFails(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	dir := t.TempDir()
 	writeFiles(t, dir, hiddenFailureModule)
+	if err := os.Symlink("../s/shared.go", filepath.Join(dir, "l", "shared.go")); err != nil {
+		t.Fatal(err)
+	}
 	git(t, dir, "init", "-q", "-b", "main")
 	git(t, dir, "add", "-A")
 	git(t, dir, "commit", "-q", "-m", "init")
@@ -205,6 +213,8 @@ func TestABareRunNeverPassesWhereRunAllFails(t *testing.T) {
 		{"a Go file in an ignored folder, imported by a", "gen/gen.go", "package gen\n\nfunc V() int { return 2 }\n"},
 		{"the testdata of a, read by the test of c", "a/testdata/x.txt", "broken\n"},
 		{"an ignored file named in always, read by the test of e", "local.conf", "broken\n"},
+		{"the target of a symlinked Go file of l", "s/shared.go", "package l\n\nfunc L() int { return 2 }\n"},
+		{"a Go file of package m/sub, embedded by m", "m/sub/x.go", "package sub\n\nconst X = 2\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			writeFiles(t, dir, map[string]string{c.file: c.broken})

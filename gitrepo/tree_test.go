@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -176,6 +178,9 @@ func TestASubmoduleSortsAsAPlainName(t *testing.T) {
 	sum := sha256.Sum256([]byte(field(git(t, dir, "rev-parse", "HEAD^{tree}")) + field("nested "+inner+" "+filepath.Join(dir, "m"))))
 	if got, want := treeOf(t, dir), "nested-"+hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("tree %s, want %s: the root must be the committed tree with the submodule entry", got, want)
+	}
+	if _, files, ok := (gitrepo.Repo{}).Snapshot(t.Context(), dir); !ok || files[gitrepo.NestedPrefix+"m"] != inner {
+		t.Fatalf("snapshot names the submodule by its path in the repository: %v", slices.Sorted(maps.Keys(files)))
 	}
 }
 

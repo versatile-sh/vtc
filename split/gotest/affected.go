@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -33,6 +34,17 @@ type listedPackage struct {
 	EmbedFiles      []string
 	TestEmbedFiles  []string
 	XTestEmbedFiles []string
+	GoFiles         []string
+	CgoFiles        []string
+	CFiles          []string
+	CXXFiles        []string
+	MFiles          []string
+	HFiles          []string
+	FFiles          []string
+	SFiles          []string
+	SwigFiles       []string
+	SwigCXXFiles    []string
+	SysoFiles       []string
 	TestGoFiles     []string
 	XTestGoFiles    []string
 }
@@ -40,7 +52,7 @@ type listedPackage struct {
 var moduleFiles = []string{"go.mod", "go.sum", "go.work", "go.work.sum"}
 
 // Affected maps changed files to the packages of patterns they reach through go list -deps -test, a test file its own only;
-// strict maps only Go source of a package folder and answers All for any other file, which any test may read.
+// strict maps only a .go file of a package folder, its embedders and symlinks, and answers All for any other file.
 func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed []string, strict bool) Affected {
 	if len(changed) == 0 {
 		return Affected{Reason: "no changed file"}
@@ -69,20 +81,18 @@ func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed [
 	}
 	reached, tested := map[string]bool{}, map[string]bool{}
 	for _, f := range changed {
+		for _, p := range idx.links[f] {
+			reached[p] = true
+		}
 		if p, ok := idx.tests[f]; ok {
 			tested[p] = true
 			continue
 		}
-		var hit []string
-		if !strict {
-			hit = slices.Clone(idx.embeds[f])
+		owner := idx.owner(f, strict)
+		if owner == nil && strict {
+			return Affected{All: true, Reason: f + " is no Go file of a package folder, and a test of any package may read it"}
 		}
-		if p := idx.owner(f, strict); p != nil {
-			hit = append(hit, p...)
-		}
-		if len(hit) == 0 && strict {
-			return Affected{All: true, Reason: f + " is no Go source of a package folder, and a test of any package may read it"}
-		}
+		hit := slices.Concat(idx.embeds[f], owner)
 		if len(hit) == 0 {
 			return Affected{All: true, Reason: f + " is in no package"}
 		}
@@ -134,6 +144,7 @@ type packageIndex struct {
 	dirs   map[string][]string
 	embeds map[string][]string
 	tests  map[string]string
+	links  map[string][]string
 }
 
 func index(root string, pkgs []listedPackage) (packageIndex, error) {
@@ -141,7 +152,7 @@ func index(root string, pkgs []listedPackage) (packageIndex, error) {
 	if err != nil {
 		return packageIndex{}, fmt.Errorf("resolve %s: %w", root, err)
 	}
-	idx := packageIndex{dirs: map[string][]string{}, embeds: map[string][]string{}, tests: map[string]string{}}
+	idx := packageIndex{dirs: map[string][]string{}, embeds: map[string][]string{}, tests: map[string]string{}, links: map[string][]string{}}
 	for _, p := range pkgs {
 		if p.Standard || p.Dir == "" || p.ForTest != "" || strings.Contains(p.ImportPath, " ") || (p.Name == "main" && strings.HasSuffix(p.ImportPath, ".test")) {
 			continue
@@ -158,8 +169,31 @@ func index(root string, pkgs []listedPackage) (packageIndex, error) {
 		for _, t := range slices.Concat(p.TestGoFiles, p.XTestGoFiles) {
 			idx.tests[path.Join(dir, t)] = p.ImportPath
 		}
+		for _, f := range slices.Concat(p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles,
+			p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.TestGoFiles, p.XTestGoFiles, p.EmbedFiles, p.TestEmbedFiles, p.XTestEmbedFiles) {
+			target, linked := linkTarget(realRoot, filepath.Join(p.Dir, filepath.FromSlash(f)))
+			if linked {
+				idx.links[target] = append(idx.links[target], p.ImportPath)
+			}
+		}
 	}
 	return idx, nil
+}
+
+func linkTarget(realRoot, file string) (string, bool) {
+	fi, err := os.Lstat(file)
+	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		return "", false
+	}
+	real, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		return "..", true
+	}
+	rel, ok := relative(realRoot, real)
+	if !ok {
+		return "..", true
+	}
+	return rel, true
 }
 
 func relative(realRoot, dir string) (string, bool) {
@@ -177,13 +211,11 @@ func (idx packageIndex) owner(file string, strict bool) []string {
 	if !strict {
 		return idx.nearest(file)
 	}
-	if !slices.Contains(sourceExts, path.Ext(file)) {
+	if path.Ext(file) != ".go" {
 		return nil
 	}
 	return idx.dirs[path.Dir(file)]
 }
-
-var sourceExts = []string{".go", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx", ".m", ".s", ".S", ".sx", ".f", ".F", ".for", ".f90", ".swig", ".swigcxx", ".syso"}
 
 func (idx packageIndex) nearest(file string) []string {
 	for d := path.Dir(file); ; d = path.Dir(d) {

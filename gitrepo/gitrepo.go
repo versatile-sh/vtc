@@ -226,7 +226,7 @@ func tree(ctx context.Context, dir string, depth int, st listing, since time.Tim
 		}
 		field(sum, "nested "+hash+" "+p)
 		if files != nil {
-			files[NestedPrefix+p] = hash
+			files[NestedPrefix+name(repoPath(top, p))] = hash
 		}
 	}
 	outside := sha256.New()
@@ -255,6 +255,14 @@ func relativeTo(top, prefix string) func(string) string {
 		}
 		return filepath.ToSlash(rel)
 	}
+}
+
+func repoPath(top, full string) string {
+	rel, err := filepath.Rel(top, full)
+	if err != nil {
+		return full
+	}
+	return filepath.ToSlash(rel)
 }
 
 func field(w io.Writer, s string) {

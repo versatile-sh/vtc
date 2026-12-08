@@ -104,14 +104,14 @@ func TestAffectedNamesThePackagesItLeavesOut(t *testing.T) {
 	}
 }
 
-func TestStrictAffectedMapsOnlyGoSourceOfAPackageFolder(t *testing.T) {
+func TestStrictAffectedMapsOnlyGoFilesOfAPackageFolder(t *testing.T) {
 	cases := []struct {
 		name    string
 		changed string
 		want    []string
 	}{
 		{"a Go file in the package folder", "c/c.go", []string{"example.com/m/b", "example.com/m/c"}},
-		{"an assembly file in the package folder", "c/c_amd64.s", []string{"example.com/m/b", "example.com/m/c"}},
+		{"an assembly file, which another package may include", "c/c_amd64.s", nil},
 		{"a test file", "a/a_test.go", []string{"example.com/m/a"}},
 		{"a data file in the package folder, which another package's test may read", "c/notes.txt", nil},
 		{"testdata, which another package's test may read", "b/testdata/deep/x", nil},
