@@ -88,6 +88,7 @@ type options struct {
 	min      *time.Duration
 	overhead time.Duration
 	reuse    bool
+	linked   bool
 }
 
 // DefaultCommand is the command template of a split step without command: in its split options.
@@ -141,7 +142,7 @@ func parseOptions(step port.Step) (options, string, error) {
 			if len(vals) != 1 || (vals[0] != "reuse" && vals[0] != "link") {
 				return options{}, "", invalid(step.ID, "has binaries that is not reuse or link", "set binaries: reuse to keep each package's test binary between runs, or remove it")
 			}
-			o.reuse = vals[0] == "reuse"
+			o.reuse, o.linked = vals[0] == "reuse", vals[0] == "link"
 		case "command":
 			if len(vals) != 1 || !strings.Contains(vals[0], "{flags}") || !strings.Contains(vals[0], "{packages}") {
 				return options{}, "", invalid(step.ID, "has a command without both {flags} and {packages}", "write a template such as "+DefaultCommand+"; the command must accept -json, -run and -skip where {flags} stands")
@@ -160,6 +161,9 @@ func parseOptions(step port.Step) (options, string, error) {
 		o.template, o.flags = DefaultCommand, strings.Join(slices.Concat(prefix, strings.Fields(o.flags)), " ")
 	}
 	o.wrapper = wrapper
+	if !o.reuse && !o.linked && !wrapper && countOne(o.flags) {
+		o.reuse = true
+	}
 	if o.reuse && wrapper {
 		return options{}, "", invalid(step.ID, "has binaries: reuse with a wrapper command", "remove binaries: reuse, or run go test directly")
 	}
