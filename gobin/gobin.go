@@ -190,15 +190,37 @@ func list(ctx context.Context, r Request, p plan) ([]pkg, error) {
 	return pkgs, nil
 }
 
-func key(r Request, p plan) string {
-	h := sha256.New()
-	goflags := ""
+func goflags(r Request) string {
+	v := ""
 	for _, kv := range r.Environ {
-		if v, ok := strings.CutPrefix(kv, "GOFLAGS="); ok {
-			goflags = v
+		if s, ok := strings.CutPrefix(kv, "GOFLAGS="); ok {
+			v = s
 		}
 	}
-	fmt.Fprintf(h, "%s\x00%s\x00%s", r.Dir, strings.Join(p.build, "\x00"), goflags)
+	return v
+}
+
+func buildFlags(r Request, p plan) []string {
+	if strings.Contains(goflags(r), "ldflags") {
+		return p.build
+	}
+	out := make([]string, 0, len(p.build)+1)
+	stripped := false
+	for _, w := range p.build {
+		if v, ok := strings.CutPrefix(w, "-ldflags="); ok {
+			w, stripped = "-ldflags=-s -w "+v, true
+		}
+		out = append(out, w)
+	}
+	if !stripped {
+		out = append(out, "-ldflags=-s -w")
+	}
+	return out
+}
+
+func key(r Request, p plan) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s\x00%s", r.Dir, strings.Join(buildFlags(r, p), "\x00"), goflags(r))
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
 
@@ -230,7 +252,7 @@ func build(ctx context.Context, r Request, p plan, pkgs []pkg) (map[string]strin
 				}
 			}
 		}
-		c := command(ctx, r, r.Dir, "go", slices.Concat([]string{"test", "-c", "-o", dir + string(filepath.Separator)}, p.build, paths)...)
+		c := command(ctx, r, r.Dir, "go", slices.Concat([]string{"test", "-c", "-o", dir + string(filepath.Separator)}, buildFlags(r, p), paths)...)
 		c.Env = append(c.Env, "GOTMPDIR="+work)
 		var errs bytes.Buffer
 		c.Stdout, c.Stderr = io.Discard, &errs

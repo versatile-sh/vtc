@@ -3,6 +3,7 @@ package gobin_test
 import (
 	"bytes"
 	"context"
+	"debug/elf"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -205,6 +207,26 @@ func TestRunRunsTheKeptBinaryInsteadOfGoTest(t *testing.T) {
 		kept := slices.Collect(maps.Keys(binaries(t, cache)))
 		if len(kept) != 1 || !slices.ContainsFunc(got.events, func(e string) bool { return strings.Contains(e, "ran "+kept[0]) }) {
 			t.Fatalf("run %d: the test did not run from the kept binary %q: %q", run, kept, got.events)
+		}
+	}
+}
+
+func TestRunKeepsBinariesWithoutDebugInfoLikeGoTest(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads ELF sections")
+	}
+	dir := module(t, suite)
+	cache := t.TempDir()
+	cached(t, dir, cache, []string{"m/a"}, []string{"-json", "-count=1"})
+	for bin := range binaries(t, cache) {
+		f, err := elf.Open(bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dwarf, symbols := f.Section(".debug_info"), f.Section(".symtab")
+		_ = f.Close()
+		if dwarf != nil || symbols != nil {
+			t.Fatal("kept binary carries DWARF or a symbol table; go test links its test binaries with -s -w")
 		}
 	}
 }
