@@ -14,6 +14,7 @@ import (
 	jsonreport "github.com/versatile-sh/shinsoku/report/json"
 	textreport "github.com/versatile-sh/shinsoku/report/text"
 	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
+	vxcselect "github.com/versatile-sh/shinsoku/selector/vxc"
 	"github.com/versatile-sh/shinsoku/source/mise"
 	"github.com/versatile-sh/shinsoku/split/gotest"
 	"github.com/versatile-sh/shinsoku/split/playwright"
@@ -50,6 +51,19 @@ func DefaultRegistry(environ []string) Registry {
 		Formats:   []port.ConfigFormat{yamlfile.Format{}},
 		Commands:  gotestsplit.CLI{Environ: environ},
 	}
+}
+
+// WithTestLevel adds the vxc test-level narrowing to the gotest selector; vxc runs in process and reads this process's
+// environment, so only a registry whose steps inherit that environment, as Main's do, may take it.
+func (r Registry) WithTestLevel(environ []string) Registry {
+	sel, ok := r.Selectors[gotestselect.Name].(gotestselect.Selector)
+	if !ok {
+		return r
+	}
+	sel.Narrower = vxcselect.Narrower{Environ: environ}
+	r.Selectors = maps.Clone(r.Selectors)
+	r.Selectors[gotestselect.Name] = sel
+	return r
 }
 
 func (r Registry) splitter(name string) (port.Splitter, error) {

@@ -74,7 +74,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
 		env.Terminal = os.Stdin
 	}
-	env.Registry = DefaultRegistry(env.Environ)
+	env.Registry = DefaultRegistry(env.Environ).WithTestLevel(env.Environ)
 	env.Learn = func(dir, gate, step string) { spawnLearn(env.Environ, dir, gate, step) }
 	return Run(ctx, env, args, stdout, stderr)
 }
