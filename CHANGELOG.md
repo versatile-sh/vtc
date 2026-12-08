@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- A split `go test` step whose flags end on `-count=1` keeps its test binaries between runs by default (`binaries: link` keeps plain `go test`). `shinsoku go-test` is now `go test` itself with `-o` into a locked folder of the user cache, so go skips the link of every package whose build ID still matches and the events are go test's own; it no longer lists, builds with `go test -c` or runs `test2json` itself. Idle folders are pruned after 7 days unused or beyond 2 GiB, least recently used first.
+
 ### Added
 
 - `shinsoku jest run --affected [--base <rev>]` runs only the Jest test files a change reaches through the Go import graph, planned across `--shard i/n` like a full run; it fails closed to every file.

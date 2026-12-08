@@ -121,7 +121,7 @@ func TestShardsOfThousandsOfPackagesStayUnderTheArgumentLimit(t *testing.T) {
 	serial := cli(t, env, "run", "--serial", "--json")
 	parallel := cli(t, env, "run", "--json")
 	if serial.code != app.ExitOK || parallel.code != app.ExitOK {
-		t.Fatalf("serial %d, parallel %d: shards must run whatever the package count\n%s%s", serial.code, parallel.code, parallel.stdout, parallel.stderr)
+		t.Fatalf("serial %d, parallel %d: shards must run whatever the package count\n%s%s%s", serial.code, parallel.code, parallel.stdout, parallel.stderr, stepLogs(t, runReport(t, parallel)))
 	}
 	if steps := runReport(t, parallel).Steps; len(steps) != 2 || strings.Contains(parallel.stderr, "cannot be planned") {
 		t.Fatalf("the step was not split into 2 shards and nothing else: %d steps\n%s", len(steps), parallel.stderr)

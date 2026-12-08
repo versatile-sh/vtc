@@ -128,8 +128,8 @@ const (
 	groupEnd   = "exit $s; }"
 )
 
-// Plain reports whether command runs nothing but go test: one go test of plain or single-quoted words, or a Commands
-// group of them, with an optional trailing redirect; then only go test reads what $TMPDIR holds.
+// Plain reports whether command runs nothing but go test or the go-test command: one of plain or single-quoted words,
+// or a Commands group of them, with an optional trailing redirect.
 func Plain(command, redirect string) bool {
 	body := strings.TrimSuffix(command, redirect)
 	inner, grouped := strings.CutPrefix(body, groupStart)
@@ -204,7 +204,7 @@ func WithFlag(command, redirect string, flag func(n int) string) (string, bool) 
 
 func plainGoTest(command string) bool {
 	words, ok := shellWords(command)
-	if !ok || len(words) < 2 || words[0] != "go" || words[1] != "test" {
+	if !ok || len(words) < 2 || !(words[0] == "go" && words[1] == "test" || words[0] != "go" && words[1] == "go-test") {
 		return false
 	}
 	for _, w := range words[2:] {

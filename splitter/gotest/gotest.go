@@ -97,6 +97,8 @@ type options struct {
 	overhead      time.Duration
 	reuse         bool
 	shardsLocally bool
+	plainTemplate string
+	linked        bool
 }
 
 // DefaultCommand is the command template of a split step without command: in its split options.
@@ -150,7 +152,7 @@ func parseOptions(step port.Step) (options, string, error) {
 			if len(vals) != 1 || (vals[0] != "reuse" && vals[0] != "link") {
 				return options{}, "", invalid(step.ID, "has binaries that is not reuse or link", "set binaries: reuse to keep each package's test binary between runs, or remove it")
 			}
-			o.reuse = vals[0] == "reuse"
+			o.reuse, o.linked = vals[0] == "reuse", vals[0] == "link"
 		case "local":
 			if len(vals) != 1 || (vals[0] != "one" && vals[0] != "shards") {
 				return options{}, "", invalid(step.ID, "has a local that is not one or shards", "set local: shards to keep the shards on one machine, or remove it")
@@ -174,6 +176,9 @@ func parseOptions(step port.Step) (options, string, error) {
 		o.template, o.flags = DefaultCommand, strings.Join(slices.Concat(prefix, strings.Fields(o.flags)), " ")
 	}
 	o.wrapper = wrapper
+	if !o.reuse && !o.linked && !wrapper && countOne(o.flags) {
+		o.reuse = true
+	}
 	if o.reuse && wrapper {
 		return options{}, "", invalid(step.ID, "has binaries: reuse with a wrapper command", "remove binaries: reuse, or run go test directly")
 	}
@@ -355,6 +360,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (
 	if o.wrapper {
 		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, patterns(o, req))}}, Note: wrapperNote, Whole: true}, nil
 	}
+	o.plainTemplate = o.template
 	if o.reuse && s.Self != "" {
 		o.template = strings.Replace(o.template, "go test", quote(s.Self)+" go-test", 1)
 	}
@@ -409,6 +415,8 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (
 
 func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options, local bool) (gotest.Plan, port.SplitPlan, error) {
 	pkgs := opts.Listed
+	plain := o
+	plain.template = o.plainTemplate
 	balanced, unknown := covered(pkgs, opts.Times)
 	note := ""
 	if !balanced {
@@ -422,17 +430,22 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 		return gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	if len(inner.Shards) == 0 {
-		return inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, o.packages)}}, Note: emptyNote, Whole: true}, nil
+		return inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(plain, o.packages)}}, Note: emptyNote, Whole: true}, nil
 	}
 	measured := ""
 	if balanced && len(unknown) > 0 {
 		measured = fmt.Sprintf("%s never measured, so estimated: %s (a package is measured only when its shard passes)", plural(len(unknown), "package"), listed(unknown))
 	}
 	if why := cannotPay(o, req, inner, pkgs, opts.Times, unknown, balanced); why != "" {
-		one, out := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, with go's own parallelism, because "+why, measured))
+		one, out := unsplit(plain, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, with go's own parallelism, because "+why, measured))
 		return one, out, nil
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
+	if o.reuse && s.Self != "" {
+		for i := range inner.Shards {
+			inner.Shards[i].Command = fitArgs(inner.Shards[i].Command, quote(s.Self)+" go-test", "go test", argLimit)
+		}
+	}
 	out.Shards, out.Layout = shards(inner), inner.Layout()
 	waves := req.Fallback > 0 && len(out.Shards) > req.Fallback
 	if local && req.OneMachine && !o.shardsLocally && len(out.Shards) > 1 && (len(inner.Cut) == 0 || waves) {
@@ -839,6 +852,22 @@ func unflatten(m map[string]time.Duration) gotest.Times {
 
 var safeWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
 
+var argLimit = osArgLimit(runtime.GOOS)
+
+func osArgLimit(goos string) int {
+	if goos == "windows" {
+		return 30000
+	}
+	return 0
+}
+
+func fitArgs(cmd, kept, plain string, limit int) string {
+	if limit <= 0 || len(cmd) <= limit {
+		return cmd
+	}
+	return strings.Replace(cmd, kept, plain, 1)
+}
+
 func quote(s string) string {
 	if safeWord.MatchString(s) {
 		return s
@@ -855,4 +884,10 @@ func appendNote(a, b string) string {
 
 func invalid(step, problem, fix string) error {
 	return fmt.Errorf("step %q %s (fix: %s): %w", step, problem, fix, port.ErrInvalid)
+}
+
+// Reuse reports whether the shards of step run through go-test, keeping each package's test binary between runs.
+func Reuse(step port.Step) bool {
+	o, err := parse(step)
+	return err == nil && o.reuse
 }
