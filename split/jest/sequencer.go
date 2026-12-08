@@ -25,7 +25,7 @@ func WriteSequencer(dir string) (string, error) {
 }
 
 // Assign plans the files Jest listed into opts.Count shards and returns the plan and the listed paths of shard index, as given.
-// Only whole files are assigned: a plan that cuts a file by test needs one Jest process per group.
+// A path listed once per project it runs in is planned once and expected that many times; only whole files are assigned.
 func Assign(opts Options, index int, paths []string) (Plan, []string, error) {
 	if opts.Level != "" && opts.Level != LevelFile {
 		return Plan{}, nil, fmt.Errorf("%w: one Jest process runs whole files only", ErrInvalidInput)
@@ -33,11 +33,11 @@ func Assign(opts Options, index int, paths []string) (Plan, []string, error) {
 	if index < 1 || index > opts.Count {
 		return Plan{}, nil, fmt.Errorf("%w: shard %d of %d", ErrInvalidInput, index, opts.Count)
 	}
-	files, given, err := resolveFiles(opts.Dir, paths)
+	files, given, repeats, err := resolveFiles(opts.Dir, paths)
 	if err != nil {
 		return Plan{}, nil, err
 	}
-	opts.Files = files
+	opts.Files, opts.Repeats = files, repeats
 	plan, err := Build(opts)
 	if err != nil {
 		return Plan{}, nil, err

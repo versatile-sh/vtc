@@ -120,3 +120,45 @@ func TestAssignBalancesShardsByRecordedTimeAndCoversEveryFileOnce(t *testing.T) 
 		t.Fatalf("shard past count: %v", err)
 	}
 }
+
+func TestAFileJestRunsInTwoProjectsIsPlannedOnceTimedAndExpectedTwice(t *testing.T) {
+	dir, paths := writeFiles(t, map[string]int{"shared.test.js": 10, "a.test.js": 10, "b.test.js": 10})
+	var shared string
+	for _, p := range paths {
+		if strings.HasSuffix(p, "shared.test.js") {
+			shared = p
+		}
+	}
+	listing := append(slices.Clone(paths), shared)
+	times := recorded(t, map[string]int64{"shared.test.js": 3000, "a.test.js": 1000, "b.test.js": 1000})
+	opts := jest.Options{Dir: dir, Times: times, Count: 2}
+	plan, keep, err := jest.Assign(opts, 1, listing)
+	if err != nil {
+		t.Fatalf("a path listed by two projects: %v", err)
+	}
+	if plan.Repeats["shared.test.js"] != 2 || len(plan.Files) != 3 || len(plan.Unknown) != 0 {
+		t.Fatalf("plan files %v repeats %v unknown %v", plan.Files, plan.Repeats, plan.Unknown)
+	}
+	if plan.Predicted != 3*time.Second+jest.DefaultOverhead {
+		t.Fatalf("heaviest shard %v: the recorded file should run alone", plan.Predicted)
+	}
+	if slices.Contains(keep, shared) && len(keep) != 1 {
+		t.Fatalf("shard 1 keeps %v", keep)
+	}
+	runs := func(n int) []jest.Results {
+		rep := jest.Results{Files: []jest.FileResult{{Path: "a.test.js", Status: jest.StatusPassed}, {Path: "b.test.js", Status: jest.StatusPassed}}}
+		for range n {
+			rep.Files = append(rep.Files, jest.FileResult{Path: "shared.test.js", Status: jest.StatusPassed})
+		}
+		return []jest.Results{rep}
+	}
+	if err := plan.Check(runs(2), nil); err != nil {
+		t.Fatalf("both project runs: %v", err)
+	}
+	if err := plan.Check(runs(1), nil); !errors.Is(err, jest.ErrIncomplete) {
+		t.Fatalf("one project run missing: %v", err)
+	}
+	if err := plan.Check(runs(3), nil); !errors.Is(err, jest.ErrIncomplete) {
+		t.Fatalf("a third run: %v", err)
+	}
+}

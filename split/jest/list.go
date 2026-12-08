@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,31 +49,36 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) ([]File, er
 	if err != nil {
 		return nil, err
 	}
-	files, _, err := resolveFiles(dir, paths)
+	files, _, repeats, err := resolveFiles(dir, paths)
+	if err == nil && len(repeats) > 0 {
+		return nil, fmt.Errorf("%w: file %s listed twice", ErrInvalidInput, slices.Sorted(maps.Keys(repeats))[0])
+	}
 	return files, err
 }
 
-func resolveFiles(dir string, paths []string) ([]File, map[string]string, error) {
+func resolveFiles(dir string, paths []string) ([]File, map[string]string, map[string]int, error) {
 	abs, err := roots(dir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+		return nil, nil, nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 	files := make([]File, 0, len(paths))
 	given := make(map[string]string, len(paths))
+	repeats := map[string]int{}
 	for _, p := range paths {
 		info, err := os.Stat(p)
 		if err != nil {
-			return nil, nil, fmt.Errorf("listed test file: %w", err)
+			return nil, nil, nil, fmt.Errorf("listed test file: %w", err)
 		}
 		rel := relative(abs, p)
 		if _, ok := given[rel]; ok {
-			return nil, nil, fmt.Errorf("%w: file %s listed twice", ErrInvalidInput, rel)
+			repeats[rel] = max(repeats[rel], 1) + 1
+			continue
 		}
 		given[rel] = p
 		files = append(files, File{Path: rel, Size: info.Size()})
 	}
 	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	return files, given, nil
+	return files, given, repeats, nil
 }
 
 func decodeList(raw []byte) ([]string, error) {

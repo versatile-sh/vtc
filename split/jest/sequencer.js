@@ -36,7 +36,7 @@ const Base = loaded.default || loaded;
 
 class ShinsokuSequencer extends Base {
   shard(tests, options) {
-    const paths = [...new Set(tests.map((t) => t.path))];
+    const paths = tests.map((t) => t.path);
     const out = execFileSync(
       process.env.SHINSOKU_JEST_EXE,
       ['jest', 'assign', process.env.SHINSOKU_JEST_REQUEST, `${options.shardIndex}/${options.shardCount}`],

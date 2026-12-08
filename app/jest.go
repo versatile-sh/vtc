@@ -455,7 +455,14 @@ func runJestWhole(ctx context.Context, env Env, args []string, times timing.File
 		rec.ExitCodes[0] = max(rec.ExitCodes[0], 1)
 	}
 	var files []jest.File
+	repeats := map[string]int{}
+	listed := map[string]bool{}
 	for _, f := range reports[0].Files {
+		if listed[f.Path] {
+			repeats[f.Path] = max(repeats[f.Path], 1) + 1
+			continue
+		}
+		listed[f.Path] = true
 		info, statErr := os.Stat(filepath.Join(env.Dir, filepath.FromSlash(f.Path)))
 		if statErr != nil {
 			info, statErr = os.Stat(f.Path)
@@ -466,7 +473,7 @@ func runJestWhole(ctx context.Context, env Env, args []string, times timing.File
 		}
 		files = append(files, jest.File{Path: f.Path, Size: size})
 	}
-	plan, err := jest.Build(jest.Options{Dir: env.Dir, Args: args, Files: files, Times: times, Count: 1, Level: jest.LevelFile})
+	plan, err := jest.Build(jest.Options{Dir: env.Dir, Args: args, Files: files, Repeats: repeats, Times: times, Count: 1, Level: jest.LevelFile})
 	if err != nil {
 		return "", err
 	}
