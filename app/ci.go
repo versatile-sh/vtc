@@ -1,0 +1,949 @@
+package app
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/versatile-sh/shinsoku/flaky"
+	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/report/cover"
+	"github.com/versatile-sh/shinsoku/report/junit"
+	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/split/ci"
+	"github.com/versatile-sh/shinsoku/split/gotest"
+	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/shinsoku/timing"
+)
+
+const (
+	defaultPlanFile  = ".shinsoku/plan.json"
+	defaultTimesFile = ".shinsoku/times.json"
+	defaultShardDir  = ".shinsoku/shards"
+)
+
+var ciPlanCommand = command{
+	name: "plan", args: "[task...]",
+	summary: "Same as shinsoku run --dry; with --shards, freeze a plan of n shards for n machines.",
+	about: "shinsoku plan <task> --shards n lists the packages of a split go test task once (and the tests of each package\n" +
+		"it cuts, with tests: true), assigns them to n shards by recorded time and writes the plan with the tree hash, the\n" +
+		"flags and the listing digest. Unknown units are estimated at the median. Keep the plan under .shinsoku/: a file\n" +
+		"elsewhere in the tree changes its hash and every shard refuses it.",
+	options: []option{
+		{[]string{"shards"}, "<n>", "the number of shards, one per machine or CI job"},
+		{[]string{"out"}, "<file>", "where to write the plan (default " + defaultPlanFile + ")"},
+		{[]string{"times"}, "<file>", "the timing file of earlier shards, as shinsoku times merge writes it (default " + defaultTimesFile + ";\nwhen it does not exist, the times of local runs under .shinsoku/times)"},
+		gateOption, cwdOption,
+	},
+}
+
+var testCommand = command{
+	name: "test", summary: "Run one shard of a plan on this machine and write its record.",
+	about: "Refuses to run when the tree hash, the go test flags, GOFLAGS or the go toolchain differ from the plan's. Writes\n" +
+		"record.json, the go test -json stream (test.json), the shard's timings (times.json) and, with --cover, cover.out.\n" +
+		"The exit status is the shard's true verdict.",
+	options: []option{
+		{[]string{"plan"}, "<file>", "the plan file (default " + defaultPlanFile + ")"},
+		{[]string{"shard"}, "<i>", "the shard to run, from 0"},
+		{[]string{"out"}, "<dir>", "where to write the record (default " + defaultShardDir + "/<i>)"},
+		{[]string{"cover"}, "", "write a coverage profile, cover.out, for shinsoku check --cover to merge"},
+		{[]string{"flaky"}, "<n>", "rerun each failed test alone up to n times and label it flaky, passes-alone or failing; the\nverdict stays fail"},
+		{[]string{"flaky-pass"}, "", "with --flaky: count the shard as passed when every failure was labelled flaky or passes-alone.\nRisk: a real bug that fails only sometimes, or only next to other tests, then passes the check"},
+		gateOption, cwdOption,
+	},
+}
+
+var timesCommand = command{
+	name: "times", args: "merge <file|record dir...>", summary: "Merge the timing files of many shards into one, for the next plan.",
+	about: "Each argument is a times.json or a shard record directory. Pass the previous merged file too, so the last runs of\n" +
+		"every unit are kept. A unit no plan listed in the last --keep-plans plans is dropped. The result is the file to cache\n" +
+		"between CI runs and give to shinsoku plan --times.",
+	options: []option{
+		{[]string{"out"}, "<file>", "where to write the merged file (default " + defaultTimesFile + ")"},
+		{[]string{"keep-plans"}, "<n>", "drop the timing of a unit that none of the last n plans listed (default 5)"},
+		{[]string{"task"}, "<task>", "merge only the timings of this task (default: the task of the shard records)"},
+		cwdOption,
+	},
+}
+
+var checkCommand = command{
+	name: "check", args: "<plan> <record...>", summary: "Check that the shards of a plan ran every unit exactly once, then report.",
+	about: "Fails when a planned package or test ran in no shard or in two, ran without being planned, a shard has no record\n" +
+		"or two, or a record ran on another tree or with other flags. The exit status is the true verdict: 1 when the check\n" +
+		"fails or any shard failed. Each record is a shard record directory or its record.json.",
+	options: []option{
+		{[]string{"junit"}, "<file>", "write the merged JUnit XML"},
+		{[]string{"summary"}, "<file>", "write a Markdown summary, for example to $GITHUB_STEP_SUMMARY"},
+		{[]string{"cover"}, "<file>", "write the merged coverage profile; every shard must have run with --cover"},
+		cwdOption,
+	},
+}
+
+func hasFlag(args []string, name string) bool {
+	return slices.ContainsFunc(args, func(a string) bool {
+		a = strings.TrimLeft(a, "-")
+		return a == name || strings.HasPrefix(a, name+"=")
+	})
+}
+
+func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) error {
+	c := ciPlanCommand
+	fs := flagSet(c)
+	shards := fs.Int("shards", 0, "")
+	out := fs.String("out", defaultPlanFile, "")
+	timesPath := fs.String("times", "", "")
+	gate := fs.String("gate", "", "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, args)
+	if err != nil {
+		return err
+	}
+	if len(positional) != 1 {
+		return badUsage("plan --shards takes one task: shinsoku plan <task> --shards n")
+	}
+	if *shards < 1 {
+		return badUsage("--shards must be at least 1")
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	t, err := ciTask(ctx, env, *gate, positional[0])
+	if err != nil {
+		return err
+	}
+	times, source, err := loadTimes(env, t.step.ID, *timesPath, stderr)
+	if err != nil {
+		return err
+	}
+	listed, err := listTestFiles(ctx, t)
+	if err != nil {
+		return fmt.Errorf("task %q: %w", t.step.ID, err)
+	}
+	declared, err := ci.Scan(listed)
+	if err != nil {
+		return fmt.Errorf("task %q: %w", t.step.ID, err)
+	}
+	pkgs := make([]string, len(listed))
+	for i, p := range listed {
+		pkgs[i] = p.ImportPath
+	}
+	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
+		Packages: pkgs, Declared: declared, CutTests: t.cutTests, Times: times, Shards: *shards,
+		Overhead: t.overhead, Local: localOverhead(env, t.step.ID)})
+	if err != nil {
+		return err
+	}
+	data, err := plan.Bytes()
+	if err != nil {
+		return err
+	}
+	path := env.path(*out)
+	if err := writeFile(path, data); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "plan     %s: %s\n", t.step.ID, plan.Summary())
+	fmt.Fprintf(stdout, "times    %s\n", source)
+	for _, s := range plan.Shards {
+		fmt.Fprintf(stdout, "shard %d  %s, estimate %s\n", s.Index, plural(len(s.Units), "unit"), time.Duration(s.EstimateMS)*time.Millisecond)
+	}
+	fmt.Fprintf(stdout, "written  %s\n", path)
+	return nil
+}
+
+func listTestFiles(ctx context.Context, t ciTarget) ([]ci.TestFiles, error) {
+	out, err := t.runner.Run(ctx, t.dir, "go", append([]string{"list", "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles"}, t.patterns...)...)
+	if err != nil {
+		return nil, fmt.Errorf("go list %s: %w", strings.Join(t.patterns, " "), err)
+	}
+	var pkgs []ci.TestFiles
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for dec.More() {
+		var p ci.TestFiles
+		if err := dec.Decode(&p); err != nil {
+			return nil, fmt.Errorf("go list %s: %w", strings.Join(t.patterns, " "), err)
+		}
+		pkgs = append(pkgs, p)
+	}
+	return pkgs, nil
+}
+
+func (env Env) path(p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(env.Dir, p)
+}
+
+func writeFile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+func writeAtomic(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func localOverhead(env Env, task string) time.Duration {
+	d, ok := env.times().Overhead(task, gotestsplit.Name)
+	if !ok {
+		return 0
+	}
+	return d
+}
+
+func loadTimes(env Env, task, path string, stderr io.Writer) (timing.File, string, error) {
+	explicit := path != ""
+	if !explicit {
+		path = defaultTimesFile
+	}
+	full := env.path(path)
+	f, err := timing.Read(full)
+	switch {
+	case err == nil && f.Step != "" && f.Step != task:
+		fmt.Fprintf(stderr, "shinsoku: warning: %s holds the timings of task %q, not %q; planning without them (fix: key the timing cache by task)\n", path, f.Step, task)
+		return timing.File{Schema: timing.Schema, Step: task, Splitter: ci.Splitter}, "no timing of this task in " + path, nil
+	case err == nil:
+		return f, fmt.Sprintf("%d units timed in %s", len(f.Units), path), nil
+	case explicit && errors.Is(err, os.ErrNotExist):
+		return timing.File{}, "", fmt.Errorf("read timings: %w", err)
+	case !errors.Is(err, os.ErrNotExist):
+		fmt.Fprintf(stderr, "shinsoku: warning: %s cannot be read, planning without timings: %v\n", path, err)
+		return timing.File{Schema: timing.Schema, Step: task, Splitter: ci.Splitter}, "none: " + path + " is unreadable", nil
+	}
+	local, err := env.times().Load(task, gotestsplit.Name)
+	if err != nil {
+		return timing.File{}, "", err
+	}
+	run := timing.Run{At: time.Unix(0, 0).UTC()}
+	for u, d := range local {
+		run.Units = append(run.Units, timing.Result{Unit: u, Milliseconds: d.Milliseconds(), Pass: true})
+	}
+	slices.SortFunc(run.Units, func(a, b timing.Result) int { return strings.Compare(a.Unit, b.Unit) })
+	out := timing.File{Schema: timing.Schema, Step: task, Splitter: ci.Splitter}
+	if err := out.Record(run); err != nil {
+		return timing.File{}, "", err
+	}
+	return out, fmt.Sprintf("%d units timed by local runs under .shinsoku/times", len(local)), nil
+}
+
+type ciTarget struct {
+	gate     string
+	step     port.Step
+	dir      string
+	patterns []string
+	flags    string
+	cutTests bool
+	overhead time.Duration
+	runner   gotest.Runner
+	identity ci.Identity
+	environ  []string
+}
+
+func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error) {
+	cfg, err := loadConfig(env)
+	if err != nil {
+		return ciTarget{}, err
+	}
+	g, err := pickGate(cfg, gateName)
+	if err != nil {
+		return ciTarget{}, err
+	}
+	i := slices.IndexFunc(g.Steps, func(s port.Step) bool { return s.ID == id })
+	if i < 0 {
+		return ciTarget{}, badUsage(fmt.Sprintf("no task %q in gate %s", id, g.Name))
+	}
+	s := g.Steps[i]
+	if s.Split == nil || s.Split.By != gotestsplit.Name {
+		return ciTarget{}, badUsage(fmt.Sprintf("task %q is not a split go test step (fix: give it split: with by: gotest)", id))
+	}
+	if cmdOpt := s.Split.Options["command"]; len(cmdOpt) == 1 && strings.Fields(cmdOpt[0])[0] != "go" {
+		return ciTarget{}, badUsage(fmt.Sprintf("task %q runs a wrapper command, whose package selection shinsoku cannot follow across machines", id))
+	}
+	if _, err := validateSplits(ctx, env, port.Gate{Name: g.Name, Steps: []port.Step{s}}); err != nil {
+		return ciTarget{}, err
+	}
+	flags, err := gotestsplit.Flags(s)
+	if err != nil {
+		return ciTarget{}, err
+	}
+	t := ciTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), flags: flags, patterns: []string{"./..."}}
+	if p := s.Split.Options["packages"]; len(p) > 0 {
+		t.patterns = p
+	}
+	t.cutTests = slices.Equal(s.Split.Options["tests"], []string{"true"})
+	if v := s.Split.Options["overhead"]; len(v) == 1 {
+		t.overhead, _ = time.ParseDuration(v[0])
+	}
+	t.environ = slices.Clone(env.Environ)
+	for k, v := range s.Env {
+		t.environ = append(t.environ, k+"="+v)
+	}
+	base := gotest.Runner(gotestsplit.CLI{Environ: t.environ})
+	t.runner = gotest.WithBuildFlags(base, gotest.BuildFlags(flags))
+	vars := []string{"GOFLAGS", "GOVERSION", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOAMD64", "GOARM", "GO386", "GOARM64",
+		"GOPPC64", "GOMIPS", "GOMIPS64", "GORISCV64"}
+	out, err := base.Run(ctx, t.dir, "go", append([]string{"env"}, vars...)...)
+	if err != nil {
+		return ciTarget{}, err
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	for len(lines) < len(vars) {
+		lines = append(lines, "")
+	}
+	goenv := map[string]string{}
+	for i, v := range vars {
+		goenv[v] = lines[i]
+	}
+	git, ok := env.Registry.Repo.Head(ctx, env.Dir)
+	if !ok || git.Tree == "" {
+		return ciTarget{}, fmt.Errorf("task %q: a plan needs the content hash of a git tree, and %s has none: %s", id, env.Dir, git.TreeError)
+	}
+	commit := ""
+	if full, err := base.Run(ctx, env.Dir, "git", "rev-parse", "--verify", "-q", "HEAD"); err == nil {
+		commit = strings.TrimSpace(string(full))
+	}
+	t.identity = ci.Identity{Commit: commit, Tree: git.Tree, Flags: flags, GOFLAGS: strings.Join(strings.Fields(goenv["GOFLAGS"]), " "),
+		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: buildEnv(goenv), Tool: toolVersion()}
+	return t, nil
+}
+
+var archLevel = map[string]string{"amd64": "GOAMD64", "arm": "GOARM", "386": "GO386", "arm64": "GOARM64", "ppc64": "GOPPC64",
+	"ppc64le": "GOPPC64", "mips": "GOMIPS", "mipsle": "GOMIPS", "mips64": "GOMIPS64", "mips64le": "GOMIPS64", "riscv64": "GORISCV64"}
+
+func buildEnv(goenv map[string]string) string {
+	parts := []string{"CGO_ENABLED=" + goenv["CGO_ENABLED"], "GOEXPERIMENT=" + goenv["GOEXPERIMENT"]}
+	if level, ok := archLevel[goenv["GOARCH"]]; ok {
+		parts = append(parts, level+"="+goenv[level])
+	}
+	return strings.Join(parts, " ")
+}
+
+func toolVersion() string {
+	v := "shinsoku " + Version
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return v
+	}
+	for _, s := range info.Settings {
+		switch {
+		case s.Key == "vcs.revision":
+			v += " " + s.Value
+		case s.Key == "vcs.modified" && s.Value == "true":
+			v += "+dirty"
+		}
+	}
+	return v
+}
+
+func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) error {
+	c := testCommand
+	fs := flagSet(c)
+	planPath := fs.String("plan", defaultPlanFile, "")
+	shardText := fs.String("shard", "", "")
+	out := fs.String("out", "", "")
+	withCover := fs.Bool("cover", false, "")
+	flakyN := fs.Int("flaky", 0, "")
+	flakyPass := fs.Bool("flaky-pass", false, "")
+	gate := fs.String("gate", "", "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, args)
+	if err != nil {
+		return err
+	}
+	if len(positional) > 0 {
+		return badUsage("test takes no arguments: shinsoku test --plan <file> --shard <i>")
+	}
+	shard, err := strconv.Atoi(*shardText)
+	if err != nil || shard < 0 {
+		return badUsage("--shard takes the index of a shard, from 0")
+	}
+	if *flakyN < 0 || (*flakyPass && *flakyN == 0) {
+		return badUsage("--flaky takes a count of at least 1, and --flaky-pass needs --flaky")
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Clean(env.path(*planPath)))
+	if err != nil {
+		return err
+	}
+	plan, err := ci.ParsePlan(data)
+	if err != nil {
+		return err
+	}
+	invs, err := plan.Invocations(shard)
+	if err != nil {
+		return badUsage(err.Error())
+	}
+	t, err := ciTask(ctx, env, cmp.Or(*gate, plan.Gate), plan.Task)
+	if err != nil {
+		return err
+	}
+	if d := t.identity.Diff(plan.Identity); len(d) > 0 {
+		return fmt.Errorf("shard %d refused: this machine does not match the plan: %s (fix: pin the same Go, GOFLAGS, CGO_ENABLED and shinsoku on every job, check out the planned commit, and keep plan files under .shinsoku/)", shard, strings.Join(d, "; "))
+	}
+	dir := *out
+	if dir == "" {
+		dir = filepath.Join(defaultShardDir, strconv.Itoa(shard))
+	}
+	dir = env.path(dir)
+	if err := cleanRecord(dir); err != nil {
+		return err
+	}
+	rec := ci.Record{Schema: ci.Schema, Plan: ci.ID(data), Task: plan.Task, Shard: shard, Of: len(plan.Shards), Identity: t.identity, Cover: *withCover, FlakyPass: *flakyPass}
+	start := env.Now()
+	stream, parts, err := runShard(ctx, env, t, invs, dir, shard, *withCover, &rec)
+	if err != nil {
+		return err
+	}
+	wall := env.Now().Sub(start)
+	rec.WallMS = wall.Milliseconds()
+	rec.StreamSHA = ci.StreamDigest(stream)
+	if err := writeFile(filepath.Join(dir, ci.StreamFile), stream); err != nil {
+		return err
+	}
+	parsed, err := ci.ReadStream(stream)
+	if err != nil {
+		return err
+	}
+	rec.Packages, rec.Tests, rec.Failed, rec.Died = parsed.Packages, parsed.Tests, parsed.Failed, parsed.Died
+	rec.Passed = len(parsed.Failed) == 0 && !slices.ContainsFunc(rec.ExitCodes, func(c int) bool { return c != 0 })
+	if *withCover {
+		if err := mergeParts(ctx, parts, filepath.Join(dir, ci.CoverFile)); err != nil {
+			fmt.Fprintf(stderr, "shinsoku: shard %d: coverage: %v\n", shard, err)
+			rec.Passed = false
+		}
+	}
+	times, err := parsed.ShardTimes(plan, shard, env.Now().UTC(), t.cutTests, wall)
+	if err != nil {
+		return err
+	}
+	if err := timing.Write(filepath.Join(dir, ci.TimesFile), times); err != nil {
+		return err
+	}
+	if !rec.Passed && *flakyN > 0 {
+		rep, err := flaky.Recheck(ctx, []io.Reader{bytes.NewReader(stream)}, flaky.Options{Root: t.dir, Flags: strings.Fields(t.flags), Repeats: *flakyN, Now: env.Now, Env: t.environ})
+		if err != nil {
+			return err
+		}
+		rec.Flaky = &rep
+		fmt.Fprint(stdout, rep.Text())
+		if *flakyPass && ci.FlakyOnly(&rep) {
+			if rec.Reran, err = rerunTestMains(ctx, env, t, plan, invs, rec, shard); err != nil {
+				return err
+			}
+		}
+	}
+	encoded, err := rec.Bytes()
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(filepath.Join(dir, ci.RecordFile), encoded); err != nil {
+		return err
+	}
+	accepted, why := ci.Accepted(plan, rec)
+	verdict := "PASS"
+	switch {
+	case rec.Passed:
+	case accepted:
+		verdict = "PASS by --flaky-pass (every failure was labelled flaky or passes-alone)"
+	case rec.FlakyPass:
+		verdict = "FAIL (--flaky-pass refused: " + why + ")"
+	default:
+		verdict = "FAIL"
+	}
+	fmt.Fprintf(stdout, "shard %d of %d: %s in %s, %s; record %s\n", shard, len(plan.Shards), verdict, textDuration(rec.WallMS), plural(len(rec.Packages), "package"), dir)
+	for _, f := range rec.Failed {
+		fmt.Fprintf(stdout, "fail     %s\n", f)
+	}
+	if !rec.Passed {
+		fmt.Fprintf(stdout, "log      %s\n", filepath.Join(dir, ci.LogFile))
+	}
+	if !accepted {
+		return errFailed
+	}
+	return nil
+}
+
+func cleanRecord(dir string) error {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	stale, _ := filepath.Glob(filepath.Join(dir, "cover-*.out"))
+	parts, _ := filepath.Glob(filepath.Join(dir, "test-*.json"))
+	stale = append(stale, parts...)
+	for _, f := range append(stale, ci.RecordFile, ci.StreamFile, ci.CoverFile, ci.TimesFile, ci.LogFile) {
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(dir, f)
+		}
+		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func runShard(ctx context.Context, env Env, t ciTarget, invs []ci.Invocation, dir string, shard int, withCover bool, rec *ci.Record) ([]byte, []string, error) {
+	ex, ok := env.Registry.Executors["local"]
+	if !ok {
+		return nil, nil, errors.New("no local executor")
+	}
+	var stream, parts []string
+	for k, inv := range invs {
+		var extra []string
+		if withCover {
+			part := filepath.Join(dir, fmt.Sprintf("cover-%d.out", k))
+			parts = append(parts, part)
+			extra = append(extra, "-coverprofile="+part)
+		}
+		tmp, err := os.MkdirTemp(env.temp(), "shinsoku-shard-")
+		if err != nil {
+			return nil, nil, err
+		}
+		results := filepath.Join(dir, fmt.Sprintf("test-%d.json", k))
+		steps := []port.Step{{ID: fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k), Run: []string{inv.Command(t.flags, extra...) + ` > "$SHINSOKU_RESULTS"`}, Env: t.step.Env, Timeout: t.step.Timeout}}
+		if err := newStepRunner(env, ex, port.RunDir{Path: dir}).scripts(steps); err != nil {
+			return nil, nil, err
+		}
+		step := steps[0]
+		o := ex.Execute(ctx, port.Invocation{Step: step, Dir: t.dir, Log: filepath.Join(dir, ci.LogFile), TmpDir: tmp, Results: results})
+		code := o.ExitCode
+		if o.Status != schema.StatusPassed && code == 0 {
+			code = -1
+		}
+		rec.ExitCodes = append(rec.ExitCodes, code)
+		stream = append(stream, results)
+	}
+	var all bytes.Buffer
+	for _, p := range stream {
+		data, err := os.ReadFile(filepath.Clean(p))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, nil, err
+		}
+		all.Write(data)
+		_ = os.Remove(p)
+	}
+	return all.Bytes(), parts, nil
+}
+
+func rerunTestMains(ctx context.Context, env Env, t ciTarget, plan ci.Plan, invs []ci.Invocation, rec ci.Record, shard int) (map[string]string, error) {
+	var again []ci.Invocation
+	for _, res := range rec.Packages {
+		if res.Result == "pass" || res.Result == "skip" || !slices.Contains(plan.TestMain, res.Name) {
+			continue
+		}
+		for _, inv := range invs {
+			if slices.Contains(inv.Packages, res.Name) {
+				again = append(again, ci.Invocation{Packages: []string{res.Name}, Run: inv.Run})
+			}
+		}
+	}
+	if len(again) == 0 {
+		return nil, nil
+	}
+	tmp, err := os.MkdirTemp(env.temp(), "shinsoku-rerun-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	var scratch ci.Record
+	stream, _, err := runShard(ctx, env, t, again, tmp, shard, false, &scratch)
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := ci.ReadStream(stream)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, res := range parsed.Packages {
+		out[res.Name] = res.Result
+	}
+	for i, inv := range again {
+		if scratch.ExitCodes[i] != 0 || slices.Contains(parsed.Died, inv.Packages[0]) {
+			out[inv.Packages[0]] = "fail"
+		}
+	}
+	return out, nil
+}
+
+func mergeParts(ctx context.Context, parts []string, out string) error {
+	var found []string
+	for _, p := range parts {
+		if _, err := os.Stat(p); err == nil {
+			found = append(found, p)
+		}
+	}
+	if len(found) == 0 {
+		return writeFile(out, nil)
+	}
+	prof, err := cover.MergePaths(ctx, found)
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err := cover.Format(&buf, prof); err != nil {
+		return err
+	}
+	for _, p := range found {
+		_ = os.Remove(p)
+	}
+	return writeFile(out, buf.Bytes())
+}
+
+func usableTimes(paths, args []string, task string, stderr io.Writer) ([]string, error) {
+	type input struct {
+		arg, path, step string
+		record          bool
+	}
+	var ok []input
+	for i, p := range paths {
+		step, err := timing.ReadStep(p)
+		if err != nil {
+			fmt.Fprintf(stderr, "shinsoku: warning: skipped %s: %v\n", args[i], err)
+			continue
+		}
+		ok = append(ok, input{arg: args[i], path: p, step: step, record: filepath.Base(p) == ci.TimesFile && filepath.Base(args[i]) != ci.TimesFile})
+	}
+	if task == "" {
+		count := map[string]int{}
+		for _, in := range ok {
+			if in.step != "" {
+				weight := 1
+				if in.record {
+					weight = len(ok) + 1
+				}
+				count[in.step] += weight
+			}
+		}
+		tie := false
+		for _, step := range slices.Sorted(maps.Keys(count)) {
+			switch {
+			case task == "" || count[step] > count[task]:
+				task, tie = step, false
+			case count[step] == count[task]:
+				tie = true
+			}
+		}
+		if tie {
+			return nil, badUsage("the inputs hold the timings of several tasks equally; name the one to merge with --task")
+		}
+	}
+	var out []string
+	for _, in := range ok {
+		if task != "" && in.step != task {
+			fmt.Fprintf(stderr, "shinsoku: warning: skipped %s: timings of task %q, merging task %q\n", in.arg, in.step, task)
+			continue
+		}
+		out = append(out, in.path)
+	}
+	return out, nil
+}
+
+func timesCmd(env Env, args []string, stdout, stderr io.Writer) error {
+	c := timesCommand
+	if len(args) == 0 || (args[0] != "merge" && !strings.HasPrefix(args[0], "-")) {
+		return badUsage("times takes merge: shinsoku times merge <file|record dir...> --out <file>")
+	}
+	if args[0] == "merge" {
+		args = args[1:]
+	}
+	fs := flagSet(c)
+	out := fs.String("out", defaultTimesFile, "")
+	keepPlans := fs.Int("keep-plans", timing.DefaultKeepPlans, "")
+	task := fs.String("task", "", "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, args)
+	if err != nil {
+		return err
+	}
+	if len(positional) == 0 {
+		return badUsage("times merge needs at least one timing file or shard record directory")
+	}
+	if *keepPlans < 1 {
+		return badUsage("--keep-plans must be at least 1")
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	paths := make([]string, len(positional))
+	for i, p := range positional {
+		paths[i] = env.path(p)
+		if info, err := os.Stat(paths[i]); err == nil && info.IsDir() {
+			paths[i] = filepath.Join(paths[i], ci.TimesFile)
+		}
+	}
+	path := env.path(*out)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	var usable []string
+	var merged timing.File
+	var pruned []string
+	err = timing.Update(path, func() (timing.File, bool, error) {
+		var err error
+		if usable, err = usableTimes(paths, positional, *task, stderr); err != nil || len(usable) == 0 {
+			return timing.File{}, false, err
+		}
+		if merged, err = timing.Merge(usable...); err != nil {
+			return timing.File{}, false, err
+		}
+		pruned = merged.Prune(*keepPlans)
+		return merged, true, nil
+	})
+	if err != nil {
+		return err
+	}
+	if len(usable) == 0 {
+		fmt.Fprintln(stderr, "shinsoku: warning: no readable timing file among the inputs; nothing written")
+		return nil
+	}
+	fmt.Fprintf(stdout, "times    %d units from %s written to %s\n", len(merged.Units), plural(len(usable), "file"), path)
+	if len(pruned) > 0 {
+		fmt.Fprintf(stdout, "pruned   %s that no plan listed in the last %d plans\n", plural(len(pruned), "unit"), *keepPlans)
+	}
+	return nil
+}
+
+type shardFiles struct {
+	rec    ci.Record
+	dir    string
+	stream []byte
+}
+
+func ciCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
+	c := checkCommand
+	fs := flagSet(c)
+	junitOut := fs.String("junit", "", "")
+	summaryOut := fs.String("summary", "", "")
+	coverOut := fs.String("cover", "", "")
+	cwd := fs.String("cwd", "", "")
+	positional, err := parseArgs(c, fs, args)
+	if err != nil {
+		return err
+	}
+	if len(positional) < 1 {
+		return badUsage("check takes a plan and the shard records: shinsoku check <plan> <record...>")
+	}
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Clean(env.path(positional[0])))
+	if err != nil {
+		return err
+	}
+	plan, err := ci.ParsePlan(data)
+	if err != nil {
+		return err
+	}
+	var read []shardFiles
+	var unreadable []string
+	for _, p := range positional[1:] {
+		s, err := readShard(env.path(p))
+		if err != nil {
+			unreadable = append(unreadable, err.Error())
+			continue
+		}
+		read = append(read, s)
+	}
+	recs := make([]ci.Record, len(read))
+	for i, s := range read {
+		recs[i] = s.rec
+	}
+	v := ci.Check(plan, ci.ID(data), recs)
+	shards := make([]shardFiles, 0, len(v.Kept))
+	for _, i := range v.Kept {
+		shards = append(shards, read[i])
+	}
+	for _, u := range unreadable {
+		v.Complete = false
+		v.Problems = append(v.Problems, u)
+	}
+	streams := func() []junit.Stream {
+		out := make([]junit.Stream, len(shards))
+		for i, s := range shards {
+			out[i] = junit.Stream{Name: fmt.Sprintf("shard %d", s.rec.Shard), Reader: bytes.NewReader(s.stream)}
+		}
+		return out
+	}
+	if *coverOut != "" {
+		if err := mergeCover(ctx, shards, env.path(*coverOut)); err != nil {
+			v.Complete = false
+			v.Problems = append(v.Problems, "coverage: "+err.Error())
+		}
+	}
+	if *junitOut != "" {
+		x, err := junit.JUnit(streams()...)
+		if err != nil {
+			return err
+		}
+		if err := writeFile(env.path(*junitOut), x); err != nil {
+			return err
+		}
+	}
+	text := checkText(plan, shards, v)
+	if *summaryOut != "" {
+		md := checkMarkdown(plan, shards, v) + "\n" + junit.Summary(streams()...)
+		if err := writeFile(env.path(*summaryOut), []byte(md)); err != nil {
+			return err
+		}
+	}
+	fmt.Fprint(stdout, text)
+	if !v.OK() {
+		return errFailed
+	}
+	return nil
+}
+
+func readShard(path string) (shardFiles, error) {
+	dir := path
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		dir = filepath.Dir(path)
+	}
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ci.RecordFile)))
+	if errors.Is(err, os.ErrNotExist) {
+		return shardFiles{}, fmt.Errorf("%s: no %s: the shard was killed before it finished, or its upload is incomplete", dir, ci.RecordFile)
+	}
+	if err != nil {
+		return shardFiles{}, fmt.Errorf("%s: %w", dir, err)
+	}
+	rec, err := ci.ParseRecord(data)
+	if err != nil {
+		return shardFiles{}, fmt.Errorf("%s: %s is not a complete record (truncated or corrupt): %w", dir, ci.RecordFile, err)
+	}
+	stream, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ci.StreamFile)))
+	if err != nil {
+		return shardFiles{}, fmt.Errorf("%s: shard %d: its %s is missing: %w", dir, rec.Shard, ci.StreamFile, err)
+	}
+	if got := ci.StreamDigest(stream); got != rec.StreamSHA {
+		return shardFiles{}, fmt.Errorf("%s: shard %d: %s does not match its record (truncated or replaced)", dir, rec.Shard, ci.StreamFile)
+	}
+	return shardFiles{rec: rec, dir: dir, stream: stream}, nil
+}
+
+func mergeCover(ctx context.Context, shards []shardFiles, out string) error {
+	var paths []string
+	for _, s := range shards {
+		if !s.rec.Cover {
+			return fmt.Errorf("shard %d ran without --cover", s.rec.Shard)
+		}
+		p := filepath.Join(s.dir, ci.CoverFile)
+		if info, err := os.Stat(p); err != nil {
+			return err
+		} else if info.Size() > 0 {
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) == 0 {
+		return cover.ErrNoProfiles
+	}
+	prof, err := cover.MergePaths(ctx, paths)
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err := cover.Format(&buf, prof); err != nil {
+		return err
+	}
+	return writeFile(out, buf.Bytes())
+}
+
+func verdictWord(v ci.Verdict) string {
+	switch {
+	case !v.Complete && !slices.ContainsFunc(v.Problems, func(p string) bool { return !strings.HasPrefix(p, "coverage: ") }):
+		return "FAIL: the plan ran completely, but the coverage profiles cannot be merged"
+	case !v.Complete:
+		return "FAIL: the shards did not run the plan exactly once"
+	case !v.Passed:
+		return "FAIL: the plan ran completely and a shard failed"
+	case len(v.Flaky) > 0:
+		return "PASS by --flaky-pass: complete, and the only failures were labelled flaky or passes-alone"
+	default:
+		return "PASS: every planned unit ran exactly once and passed"
+	}
+}
+
+func checkText(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "check    %s: %s, %s\n", p.Task, plural(len(p.Shards), "planned shard"), plural(len(shards), "record"))
+	for _, s := range shards {
+		state := "pass"
+		switch {
+		case slices.Contains(v.Failed, s.rec.Shard):
+			state = "FAIL"
+		case slices.Contains(v.Flaky, s.rec.Shard):
+			state = "pass by --flaky-pass"
+		}
+		fmt.Fprintf(&b, "shard %d  %s in %s (estimate %s)\n", s.rec.Shard, state, textDuration(s.rec.WallMS), time.Duration(estimate(p, s.rec.Shard))*time.Millisecond)
+	}
+	for _, r := range v.Retried {
+		fmt.Fprintf(&b, "retried  shard %d: the same record twice, counted once\n", r)
+	}
+	for _, pr := range v.Problems {
+		fmt.Fprintf(&b, "problem  %s\n", pr)
+	}
+	fmt.Fprintln(&b, verdictWord(v))
+	return b.String()
+}
+
+func estimate(p ci.Plan, i int) int64 {
+	if i < 0 || i >= len(p.Shards) {
+		return 0
+	}
+	return p.Shards[i].EstimateMS
+}
+
+func checkMarkdown(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "## shinsoku check: %s\n\n", p.Task)
+	fmt.Fprintf(&b, "**%s**\n\n", verdictWord(v))
+	fmt.Fprintf(&b, "%s\n\n", p.Summary())
+	b.WriteString("| Shard | Verdict | Estimate | Wall |\n|---|---|---|---|\n")
+	for _, s := range shards {
+		state := "pass"
+		switch {
+		case slices.Contains(v.Failed, s.rec.Shard):
+			state = "fail"
+		case slices.Contains(v.Flaky, s.rec.Shard):
+			state = "pass by --flaky-pass"
+		}
+		fmt.Fprintf(&b, "| %d | %s | %s | %s |\n", s.rec.Shard, state, time.Duration(estimate(p, s.rec.Shard))*time.Millisecond, textDuration(s.rec.WallMS))
+	}
+	if len(v.Problems) > 0 {
+		b.WriteString("\nProblems:\n\n")
+		for _, pr := range v.Problems {
+			fmt.Fprintf(&b, "- %s\n", pr)
+		}
+	}
+	return b.String()
+}

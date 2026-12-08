@@ -17,14 +17,16 @@ type Item struct {
 	Weight time.Duration
 }
 
-// Budget caps the exact search: MaxItems is the most items it accepts, MaxNodes the most search steps it takes;
-// zero MaxNodes or MaxTime turns that cap off, and MaxTime reads Now.
+// Budget caps the exact search: MaxItems is the most items it accepts, MaxNodes the most search steps it takes (zero:
+// no cap). It counts work, never the clock, so a split is the same on any machine.
 type Budget struct {
 	MaxItems int
 	MaxNodes int
-	MaxTime  time.Duration
-	Now      func() time.Time
 }
+
+// Exact is the shared budget of a planner's exact search: at most 64 items and 500,000 search steps, a few tens of
+// milliseconds and the same result on any machine.
+var Exact = Budget{MaxItems: 64, MaxNodes: 500_000}
 
 // Bin is one group of item ids, in ascending id order, and their total weight.
 type Bin struct {
@@ -32,14 +34,18 @@ type Bin struct {
 	Weight time.Duration
 }
 
-// Result is the k bins, in deterministic order, and the method that built them.
+// Result is the k bins, in deterministic order, the method that built them and the search steps the exact search took.
 type Result struct {
 	Bins   []Bin
 	Method string
+	Nodes  int
 }
 
 // MethodCKK is the optimal complete Karmarkar-Karp search.
 const MethodCKK = "ckk"
+
+// MethodBest is the lightest packing the exact search found before its node budget ran out: lighter than LPT, not proven optimal.
+const MethodBest = "ckk-best"
 
 // MethodLPT is the longest-processing-time fallback.
 const MethodLPT = "lpt"
@@ -48,7 +54,7 @@ const MethodLPT = "lpt"
 var ErrInvalidInput = errors.New("invalid input")
 
 // Split places items into k bins, minimizing the heaviest bin.
-// Within budget it runs complete Karmarkar-Karp; otherwise it uses longest-processing-time.
+// Within budget it runs complete Karmarkar-Karp, keeping its best packing when the node budget runs out; otherwise LPT.
 func Split(items []Item, k int, budget Budget) (Result, error) {
 	if err := validate(items, k, budget); err != nil {
 		return Result{}, err
@@ -73,7 +79,9 @@ func Split(items []Item, k int, budget Budget) (Result, error) {
 		res.Method = MethodLPT
 		return res, nil
 	}
-	res.Method = MethodCKK
+	if res.Method == "" {
+		res.Method = MethodCKK
+	}
 	return res, nil
 }
 
@@ -81,10 +89,8 @@ func validate(items []Item, k int, budget Budget) error {
 	switch {
 	case k <= 0:
 		return fmt.Errorf("%w: k must be positive", ErrInvalidInput)
-	case budget.MaxItems < 0 || budget.MaxNodes < 0 || budget.MaxTime < 0:
+	case budget.MaxItems < 0 || budget.MaxNodes < 0:
 		return fmt.Errorf("%w: budget caps must not be negative", ErrInvalidInput)
-	case budget.MaxTime > 0 && budget.Now == nil:
-		return fmt.Errorf("%w: time budget needs a clock", ErrInvalidInput)
 	}
 	seen := make(map[string]bool, len(items))
 	var total int64

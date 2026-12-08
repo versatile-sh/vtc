@@ -35,7 +35,7 @@ A faster path is only worth having if it fails and passes exactly where the full
 
 | For | You get | Start with |
 |---|---|---|
-| **A team with a slow Go test step** | Shards balanced by recorded time, and a check that no package or test was dropped or run twice | [Split steps](#split-steps) |
+| **A team with a slow Go test step** | Shards balanced by recorded time, on one machine or [across a CI matrix](#ci-sharding), and a check that no package or test was dropped or run twice | [Split steps](#split-steps) |
 | **A team with a Playwright suite in CI** | One plan, one shard per machine, merged times and JUnit, and a check that every test ran exactly once | [Split steps](#split-steps) |
 | **A team that wants to run only what a change reaches** | Selection by Go imports, earned in shadow runs before it narrows anything | [Selection and trust](#selection-and-how-it-earns-trust) |
 | **A team with a Jest suite** | A library that plans, runs, checks and merges Jest shards by recorded time; the commands are not wired yet | [Being wired](#being-wired) |
@@ -64,11 +64,10 @@ Each feature has one state:
 
 | State | Features |
 |---|---|
-| **In `main` today** | Parallel steps with `needs`, `locks` and a per-step `TMPDIR`, stable across runs for `go test`; run records; split `go test` steps with the completeness check and the parity proof (`compare`, `verify`), packed by recorded time or into exactly `shards` shards with a learned per-package overhead; `shadow` and the selectors with their trust ledger; `--affected` and `--filter`; a trusted `go test` step running only what changed since its last pass, with `--all` and `affected: false`; `--cpus` and `--mem` budgets; `plan`; `ls`; `init --from mise`; `isolate: worktree`; split Playwright steps and `playwright plan`, `test`, `check` and `times merge` for a CI matrix; the `split/jest` library; the flaky recheck, timing, JUnit, coverage and partition libraries |
-| **In review** | Sharding `go test` across CI machines (`plan --shards`, `test --shard`, `times merge`, `check`, pull request #58) |
+| **In `main` today** | Parallel steps with `needs`, `locks` and a per-step `TMPDIR`, stable across runs for `go test`; run records; split `go test` steps with the completeness check and the parity proof (`compare`, `verify`), packed by recorded time or into exactly `shards` shards with a learned per-package overhead; `shadow` and the selectors with their trust ledger; `--affected` and `--filter`; a trusted `go test` step running only what changed since its last pass, with `--all` and `affected: false`; `--cpus` and `--mem` budgets; `plan`; `ls`; `init --from mise`; `isolate: worktree`; split Playwright steps and `playwright plan`, `test`, `check` and `times merge` for a CI matrix; [CI sharding](#ci-sharding) of split `go test` steps across machines (`plan --shards`, `test --shard`, `times merge`, `check` with merged JUnit, summary and coverage, `--flaky`); the `split/jest` library; the flaky recheck, timing, JUnit, coverage and partition libraries |
 | **Not wired** | Jest as a `split` option and as commands |
 
-"In review" and "Not wired" are not available in `main`: [Being wired](#being-wired) describes them, and their names may change.
+"Not wired" is not available in `main`: [Being wired](#being-wired) describes it, and its names may change.
 
 <a id="how-it-works"></a>
 
@@ -147,8 +146,8 @@ shinsoku verify                            # every package and test of a split s
 
 | Exit status | Meaning |
 |---|---|
-| 0 | Every step that ran passed, or nothing was affected; `compare`: every step is the same; `verify`: every split is complete; `shadow`: the selection agreed and the full run passed |
-| 1 | A step failed, timed out, was cancelled or skipped; `compare`: a step differs; `verify`: a split drops or doubles a unit; `shadow`: a miss, a differ, an unproven step, or the full run failed; also when the runs saw different trees |
+| 0 | Every step that ran passed, or nothing was affected; `compare`: every step is the same; `verify`: every split is complete; `shadow`: the selection agreed and the full run passed; `test`: the shard passed; `check`: every planned unit ran exactly once and every shard passed |
+| 1 | A step failed, timed out, was cancelled or skipped; `compare`: a step differs; `verify`: a split drops or doubles a unit; `shadow`: a miss, a differ, an unproven step, or the full run failed; also when the runs saw different trees; `test`: the shard failed; `check`: a unit was dropped or doubled, a record is missing, doubled or from another tree or flags, or a shard failed |
 | 2 | Usage or configuration error, an unknown `--base` revision; nothing ran |
 
 **Commands.**
@@ -157,7 +156,11 @@ shinsoku verify                            # every package and test of a split s
 |---|---|
 | `shinsoku init [--from <source>:<arg>] [--expand t,t\|all] [--independent t,t\|all] [--force]` | Writes `shinsoku.yml`. `--from mise:<step>` expands a mise step; `--expand` and `--independent` give one step per command of a nested step ([From mise](#from-mise)). Without `--from`, a `mise.toml` with a `check` step is used, otherwise a commented starter file is written. Refuses to overwrite without `--force`. Writes `.shinsoku/.gitignore` (`*`) so run records never show in `git status`; the project's own `.gitignore` is never edited |
 | `shinsoku run [step...] [--gate <name>]` | Runs the gate: every step, split and balanced ([run flags](#usage)), or the steps named and the steps they need. `--dry` prints the plan instead |
-| `shinsoku plan [--gate <name>]` | Same as `run --dry`. Prints the plan: the waves, each split step's shards with their estimates and balance, the selection with `--affected`, the filter. Takes the flags of `run` that shape a plan |
+| `shinsoku plan [--gate <name>]` | Same as `run --dry`. Prints the plan: the waves, each split step's shards with their estimates and balance, the selection with `--affected`, the filter. Takes the flags of `run` that shape a plan. With `--shards`, it writes a plan for a CI matrix instead ([CI sharding](#ci-sharding)) |
+| `shinsoku plan <step> --shards <n> [--out <file>] [--times <file>]` | Freezes the packages of a split `go test` step and the top-level tests of each, assigns them to `n` shards by recorded time and writes the plan with the tree hash, the flags and the listing digest. Prints the predicted slowest shard and the ideal ([CI sharding](#ci-sharding)) |
+| `shinsoku test --shard <i> [--plan <file>] [--out <dir>] [--cover] [--flaky <n> [--flaky-pass]]` | Runs exactly shard `i` of the plan on this machine and writes its record; refuses when the commit, the tree hash, the flags, `GOFLAGS`, the go toolchain, the build environment or the vtc build differ from the plan's |
+| `shinsoku times merge <file\|record dir...> [--out <file>] [--keep-plans <n>] [--task <task>]` | Merges the timing files of many shards, and the previous merged file, into one for the next plan; drops the units none of the last `n` plans listed (default 5). Skips, with a warning naming the file, an input it cannot read and the timings of another step |
+| `shinsoku check <plan> <record...> [--junit <file>] [--summary <file>] [--cover <file>]` | Fails when a planned package or test ran in no shard or in two, a shard has no record or two, or a record ran on another commit, tree, toolchain, build environment or with other flags; writes the merged JUnit XML, a Markdown summary and the merged coverage. Exit 1 when the check fails or any shard failed |
 | `shinsoku ls [--packages]` | Lists the steps with their dependencies, split, selector, folder and commands; `--packages` adds the Go packages of each `go test` step |
 | `shinsoku shadow [--base <rev>]` | Runs the selection and the full gate on the same tree, compares them step by step, package by package and test by test, and appends one line to `.shinsoku/shadow/ledger.jsonl`. `--base` defaults to the default branch (`origin/HEAD`, then `main`, then `master`); `--since` is an alias. `--independent-full` reruns every step instead of reusing identical ones; `--confirm=false` skips the rerun of a disagreement |
 | `shinsoku shadow status` | Per step: agreements in a row since the last miss, whether that reaches `trust`, agreements, misses, flaky disagreements and the time the selection saved |
@@ -326,7 +329,6 @@ Not available in `main` yet. The names of commands, options and variables below 
 
 | Feature | State | What it does |
 |---|---|---|
-| **Sharding `go test` across CI machines** | In review, #58 | `shinsoku plan --shards <n> --out plan.json` writes one plan balanced by recorded time; every machine runs `shinsoku test --plan plan.json --shard <i>`; `shinsoku times merge` joins the unit times of all machines for the next plan; `shinsoku check <records...>` fails when a package or test ran on no machine or on two |
 | **Jest** | Library merged, not wired | `split: {by: jest}` shards a Jest suite like a Go one: files come from `jest --listTests --json`, times from the `--json` report or jest-junit into the same store (p75 of the last five), a file with no time costs its size, and exactly the asked number of shards are packed by `split/partition` with a per-file overhead. A shard runs its files through `--runTestsByPath`; a check proves every listed file ran exactly once and names a file added after planning; JUnit XML and Istanbul `coverage-final.json` merge, and a Markdown summary is written. The `split/jest` package does all of it today; the step option and the commands are not wired. Cutting a slow file by test (`--testNamePattern` groups) is opt in, keeps names that JavaScript folds together in one group, runs a file whole (and says so in the plan notes) when a name pattern would pass 24 KiB, and adds one module load per extra process to the coverage counts of the modules it requires. |
 
 <a id="split-steps"></a>
@@ -387,6 +389,135 @@ Proving that split against the unsplit run (`shinsoku verify --prove <step>`) is
 To split a wrapper's tests now, call `go test` in `command` and keep the wrapper's setup in a need.
 
 `run` must be exactly the `command` with the flags and the packages filled in; vtc refuses the file otherwise and prints the `run` to write, so the unsplit and the split runs test the same packages with the same flags. Packages are packed whole by their recorded time; with `tests: true`, a package slower than `target` is cut by top-level test with an anchored `-run` pattern. Every command, unsplit or shard, is the `command` with `-json` in front of the flags, `> "$SHINSOKU_RESULTS"`: vtc keeps the stream next to the step log as `steps/<id>.json`, writes its text into `steps/<id>.log` after the step ends (so the log reads like plain `go test` output, compile errors included), and reads times and test results from it. `shinsoku plan`, `shinsoku run` and `shinsoku verify` run `go list` and build or run no test binary: with packages whole there is no test to list, and with `tests: true` the tests of a package over the target are read from its `_test.go` files (top-level `Test` and `Fuzz` functions, and the `Example` functions with an output comment, the ones `go test` runs) under the step's build flags. Only when those files cannot be parsed does vtc fall back to `go test -list`, which compiles the test binary and runs it, so its `init` functions and `TestMain` run during planning; the plan says so. When a listing fails, the error ends with the last lines of its stderr.
+
+<a id="ci-sharding"></a>
+
+**CI sharding.** `shinsoku run` splits a step on one machine. To spread it over the jobs of a CI matrix, one job plans, each job runs one shard, and a last job checks that together they ran the plan exactly once:
+
+```sh
+shinsoku plan test --shards 4                    # .shinsoku/plan.json: the frozen listing, the tree hash, the flags, the shards
+shinsoku test --shard 2 --cover                  # on job 2: exactly shard 2; writes .shinsoku/shards/2/
+shinsoku check .shinsoku/plan.json .shinsoku/shards/* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY" --cover cover.out
+shinsoku times merge .shinsoku/times.json .shinsoku/shards/*  # one timing file for the next plan, kept in the CI cache
+```
+
+- **The plan.** `plan` lists the step's packages and the top-level tests of each once, with one `go list` and a parse of the `_test.go` files, and packs them into `n` shards that minimize the slowest one: longest-processing-time first, improved by moving and swapping units, then, for up to 64 units, the exact search of `split/partition` bounded by a fixed count of search steps (never the clock), which keeps the lightest packing it found when that count runs out; the plan keeps whichever of the packings with and without cuts predicts the lighter slowest shard. With `tests: true` a package heavier than an even share is cut by test only when that lowers the predicted slowest shard, since every shard that runs part of it pays its compile, link and start again. A unit's time comes from its last recorded runs in `--times` (default `.shinsoku/times.json`, else the times of local runs under `.shinsoku/times`), by the rules in [What happens when tests change](#what-happens-when-tests-change). Each package a shard runs also costs its compile, link and start: the plan adds a per-package overhead: the step's `overhead` option when set, else the one learned from the shard records (the shard's wall time minus the test time of its units, per package, 75th percentile of the last 5 shards), else the one `shinsoku run` learned on this machine, else 0.3 s, so the predicted slowest shard tracks the real one. With no time at all the units are spread by the size of their test files, and the plan says so. The plan keeps each unit's estimate (`estimates_ms`) and the units never timed (`unknown`). The same tree and timings always give the same plan, byte for byte, on any machine and under any load; `plan` prints the method it used. A timing file that cannot be read, or that holds the timings of another step, is ignored with a warning, and the plan is made as with no timings.
+- **One shard.** `test --shard i` runs the whole packages of shard `i` in one `go test -json` and each cut package in its own, with an anchored `-run`. Before it runs anything, it refuses another commit (compared by its full hash), a tree whose content hash differs from the plan's, other `flags`, another `GOFLAGS`, another go toolchain, another build environment (`CGO_ENABLED`, `GOEXPERIMENT` and the level of `GOARCH`, such as `GOAMD64`) or another build of vtc, because each can change which tests compile or how fast they run. The fix is the same for all: pin the same Go, `GOFLAGS`, `CGO_ENABLED` and vtc on every job. Its record directory holds `record.json`, the `go test -json` stream (`test.json`), the shard's timings (`times.json`), the log (`test.log`) and, with `--cover`, `cover.out`. Its exit status is the shard's verdict.
+- **The check.** `check` reads the plan and every record. It fails, with exit 1 and a line naming the shard, when a planned package or test ran in no shard or in two, something ran that was not planned, a shard has no record, a record comes from another plan, or a record ran on another commit, tree, toolchain or build environment or with other flags. Tests are checked in whole packages too: a package that reports `no test files`, or runs fewer tests than the plan lists, fails the check. A package whose `TestMain` exits 0 without calling `m.Run` reports no test at all; it is counted as skipped, in every shard that holds its tests, as in the unsplit run. A cut package whose `TestMain` skipped in some shards and ran tests in others fails the check, because no unsplit run can do both. When everything ran but only the coverage profiles cannot be merged, the verdict says so. A shard killed before it wrote `record.json`, a truncated `record.json`, and a `test.json` that does not match the digest its record carries fail the same way. A retried job that uploads the same record again is counted once; two different records for one shard fail. It then writes the merged JUnit XML, a Markdown summary (the verdict, the estimated and real time of each shard, the failed and the slowest tests) and the merged coverage profile. A package cut by test runs its `init` once per shard, so with `-covermode=count` or `atomic` (which `-race` implies) those counts add up across shards; with `set`, or with packages left whole, the merged profile equals the unsplit run's.
+- **Flaky tests.** `test --flaky n` reruns each failed top-level test alone up to `n` times and labels it `flaky`, `passes-alone` or `failing`; the record keeps the labels and the shard still fails. `--flaky-pass` counts the shard as passed when every failure was labelled `flaky` or `passes-alone` and every test of each failed package reported a result, and `check` applies the same rule. A binary that died (a panic, even in the last test, a `fatal error`, an `os.Exit` or `log.Fatal` inside a test, a kill, an out-of-memory or a `-timeout`) fails its shard, because its `TestMain` and the tests after it never ran. A package that failed without a failing test (a `TestMain` that exits 1) fails too, and a rerun counts as a pass only when its package passed. A failed package with a `TestMain` is accepted only when the whole package, rerun once as its shard ran it, passes, so a `TestMain` failure is never credited to an unrelated flaky test. That is a risk you take on: a real bug that fails only sometimes, or only next to other tests, then passes the check.
+- **Keep the files under `.shinsoku/`.** The tree hash covers every file git does not ignore, except `.shinsoku/`. A plan, a record or a timing file put anywhere else in the checkout changes the hash, and every shard refuses to run.
+- **Timings need real runs.** A package `go test` replays from its cache records no time, so give the step `-count=1` when the CI restores the Go build cache.
+
+<a id="what-happens-when-tests-change"></a>
+
+**What happens when tests change.** Every plan lists the tree again and is computed from the merged timing file, so a change between two CI runs is picked up by the next plan, and balance follows the new times:
+
+- **A test is added** (to an existing file, in a new file, or in a new package). The next plan lists it, and `check` asks for it whether its package is cut or whole. With `tests: true` a new test of a cut package is its own unit, estimated at the median of its package's timed tests, else at the median of all timed tests; a new package is estimated at the median of the timed packages, else of every timed unit. A new test inside a package kept whole adds that estimate to the package (with `tests: true`) or is part of the package's next real time. It runs in exactly one shard, which `check` proves, its time is recorded, and the following plan uses that real time. A test added after `plan` and before a shard runs changes the tree hash, so the shard refuses to run: it is never skipped in silence.
+- **A test is removed** (a test, a file, a package). It is not listed, so no plan holds it and `check` does not ask for it. Its timing stays in the file only while one of the last 5 plans listed it: each plan has a generation, every shard marks the units of its plan as seen in it, and `times merge` drops a unit no plan listed in the last `--keep-plans` plans (default 5), so the timing file does not grow forever.
+- **A test gets slower or faster.** A unit's estimate is the 75th percentile of its last 4 runs since its last confirmed jump. A run more than 3 times above or below that level, and at least 50 ms away from it, is a jump. A jump up raises the next plan's estimate at once, and a second run on the same side replaces the old history. The estimate never falls below the 75th percentile of the last 5 runs, so a drop is planned once it holds in 4 of the last 5 runs: falling early would under-predict whenever the slow level comes back. A lone spike that the next run does not repeat is dropped, and a unit that jumped twice in its last 5 runs alternates between levels, so it is planned at that 75th percentile alone. A drift under 3× reaches the estimate within 2 runs when it grows and 4 when it shrinks.
+- **A test is renamed or moved** to another package. The old name is removed and the new one added, as above, so it is estimated from its new package's tests.
+- **Balance.** Each plan is packed again from the merged timings. In a simulation of 80 packages on 4 shards over 5 runs, where 8 packages change 5× and 20 drift 2×, the predicted slowest shard stays within 10% of the ideal on every plan after the first, and the real one is within 10% one run after the 5× change and two runs after the drift.
+
+A GitHub Actions matrix: one plan job, four shard jobs, one check job, and the timing file cached between runs. Every job builds vtc from the same commit and sets up the Go of `go.mod`, so the shards match the plan; the cache key names the step, so two sharded steps never restore each other's timings.
+
+```yaml
+env:
+  SHINSOKU_REF: 0123456789abcdef0123456789abcdef01234567  # replace with a release tag or commit of vtc; every job builds it
+  TASK: test
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - run: |
+          git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
+          cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/shinsoku" ./cmd/shinsoku
+      - uses: actions/cache/restore@v4
+        with: {path: .shinsoku/times.json, key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}", restore-keys: "shinsoku-times-${{ env.TASK }}-"}
+      - run: shinsoku plan "$TASK" --shards 4
+      - uses: actions/upload-artifact@v4
+        with: {name: plan, path: .shinsoku/plan.json, include-hidden-files: true}
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: {shard: [0, 1, 2, 3]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - run: |
+          git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
+          cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/shinsoku" ./cmd/shinsoku
+      - uses: actions/download-artifact@v4
+        with: {name: plan, path: .shinsoku}
+      - run: shinsoku test --shard ${{ matrix.shard }} --cover --flaky 2
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with: {name: "shard-${{ matrix.shard }}", path: ".shinsoku/shards/${{ matrix.shard }}", include-hidden-files: true}
+  check:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - run: |
+          git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
+          cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/shinsoku" ./cmd/shinsoku
+      - uses: actions/download-artifact@v4
+        with: {name: plan, path: .shinsoku}
+      - uses: actions/download-artifact@v4
+        with: {pattern: shard-*, path: .shinsoku/shards}
+      - run: shinsoku check .shinsoku/plan.json .shinsoku/shards/shard-* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY" --cover cover.out
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/restore@v4
+        with: {path: .shinsoku/times.json, key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}", restore-keys: "shinsoku-times-${{ env.TASK }}-"}
+      - if: ${{ !cancelled() }}
+        run: shinsoku times merge .shinsoku/times.json .shinsoku/shards/shard-* --task "$TASK"
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with: {path: .shinsoku/times.json, key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}"}
+```
+
+The check job runs even when a shard failed, so a missing record fails the check instead of skipping it, and it checks before it merges the timings, so a merge problem never hides the verdict. The timings are merged and saved even when the check fails, because a failed run still measured its tests. `times merge` skips, with a warning that names the file, an input it cannot read (a missing first cache, a shard killed before it wrote its timings) and the timings of another step, and writes nothing when no input is left. The vtc repository is public, so the clone needs no credentials. Building it needs the Go version its own `go.mod` names, which can differ from your project's: with the default `GOTOOLCHAIN=auto` go fetches it, and where `GOTOOLCHAIN=local` is set (newer `setup-go` releases do this) install that Go too. A GitLab pipeline with `parallel`, where `CI_NODE_INDEX` counts from 1, set up the same way (an image with the Go of `go.mod`). The check job keeps the exit status of `check`, still merges the timings, and only then exits:
+
+```yaml
+stages: [plan, test, check]
+variables:
+  SHINSOKU_REF: 0123456789abcdef0123456789abcdef01234567  # replace with a release tag or commit of vtc
+  TASK: test
+default:
+  image: golang:1.27
+  before_script:
+    - git clone -q https://github.com/versatile-sh/vtc.git /tmp/vtc && git -C /tmp/vtc checkout -q "$SHINSOKU_REF"
+    - (cd /tmp/vtc && go build -o "$CI_PROJECT_DIR/.shinsoku/bin/shinsoku" ./cmd/shinsoku)
+    - export PATH="$CI_PROJECT_DIR/.shinsoku/bin:$PATH"
+plan:
+  stage: plan
+  cache: {key: "shinsoku-times-$TASK", paths: [.shinsoku/times.json], policy: pull}
+  script: [shinsoku plan "$TASK" --shards 4]
+  artifacts: {paths: [.shinsoku/plan.json]}
+shard:
+  stage: test
+  parallel: 4
+  script:
+    - shinsoku test --shard $((CI_NODE_INDEX - 1)) --cover --out .shinsoku/shards/$CI_NODE_INDEX
+  artifacts: {when: always, paths: [.shinsoku/shards/]}
+check:
+  stage: check
+  when: always
+  cache: {key: "shinsoku-times-$TASK", paths: [.shinsoku/times.json], policy: pull-push, when: always}
+  script:
+    - status=0; shinsoku check .shinsoku/plan.json .shinsoku/shards/* --junit junit.xml --cover cover.out || status=$?
+    - shinsoku times merge .shinsoku/times.json .shinsoku/shards/* --task "$TASK"
+    - exit $status
+  artifacts: {when: always, reports: {junit: junit.xml}}
+```
 
 **The playwright splitter.** `split: {by: playwright, shards: 4}` shards a Playwright suite by test, with the same completeness check as the `gotest` splitter. vtc lists the suite with `npx playwright test --list --reporter=json` (it starts no browser), packs the tests into shards by recorded time, and runs each shard with `--test-list <file>`, which Playwright has from 1.56. On an older Playwright each shard selects its tests by an anchored, escaped `--grep` instead. `run` must be `npx playwright test` followed by the `args` option, exactly.
 

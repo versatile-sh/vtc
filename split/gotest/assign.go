@@ -14,11 +14,6 @@ import (
 // DefaultOverhead is the cost of one go test package invocation (load, link, start) assumed until a shard records one.
 const DefaultOverhead = 300 * time.Millisecond
 
-const (
-	exactItems = 64
-	exactWork  = 500_000
-)
-
 // AssignInput is what Assign packs: the listed packages, the listed tests of each package it may cut, the recorded
 // times, the shard count and the cost of one package invocation, DefaultOverhead when zero.
 type AssignInput struct {
@@ -343,7 +338,7 @@ func (m *model) pack(cuts map[string]int, exact bool) ([]Bin, string, error) {
 	}
 	budget := partition.Budget{}
 	if exact {
-		budget = partition.Budget{MaxItems: exactItems, MaxNodes: exactWork}
+		budget = partition.Exact
 	}
 	res, err := partition.Split(items, m.k, budget)
 	if err != nil {
