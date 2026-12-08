@@ -17,7 +17,7 @@ type Item struct {
 	Weight time.Duration
 }
 
-// Budget caps the exact search. MaxItems is the most items it accepts;
+// Budget caps the exact search: MaxItems is the most items it accepts, MaxNodes the most search steps it takes;
 // zero MaxNodes or MaxTime turns that cap off, and MaxTime reads Now.
 type Budget struct {
 	MaxItems int

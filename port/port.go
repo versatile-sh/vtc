@@ -230,13 +230,15 @@ type Comparison struct {
 	Notes []string
 }
 
-// SplitSummary is how one split step was sharded: shard count, slowest and fastest estimate, and balance.
+// SplitSummary is how one split step was sharded: shard count, slowest and fastest estimate, the ideal (every
+// estimate summed over the shard count) and balance.
 type SplitSummary struct {
 	ID       string
 	Splitter string
 	Shards   int
 	Max      time.Duration
 	Min      time.Duration
+	Ideal    time.Duration
 	Balanced bool
 	Note     string
 }
