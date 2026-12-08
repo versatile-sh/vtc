@@ -186,6 +186,7 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `shinsoku times [filter] [--top <n>] [--sort wall\|cpu] [--runs <n>] [--steps] [--packages] [--tests]` | The slowest packages and tests (or, with `--steps`, steps) of the latest run, against the median of the earlier `--runs` runs, with a sparkline of them. `--sort cpu` needs `--steps`: CPU time is recorded per step |
 | `shinsoku times merge <file\|record dir...> [--out <file>] [--keep-plans <n>] [--task <task>]` | Merges the timing files of many shards, and the previous merged file, into one for the next plan; drops the units none of the last `n` plans listed (default 5). Skips, with a warning naming the file, an input it cannot read and the timings of another step |
 | `shinsoku check <plan> <record...> [--junit <file>] [--summary <file>] [--cover <file>]` | Fails when a planned package or test ran in no shard or in two, a shard has no record or two, or a record ran on another commit, tree, toolchain, build environment or with other flags; writes the merged JUnit XML, a Markdown summary and the merged coverage. Exit 1 when the check fails or any shard failed |
+| `shinsoku deps warm [--race] [--cover] [--covermode <mode>] [--tags <list>] [--flags <go test flags>] [package...]` | Compiles the dependencies of the tests of the packages (default `./...`), the standard library included and the module's own packages left out, into the go build cache with the build flags of the test run, so a test job or a shard that restores that cache compiles only the module; prints the packages compiled and already cached. Idempotent |
 | `shinsoku go-test <go test words>` | Runs `go test -json -count=1` with the test binaries of unchanged packages kept in the user cache, linked again only when their build changes; any other form runs `go test` itself. The shards of a split step with `binaries: reuse` run through it |
 | `shinsoku ls [--packages]` | Lists the steps with their dependencies, split, selector, folder and commands; `--packages` adds the Go packages of each `go test` step |
 | `shinsoku shadow [--base <rev>]` | Runs the selection and the full gate on the same tree, compares them step by step, package by package and test by test, and appends one line to `.shinsoku/shadow/ledger.jsonl`. `--base` defaults to the default branch (`origin/HEAD`, then `main`, then `master`); `--since` is an alias. `--independent-full` reruns every step instead of reusing identical ones; `--confirm=false` skips the rerun of a disagreement |
@@ -617,6 +618,7 @@ shinsoku times merge .shinsoku/times.json .shinsoku/shards/*  # one timing file 
 - **Build once.** `plan --shards n --build` builds and vets the test binaries of every planned package once, one `go test -c` per group of distinct binary names, into `.shinsoku/build/` with a manifest that names the plan's ID, the flags, the build's `go env` values (`GOFLAGS`, `GOEXPERIMENT`, `CGO_*`, `CC`, target, toolchain) and the digest of each binary. Upload `.shinsoku/build/` with the plan; `test --shard i` then runs each package's binary in the package's folder with the flags and environment go test gives it, and turns its output into go test -json events through the toolchain's own `test2json` tool (`go tool -n test2json`), instead of compiling it again on every job. A shard ignores, and says so, a build made for another plan or other flags, and runs `go test` for a build made in another checkout path. A package whose binary is missing or changed, a group whose build or vet failed, `--cover`, any step without `-count=1`, a test flag in `GOFLAGS`, a shard whose `go env` values differ from the build's and a toolchain other than go1.27 (`--build` then builds nothing) run through `go test` itself, so a failure prints exactly as go test prints it. A binary whose execute bit the artifact upload dropped gets it back. A shard with a matching build starts one `go env` (the check above), one `go tool -n test2json` and no go build, where go test would compile every package again into the empty build cache of every job. The build directory holds one stripped binary per package with tests; its upload and download are CI time the plan does not show.
 - **Keep the files under `.shinsoku/`.** The tree hash covers every file git does not ignore, except `.shinsoku/`. A plan, a record or a timing file put anywhere else in the checkout changes the hash, and every shard refuses to run.
 - **Skip an unchanged shard.** `shinsoku inputs <step> --plan .shinsoku/plan.json --shard <i> --hash` digests only what shard `i` reads, so a CI cache or a task runner can skip a shard whose packages did not change ([Under a task runner](#usage)).
+- **Cache the compiled dependencies.** The dependencies of the tests and the standard library change only with `go.mod`, `go.sum`, the go version and the build flags, yet every shard compiles them again. `shinsoku deps warm` lists the test closure of the packages with `go list -deps -test`, keeps what is outside the main module, the workspace modules and the modules replaced by a directory, and compiles it through `go test -c` of a throwaway package (created under the module root and removed) that imports those packages, so the compile and vet entries it leaves are exactly the ones `go test` with the same flags looks up. Give it the flags of the shards (`--race`, `--cover`, `--tags`, or the step's `flags` as `--flags`): a flag that changes the build and is missing makes every dependency compile again. `-gcflags` without a package pattern applies to the packages under test only, so it does not change the dependencies. The composite action `versatile-sh/vtc/action/deps-cache` keys the cache by the runner OS, arch and image, the go version and build environment (`GOOS`, `GOARCH` and its level, `CGO_ENABLED`, `GOEXPERIMENT`, `GOFLAGS`, `CC`), the flags, the package patterns and the content of `go.mod`, `go.sum`, `vendor/modules.txt` and the workspace files, never the commit, and caches `GOCACHE` and, unless `modules: "false"`, `GOMODCACHE`, which must be at the same path in every job; where `setup-go` keeps its own cache, give `modules: "false"` in every job of that key, since two restores of the read-only module tree collide. With `save: "true"` it restores, warms on a miss and saves at once, before any test runs; on a hit it saves nothing. The plan job and the shards leave `save` false and only restore, before they build vtc, so its build finds the standard library compiled too. Give the warm job `setup-go` with `cache: false`, or its own cache fills `GOCACHE` first and is saved with the dependencies, and build vtc there with another `GOCACHE`. A cache saved on a pull request is seen only by that pull request, so warm on the default branch too.
 - **Timings need real runs.** A package `go test` replays from its cache records no time, so give the step `-count=1` when the CI restores the Go build cache.
 
 <a id="what-happens-when-tests-change"></a>
@@ -641,7 +643,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-        with: {go-version-file: go.mod}
+        with: {go-version-file: go.mod, cache: false}
+      - uses: versatile-sh/vtc/action/deps-cache@0123456789abcdef0123456789abcdef01234567
+        with: {cover: "true"}
       - run: |
           git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
           cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/shinsoku" ./cmd/shinsoku
@@ -655,8 +659,19 @@ jobs:
       - run: shinsoku plan "$TASK" --shards 4
       - uses: actions/upload-artifact@v4
         with: {name: plan, path: .shinsoku/plan.json, include-hidden-files: true}
+  deps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod, cache: false}
+      - run: |
+          git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
+          cd "$RUNNER_TEMP/vtc" && GOCACHE="$RUNNER_TEMP/tool-cache" go build -o "$(go env GOPATH)/bin/shinsoku" ./cmd/shinsoku
+      - uses: versatile-sh/vtc/action/deps-cache@0123456789abcdef0123456789abcdef01234567
+        with: {cover: "true", save: "true"}
   shard:
-    needs: plan
+    needs: [plan, deps]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -664,7 +679,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-        with: {go-version-file: go.mod}
+        with: {go-version-file: go.mod, cache: false}
+      - uses: versatile-sh/vtc/action/deps-cache@0123456789abcdef0123456789abcdef01234567  # the same vtc commit as SHINSOKU_REF
+        with: {cover: "true"}
       - run: |
           git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
           cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/shinsoku" ./cmd/shinsoku
