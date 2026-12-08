@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "gate": "check",
+  "tasks": [
+    {
+      "id": "build",
+      "run": [
+        "go build ./..."
+      ],
+      "packages": [
+        "example.com/m/cmd/app"
+      ]
+    },
+    {
+      "id": "e2e:ui.v2",
+      "run": [
+        "sh -c \"echo \\\"hi\\\"\""
+      ],
+      "dir": "web",
+      "needs": [
+        "test"
+      ],
+      "split": {
+        "by": "gotest",
+        "shards": 4
+      }
+    },
+    {
+      "id": "lint",
+      "run": [
+        "golangci-lint run"
+      ],
+      "needs": [
+        "build"
+      ],
+      "locks": [
+        "gocache"
+      ]
+    },
+    {
+      "id": "test",
+      "run": [
+        "go test ./..."
+      ],
+      "needs": [
+        "build"
+      ],
+      "locks": [
+        "gocache"
+      ],
+      "split": {
+        "by": "gotest",
+        "target": "2m0s"
+      },
+      "packages": [
+        "example.com/m/a",
+        "example.com/m/b"
+      ]
+    }
+  ],
+  "locks": [
+    {
+      "name": "gocache",
+      "tasks": [
+        "lint",
+        "test"
+      ]
+    }
+  ],
+  "packages": [
+    {
+      "import_path": "example.com/m/a",
+      "imports": [
+        "example.com/m/b"
+      ]
+    },
+    {
+      "import_path": "example.com/m/b"
+    },
+    {
+      "import_path": "example.com/m/cmd/app",
+      "imports": [
+        "example.com/m/a"
+      ]
+    }
+  ]
+}

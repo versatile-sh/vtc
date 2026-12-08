@@ -87,6 +87,12 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		err = lsCmd(ctx, env, args[1:], stdout, stderr)
 	case "verify":
 		err = verifyCmd(ctx, env, args[1:], stdout, stderr)
+	case "graph":
+		err = graphCmd(ctx, env, args[1:], stdout, stderr)
+	case "watch":
+		err = watchCmd(ctx, env, args[1:], stdout, stderr)
+	case "prune":
+		err = pruneCmd(ctx, env, args[1:], stdout, stderr)
 	case "shadow":
 		err = shadowCmd(ctx, env, args[1:], stdout, stderr)
 	case "report":

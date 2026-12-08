@@ -1,61 +1,146 @@
-# shinsoku
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-hero-dark.svg">
+    <img src="docs/assets/banner-hero-light.svg" alt="shinsoku: Run a Go check in parallel and prove it is the same check. A Go-only task runner, in the role Turborepo plays for JavaScript." width="100%">
+  </picture>
+</p>
 
-`shinsoku` runs a Go project's check as parallel tasks and records the status, wall time, CPU time, peak memory and log of every task. It splits a long `go test` task into shards that finish together, from the times of earlier runs. It runs only the tasks and packages a change reaches, once that selection has agreed with the full run often enough. Each faster path is compared with the full one, test by test. The command surface follows Turborepo's (`run`, `--filter`, `--affected`, `--dry`, `turbo.json`-shaped `shinsoku.json`), for Go projects only.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-informational" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/go-1.27-informational" alt="Go 1.27">
+</p>
 
-## Status
+<p align="center">
+  <b><a href="#quick-start">Quick start</a></b> &nbsp;·&nbsp;
+  <b><a href="#usage">Usage</a></b> &nbsp;·&nbsp;
+  <a href="#status">Status</a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+  <a href="#coming-from-turborepo">Coming from Turborepo</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-The tool is new. What is proven, and what is not:
+shinsoku runs the check of a Go project (build, lint, tests) as parallel tasks, cuts a long `go test` task into shards balanced by recorded time, runs only what a change reaches, and compares every faster run with the full serial run, task by task, test by test. It is for Go teams whose check is a serial list of commands. **It is new: read [Status](#status) before you rely on it.**
 
-- **Proven:** the race-enabled test suite of this repository (unit tests of every package, and command tests that run real shell steps), and end-to-end runs of the quick start, `--filter`, `--affected` and `shadow` against a two-package Go module with real `go test`.
-- **Not proven:** a run on a large real project; macOS (only Linux has run it); trust earned on a real commit history; Windows (not supported).
+<a id="what-it-is"></a>
 
-## Install
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-what-it-is-dark.svg">
+  <img src="docs/assets/section-what-it-is-light.svg" alt="What it is" width="100%">
+</picture>
 
-Requires Go 1.27 or later. Built for Linux and macOS; only Linux is tested.
+A serial check fails late and tells you little: one command after another, no record of which took how long, and a long `go test` step that finishes when its slowest package does. shinsoku runs the same commands as tasks that run together when they can, keeps going after a failure so one run reports every failing task, and keeps every run on disk with the status, wall time, CPU time, peak memory and log of each task. A task is a shell command run with `sh -c`; the splitter and the selector understand Go only.
+
+A faster path is only worth having if it fails and passes exactly where the full path does. So shinsoku never asks you to take a faster run on its word: `shinsoku compare` prints `SAME` or `DIFF` for every task against a serial reference run of the same tree, and a selection narrows a run only after it has agreed with the full run often enough.
+
+The name is Japanese, 神速 (*shinsoku*), "godlike speed". It names the goal, not a measurement: see [Status](#status).
+
+| For | You get | Start with |
+|---|---|---|
+| **A Go team with a serial check** (a mise task, a Makefile, a script) | The same commands as parallel tasks, a record of every run, and a verdict on whether the parallel run is the same check | [Quick start](#quick-start) |
+| **A team that knows Turborepo** | Its command names (`run`, `--filter`, `--affected`, `--dry`) and a `turbo.json`-shaped `shinsoku.json`, for Go packages | [Coming from Turborepo](#coming-from-turborepo) |
+| **Anyone with a slow `go test` step** | Shards balanced by recorded time, and a check that no package or test was dropped or run twice | [Split steps](#split-steps) |
+
+It does not build, lint or test anything itself, it has no workspace packages, and it runs on your machine only: [Being wired](#being-wired) lists what is coming.
+
+<a id="status"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-status-dark.svg">
+  <img src="docs/assets/section-status-light.svg" alt="Status" width="100%">
+</picture>
+
+shinsoku is new. This is what is proven and what is not.
+
+| Proven | Not proven |
+|---|---|
+| Three reviews tried to break the parity between the serial and the parallel run. Their findings are fixed. A fourth review is in progress. | No large real project has run it in parallel yet. |
+| The race-enabled test suite of this repository passes: unit tests of every package, and command tests that run real shell steps. | No benchmark against Turborepo or plain `go test` is published yet, so this README states no speed, no percentage and no comparison of results. |
+| End-to-end runs of the quick start, `--filter`, `--affected` and `shadow` against a two-package Go module with real `go test`. | Only Linux has run it. macOS is untried and Windows is not supported. |
+| | A selection has not earned trust on a real commit history. |
+
+Each feature has one state:
+
+| State | Features |
+|---|---|
+| **In `main` today** | Parallel tasks with `needs`, `locks` and per-task `TMPDIR`; run records; split `go test` steps with the completeness check; `compare`; `verify`; `init --from mise`; `isolate: worktree` |
+| **Merged next** | `--affected`, the selectors and `shadow` with its trust ledger; the Turborepo-style command surface (`run [task...]`, `--filter`, `--dry`, `--continue`, `ls`, `plan`); `shinsoku.json` next to `shinsoku.yml`; `graph` and `run --graph`; `watch`; `prune` |
+| **Being wired** | Result cache and its trust, restore of a task's outputs, remote cache and its server, interactive terminal view |
+
+"Merged next" is implemented and tested on the branch that lands next in `main`; its commands and flags are in `shinsoku --help` there. "Being wired" is not available yet: [Being wired](#being-wired) describes it, and its names may change.
+
+<a id="how-it-works"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-how-it-works-dark.svg">
+  <img src="docs/assets/section-how-it-works-light.svg" alt="How it works" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-flow-dark.svg">
+  <img src="docs/assets/diagram-flow-light.svg" alt="How a check flows. The steps of the configuration run in waves by their needs. A change selection that narrows tasks to what a change reaches is merged next, and a result cache is being wired. A split go test step is cut into shards balanced by recorded time. A completeness check fails the step when a package or test ran in no shard or in two. Every run is recorded with status, wall time, CPU time, peak memory, log and tree hash. The compare command then prints SAME or DIFF for each step against the serial reference run." width="100%">
+</picture>
+
+1. **Steps.** The configuration is checked when it loads: unknown keys, duplicate ids, unknown `needs` and cycles stop everything with the file and the fix. Steps run in waves by their `needs`, two holders of one `lock` never run together, and each step gets its own empty `TMPDIR`. A step can run in its own git worktree (`isolate: worktree`).
+2. **Shards.** A split `go test` step is planned when its needs have passed: packages are packed by the times of earlier runs into shards that finish together. With `--affected` or `--filter` (merged next) the task and its packages are narrowed first; a result cache (being wired) would answer before a task runs.
+3. **Check.** When the shards end, shinsoku lists the packages and tests again and fails the step, as `<id>#check`, if a unit ran in no shard or in two.
+4. **Records.** Every run writes `.shinsoku/runs/<run>/` with `report.json` and one log per step, and the unit times that the next plan uses.
+5. **Compare.** `shinsoku compare` sets the parallel run against the serial reference: same tree, same commands, same status and exit code per task, and for a split task the same tests with the same results. `SAME` or `DIFF`, exit 1 on any `DIFF`.
+
+<a id="quick-start"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-quick-start-dark.svg">
+  <img src="docs/assets/section-quick-start-light.svg" alt="Quick start" width="100%">
+</picture>
+
+Needs Go 1.27 or later and [mise](https://mise.jdx.dev) for `--from mise`. Built for Linux and macOS; only Linux has run it. Install from source:
 
 ```sh
 go install github.com/versatile-sh/shinsoku/cmd/shinsoku@latest
 ```
 
-## Quick start
+In a Go project that has a mise task named `check`:
 
 ```sh
-shinsoku init --from mise:check            # writes shinsoku.yml from the mise task `check`
+shinsoku init --from mise:check            # writes shinsoku.yml from the mise task
 shinsoku run --dry                         # the tasks in waves: what can run together
-shinsoku run --serial --label reference    # the reference run, one task at a time, in file order
+shinsoku run --serial --label reference    # the reference run: one task at a time, in file order
 shinsoku run                               # the parallel run
 shinsoku compare                           # the reference against the parallel run: SAME or DIFF per task
 ```
 
-A long serial check fails late, one step at a time, and leaves no record of which step failed or how long each took. `shinsoku` runs what can run together, keeps going after a failure so one run reports every failing task, and keeps every run on disk. `shinsoku report` prints the last run: slowest tasks, failures with the end of their logs.
-
-A run prints one line when a step starts and one when it ends:
+It ends with:
 
 ```text
-check: 4 steps, parallel, 8 jobs, run .shinsoku/runs/20261207T200626Z-nogit-parallel
-start    build
-ok       build  300ms
-start    lint
-start    unit
-ok       lint  500ms
-ok       unit  600ms
-start    integration
-FAIL     integration  400ms  "sleep 0.4 && test -z \"$BREAK\"" exited 1  log .shinsoku/runs/20261207T200626Z-nogit-parallel/steps/integration.log
-FAILED in 1.31s: shinsoku report 20261207T200626Z-nogit-parallel
+comparing 20261207T233428Z-b547e63-serial-reference (serial) with 20261207T233430Z-b547e63-parallel (parallel)
+SAME  go-build
+SAME  go-vet
+SAME  go-test-race-count-1
+SAME: 3 steps agree between 20261207T233428Z-b547e63-serial-reference and 20261207T233430Z-b547e63-parallel
 ```
 
-`shinsoku compare` prints one line per step and a verdict:
+`init` chains the commands of a mise task in file order, as mise runs them, so the first parallel run is the same chain. Release the chain for commands that do not depend on each other with `--independent`, and give one task per command with `--expand` ([From mise](#from-mise)). A task that fails prints one line with its log path, and `shinsoku report` prints the slowest tasks and the end of each failing log. Run `shinsoku` where the project's tools are on `PATH`, or as `mise exec -- shinsoku run`.
 
-```text
-comparing 20261207T200623Z-nogit-serial-reference (serial) with 20261207T200626Z-nogit-parallel (parallel)
-SAME  build
-SAME  lint
-SAME  unit
-DIFF  integration: status passed vs failed
-DIFF: 1 of 4 steps differ between 20261207T200623Z-nogit-serial-reference and 20261207T200626Z-nogit-parallel
+<a id="usage"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-usage-dark.svg">
+  <img src="docs/assets/section-usage-light.svg" alt="Usage" width="100%">
+</picture>
+
+Three things to do after the first run:
+
+```sh
+shinsoku run --filter ./internal/...       # only the Go packages that match; a split task is still checked for completeness
+shinsoku run --affected --dry              # what a change since the default branch reaches, and the rule for each task
+shinsoku verify                            # every package and test of a split task is in exactly one shard
 ```
+
+`--affected` narrows a task only when its selection is trusted. Trust is earned by `shinsoku shadow`, which runs the selection and the full check on one tree and compares them (see [Selection and trust](#selection-and-how-it-earns-trust)). Until then `--affected` says why a task still runs whole.
 
 `shinsoku` with no arguments, `shinsoku --help` and `shinsoku <command> --help` print the help on standard output and exit 0. `run`, `ls`, `report`, `compare` and `shadow status` take `--json`. A usage error prints one line and `(see shinsoku <command> --help)`.
+
+**Exit status.**
 
 | Exit status | Meaning |
 |---|---|
@@ -63,16 +148,19 @@ DIFF: 1 of 4 steps differ between 20261207T200623Z-nogit-serial-reference and 20
 | 1 | A step failed, timed out, was cancelled or skipped; `compare`: a step differs; `verify`: a split drops or doubles a unit; `shadow`: a miss, a differ, an unproven step, or the full run failed; also when the runs saw different trees |
 | 2 | Usage or configuration error, an unknown `--base` revision; nothing ran |
 
-### Commands
+**Commands.**
 
 | Command | Does |
 |---|---|
 | `shinsoku init [--from <source>:<arg>] [--format yml\|json] [--expand t,t\|all] [--independent t,t\|all] [--force]` | Writes `shinsoku.yml`, or `shinsoku.json` with `--format json` (the default when a `shinsoku.json` or a `turbo.json` is there). `--from mise:<task>` expands a mise task; `--expand` and `--independent` give one task per command of a nested task ([From mise](#from-mise)). Without `--from`, a `mise.toml` with a `check` task is used, otherwise a commented starter file is written. Refuses to overwrite without `--force`, and never writes one format while the other's file exists. Writes `.shinsoku/.gitignore` (`*`) so run records never show in `git status`; the project's own `.gitignore` is never edited |
-| `shinsoku run [task...]` | Runs the named tasks with the tasks they depend on, or every task ([run flags](#run-flags)) |
+| `shinsoku run [task...]` | Runs the named tasks with the tasks they depend on, or every task ([run flags](#usage)) |
 | `shinsoku plan` | The same as `shinsoku run --dry`; takes every flag of `run` |
 | `shinsoku ls [--packages]` | Lists the tasks with their dependencies, split, selector, folder and commands; `--packages` adds the Go packages of each `go test` task |
 | `shinsoku shadow [--base <rev>]` | Runs the selection and the full gate on the same tree, compares them task by task, package by package and test by test, and appends one line to `.shinsoku/shadow/ledger.jsonl`. `--base` defaults to the default branch (`origin/HEAD`, then `main`, then `master`); `--since` is an alias. `--independent-full` reruns every task instead of reusing identical ones; `--confirm=false` skips the rerun of a disagreement |
 | `shinsoku shadow status` | Per task: agreements in a row since the last miss, whether that reaches `trust`, agreements, misses, flaky disagreements and the time the selection saved |
+| `shinsoku graph [task...] [--packages] [--format dot\|mermaid\|json]` | Prints the task graph: tasks, what each needs, the locks they share; `--packages` adds the Go packages each `go test` task covers and the imports between them |
+| `shinsoku watch [task...] [--interval <d>] [--debounce <d>]` | Runs the tasks, then reruns each one a file change reaches, until Ctrl-C (exit 0) |
+| `shinsoku prune <package pattern...> [--docker] [--out-dir <dir>]` | Writes a copy of the repository with only what those Go packages need to build and test |
 | `shinsoku verify` | Checks, without running a task, that every split task runs each unit exactly once; exit 1 when a unit is dropped or doubled |
 | `shinsoku report [run]` | Prints the last run, or the named one |
 | `shinsoku compare [runA] [runB]` | `SAME` or `DIFF` per task; a split task is one row, compared package by package and test by test. With no run named, it compares the newest serial run with the newest parallel run that selected nothing; with one, that run with the newest other run. `--allow-different-tree` accepts runs of different trees and says so in the output ([Proving a parallel gate](#proving-a-parallel-gate)) |
@@ -80,7 +168,7 @@ DIFF: 1 of 4 steps differ between 20261207T200623Z-nogit-serial-reference and 20
 
 Every command takes `--cwd <dir>` (run as if started there: read its configuration, keep its records under its `.shinsoku`) and `--gate <name>` where it reads a gate. `--concurrency` takes a count or a percentage of the CPUs (`50%`), with `--jobs` as an alias.
 
-### Run flags
+**Flags of `run`.**
 
 | Flag | Does |
 |---|---|
@@ -92,6 +180,7 @@ Every command takes `--cwd <dir>` (run as if started there: read its configurati
 | `--since <rev>` | Alias of `--affected --base <rev>` |
 | `--force-selection` | With `--affected`, narrow untrusted tasks too; recorded in the report |
 | `--dry`, `--dry-run`, `--dry=json` | Print the plan (waves, shards, the selection with `--affected`, the filter) and run nothing. `--dry --json` is `--dry=json` |
+| `--graph[=file]` | Print the task graph of the selected tasks instead of running: DOT on standard output, or written to a file ending in `.dot`, `.mmd` or `.json`. HTML is refused. Takes no `--dry` |
 | `--force` | Accepted for Turborepo compatibility. shinsoku caches no task result, so every task runs anyway |
 | `--concurrency <n\|N%>`, `--jobs` | The jobs limit; default half the CPUs. `--concurrency 1` runs one task at a time but still splits |
 | `--serial` | The reference run: one task at a time, in file order, split tasks unsplit. Refuses `--affected` and `--filter` |
@@ -100,32 +189,83 @@ Every command takes `--cwd <dir>` (run as if started there: read its configurati
 | `--summarize` | Print the path of the run's `report.json` at the end |
 | `--label <text>`, `--allow-dirty`, `--keep-tmp`, `--json`, `--executor local` | Name the run; run isolated tasks on a dirty tree ([Isolation](#isolation)); keep the `TMPDIR` of failed tasks; print the report as JSON; the executor |
 
+**Graph, watch and prune.**
+
+- `shinsoku graph` and `shinsoku run --graph` print the same graph as Graphviz DOT, Mermaid or JSON; an edge points from a task to what it needs, and from a package to what it imports. With `--packages`, each `go test` task lists the packages it covers. Naming tasks prints them and the tasks they need.
+- `shinsoku watch` runs the tasks once, then polls the tree (`--interval`, default 500 ms) and reruns each task a change reaches, after the tree has been quiet for `--debounce` (default 200 ms). A task is rerun with the tasks it needs, and a task with no `inputs` and no `select` is reached by any change. A change while a task runs cancels that run and starts it again. A change to `go.mod`, `go.sum`, `go.work` or `go.work.sum` reaches every task. A change to the configuration reloads it, and a configuration that fails to load keeps the previous one. Files git ignores and `.shinsoku/` never count. With no task, it watches every task no other task needs.
+- `shinsoku prune ./cmd/server` writes the packages, what they import from the repository, their tests and `testdata`, embedded files, the module files, the configuration and the files the `inputs` of the gate select, minus what git ignores, to `--out-dir` (default `out`, which must be empty or absent). With `--docker`, the out directory holds `deps/` with the module files alone, for a cached download layer, and `full/` with the pruned tree.
+
 The default gate is the only one in the file, or the one called `check`; `shinsoku.json` holds one gate, always called `check`. A run is named by its folder name or its path.
 
-### Under mise
+<a id="comparison"></a>
 
-`shinsoku` runs each command with `sh -c` directly, not through mise. mise runs an inline command with `sh -o errexit -c`, so `shinsoku init --from mise` writes `set -e` in front of every generated command that holds a `;` or a newline: the generated step stops where mise stops, and the choice is visible in `shinsoku.yml`. Commands you write yourself run as written. Run it where the project's tools are on `PATH`: in a shell with mise activated, or as `mise exec -- shinsoku run`. Variables of mise's `[env]` section reach the steps only that way.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-comparison-dark.svg">
+  <img src="docs/assets/section-comparison-light.svg" alt="How it differs" width="100%">
+</picture>
 
-## Configuration
+Documented features only. No speed is compared, because none is measured ([Status](#status)). The Turborepo and `go test` columns state what those tools document: check them against the version you use.
 
-shinsoku reads `shinsoku.yml` or `shinsoku.json` at the project root (or `--cwd`). Both hold the same model; when both files are there, every command stops and names them. Changing either file reaches every task in a selection.
+| | shinsoku | Turborepo | plain `go test` |
+|---|---|---|---|
+| Unit of work | A task of the configuration; for `go test`, a Go package or a shard of packages or tests | A task of a workspace package | A Go package |
+| Understands | Go packages (`go list`, `go test -json`); a task is any shell command | JavaScript workspaces (`package.json`) | Go packages |
+| Task dependencies | `needs` (`dependsOn` in `shinsoku.json`) inside one gate | `dependsOn`, including `^task` across workspace packages | none between tasks |
+| Configuration | `shinsoku.yml` or `shinsoku.json` | `turbo.json` | none |
+| Parallelism | Tasks and shards, `--concurrency` (default half the CPUs) | Tasks, `--concurrency` | Packages, `-p` |
+| Only what a change reaches | `--affected`, by Go package imports (merged next) | `--affected`, by workspace package | no such option |
+| Result cache | Being wired | Local and remote | Per package, in the Go build cache; a replay prints `(cached)` |
+| Remote cache | Being wired; speaks the Turborepo Remote Cache API | Yes | none built in |
+| Shards of one test task, balanced by recorded time | `split` | no such option | no such option |
+| Record of a run | `.shinsoku/runs/<run>/report.json`: status, wall time, CPU time, peak memory and log of each task | `--summarize` | the `-json` stream of one invocation |
+| Proof against the serial run | `shinsoku compare`: `SAME` or `DIFF` per task | no such command | no such command |
+| Graph, watch, prune | `graph`, `run --graph`, `watch`, `prune` (merged next) | `--graph`, `turbo watch`, `turbo prune` | no such command |
 
-### shinsoku.json reference
+<a id="configuration"></a>
 
-The shape of `turbo.json`, for one Go project. Each task is one step of the gate `check`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-configuration-dark.svg">
+  <img src="docs/assets/section-configuration-light.svg" alt="Configuration" width="100%">
+</picture>
+
+shinsoku reads `shinsoku.yml` or `shinsoku.json` at the project root (or `--cwd`). Both files hold the same model; when both are there, every command stops and names them. `shinsoku init --format yml|json` writes either. `shinsoku.json` is the shape of `turbo.json`. The same small check in both:
+
+<table>
+<tr><th>shinsoku.yml</th><th>shinsoku.json</th></tr>
+<tr>
+<td>
+
+```yaml
+version: 1
+gates:
+  check:
+    steps:
+      - id: build
+        run: go build ./...
+      - id: vet
+        run: go vet ./...
+      - id: test
+        run: go test -race -count=1 ./...
+        needs: [build]
+        inputs: ["**/*.go", "go.mod", "go.sum"]
+        select: gotest
+        split:
+          by: gotest
+          target: 2m
+          flags: "-race -count=1"
+```
+
+</td>
+<td>
 
 ```json
 {
-  "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": ["go.work", "tools/**"],
-  "globalEnv": {"GOWORK": "off"},
-  "trust": {"agreements": 30},
   "tasks": {
-    "tools": {"command": "go build -o .bin/ ./cmd/..."},
-    "lint": {"command": "mise run lint", "dependsOn": ["tools"], "locks": ["gocache"], "timeout": "30m"},
+    "build": {"command": "go build ./..."},
+    "vet": {"command": "go vet ./..."},
     "test": {
       "command": "go test -race -count=1 ./...",
-      "dependsOn": ["tools"],
+      "dependsOn": ["build"],
       "inputs": ["**/*.go", "go.mod", "go.sum"],
       "select": "gotest",
       "split": {"by": "gotest", "target": "2m", "flags": "-race -count=1"}
@@ -133,6 +273,14 @@ The shape of `turbo.json`, for one Go project. Each task is one step of the gate
   }
 }
 ```
+
+</td>
+</tr>
+</table>
+
+Both give the same plan: `shinsoku run --dry=json` prints identical output for the two files. `shinsoku.json` holds one gate, always called `check`. Changing either file reaches every task in a selection.
+
+**shinsoku.json keys.**
 
 | Key | Meaning |
 |---|---|
@@ -150,7 +298,7 @@ The shape of `turbo.json`, for one Go project. Each task is one step of the gate
 
 Any other key, a key written twice, or content after the object is refused with the file and the fix. `shinsoku init --format json` writes a starter file.
 
-### shinsoku.yml reference
+**shinsoku.yml keys.**
 
 ```yaml
 version: 1
@@ -203,7 +351,84 @@ gates:
 
 Every step gets its own empty `TMPDIR` outside the project, `<system temp>/shinsoku/tmp/<project>/<run>/<id>`, removed when the step ends unless it failed and `--keep-tmp` is set; a `TMPDIR` in the step's `env` wins. When a step ends, and after each command of a `run` list, shinsoku kills what is left of the step's process group: a server or a watcher started in the background stops with it, so a later command of the same list cannot use it. A process that leaves the group on purpose (`setsid`, a daemon that detaches) is not in the group and is not killed. Ctrl-C kills the process group of every running step. On Linux, when shinsoku itself is killed (`kill -9`), the kernel kills the process each step command runs as (`Pdeathsig`); a process that command started in turn is not reached that way. Unknown keys, duplicate ids, unknown needs and cycles are rejected at load with a message that names the file, the step and the fix; nothing runs. `#` is reserved for shard ids and refused in an id you write.
 
-## Split steps
+<a id="coming-from-turborepo"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-coming-from-turborepo-dark.svg">
+  <img src="docs/assets/section-coming-from-turborepo-light.svg" alt="Coming from Turborepo" width="100%">
+</picture>
+
+`shinsoku.json` and the command names follow Turborepo. This table lists what carries over and what does not, from shinsoku's side only.
+
+| Turborepo | shinsoku |
+|---|---|
+| `turbo run build` | `shinsoku run build`: the named tasks and the tasks they depend on; `--only` drops the dependencies |
+| `tasks`, `dependsOn`, `inputs` | The same keys in `shinsoku.json`. `inputs` globs are relative to the project root, `!` excludes |
+| `globalDependencies` | The same key; the files reach every task (`always` in `shinsoku.yml`) |
+| `globalEnv`, `env` | An object of variables, as `env` in `shinsoku.yml`. A list of variable names is refused: it means hashing there, setting here |
+| `outputs`, `cache`, `$schema` | Accepted and ignored: shinsoku keeps no task outputs and caches no result today ([Being wired](#being-wired)) |
+| `--filter <pattern>` | Go packages: an import path, a `./dir/...` pattern or any `go list` pattern. It narrows `go test` tasks; it does not select workspace packages |
+| `--affected` | `--affected`, with `--base <rev>` for the revision; `--since <rev>` is an alias of both. Narrows a task only once its selection is trusted |
+| `--dry`, `--dry=json` | `--dry`, `--dry-run` and `--dry=json` print the plan and run nothing; `shinsoku plan` is `run --dry` |
+| `--force` | Accepted. No cache exists yet, so every task already runs |
+| `--concurrency <n\|N%>` | A count or a percentage of the CPUs, default half of them; `--jobs` is an alias |
+| `--continue` | On by default: a failure skips only the tasks that need it. `--continue=false` or `--fail-fast` stops at the first failure |
+| `--output-logs` | `full`, `errors-only`, `none` |
+| `--summarize`, `--cwd` | `--summarize` prints the path of the run's `report.json`; `--cwd <dir>` runs as if started in `<dir>` |
+| `turbo run --graph` | `shinsoku run --graph[=file]`, as DOT, Mermaid or JSON; `shinsoku graph --packages` adds the Go package level. No HTML |
+| `turbo watch <task>` | `shinsoku watch [task...]`: polling, a debounce, git-ignored files and `.shinsoku/` skipped |
+| `turbo prune <scope>` | `shinsoku prune <package pattern...> [--docker] [--out-dir <dir>]`: Go packages, not workspaces; `go.mod` and `go.sum` are copied |
+| `turbo ls` | `shinsoku ls`; `--packages` adds the Go packages of each `go test` task |
+
+What does not exist, because shinsoku has no workspace packages and one Go package graph: `^task` and `package#task` in `dependsOn` (refused with the fix), the `$TURBO_DEFAULT$` and other `$TURBO_` tokens in `inputs` (refused), and `--filter` by workspace name. Any other key of `turbo.json`, a key written twice, or content after the object is refused with the file and the fix.
+
+<a id="the-proof-model"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-the-proof-model-dark.svg">
+  <img src="docs/assets/section-the-proof-model-light.svg" alt="The proof model" width="100%">
+</picture>
+
+`shinsoku compare` prints `SAME` for a task only when all of this holds:
+
+- **The same tree.** Both runs saw the same head commit, the same tree hash (every tracked and untracked file that git does not ignore, `.shinsoku` excluded) and the same dirty flag. Otherwise the `run` row is a `DIFF`, unless you pass `--allow-different-tree`, which says so in the output.
+- **The same command and outcome.** The task ran the same command list with the same status and exit code. A split task counts as passed when the unsplit step passed and every shard passed, or failed when at least one shard failed.
+- **The same tests.** For a split task, the `go test -json` streams of both runs hold the same tests and subtests, each with the same result, each run the same number of times; a package has the same result on both sides.
+
+A task that was cancelled, timed out or skipped because the run stopped proves nothing and is a `DIFF`.
+
+What `SAME` does not prove:
+
+- **Ignored files.** The tree hash does not see files git ignores. A task that reads one can differ between two runs of the "same" tree.
+- **The network and the clock.** A test that depends on either can pass in one run and fail in the other; `compare` reports the difference and cannot say which run was right. `shinsoku shadow` reruns a disagreement once on both sides and marks one that does not come back as flaky.
+- **Other trees.** `SAME` is evidence for the tree both runs saw. It says nothing about the next commit.
+
+The full procedure is in [Proving a parallel gate](#proving-a-parallel-gate).
+
+<a id="being-wired"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-being-wired-dark.svg">
+  <img src="docs/assets/section-being-wired-light.svg" alt="Being wired" width="100%">
+</picture>
+
+Not available yet. The names of commands, options and variables below may change before they land.
+
+| Feature | What it will do |
+|---|---|
+| **Result cache** | Serve the result of a task when nothing it reads changed. The key hashes the command, the folder, the environment, the content of its inputs, the toolchain and the keys of the tasks it needs. A hit is used only after it has agreed with real runs a configured number of times in a row; one miss resets the count and deletes the entry. A cached task is listed apart and never counted as a pass. Every doubt means "run". |
+| **Outputs** | A task declares the files it makes (`outputs`); on a hit they are put back from a deterministic archive, and `shadow` proves a real run's outputs against the stored ones. |
+| **Remote cache and server** | A store that shares results between machines and CI jobs through the Turborepo Remote Cache HTTP API, read after the local one, and a small server (`shinsoku cache serve`) with separate read and write tokens. Entries can be signed (HMAC-SHA256), the token is read from the environment only, and a failing server is a miss, never a failed task. Write access to a shared cache is like push access to the default branch: it can make every reader believe a task passed. |
+| **Terminal view** | An interactive view of the tasks of a run and their logs. Keys: up and down or `k` and `j` select, `enter` and `esc` move between the list and the log, `/` filters by text, `e` shows only failed tasks, `o` shows the path of the full log, `c` cancels the run after `y`, `q` quits, `?` shows the keys. |
+
+Once the remote cache is in, shinsoku can make network calls when you configure it. Today it makes none.
+
+<a id="split-steps"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-split-steps-dark.svg">
+  <img src="docs/assets/section-split-steps-light.svg" alt="Split steps" width="100%">
+</picture>
 
 A long test step finishes when its slowest package finishes. `split` cuts it into shards that each take about `target`, run in parallel like any other step, and finish together.
 
@@ -237,7 +462,7 @@ split test by gotest: 3 shards, est max 700ms min 310ms, balance 0.44
 - **The reference.** `shinsoku run --serial` runs the step unsplit, as one command, so the serial run stays the reference.
 - **A plan that cannot be made.** When `shinsoku run` cannot plan a split step (for example `go list` fails on a broken import), it says so in one line and runs the step unsplit as its only shard, so the failure shows up in the step log like on the serial run. `shinsoku plan` and `shinsoku verify` stay strict and stop there. A split option that breaks a rule is a configuration error everywhere.
 
-### The gotest splitter
+**The gotest splitter.**
 
 | Option | Meaning |
 |---|---|
@@ -245,7 +470,7 @@ split test by gotest: 3 shards, est max 700ms min 310ms, balance 0.44
 | `flags` | Flags of `go test`, for example `"-race -count=1 -timeout 75m"`. They must hold `-count=1`, so no shard replays a cached result. Only flags shinsoku knows to be safe when the package list is divided pass, written literally (`-name`, `-name=value`, `-name value`, one or two dashes; `test.` only before a flag `go help testflag` documents): `-count`, `-race`, `-msan`, `-asan`, `-short`, `-v`, `-x`, `-work`, `-a`, `-fullpath`, `-parallel`, `-shuffle`, `-cpu`, `-timeout`, `-tags`, `-vet`, `-mod`, `-modfile`, `-modcacherw`, `-overlay`, `-trimpath`, `-buildvcs`, `-cover`, `-covermode`, `-coverpkg`, `-ldflags`, `-gcflags=all=…`, `-asmflags=all=…`, `-benchmem`, `-benchtime` and the profile rates; the reason for each is in `splitter/gotest/flags.go`. Anything else is refused before anything runs, naming the field: an unknown flag, a word that is not a flag (packages go in `packages`), and any shell character (`$`, backticks, quotes, backslashes, `;`, `\|`, `&`, `<`, `>`, parentheses, globs, a leading `~` or `#`), because the shell would change the field after shinsoku checked it. `-run`, `-skip`, `-json` and `-list` are refused: shinsoku sets them per shard. `-p` is refused: shards already run packages side by side, so give tests that must not overlap a `locks:` entry, or leave the step unsplit. `-bench`, `-fuzz`, `-failfast`, `-args`, `-c`, `-n`, `-exec`, `-toolexec` and the flags that write one file (`-coverprofile`, `-cpuprofile`, `-memprofile`, `-blockprofile`, `-mutexprofile`, `-trace`, `-outputdir`, `-o`) are refused with the reason. The same check holds for `GOFLAGS`, split by go's own quoting rules, both in the step's `env` and as `go env GOFLAGS` reports it in the project directory when the run starts, in serial and parallel runs alike. The build flags among them (`-tags`, `-race`, `-msan`, `-asan`, `-mod`, `-modfile`, `-overlay`) are also passed to `go list` and `go test -list`, so planning sees the files the shards compile |
 | `tests` | `true` lets a package over the target be cut by top-level test (see [Split steps](#split-steps)); default `false`, packages stay whole |
 | `allow-cached` | `true` accepts `flags` without `-count=1`: shards may replay cached results, and those record no time |
-| `command` | The command template, in one of two shapes. `go test <flags> {flags} {packages}`: the words before `{flags}` are `go test` flags, checked like `flags` and merged in front of them for the listing and every shard, so go's last-wins rule holds (`go` by that name only, no word between `go` and `test`). `<program> <words> {packages} -- {flags}` is a wrapper such as `.bin/vxtest --all {packages} -- {flags}`; a launcher (`env`, `sh`, `bash`, `sudo`, `nice`, `xargs`, …) or a first word with `=` is refused: put environment in `env:` and call the wrapper directly. Listing always uses `go list` and `go test -list` |
+| `command` | The command template, in one of two shapes. `go test <flags> {flags} {packages}`: the words before `{flags}` are `go test` flags, checked like `flags` and merged in front of them for the listing and every shard, so go's last-wins rule holds (`go` by that name only, no word between `go` and `test`). `<program> <words> {packages} -- {flags}` is a wrapper such as `.bin/gotest-wrapper --all {packages} -- {flags}`; a launcher (`env`, `sh`, `bash`, `sudo`, `nice`, `xargs`, …) or a first word with `=` is refused: put environment in `env:` and call the wrapper directly. Listing always uses `go list` and `go test -list` |
 
 A wrapper command always runs unsplit, as one shard, with a notice: shinsoku cannot see which packages and tests the wrapper selects, so it cannot prove a split of it.
 Proving that split against the unsplit run (`shinsoku verify --prove <task>`) is not implemented yet and is refused.
@@ -253,31 +478,12 @@ To split a wrapper's tests now, call `go test` in `command` and keep the wrapper
 
 `run` must be exactly the `command` with the flags and the packages filled in; shinsoku refuses the file otherwise and prints the `run` to write, so the unsplit and the split runs test the same packages with the same flags. Packages are packed whole by their recorded time; with `tests: true`, a package slower than `target` is cut by top-level test with an anchored `-run` pattern. Every command, unsplit or shard, is the `command` with `-json` in front of the flags, `> "$SHINSOKU_RESULTS"`: shinsoku keeps the stream next to the step log as `steps/<id>.json`, writes its text into `steps/<id>.log` after the step ends (so the log reads like plain `go test` output, compile errors included), and reads times and test results from it. `shinsoku plan`, `shinsoku run` and `shinsoku verify` run `go list` and `go test -list`, which compile the test binaries and run them to list their tests: package `init` functions and `TestMain` run during planning. With a warm build cache that takes seconds, cheap enough for a pre-push hook. When a listing fails, the error ends with the last lines of its stderr.
 
-## Isolation
+<a id="selection-and-how-it-earns-trust"></a>
 
-A step that writes into the tree (generated code, a formatter that rewrites files, a build that drops artefacts beside the sources) can break another step that reads the tree at the same time. `isolate: worktree` runs such a step in its own `git worktree add --detach` of `HEAD`, outside the project, under `<user cache>/shinsoku/worktrees/<project>/<run>/<id>`, so no other step sees its files. The worktree is removed when the step passes or the run is cancelled and kept, with its path in the log and in `report.json`, when it fails; remove a kept one with `git worktree remove <path>`. A command that exits 127 in a worktree gets a hint: the file it needs is probably made by a need or untracked. When the project is a subdirectory of its repository, the step runs in the same subdirectory of the worktree.
-
-A worktree holds `HEAD`, not your uncommitted changes, so `shinsoku run` refuses an isolated step when the project is not a git repository or the tree is dirty. `--allow-dirty` runs `HEAD` anyway; an isolated split step is then planned in a worktree of `HEAD` too, so it plans what it runs. `.shinsoku` never counts as a change. A fresh worktree also starts without ignored files (`node_modules`, build output): the step must create what it needs.
-
-Use a `lock` instead when two steps share one resource that cannot be copied (a port, a database, a cache directory), or when the step must see your uncommitted changes. Use `isolate` when a step's writes into the tree are the problem.
-
-## From mise
-
-`shinsoku init --from mise:<task>` reads `mise tasks info <task> --json`. Each top-level entry of the task's `run` becomes one step, chained in file order as mise runs them (each needs the one before); `shinsoku init` prints the chain and how to release it, `--independent <entry>|all`. An id is never written with `#`:
-
-- a command becomes a step with that command;
-- a `{ task = "x" }` entry becomes the step `x`, whose `run` is the leaf command list of `x`, with nested tasks expanded in place; a nested task with another `dir` or `env` gets a `cd` and `export` prefix;
-- a task's `depends` become `needs` on a step created once for each dependency, placed before its first user.
-
-`{ tasks = [...] }` groups, `depends_post`, `wait_for`, a custom `shell` and a `run` that starts with `#!` (a script mise runs as a file with its own interpreter) are refused with a fix, because `shinsoku.yml` has no equivalent. Read the generated file before the first run: two steps that write the same files need a lock or a `needs`.
-
-A nested task with many commands becomes one long serial step. `--expand lint` turns each command of the task `lint` into its own step; `--expand all` does it for every task step. The ids are `lint-<tool>` when the command starts with a tool name (`lint-go-vet`, `lint-golangci-lint`, or `lint-<nested task>` for a command of a nested task) and `lint-01`, `lint-02` … otherwise. By default each command step needs the one before it, in file order, so the behaviour is unchanged, and a step that needed `lint` needs its last command. `--independent lint` (or `all`) also expands the task but drops that chain: declare it only for commands that do not depend on each other; a step that needed `lint` then needs every command step.
-
-```sh
-shinsoku init --from mise:check --expand lint --independent test
-```
-
-## Selection and how it earns trust
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-selection-and-how-it-earns-trust-dark.svg">
+  <img src="docs/assets/section-selection-and-how-it-earns-trust-light.svg" alt="Selection and trust" width="100%">
+</picture>
 
 A change to one package does not need the whole check. `shinsoku run --affected` runs only the steps, and the packages of a split step, that the files changed since the merge base of `--base` (default: the default branch) and `HEAD` can reach. A faster path is only valid if it fails and passes exactly where the full path does, so `shinsoku` never takes a selection on its word: each step's selection runs in shadow next to the full run, is counted, and narrows a real run only after it has agreed often enough in a row.
 
@@ -298,7 +504,7 @@ gates:
         split: {by: gotest, target: 2m, flags: "-race -count=1"}
 ```
 
-### What a change reaches
+**What a change reaches.**
 
 The changed files are those between the merge base of `--base` and `HEAD`, plus staged, unstaged and untracked files (a rename counts as its old and its new path; files under `.shinsoku/` never count). Each step is then decided in this order, and the rule that decided is written into the report:
 
@@ -309,11 +515,11 @@ The changed files are those between the merge base of `--base` and `HEAD`, plus 
 
 A step that a running step `needs` always runs. Unknown or unmappable changes always widen, never narrow.
 
-#### The gotest selector
+**The gotest selector.**
 
 `select: gotest` lists the step's packages with `go list -deps -test -json` (with the build flags of `flags`, as the splitter does) and returns every listed package that a changed package reaches, through its imports or its tests' imports. A changed file maps to every package that embeds it (`EmbedFiles`, `TestEmbedFiles`, `XTestEmbedFiles`) and to the package of its nearest folder, so `testdata/` and other non-Go files under a package count for that package. It answers "all" for `go.mod`, `go.sum`, `go.work`, `vendor/`, a file in no package, a file outside the project and any `go list` error. `packages` and `flags` default to those of a `gotest` split on the same step. On a step that is not split, `flags` may hold only the build flags that reach `go list` (`-tags`, `-race`, `-msan`, `-asan`, `-mod`, `-modfile`, `-overlay`), written literally; anything else is refused. On a split step the split's flag check runs first, before any listing, for `run`, `--filter`, `plan`, `shadow` and `ls --packages`. A change to a package's test file also reaches the packages that import it: the selector works at package level and errs wide.
 
-### Running only what a change reaches
+**Running only what a change reaches.**
 
 ```sh
 shinsoku run --affected --dry    # each step's decision and its rule; what forced every step
@@ -329,7 +535,7 @@ unaffected docs  inputs: no changed file matches
 
 A step that does not run is recorded with the status `unaffected` and the rule as its reason. It is never counted as passed: `shinsoku report` lists it apart (`UNAFFECTED docs: inputs: no changed file matches`), the summary counts it apart (`PASSED in 2.1s (3 ran, 1 unaffected)`), and `shinsoku compare` against a full run shows it as a `DIFF`. A run where nothing is affected exits 0 with `NOTHING AFFECTED` and the run status `unaffected`, not `passed`. A step that ran and failed fails the run as always. `--affected` refuses `--serial`, which stays the full reference; named tasks and `--only` are applied first, then `--filter`, then the selection.
 
-### Shadow: earning trust
+**Shadow: earning trust.**
 
 ```sh
 shinsoku shadow                   # the selection against the default branch, then the full run, then the comparison
@@ -353,13 +559,56 @@ MISS: the selection disagreed with the full run on 1 step of 2; their streaks ar
 
 Each shadow run appends one JSON line to `.shinsoku/shadow/ledger.jsonl`: the commit, the tree hash, the merge base, the count and a hash of the changed files, the two run names and, per step, whether it was selected, both statuses, the verdict and the wall saved. A cancelled or refused shadow run writes nothing. `shinsoku shadow status` reads it: an agreement extends a step's streak only when the selection actually narrowed or skipped that step, and only once per tree and set of changed files (per commit for a line without a tree), so a step that ran whole, or the same change shadowed again, earns nothing, while the same commit with other uncommitted content is a new proof; a miss or a differ resets the streak to zero; a flaky or unproven line leaves it as it was, and flaky lines are listed.
 
-### Trust
+**Trust.**
 
 `trust: {agreements: N}` on a gate lets `shinsoku run --affected` narrow a step only once its streak reaches `N`. Below it, or without `trust`, the step runs in full and the run says why (`selection not trusted yet (12 agreements in a row, trust needs 30)`). So a selection goes from shadow to enforced step by step, and a single miss sends it back to shadow. `--force-selection` narrows every step anyway, for experiments; the report records it (`"forced": true`).
 
 The ledger lives in the checkout, so a fresh clone, a CI runner included, starts with no trust; keep running `shinsoku shadow` where the ledger is kept.
 
-## Run records
+<a id="isolation"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-isolation-dark.svg">
+  <img src="docs/assets/section-isolation-light.svg" alt="Isolation" width="100%">
+</picture>
+
+A step that writes into the tree (generated code, a formatter that rewrites files, a build that drops artefacts beside the sources) can break another step that reads the tree at the same time. `isolate: worktree` runs such a step in its own `git worktree add --detach` of `HEAD`, outside the project, under `<user cache>/shinsoku/worktrees/<project>/<run>/<id>`, so no other step sees its files. The worktree is removed when the step passes or the run is cancelled and kept, with its path in the log and in `report.json`, when it fails; remove a kept one with `git worktree remove <path>`. A command that exits 127 in a worktree gets a hint: the file it needs is probably made by a need or untracked. When the project is a subdirectory of its repository, the step runs in the same subdirectory of the worktree.
+
+A worktree holds `HEAD`, not your uncommitted changes, so `shinsoku run` refuses an isolated step when the project is not a git repository or the tree is dirty. `--allow-dirty` runs `HEAD` anyway; an isolated split step is then planned in a worktree of `HEAD` too, so it plans what it runs. `.shinsoku` never counts as a change. A fresh worktree also starts without ignored files (`node_modules`, build output): the step must create what it needs.
+
+Use a `lock` instead when two steps share one resource that cannot be copied (a port, a database, a cache directory), or when the step must see your uncommitted changes. Use `isolate` when a step's writes into the tree are the problem.
+
+<a id="from-mise"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-from-mise-dark.svg">
+  <img src="docs/assets/section-from-mise-light.svg" alt="From mise" width="100%">
+</picture>
+
+`shinsoku init --from mise:<task>` reads `mise tasks info <task> --json`. Each top-level entry of the task's `run` becomes one step, chained in file order as mise runs them (each needs the one before); `shinsoku init` prints the chain and how to release it, `--independent <entry>|all`. An id is never written with `#`:
+
+- a command becomes a step with that command;
+- a `{ task = "x" }` entry becomes the step `x`, whose `run` is the leaf command list of `x`, with nested tasks expanded in place; a nested task with another `dir` or `env` gets a `cd` and `export` prefix;
+- a task's `depends` become `needs` on a step created once for each dependency, placed before its first user.
+
+`{ tasks = [...] }` groups, `depends_post`, `wait_for`, a custom `shell` and a `run` that starts with `#!` (a script mise runs as a file with its own interpreter) are refused with a fix, because `shinsoku.yml` has no equivalent. Read the generated file before the first run: two steps that write the same files need a lock or a `needs`.
+
+A nested task with many commands becomes one long serial step. `--expand lint` turns each command of the task `lint` into its own step; `--expand all` does it for every task step. The ids are `lint-<tool>` when the command starts with a tool name (`lint-go-vet`, `lint-golangci-lint`, or `lint-<nested task>` for a command of a nested task) and `lint-01`, `lint-02` … otherwise. By default each command step needs the one before it, in file order, so the behaviour is unchanged, and a step that needed `lint` needs its last command. `--independent lint` (or `all`) also expands the task but drops that chain: declare it only for commands that do not depend on each other; a step that needed `lint` then needs every command step.
+
+```sh
+shinsoku init --from mise:check --expand lint --independent test
+```
+
+**Under mise.**
+
+`shinsoku` runs each command with `sh -c` directly, not through mise. mise runs an inline command with `sh -o errexit -c`, so `shinsoku init --from mise` writes `set -e` in front of every generated command that holds a `;` or a newline: the generated step stops where mise stops, and the choice is visible in `shinsoku.yml`. Commands you write yourself run as written. Run it where the project's tools are on `PATH`: in a shell with mise activated, or as `mise exec -- shinsoku run`. Variables of mise's `[env]` section reach the steps only that way.
+
+<a id="run-records"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-run-records-dark.svg">
+  <img src="docs/assets/section-run-records-light.svg" alt="Run records" width="100%">
+</picture>
 
 Every run writes `.shinsoku/runs/<UTC time>-<short head commit, nocommit or nogit>-<serial|parallel>[-label]/`, with `report.json` and `steps/<id>.log`. A folder is never overwritten: a second run in the same second gets a `-2` suffix.
 
@@ -403,7 +652,12 @@ A split step also writes `.shinsoku/times/<step id>.json`: `{ "schema": 1, "step
 
 The values of a step's `env` are not copied into `report.json`. Commands are recorded as written, including the `export` prefixes `shinsoku init --from mise` generates for nested tasks.
 
-## Proving a parallel gate
+<a id="proving-a-parallel-gate"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-proving-a-parallel-gate-dark.svg">
+  <img src="docs/assets/section-proving-a-parallel-gate-light.svg" alt="Proving a parallel gate" width="100%">
+</picture>
 
 A parallel check is only worth having if it fails and passes exactly where the serial one does.
 
@@ -415,7 +669,7 @@ A parallel check is only worth having if it fails and passes exactly where the s
 
 `shinsoku report` on both runs shows the total wall time against the sum of step walls: the ratio is how much parallelism the gate got.
 
-### Proving a split step
+**Proving a split step.**
 
 A split step is one row of `shinsoku compare`, whatever the number of shards on each side, and it is `SAME` only when all hold:
 
@@ -434,6 +688,46 @@ SAME: 3 steps agree between 20261207T202901Z-nogit-serial-reference and 20261207
 
 This is the proof that splitting dropped and doubled nothing on the tree it ran on. `shinsoku verify` makes the same promise before anything runs: it lists every package and every top-level test again and checks that each falls in exactly one shard (for example that `-run '^(TestFoo)$'` does not also catch `TestFooBar`). Run `shinsoku verify` in the pre-push hook, and the serial reference with `shinsoku compare` whenever the shards change shape: after a big move of times, a new package, or a change of `target`.
 
-## License
+<a id="development-and-tests"></a>
 
-[MIT](LICENSE).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-development-and-tests-dark.svg">
+  <img src="docs/assets/section-development-and-tests-light.svg" alt="Development and tests" width="100%">
+</picture>
+
+[mise](https://mise.jdx.dev) installs the pinned toolchain from `mise.toml`.
+
+```sh
+mise install && lefthook install
+mise run check
+go test -race -count=1 ./...
+```
+
+`mise run check` runs gofmt, `go vet`, the lint config drift check, `vlint`, golangci-lint, the race tests and Semgrep on new findings; lefthook runs it before every push. The core tests use a fake runner and a fake clock and never wait on a sleep. Requirements and code rules: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+<a id="security"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-security-dark.svg">
+  <img src="docs/assets/section-security-light.svg" alt="Security" width="100%">
+</picture>
+
+shinsoku runs the commands of `shinsoku.yml` and `shinsoku.json` through `sh -c`, with the environment of the shell that started it. Treat the file like a script and run only files you trust. Planning a split step runs `go list` and `go test -list`, which compile the project's test binaries and run them, so package `init` functions and `TestMain` run during planning. Keep secrets out of commands and task definitions: commands are recorded as written, and the values of a step's `env` are not copied into the run record. Today shinsoku makes no network call. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+<a id="contributing"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-contributing-dark.svg">
+  <img src="docs/assets/section-contributing-light.svg" alt="Contributing" width="100%">
+</picture>
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): the layout, the check, and how to add a step source, an executor, a splitter, a selector or a reporter. Each release has an entry in [CHANGELOG.md](CHANGELOG.md).
+
+<a id="license"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-license-dark.svg">
+  <img src="docs/assets/section-license-light.svg" alt="License" width="100%">
+</picture>
+
+MIT. See [LICENSE](LICENSE). The binary depends on the Go standard library (BSD-3-Clause) and one YAML library, `go.yaml.in/yaml/v3` (MIT and Apache-2.0). No dependency is copyleft.

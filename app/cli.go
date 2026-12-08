@@ -41,6 +41,7 @@ var runCommand = command{
 		{[]string{"base"}, "<rev>", "the revision whose merge base with HEAD the change is measured from (default: the default branch)"},
 		{[]string{"since"}, "<rev>", "same as --affected --base <rev>"},
 		{[]string{"dry", "dry-run"}, "[=json]", "print the plan (waves, shards, estimates, the selection) instead of running it"},
+		{[]string{"graph"}, "[=file]", "print the task graph of the selected tasks instead of running: DOT on stdout, or written to file\nending in .dot, .mmd or .json"},
 		{[]string{"force"}, "", "ignore cached results; accepted now, no cache exists yet, so every run already runs everything"},
 		{[]string{"force-selection"}, "", "with --affected: narrow every task the selection narrows, whatever its trust"},
 		{[]string{"concurrency", "jobs"}, "<n|N%>", "tasks and shards running at once (default half the CPUs); 1 runs one at a time, still split"},
@@ -103,6 +104,9 @@ var commands = []command{
 			{[]string{"json"}, "", "status only: print JSON"},
 			cwdOption,
 		}},
+	graphCommand,
+	watchCommand,
+	pruneCommand,
 	{name: "plan", args: "[task...]", summary: "Same as shinsoku run --dry."},
 }
 

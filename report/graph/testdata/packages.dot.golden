@@ -1,0 +1,25 @@
+digraph "check" {
+  rankdir=LR;
+  node [shape=box];
+  t0 [label="build"];
+  t1 [label="e2e:ui.v2 (split by gotest, 4 shards)"];
+  t2 [label="lint"];
+  t3 [label="test (split by gotest, 2m0s)"];
+  t1 -> t3;
+  t2 -> t0;
+  t3 -> t0;
+  l0 [label="lock gocache", shape=diamond];
+  t2 -> l0 [style=dashed, arrowhead=none];
+  t3 -> l0 [style=dashed, arrowhead=none];
+  subgraph cluster_go {
+    label="go packages";
+    p0 [label="example.com/m/a", shape=ellipse];
+    p1 [label="example.com/m/b", shape=ellipse];
+    p2 [label="example.com/m/cmd/app", shape=ellipse];
+  }
+  t0 -> p2 [style=dotted, label="covers"];
+  t3 -> p0 [style=dotted, label="covers"];
+  t3 -> p1 [style=dotted, label="covers"];
+  p0 -> p1;
+  p2 -> p0;
+}
