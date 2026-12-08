@@ -83,6 +83,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A split `go test` step with `shards: <n>` keeps its plan while the times move within noise: the times file records the layout of the plan it measured, and the next plan keeps it unless the best packing beats it by more than one invocation overhead or a tenth of the slowest shard, so the `-run` arguments stay the same and go's test cache replays an unchanged tree.
+- `shinsoku test --workers` never cuts a package that has a `TestMain` into processes that run at once on one machine.
+- On Windows a second step execution on the same log keeps the first one's output; the timing lock reports a lasting permission error instead of spinning on it.
+- A panic in the interactive view cancels the run and waits for its processes before it propagates.
 - Go's test cache replays an unchanged package through vtc as through `go test` alone: a step whose `run` is a plain `go test …`, a shard with a quoted `-run` or `-skip` pattern, a shard that packs several `go test` commands and each `go test` of a CI shard got a new `TMPDIR` every run, so every package whose tests read `$TMPDIR` (`t.TempDir`, `os.TempDir`) ran again; they now keep the stable slot.
 - `split/partition`: the exact search tried every pairing of the two largest partial partitions at each node before descending (up to k! merges, each allocating), so a Jest plan of 55 files never returned at 7 shards or more before the step budget, and at 9 or more the budget could run out before any packing. Pairings are now tried lazily, largest with smallest first, and every pairing tried, bin merged, list slot shifted and item kept is charged to the budget (`Budget.MaxNodes`, `Result.Nodes`), so every call is bounded for any shard and item count; memory follows the work. The budgets scale to the finer unit: `partition.Exact` 2,000,000, the Jest planner 8,000,000, the Playwright planner 20,000; no measured packing got heavier and calls are 4 to 17 times faster.
 - Selecting steps dropped the gate's `always` list and `trust`, so `shinsoku run --since` after `--only` lost them.
