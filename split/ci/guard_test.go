@@ -463,6 +463,15 @@ func TestBuildRunsACutPackageInNoMoreShardsThanItsTestsNeed(t *testing.T) {
 		if !slices.Equal(p.Cut, []string{"m/cut"}) || p.PredictedMS >= 1670 {
 			t.Fatalf("k=%d: cut %v predicts %dms, want m/cut cut below the 1670ms of the whole package", k, p.Cut, p.PredictedMS)
 		}
+		dear := tf
+		dear.Overhead = []timing.Sample{{Milliseconds: 600, At: time.Unix(1, 0).UTC(), Pass: true}}
+		whole, err := ci.Build(ci.Input{Task: "test", Identity: identity, Packages: []string{"m/cut", "m/root", "m/small"}, Declared: d, Times: dear, Shards: k, CutTests: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(whole.Cut) != 0 || whole.PredictedMS != 2220 {
+			t.Fatalf("k=%d: cut %v predicts %dms: with a 600ms overhead the cut saves 120ms for one more 600ms run, want m/cut whole at 2220ms", k, whole.Cut, whole.PredictedMS)
+		}
 		invocations := 0
 		for i := range p.Shards {
 			invs, err := p.Invocations(i)

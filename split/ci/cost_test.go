@@ -54,6 +54,32 @@ func TestBuildKeepsAPackageWholeWhenItsCompileCostsMoreThanTheCutSaves(t *testin
 	}
 }
 
+func TestBuildCutsAPackageOfKEqualTestsOnlyWhenItsTimeExceedsKOverheads(t *testing.T) {
+	const o = 500
+	for _, k := range []int{2, 3, 4, 8} {
+		for _, c := range []struct {
+			each int64
+			cut  bool
+		}{{o, false}, {o + 1, true}} {
+			ms := map[string]int64{}
+			var names []string
+			for j := range k {
+				name := fmt.Sprintf("Test%02d", j)
+				names = append(names, name)
+				ms["m/p "+name] = c.each
+			}
+			p, err := ci.Build(ci.Input{Task: "test", Identity: identity, Shards: k, CutTests: true, Overhead: o * time.Millisecond,
+				Packages: []string{"m/p"}, Declared: decl(map[string][]string{"m/p": names}), Times: times(t, ms)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(p.Cut) == 1; got != c.cut {
+				t.Fatalf("k=%d, T=%dms, k·o=%dms: cut %v, want cut only when T > k·o", k, c.each*int64(k), int64(k)*o, p.Cut)
+			}
+		}
+	}
+}
+
 func TestBuildCutsOnlyWhenTheWallGainBeatsTheAddedCompile(t *testing.T) {
 	for seed := range 1500 {
 		r := rand.New(rand.NewPCG(uint64(seed), 99))
@@ -95,7 +121,7 @@ func TestBuildCutsOnlyWhenTheWallGainBeatsTheAddedCompile(t *testing.T) {
 			}
 			continue
 		}
-		if gain, extra := whole.PredictedMS-cut.PredictedMS, over*(runsOf(cut)-runsOf(whole)); gain < extra || gain <= 0 {
+		if gain, extra := whole.PredictedMS-cut.PredictedMS, over*(runsOf(cut)-runsOf(whole)); gain <= extra {
 			t.Fatalf("seed %d: cut %v saves %dms of wall for %dms more compile", seed, cut.Cut, gain, extra)
 		}
 	}

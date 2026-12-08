@@ -219,13 +219,10 @@ func wholeTests(flags string) bool {
 
 func shardCost(units []string, weights map[string]time.Duration, overhead time.Duration) time.Duration {
 	var sum time.Duration
-	pkgs := map[string]bool{}
 	for _, u := range units {
 		sum += weights[u]
-		pkg, _, _ := strings.Cut(u, " ")
-		pkgs[pkg] = true
 	}
-	return sum + overhead*time.Duration(len(pkgs))
+	return sum + overhead*time.Duration(packagesIn(units))
 }
 
 type layouter struct {
@@ -279,14 +276,18 @@ func (l layouter) pays(try, best layout) bool {
 func runs(bins [][]string) int {
 	n := 0
 	for _, b := range bins {
-		pkgs := map[string]bool{}
-		for _, u := range b {
-			pkg, _, _ := strings.Cut(u, " ")
-			pkgs[pkg] = true
-		}
-		n += len(pkgs)
+		n += packagesIn(b)
 	}
 	return n
+}
+
+func packagesIn(units []string) int {
+	pkgs := map[string]bool{}
+	for _, u := range units {
+		pkg, _, _ := strings.Cut(u, " ")
+		pkgs[pkg] = true
+	}
+	return len(pkgs)
 }
 
 func (l layouter) testEstimates(cut []string, whole bool) map[string]map[string]int64 {
