@@ -66,7 +66,7 @@ func TestAPackageMadeDuringTheRunIsNeverListedAgain(t *testing.T) {
 	_, env := goModule(t, map[string]string{
 		"a/a_test.go":  makesAPackage,
 		"b/b_test.go":  waitsForIt,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
 	})
 	commitAll(t, env.Dir, ".shinsoku/\n.marks/\n")
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
@@ -84,7 +84,7 @@ func TestAPackageMadeDuringTheRunIsNeverListedAgain(t *testing.T) {
 
 func TestAFlagANeedWritesIsRefusedWhenTheStepIsReadyInBothModes(t *testing.T) {
 	goenv := filepath.Join(t.TempDir(), "goenv")
-	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: need\n        run: go env -w GOFLAGS=-coverprofile=c.out\n        env: {GOENV: " + goenv + "}\n      - id: test\n        needs: [need]\n        run: go test -count=1 ./...\n        env: {GOENV: " + goenv + "}\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n"
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: need\n        run: go env -w GOFLAGS=-coverprofile=c.out\n        env: {GOENV: " + goenv + "}\n      - id: test\n        needs: [need]\n        run: go test -count=1 ./...\n        env: {GOENV: " + goenv + "}\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n"
 	_, env := goModule(t, map[string]string{"a/a_test.go": passing, "b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n", "shinsoku.yml": yml})
 	commitAll(t, env.Dir, ".shinsoku/\nc.out\n")
 	var reasons []string
@@ -116,7 +116,7 @@ func TestAGoTestPrefixReachesTheListing(t *testing.T) {
 	_, env := goModule(t, map[string]string{
 		"a/a_test.go":         passing,
 		"integ/integ_test.go": "//go:build integration\n\npackage integ\n\nimport \"testing\"\n\nfunc TestInteg(t *testing.T) { t.Fatal(\"integration\") }\n",
-		"shinsoku.yml":        "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -tags=integration -count=1 ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1\", command: \"go test -tags=integration {flags} {packages}\"}\n",
+		"shinsoku.yml":        "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -tags=integration -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \"go test -tags=integration {flags} {packages}\"}\n",
 	})
 	commitAll(t, env.Dir, ".shinsoku/\n")
 	serial, parallel, cmp := serialThenParallel(t, env)
@@ -136,7 +136,7 @@ func TestRefusedTemplatesAndFlagsStopBothModes(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			split := "{by: gotest, shards: 2, flags: \"" + c.flags + "\"" + c.extra
+			split := "{by: gotest, local: shards, shards: 2, flags: \"" + c.flags + "\"" + c.extra
 			if c.command != "" {
 				split += ", command: \"" + c.command + "\""
 			}
@@ -157,7 +157,7 @@ func TestAWrapperWithRaceAndATimeoutRunsUnsplitWithANotice(t *testing.T) {
 		".bin/vxtest":  wrapper,
 		"a/a_test.go":  passing,
 		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --all ./... -- -race -count=1 -timeout 75m\n        split: {by: gotest, shards: 2, flags: \"-race -count=1 -timeout 75m\", command: \".bin/vxtest --all {packages} -- {flags}\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --all ./... -- -race -count=1 -timeout 75m\n        split: {by: gotest, local: shards, shards: 2, flags: \"-race -count=1 -timeout 75m\", command: \".bin/vxtest --all {packages} -- {flags}\"}\n",
 	})
 	commitAll(t, env.Dir, ".shinsoku/\n")
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
@@ -222,7 +222,7 @@ func TestAGoTestPrefixReachesSelectedAndFilteredRuns(t *testing.T) {
 	writeFiles(t, dir, map[string]string{
 		"go.mod":              "module example.com/tags\n\ngo 1.21\n",
 		".gitignore":          ".shinsoku/\n",
-		"shinsoku.yml":        "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -tags=integration -count=1 ./...\n        select: gotest\n        split: {by: gotest, shards: 2, flags: \"-count=1\", command: \"go test -tags=integration {flags} {packages}\"}\n",
+		"shinsoku.yml":        "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -tags=integration -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \"go test -tags=integration {flags} {packages}\"}\n",
 		"a/a_test.go":         passing,
 		"integ/integ.go":      "//go:build integration\n\npackage integ\n\nfunc N() int { return 1 }\n",
 		"integ/integ_test.go": "//go:build integration\n\npackage integ\n\nimport \"testing\"\n\nfunc TestInteg(t *testing.T) {\n\tif N() != 2 {\n\t\tt.Fatal(N())\n\t}\n}\n",
