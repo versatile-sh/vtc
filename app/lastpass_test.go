@@ -368,3 +368,9 @@ func relink(t *testing.T, dir, link, target string) {
 		t.Fatal(err)
 	}
 }
+
+func commitChange(t *testing.T, dir, msg string) {
+	t.Helper()
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", msg)
+}

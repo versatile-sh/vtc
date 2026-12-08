@@ -20,9 +20,6 @@ type search struct {
 	maxItem  int64
 	nodes    int
 	maxNodes int
-	timed    bool
-	now      func() time.Time
-	deadline time.Time
 	best     int64
 	bestSum  []int64
 	bestBits []uint64
@@ -53,11 +50,6 @@ func karmarkarKarp(items []Item, k int, budget Budget) (Result, bool, error) {
 			s.maxItem = it.w
 		}
 	}
-	if budget.MaxTime > 0 {
-		s.timed = true
-		s.now = budget.Now
-		s.deadline = budget.Now().Add(budget.MaxTime)
-	}
 	if s.proven() {
 		return base, true, nil
 	}
@@ -65,13 +57,18 @@ func karmarkarKarp(items []Item, k int, budget Budget) (Result, bool, error) {
 	if s.overflow {
 		return Result{}, false, fmt.Errorf("%w: weight overflow", ErrInvalidInput)
 	}
-	if s.aborted {
+	if s.aborted && !s.found {
+		base.Nodes = s.nodes
 		return base, false, nil
 	}
+	if s.aborted {
+		return Result{Bins: s.bins(), Method: MethodBest, Nodes: s.nodes}, true, nil
+	}
 	if !s.found {
+		base.Nodes = s.nodes
 		return base, true, nil
 	}
-	return Result{Bins: s.bins()}, true, nil
+	return Result{Bins: s.bins(), Nodes: s.nodes}, true, nil
 }
 
 func initialGroups(items []numbered, k, words int) []grp {
@@ -89,9 +86,6 @@ func initialGroups(items []numbered, k, words int) []grp {
 
 func (s *search) dfs(gs []grp) {
 	if s.aborted || s.overflow || s.proven() {
-		return
-	}
-	if s.over() {
 		return
 	}
 	lb := gs[0].sum[0]
@@ -150,14 +144,13 @@ func (s *search) keep(g grp) {
 	s.found = true
 }
 
-func (s *search) over() bool {
-	if s.maxNodes > 0 && s.nodes > s.maxNodes {
+func (s *search) step() bool {
+	if s.aborted || (s.maxNodes > 0 && s.nodes >= s.maxNodes) {
 		s.aborted = true
+		return false
 	}
-	if s.timed && s.nodes%64 == 0 && !s.now().Before(s.deadline) {
-		s.aborted = true
-	}
-	return s.aborted
+	s.nodes++
+	return true
 }
 
 func (s *search) branches(a, b grp) []grp {
@@ -166,8 +159,7 @@ func (s *search) branches(a, b grp) []grp {
 	out := make([]grp, 0, 8)
 	var walk func(int)
 	walk = func(n int) {
-		s.nodes++
-		if s.overflow || s.over() {
+		if s.overflow || !s.step() {
 			return
 		}
 		if n == s.k {

@@ -101,8 +101,6 @@ func TestSplitRefusesBadInput(t *testing.T) {
 		{name: "negative weight", items: []partition.Item{{ID: "a", Weight: -time.Millisecond}}, k: 1},
 		{name: "negative item cap", items: items, k: 2, budget: partition.Budget{MaxItems: -1}},
 		{name: "negative node cap", items: items, k: 2, budget: partition.Budget{MaxNodes: -1}},
-		{name: "negative time cap", items: items, k: 2, budget: partition.Budget{MaxTime: -time.Second, Now: time.Now}},
-		{name: "time cap without a clock", items: items, k: 2, budget: partition.Budget{MaxTime: time.Second}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -233,22 +231,12 @@ func TestBudgetFallbackReportsLPT(t *testing.T) {
 		item("a", 4), item("b", 4), item("c", 4),
 		item("d", 3), item("e", 3), item("f", 3), item("g", 3),
 	}
-	start := time.Unix(1_700_000_000, 0)
-	calls := 0
-	now := func() time.Time {
-		calls++
-		if calls == 1 {
-			return start
-		}
-		return start.Add(time.Hour)
-	}
 	cases := []struct {
 		name   string
 		budget partition.Budget
 	}{
 		{name: "too many items", budget: partition.Budget{MaxItems: 3}},
 		{name: "node cap", budget: partition.Budget{MaxItems: len(items), MaxNodes: 1}},
-		{name: "time cap", budget: partition.Budget{MaxItems: len(items), MaxTime: time.Millisecond, Now: now}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -389,15 +377,55 @@ func graham(lpt, opt time.Duration, k int) bool {
 	return left <= right
 }
 
-func TestExactSearchOfManyShardsStaysUnder100ms(t *testing.T) {
+func TestExactSearchOfManyShardsNeverTakesMoreStepsThanItsBudget(t *testing.T) {
 	for _, k := range []int{9, 16} {
 		items := randomItems(uint64(k), 64)
-		start := time.Now()
-		got := mustSplit(t, items, k, partition.Budget{MaxItems: len(items), MaxNodes: 500_000})
-		elapsed := time.Since(start)
+		budget := partition.Budget{MaxItems: len(items), MaxNodes: partition.Exact.MaxNodes}
+		got := mustSplit(t, items, k, budget)
 		assertPartition(t, items, k, got)
-		if limit := slowdown * 100 * time.Millisecond; elapsed >= limit {
-			t.Fatalf("k=%d over 64 items took %s, over %s (method %s): the step cap must bound every candidate merge", k, elapsed, limit, got.Method)
+		if got.Nodes > budget.MaxNodes {
+			t.Fatalf("k=%d over 64 items took %d search steps, over the budget of %d (method %s): the step cap must bound every candidate merge", k, got.Nodes, budget.MaxNodes, got.Method)
+		}
+		if again := mustSplit(t, items, k, budget); !reflect.DeepEqual(again, got) {
+			t.Fatalf("k=%d: two splits of the same items differ", k)
 		}
 	}
+}
+
+func TestNodeBudgetKeepsTheBestPackingFoundBeforeItRanOut(t *testing.T) {
+	items := randomItems(5, 20)
+	lpt := mustSplit(t, items, 4, partition.Budget{})
+	full := mustSplit(t, items, 4, partition.Budget{MaxItems: len(items)})
+	if full.Method != partition.MethodCKK || peak(full) >= peak(lpt) {
+		t.Fatalf("the corpus must let the exact search beat LPT: ckk %s, lpt %s", peak(full), peak(lpt))
+	}
+	for nodes := 1; nodes <= 1<<20; nodes *= 2 {
+		budget := partition.Budget{MaxItems: len(items), MaxNodes: nodes}
+		got := mustSplit(t, items, 4, budget)
+		assertPartition(t, items, 4, got)
+		if got.Method != partition.MethodBest {
+			continue
+		}
+		if peak(got) >= peak(lpt) {
+			t.Fatalf("%d nodes: the kept packing %s is not lighter than LPT's %s", nodes, peak(got), peak(lpt))
+		}
+		rng := rand.New(rand.NewPCG(9, uint64(nodes)))
+		for range 4 {
+			shuffled := slices.Clone(items)
+			rng.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
+			if again := mustSplit(t, shuffled, 4, budget); !reflect.DeepEqual(again, got) {
+				t.Fatalf("%d nodes: the kept packing changed under shuffle", nodes)
+			}
+		}
+		return
+	}
+	t.Fatal("no node budget aborted after a packing lighter than LPT")
+}
+
+func peak(r partition.Result) time.Duration {
+	var m time.Duration
+	for _, b := range r.Bins {
+		m = max(m, b.Weight)
+	}
+	return m
 }

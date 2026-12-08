@@ -161,7 +161,7 @@ func newCollector(env Env) *collector {
 }
 
 func (c *collector) overhead(step string, run schema.StepRun, got port.ShardResults) {
-	if run.ReusedFrom != "" || (run.Cache != nil && run.Cache.From != "") || len(got.Packages) == 0 {
+	if run.ReusedFrom != "" || len(got.Packages) == 0 {
 		return
 	}
 	var spent time.Duration

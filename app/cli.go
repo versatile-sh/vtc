@@ -30,54 +30,61 @@ var cwdOption = option{[]string{"cwd"}, "<dir>", "run as if started in <dir>: th
 var gateOption = option{[]string{"gate"}, "<name>", "the gate of shinsoku.yml to use: default the only one, or the one named check"}
 
 var runCommand = command{
-	name: "run", args: "[task...]",
-	summary: "Run the check: every task, or the tasks named and the tasks they depend on.",
-	about: "A task is a step id of the configuration; a split step's shards belong to it. A run is kept under\n" +
+	name:    "run",
+	args:    "[step...]",
+	summary: "Run the gate: every step, split and balanced across the machine.",
+	about: "A step is one entry of the configuration; a split step's shards belong to it. A run is kept under\n" +
 		".shinsoku/runs/<name>/ with report.json and one log per step. Output of the steps is never streamed:\n" +
 		"the live lines say when each starts and ends, and `shinsoku report` shows the logs of failures.",
 	options: []option{
-		{[]string{"filter"}, "<pattern>", "Go package pattern (repeatable): narrows each task split or selected by gotest to the packages its\npackages and the pattern share; a task without packages runs only when named or needed; ./x is\nrelative to the project root; a narrowed split is still checked for completeness"},
-		{[]string{"affected"}, "", "run only what the change since --base reaches: tasks by inputs and selectors, packages of a split;\na task narrows only once its shadow streak reaches trust (see shinsoku shadow)"},
-		{[]string{"base"}, "<rev>", "the revision whose merge base with HEAD the change is measured from (default: the default branch)"},
-		{[]string{"since"}, "<rev>", "same as --affected --base <rev>"},
-		{[]string{"all"}, "", "run every package of every go test task; without it, a trusted go test task (select and split by gotest)\nruns only the packages that changed since its last pass on this machine; affected: false in the file does the same"},
-		{[]string{"dry", "dry-run"}, "[=json]", "print the plan (waves, shards, estimates, the selection) instead of running it"},
-		{[]string{"graph"}, "[=file]", "print the task graph of the selected tasks instead of running: DOT on stdout, or written to file\nending in .dot, .mmd or .json"},
-		{[]string{"force"}, "", "read no cached result: every task runs, every package of it as with --all; passing results are still stored"},
-		{[]string{"no-cache"}, "", "neither read nor store cached results"},
-		{[]string{"force-selection"}, "", "with --affected: narrow every task the selection narrows, whatever its trust"},
-		{[]string{"concurrency", "jobs"}, "<n|N%>", "tasks and shards running at once (default half the CPUs); 1 runs one at a time, still split"},
-		{[]string{"cpus"}, "<n>", "CPU budget in cores (default 0, none): a task starts when the cores it used in its last five passed runs fit what the running ones leave; a task with no record counts as 1 core; a task whose estimate is above the budget (an unknown one with --cpus below 1 included) runs alone"},
-		{[]string{"mem"}, "<size>", "memory budget such as 512M or 2G (default none): a task starts when its recorded peak memory fits what the running ones leave; a task with no record counts as no memory"},
-		{[]string{"serial"}, "", "the reference run: one task at a time in file order, split steps unsplit"},
-		{[]string{"continue"}, "[=false]", "keep going after a failure, skipping only the tasks that need it (default true);\n--continue=false stops everything at the first failure"},
-		{[]string{"fail-fast"}, "", "same as --continue=false"},
-		{[]string{"only"}, "", "run only the tasks named, not the tasks they depend on"},
-		{[]string{"output-logs"}, "<mode>", "live lines: full (start and end of every task), errors-only (tasks that did not pass), none"},
-		{[]string{"ui"}, "<tui|stream>", "what the run shows: tui, an interactive view of the tasks and their logs (default on a terminal), or stream, the start and\nend lines (default when stdout is not a terminal or CI is set); tui on a non-terminal falls back to stream with one warning;\nshinsoku.yml and shinsoku.json may set it as ui"},
-		{[]string{"summarize"}, "", "print the path of the run summary, report.json, which every run writes"},
+		filterOption, affectedOption, baseOption, sinceOption, forceSelectionOption, allOption, forceOption, concurrencyOption,
+		{[]string{"cpus"}, "<n>", "CPU budget in cores (default 0, none): a step starts when the cores it used in its last five passed runs fit what the running ones leave; a step with no record counts as 1 core; a step whose estimate is above the budget (an unknown one with --cpus below 1 included) runs alone"},
+		{[]string{"mem"}, "<size>", "memory budget such as 512M or 2G (default none): a step starts when its recorded peak memory fits what the running ones leave; a step with no record counts as no memory"},
+		serialOption,
 		gateOption,
 		{[]string{"label"}, "<text>", "text added to the run folder name"},
-		{[]string{"allow-dirty"}, "", "run isolate: worktree tasks on HEAD even when the tree has uncommitted changes"},
-		{[]string{"keep-tmp"}, "", "keep the TMPDIR of every task after it ends"},
+		{[]string{"allow-dirty"}, "", "run isolate: worktree steps on HEAD even when the tree has uncommitted changes"},
+		{[]string{"keep-tmp"}, "", "keep the TMPDIR of every step after it ends"},
 		{[]string{"json"}, "", "print the report as JSON at the end; live lines go to stderr"},
-		{[]string{"executor"}, "<name>", "where tasks run (default local)"},
+		{[]string{"executor"}, "<name>", "where steps run (default local)"},
 		cwdOption,
 	},
 }
 
+var planCommand = command{
+	name:    "plan",
+	summary: "Print the plan of a run: waves, shards, estimates and the selection.",
+	options: []option{
+		filterOption, affectedOption, baseOption, sinceOption, forceSelectionOption, allOption, forceOption, concurrencyOption, serialOption,
+		gateOption,
+		{[]string{"json"}, "", "print the plan as JSON"},
+		cwdOption,
+	},
+}
+
+var (
+	filterOption         = option{[]string{"filter"}, "<pattern>", "Go package pattern (repeatable): narrows each step split or selected by gotest to the packages its\npackages and the pattern share; a step without packages is not narrowed; ./x is\nrelative to the project root; a narrowed split is still checked for completeness"}
+	affectedOption       = option{[]string{"affected"}, "", "run only what the change since --base reaches: steps by inputs and selectors, packages of a split;\na step narrows only once its shadow streak reaches trust (see shinsoku shadow)"}
+	baseOption           = option{[]string{"base"}, "<rev>", "the revision whose merge base with HEAD the change is measured from (default: the default branch)"}
+	sinceOption          = option{[]string{"since"}, "<rev>", "same as --affected --base <rev>"}
+	forceSelectionOption = option{[]string{"force-selection"}, "", "with --affected: narrow every step the selection narrows, whatever its trust"}
+	concurrencyOption    = option{[]string{"concurrency", "jobs"}, "<n|N%>", "steps and shards running at once (default half the CPUs); 1 runs one at a time, still split"}
+	allOption            = option{[]string{"all"}, "", "run every package of every go test step; without it, a trusted go test step (select and split by gotest)\nruns only the packages that changed since its last pass on this machine; affected: false in the file does the same"}
+	forceOption          = option{[]string{"force"}, "", "run every package of every go test step, as --all"}
+	serialOption         = option{[]string{"serial"}, "", "the reference run: one step at a time in file order, split steps unsplit"}
+)
+
 var commands = []command{
-	{name: "init", summary: "Write the configuration, from a task runner or a commented starter.", options: []option{
-		{[]string{"from"}, "<source:arg>", "read the steps from a task runner, for example mise:check"},
-		{[]string{"format"}, "<yml|json>", "shinsoku.yml or shinsoku.json (default yml, or json when shinsoku.json or turbo.json exists)"},
+	{name: "init", summary: "Write the configuration, from mise or a commented starter.", options: []option{
+		{[]string{"from"}, "<source:arg>", "read the steps from mise, for example mise:check"},
 		{[]string{"expand"}, "<task,task|all>", "nested tasks whose commands each become a step, chained in file order"},
 		{[]string{"independent"}, "<task,task|all>", "expanded tasks whose commands do not depend on each other"},
-		{[]string{"force"}, "", "overwrite the configuration file of the same format"},
+		{[]string{"force"}, "", "overwrite shinsoku.yml"},
 		cwdOption,
 	}},
 	runCommand,
-	{name: "ls", summary: "List the tasks: their needs, how they split and select, and their command.", options: []option{
-		{[]string{"packages"}, "", "also list the Go packages each task covers"},
+	{name: "ls", summary: "List the steps: their needs, how they split and select, and their command.", options: []option{
+		{[]string{"packages"}, "", "also list the Go packages each step covers"},
 		gateOption,
 		{[]string{"json"}, "", "print JSON"},
 		cwdOption,
@@ -109,12 +116,8 @@ var commands = []command{
 			{[]string{"json"}, "", "status only: print JSON"},
 			cwdOption,
 		}},
-	{name: "cache", args: "status|clear", summary: "Show what the result cache holds and how far each task is trusted, or delete entries.",
-		about: "shinsoku cache status [--json] prints, per task, the entries, their size, the cache streak, hits used and checks;\nshinsoku cache clear [--task id] deletes entries. Each takes --gate and --cwd."},
-	graphCommand,
-	watchCommand,
-	pruneCommand,
-	{name: "plan", args: "[task...]", summary: "Same as shinsoku run --dry."},
+	ciPlanCommand, testCommand, timesCommand, checkCommand,
+	inputsCommand,
 	{name: "go-test", args: "<go test flags> <package...>", summary: "Run go test -json -count=1, reusing the test binaries of unchanged packages.",
 		about: "The shards of a split step with binaries: reuse run through it. Each package's test binary is kept under the user\ncache and linked again only when its build changes; words it cannot pass to a test binary run through go test itself."},
 	playwrightCommand,
@@ -175,12 +178,12 @@ func (c command) help() string {
 
 func usageText() string {
 	var b strings.Builder
-	b.WriteString("shinsoku runs the check of a Go project as parallel tasks, records every task and proves that a faster\nrun is the same check as the serial one.\n\nusage: shinsoku <command> [flags]\n\ncommands:\n")
+	b.WriteString("shinsoku orchestrates the tests of a project: it splits them into time-balanced shards, runs them in parallel,\nrecords every step and proves that a faster run is the same check as the serial one.\n\nusage: shinsoku <command> [flags]\n\ncommands:\n")
 	for _, c := range commands {
 		fmt.Fprintf(&b, "  %-8s %s\n", c.name, c.summary)
 	}
 	b.WriteString("\nshinsoku <command> --help prints the flags of a command; shinsoku --version prints the version.\n\n")
-	b.WriteString("exit status: 0 passed, nothing affected, all cached, SAME, verified or the selection agreed; 1 a task failed, DIFF,\na split drops or doubles work, or the selection missed, differed or is unproven; 2 usage or configuration error")
+	b.WriteString("exit status: 0 passed, nothing affected, SAME, verified or the selection agreed; 1 a step failed, DIFF,\na split drops or doubles work, or the selection missed, differed or is unproven; 2 usage or configuration error")
 	return b.String()
 }
 
@@ -216,56 +219,6 @@ func (s *stringsValue) Set(v string) error {
 	*s = append(*s, v)
 	return nil
 }
-
-type dryValue struct{ mode *string }
-
-func (d dryValue) String() string {
-	if d.mode == nil {
-		return ""
-	}
-	return *d.mode
-}
-
-func (d dryValue) Set(v string) error {
-	switch v {
-	case "true", "text":
-		*d.mode = "text"
-	case "json":
-		*d.mode = "json"
-	case "false":
-		*d.mode = ""
-	default:
-		return fmt.Errorf("--dry takes text or json, not %q", v)
-	}
-	return nil
-}
-
-func (dryValue) IsBoolFlag() bool { return true }
-
-type continueValue struct{ failFast *bool }
-
-func (c continueValue) String() string {
-	if c.failFast != nil && *c.failFast {
-		return "false"
-	}
-	return "true"
-}
-
-func (c continueValue) Set(v string) error {
-	switch v {
-	case "true", "dependencies-successful":
-		*c.failFast = false
-	case "false", "never":
-		*c.failFast = true
-	case "always":
-		return errors.New("--continue=always would run a task after a task it needs failed, which shinsoku never does; --continue skips only those tasks")
-	default:
-		return fmt.Errorf("--continue takes true or false, not %q", v)
-	}
-	return nil
-}
-
-func (continueValue) IsBoolFlag() bool { return true }
 
 type sinceValue struct {
 	base     *string
