@@ -96,6 +96,8 @@ func fakeNpx(args []string) int {
 				picked = append(picked, t)
 			}
 		}
+	} else {
+		picked = listing.Tests
 	}
 	files := map[string]*fakeNode{}
 	var order []string
@@ -225,6 +227,40 @@ func TestAPlaywrightStepRunsUnsplitFirstThenBalancedByItsRecordedTimes(t *testin
 	serial := cli(t, env, "run", "--serial")
 	if serial.code != app.ExitOK {
 		t.Fatalf("serial: %d\n%s%s", serial.code, serial.stdout, serial.stderr)
+	}
+}
+
+func TestASplitPlaywrightRunComparesSameWithTheSerialRunTestByTest(t *testing.T) {
+	env := playwrightEnv(t)
+	if r := cli(t, env, "run"); r.code != app.ExitOK {
+		t.Fatalf("seed run: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	serial := cli(t, env, "run", "--serial", "--json")
+	if serial.code != app.ExitOK {
+		t.Fatalf("serial: %d\n%s%s", serial.code, serial.stdout, serial.stderr)
+	}
+	split := cli(t, env, "run", "--json")
+	if split.code != app.ExitOK {
+		t.Fatalf("split: %d\n%s%s", split.code, split.stdout, split.stderr)
+	}
+	par := runReport(t, split)
+	if len(par.Steps) != 3 || par.Steps[0].SplitOf != "e2e" {
+		t.Fatalf("split steps %+v", par.Steps)
+	}
+	cmp := cli(t, env, "compare", runReport(t, serial).Name, par.Name)
+	if cmp.code != app.ExitOK || !strings.Contains(cmp.stdout, "20 tests agree") {
+		t.Fatalf("compare: %d\n%s%s", cmp.code, cmp.stdout, cmp.stderr)
+	}
+	lossy := env
+	lossy.Environ = append(slices.Clone(env.Environ), "FAKE_DROP=pays [card]")
+	lossy.Registry = app.DefaultRegistry(lossy.Environ)
+	short := cli(t, lossy, "run", "--serial", "--json")
+	if short.code != app.ExitOK {
+		t.Fatalf("serial run that loses a test: %d\n%s%s", short.code, short.stdout, short.stderr)
+	}
+	diff := cli(t, env, "compare", runReport(t, short).Name, par.Name)
+	if diff.code != app.ExitFail || !strings.Contains(diff.stdout, "DIFF") {
+		t.Fatalf("compare with a lost test: %d\n%s%s", diff.code, diff.stdout, diff.stderr)
 	}
 }
 
