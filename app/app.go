@@ -31,8 +31,8 @@ const (
 	ExitUsage = 2
 )
 
-// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache are the folders for step
-// temporaries and kept worktrees, Build and Probes replace what the binary reads of itself and of the machine; Terminal is what --ui=tui takes over; Trace names the trace file.
+// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache hold step temporaries and kept worktrees, Build and
+// Probes replace what it reads of itself and the machine, Terminal is the --ui=tui input, Exe this binary and Trace the trace file.
 type Env struct {
 	Now      port.Clock
 	Dir      string
@@ -45,6 +45,7 @@ type Env struct {
 	Build    *BuildInfo
 	Probes   *Probes
 	Terminal *os.File
+	Exe      string
 	Trace    string
 }
 
@@ -76,11 +77,15 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	}
 	env := Env{Now: time.Now, Dir: dir, CPUs: runtime.NumCPU()}
 	env.Trace, env.Environ = trace.Take(os.Environ())
+	if exe, err := os.Executable(); err == nil {
+		env.Exe = exe
+	}
 	if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
 		env.Terminal = os.Stdin
 	}
 	env.Registry = DefaultRegistry(env.Environ)
 	env.Learn = func(ctx context.Context, dir, gate, step string) { spawnLearn(ctx, env.Environ, dir, gate, step) }
+	defer startProfiles(env.Environ)()
 	return Run(ctx, env, args, stdout, stderr)
 }
 
@@ -90,7 +95,7 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 	env.Environ = environ
 	flagged, args, err := traceFlag(args)
 	if err != nil {
-		return exitCode(err, stderr)
+		return exitCode(err, stderr, false)
 	}
 	path := cmp.Or(flagged, env.Trace, fromEnviron)
 	if path == "" {
@@ -98,7 +103,7 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 	}
 	rec, err := trace.Open(path, env.Now)
 	if err != nil {
-		return exitCode(fmt.Errorf("trace: %w", err), stderr)
+		return exitCode(fmt.Errorf("trace: %w", err), stderr, false)
 	}
 	code := dispatch(trace.With(ctx, rec), env, args, stdout, stderr)
 	name := ""
@@ -135,6 +140,7 @@ func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Wri
 		r.Now, r.Environ = env.Now, env.Environ
 		env.Registry.Repo = r
 	}
+	env.Registry = env.Registry.withGoEnvCache(env.cache())
 	if len(args) == 0 {
 		fmt.Fprintln(stdout, usageText())
 		return ExitOK
@@ -202,14 +208,14 @@ func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Wri
 	case "help", "-h", "--help":
 		err = helpCmd(args[1:], stdout)
 	default:
-		err = badUsage(fmt.Sprintf("unknown command %q", args[0]))
+		err = codedUsage(codeUnknownCommand, fmt.Sprintf("unknown command %q", args[0]))
 	}
 	var h helpError
 	if errors.As(err, &h) {
 		fmt.Fprint(stdout, h.Error())
 		return ExitOK
 	}
-	return exitCode(err, stderr)
+	return exitCode(err, stderr, wantsJSON(args))
 }
 
 func helpCmd(args []string, stdout io.Writer) error {
@@ -219,7 +225,7 @@ func helpCmd(args []string, stdout io.Writer) error {
 	}
 	c, ok := findCommand(args[0])
 	if !ok {
-		return badUsage(fmt.Sprintf("unknown command %q", args[0]))
+		return codedUsage(codeUnknownCommand, fmt.Sprintf("unknown command %q", args[0]))
 	}
 	return helpError{c}
 }
@@ -232,7 +238,7 @@ func (e usageError) Error() string { return e.msg }
 
 func badUsage(msg string) error { return usageError{msg} }
 
-func exitCode(err error, stderr io.Writer) int {
+func exitCode(err error, stderr io.Writer, asJSON bool) int {
 	var u usageError
 	switch {
 	case err == nil:
@@ -241,13 +247,14 @@ func exitCode(err error, stderr io.Writer) int {
 		return ExitFail
 	case errors.Is(err, flag.ErrHelp):
 		return ExitUsage
+	case asJSON:
+		writeErrorJSON(stderr, err)
 	case errors.As(err, &u):
 		fmt.Fprintf(stderr, "shinsoku: %s\n(see shinsoku --help)\n", u.msg)
-		return ExitUsage
 	default:
 		fmt.Fprintln(stderr, "shinsoku:", err)
-		return ExitUsage
 	}
+	return ExitUsage
 }
 
 func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {

@@ -9,12 +9,17 @@ import (
 	"strings"
 )
 
-// Listing is every test npx playwright test --list reports, in report order, with its serial group.
+// Listing is every test npx playwright test --list reports, in report order, with its serial group, the Playwright version and the worker setup.
 // Notes say where a group could not be read and the whole file was kept together instead.
 type Listing struct {
-	Tests []Test
-	Root  string
-	Notes []string
+	Tests         []Test
+	Root          string
+	Version       string
+	Workers       int
+	FullyParallel bool
+	Notes         []string
+	inputs        []string
+	outputs       []string
 }
 
 // Digest returns a hash of the sorted test ids, to freeze a listing in a plan and detect a test added or moved since.
@@ -78,7 +83,13 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, e
 	if len(rep.Errors) > 0 {
 		return Listing{}, fmt.Errorf("%w: playwright could not load every spec: %s", ErrInvalidInput, strings.TrimSpace(rep.Errors[0].Message))
 	}
-	l := Listing{Root: rep.Config.RootDir, Tests: make([]Test, len(items))}
+	l := Listing{Root: rep.Config.RootDir, Version: versionPattern.FindString(rep.Config.Version),
+		Workers: rep.Config.Workers, FullyParallel: rep.Config.FullyParallel, Tests: make([]Test, len(items))}
+	for _, p := range rep.Config.Projects {
+		l.inputs = append(l.inputs, p.TestDir)
+		l.outputs = append(l.outputs, p.OutputDir)
+	}
+	l.inputs = append(l.inputs, rep.Config.ConfigFile)
 	groups, notes := t.serialGroups(items, rep.Config.RootDir)
 	for i, item := range items {
 		l.Tests[i] = item.test

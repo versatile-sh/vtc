@@ -118,7 +118,7 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	i := slices.IndexFunc(g.Steps, func(s port.Step) bool { return s.ID == task })
 	if i < 0 {
-		return badUsage(fmt.Sprintf("no task %q in gate %s (see shinsoku ls)", task, g.Name))
+		return codedUsage(codeUnknownTarget, fmt.Sprintf("no task %q in gate %s (see shinsoku ls)", task, g.Name))
 	}
 	cctx, collecting := trace.Start(ctx, "inputs", "collect")
 	set, err := collectInputs(cctx, env, g, g.Steps[i], units)

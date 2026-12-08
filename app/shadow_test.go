@@ -240,7 +240,7 @@ func TestShadowRefusesRunsWhoseDirtyFlagDiffers(t *testing.T) {
 }
 
 func TestShadowAgreementOnACachedStepEarnsTrustBecauseTheFullRunIsFresh(t *testing.T) {
-	yml := strings.Replace(selectProject, `flags: "-count=1"}`, `flags: ""}`, 1)
+	yml := strings.Replace(selectProject, `flags: "-count=1"`, `flags: ""`, 1)
 	yml = strings.Replace(yml, "run: go test -count=1 ./...", "run: go test ./...", 1)
 	env, _ := selectEnv(t, yml, []string{"docs/guide.md"}, nil)
 	r := cli(t, env, "shadow", "--since", "main", "--executor", "script")
@@ -282,7 +282,7 @@ func TestShadowAgreementOnACachedStepEarnsTrustBecauseTheFullRunIsFresh(t *testi
 }
 
 func TestShadowAgreementOnAWrapperStepItCannotMakeFreshIsUnproven(t *testing.T) {
-	yml := strings.Replace(selectProject, `flags: "-count=1"}`, `flags: "", command: "gotestsum {packages} -- {flags}"}`, 1)
+	yml := strings.Replace(selectProject, `flags: "-count=1"`, `flags: "", command: "gotestsum {packages} -- {flags}"`, 1)
 	yml = strings.Replace(yml, "run: go test -count=1 ./...", "run: gotestsum ./... --", 1)
 	env, _ := selectEnv(t, yml, []string{"docs/guide.md"}, nil)
 	r := cli(t, env, "shadow", "--since", "main", "--executor", "script")

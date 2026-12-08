@@ -85,6 +85,7 @@ type stepRunner struct {
 	slotBases map[string]bool
 	scripted  map[string]bool
 	units     map[string]int
+	capture   map[string]bool
 }
 
 func newStepRunner(env Env, executor port.Executor, dir port.RunDir) *stepRunner {
@@ -475,6 +476,9 @@ func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, e
 		r.units[shards[i].ID] = len(p.Shards[i].Units)
 	}
 	r.mu.Unlock()
+	if r.capture[step.ID] && !g.fallback && len(g.req.Only) == 0 && len(g.req.OnlyTests) == 0 {
+		r.captureReplay(step, p.Units.All, shards)
+	}
 	if err := r.scripts(shards); err != nil {
 		r.drop(ctx, g)
 		return nil, err

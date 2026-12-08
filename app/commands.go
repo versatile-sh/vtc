@@ -38,12 +38,12 @@ const (
 
 func loadConfig(env Env) (port.Config, error) {
 	if _, err := os.Stat(filepath.Join(env.Dir, runnerConfig)); err == nil {
-		return port.Config{}, badUsage(runnerConfigMessage)
+		return port.Config{}, codedUsage(codeRunnerConfig, runnerConfigMessage)
 	}
 	f := env.Registry.Formats[0]
 	data, err := os.ReadFile(filepath.Join(env.Dir, f.File()))
 	if errors.Is(err, os.ErrNotExist) {
-		return port.Config{}, fmt.Errorf("no %s in %s (fix: shinsoku init)", f.File(), env.Dir)
+		return port.Config{}, coded(codeNoConfig, fmt.Errorf("no %s in %s (fix: shinsoku init)", f.File(), env.Dir))
 	}
 	if err != nil {
 		return port.Config{}, err
@@ -66,9 +66,9 @@ func pickGate(cfg port.Config, name string) (port.Gate, error) {
 		if i := slices.Index(names, defaultGate); i >= 0 {
 			return cfg.Gates[i], nil
 		}
-		return port.Gate{}, badUsage("several gates and none is called check: pass --gate with one of " + strings.Join(names, ", "))
+		return port.Gate{}, codedUsage(codeGate, "several gates and none is called check: pass --gate with one of "+strings.Join(names, ", "))
 	}
-	return port.Gate{}, badUsage(fmt.Sprintf("no gate %q in the configuration: use one of %s", name, strings.Join(names, ", ")))
+	return port.Gate{}, codedUsage(codeGate, fmt.Sprintf("no gate %q in the configuration: use one of %s", name, strings.Join(names, ", ")))
 }
 
 func oneOptional(positional []string, what string) (string, error) {
@@ -102,6 +102,7 @@ type runSpec struct {
 	reuse      *reuse
 	start      *gitState
 	ui         string
+	capture    map[string]bool
 }
 
 func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Writer) (schema.Report, port.RunDir, error) {
@@ -182,6 +183,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		runner := newStepRunner(env, spec.executor, dir)
 		runner.jobs, runner.keepTmp, runner.live, runner.wholes, runner.prefix = jobs, spec.keepTmp, detail, wholes, projectPrefix(ctx, env)
 		runner.only, runner.onlyTests, runner.reuse, runner.splits = spec.only, spec.onlyTests, spec.reuse, splitSteps(spec.gate)
+		runner.capture = spec.capture
 		s := sched.Scheduler{
 			Now:      env.Now,
 			Observer: textreport.Live{W: live, Log: func(id string) string { return shown(runner.log(id)) }},
@@ -273,7 +275,7 @@ func reportCmd(env Env, args []string, stdout, stderr io.Writer) error {
 }
 
 func unfinished(name string) error {
-	return fmt.Errorf("run %s did not finish: it is still running, or shinsoku was stopped before it wrote the result", name)
+	return coded(codeUnfinished, fmt.Errorf("run %s did not finish: it is still running, or shinsoku was stopped before it wrote the result", name))
 }
 
 func compareCmd(env Env, args []string, stdout, stderr io.Writer) error {

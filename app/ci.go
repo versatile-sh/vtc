@@ -325,7 +325,7 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 	}
 	i := slices.IndexFunc(g.Steps, func(s port.Step) bool { return s.ID == id })
 	if i < 0 {
-		return ciTarget{}, badUsage(fmt.Sprintf("no task %q in gate %s", id, g.Name))
+		return ciTarget{}, codedUsage(codeUnknownTarget, fmt.Sprintf("no task %q in gate %s", id, g.Name))
 	}
 	s := g.Steps[i]
 	if s.Split == nil || s.Split.By != gotestsplit.Name {
@@ -1164,7 +1164,7 @@ func identityRefusal(shard int, diff []string) error {
 			break
 		}
 	}
-	return fmt.Errorf("shard %d refused: this machine does not match the plan: %s (%s)", shard, strings.Join(diff, "; "), fix)
+	return coded(codeShardRefused, fmt.Errorf("shard %d refused: this machine does not match the plan: %s (%s)", shard, strings.Join(diff, "; "), fix))
 }
 
 func checkGaps(v ci.Verdict) []junit.Gap {

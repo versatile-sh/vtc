@@ -65,7 +65,8 @@ func TestASplitThatCannotPayRunsAsOneGoTestAndComparesSame(t *testing.T) {
 		t.Fatalf("serial %d, parallel %d\n%s%s", serial.code, parallel.code, parallel.stdout, parallel.stderr)
 	}
 	rep := runReport(t, parallel)
-	if len(rep.Steps) != 1 || rep.Steps[0].ID != "test#01" || !slices.Equal(rep.Steps[0].Run, []string{`go test -json -count=1 example.com/m/a example.com/m/b > "$SHINSOKU_RESULTS"`}) {
+	ab, ba := []string{`go test -json -count=1 example.com/m/a example.com/m/b > "$SHINSOKU_RESULTS"`}, []string{`go test -json -count=1 example.com/m/b example.com/m/a > "$SHINSOKU_RESULTS"`}
+	if len(rep.Steps) != 1 || rep.Steps[0].ID != "test#01" || !slices.Equal(rep.Steps[0].Run, ab) && !slices.Equal(rep.Steps[0].Run, ba) {
 		t.Fatalf("steps %+v: two packages on four jobs run as one go test naming the listed packages", rep.Steps)
 	}
 	if !strings.Contains(parallel.stderr, "1 shard by gotest: runs unsplit as one go test") {

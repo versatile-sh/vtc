@@ -18,8 +18,10 @@ func (g *Go) planCount(ctx context.Context, opts Options, tmpl string, pkgs []st
 	in := AssignInput{Packages: pkgs, Times: opts.Times, Count: opts.Count, Overhead: opts.Overhead, Previous: opts.Previous}
 	if opts.CutTests {
 		in.Tests = map[string][]string{}
-		for _, p := range newModel(in).heavy(opts.Times) {
-			tests, note, err := g.listTests(ctx, opts.Dir, p)
+		heavy := newModel(in).heavy(opts.Times)
+		known := g.testFilesOf(ctx, opts.Dir, heavy)
+		for _, p := range heavy {
+			tests, note, err := g.listTests(ctx, opts.Dir, p, known)
 			if note != "" {
 				plan.Notes = append(plan.Notes, p+": "+note)
 			}
@@ -145,6 +147,59 @@ func Plain(command, redirect string) bool {
 		}
 	}
 	return true
+}
+
+func goTests(command, redirect string) (head string, parts []string, tail string, ok bool) {
+	if !Plain(command, redirect) {
+		return "", nil, "", false
+	}
+	tail = redirect
+	if !strings.HasSuffix(command, redirect) {
+		tail = ""
+	}
+	body := strings.TrimSuffix(command, tail)
+	inner, grouped := strings.CutPrefix(body, groupStart)
+	if !grouped {
+		return "", []string{body}, tail, true
+	}
+	inner = strings.TrimSuffix(inner, groupEnd)
+	parts = strings.Split(inner, groupJoin)
+	return groupStart, parts[:len(parts)-1], groupJoin + groupEnd + tail, true
+}
+
+// Calls returns the words after "go test" of each go test of a Plain command, in order; ok is false when it is not Plain.
+func Calls(command, redirect string) ([][]string, bool) {
+	_, parts, _, ok := goTests(command, redirect)
+	if !ok {
+		return nil, false
+	}
+	out := make([][]string, 0, len(parts))
+	for _, p := range parts {
+		words, _ := shellWords(p)
+		out = append(out, words[2:])
+	}
+	return out, true
+}
+
+// WithFlag returns a Plain command whose n-th go test also gets flag(n), single-quoted, right after "go test"; ok is
+// false when command is not Plain or a flag holds a single quote.
+func WithFlag(command, redirect string, flag func(n int) string) (string, bool) {
+	head, parts, tail, ok := goTests(command, redirect)
+	if !ok {
+		return "", false
+	}
+	for n, p := range parts {
+		f := flag(n)
+		rest, plain := strings.CutPrefix(p, "go test ")
+		if !plain || strings.Contains(f, "'") {
+			return "", false
+		}
+		parts[n] = "go test '" + f + "' " + rest
+	}
+	if head == "" {
+		return parts[0] + tail, true
+	}
+	return head + strings.Join(parts, groupJoin) + tail, true
 }
 
 func plainGoTest(command string) bool {

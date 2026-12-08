@@ -72,7 +72,7 @@ func goEnvOutput(ctx context.Context, env Env, extra map[string]string) ([]byte,
 			}
 		}
 		sp.Str("cache", "miss")
-		cmd := exec.CommandContext(ctx, "go", "env", "-json")
+		cmd := exec.CommandContext(ctx, goFor(env, extra), "env", "-json")
 		cmd.Dir, cmd.Env = env.Dir, slices.Clone(env.Environ)
 		for _, k := range slices.Sorted(maps.Keys(extra)) {
 			cmd.Env = append(cmd.Env, k+"="+extra[k])

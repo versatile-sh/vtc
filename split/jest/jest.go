@@ -1,5 +1,5 @@
 // Package jest plans, runs, checks and merges shards of a Jest suite by recorded time.
-// It runs npx jest as an external program and depends only on the standard library.
+// It runs Jest as an external program, under node or through npx, and depends only on the standard library.
 package jest
 
 import (

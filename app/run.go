@@ -116,7 +116,7 @@ func knownStep(g port.Gate, cfg port.Config, step string, affected bool) error {
 	if affected {
 		msg += fmt.Sprintf(" (--affected takes no value; to measure from %s use --base %s)", step, step)
 	}
-	return badUsage(msg)
+	return codedUsage(codeUnknownTarget, msg)
 }
 
 func (o runOptions) check() error {
@@ -220,15 +220,16 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	}
 	if work.last != nil {
 		spec.start = &gitState{git: work.last.git, ok: true}
+		spec.capture = work.last.capture()
 	}
 	printFiltered(liveOut(o.asJSON, stdout, stderr), work.filtered)
 	printWhole(liveOut(o.asJSON, stdout, stderr), work.whole)
-	report, _, err := execute(ctx, env, spec, stdout, stderr)
+	report, dir, err := execute(ctx, env, spec, stdout, stderr)
 	if err != nil {
 		return err
 	}
 	rctx, recording := trace.Start(ctx, "record", "last-pass")
-	work.last.record(rctx, env, report, stderr)
+	work.last.record(rctx, env, report, dir.Path, stderr)
 	recording.End()
 	if !report.Succeeded() {
 		return errFailed
