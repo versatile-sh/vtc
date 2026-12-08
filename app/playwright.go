@@ -210,11 +210,11 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
-	version, err := t.tests.Version(ctx, t.dir)
+	version, supported, err := t.tests.Support(ctx, t.dir, listing)
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
-	supported, err := t.tests.TestListSupported(ctx, t.dir)
+	tree, err := playwright.TreeOf(t.dir, listing)
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
@@ -228,7 +228,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
 	plan.Dir = t.step.Dir
-	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Plan: plan}.Bytes()
+	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Tree: &tree, Plan: plan}.Bytes()
 	if err != nil {
 		return err
 	}
@@ -422,10 +422,17 @@ func recordShard(env Env, dir, reportPath string, plan playwright.Plan, shard in
 }
 
 func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.File) error {
-	if v, err := t.tests.Version(ctx, t.dir); err != nil {
+	if v, err := t.tests.Installed(ctx, t.dir); err != nil {
 		return err
 	} else if file.Version != "" && v != file.Version {
 		return fmt.Errorf("this machine has Playwright %s and the plan was made with %s (fix: plan again here, or install the same version)", v, file.Version)
+	}
+	if file.Tree != nil {
+		if same, err := file.Tree.Same(t.dir); err != nil {
+			return err
+		} else if same {
+			return nil
+		}
 	}
 	listing, err := t.tests.List(ctx, t.dir, file.Plan.Args)
 	if err != nil {

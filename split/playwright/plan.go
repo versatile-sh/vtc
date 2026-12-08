@@ -137,7 +137,7 @@ func (t *Tests) Plan(ctx context.Context, opts Options) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	supported, err := t.TestListSupported(ctx, opts.Dir)
+	_, supported, err := t.Support(ctx, opts.Dir, listing)
 	if err != nil {
 		return Plan{}, err
 	}
