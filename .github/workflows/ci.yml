@@ -2,22 +2,31 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && format('-label-{0}', github.event.label.name) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  SHARDS: 6
 
 jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      code: ${{ steps.diff.outputs.code }}
+      checks: ${{ steps.diff.outputs.checks }}
+      portability: ${{ steps.diff.outputs.portability }}
+      e2e: ${{ steps.diff.outputs.e2e }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,25 +35,39 @@ jobs:
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          PORTABILITY_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'portability') }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          code=true
-          if [ "$EVENT" = pull_request ] && files=$(git diff --name-only "$BASE...$HEAD") && [ -n "$files" ]; then
-            code=false
+          checks=true portability=true e2e=true
+          if [ "$EVENT" = pull_request ] && [ "$ACTION" = labeled ]; then
+            checks=false e2e=false portability=false
+            [ "$LABEL" = portability ] && portability=true
+          elif [ "$EVENT" = pull_request ] && files=$(git diff --name-only "$BASE...$HEAD") && [ -n "$files" ]; then
+            portability=$PORTABILITY_LABEL e2e=false
             while IFS= read -r f; do
               case "$f" in
-                docs/*|examples/*|tools/bench/*|README.md|CHANGELOG.md|CONTRIBUTING.md|SECURITY.md|LICENSE) ;;
-                .github/workflows/bench.yml|.github/workflows/shard-bench.yml|.github/workflows/examples.yml) ;;
-                *) code=true ;;
+                go.mod|go.sum|mise.toml|.gitattributes|.github/workflows/ci.yml)
+                  portability=true e2e=true ;;
+              esac
+              case "$f" in
+                *_windows.go|*_windows_test.go|*_unix.go|*_unix_test.go|*_darwin.go|*_darwin_test.go|*_linux.go|*_linux_test.go|*_bsd.go|*_other.go|*_other_test.go|*_posix.go) portability=true ;;
+                exec/*|gitrepo/*|gobin/*|tmpslot/*|tui/term/*|timing/*|split/jest/*|split/playwright/*) portability=true ;;
+              esac
+              case "$f" in
+                split/playwright/*|split/jest/*|split/partition/*|balance/*|timing/*) e2e=true ;;
               esac
             done <<< "$files"
           fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          { echo "checks=$checks"; echo "portability=$portability"; echo "e2e=$e2e"; } | tee -a "$GITHUB_OUTPUT"
 
   check:
+    needs: changes
+    if: needs.changes.outputs.checks == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       MISE_DISABLE_TOOLS: go
     steps:
@@ -62,9 +85,11 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+            ~/.cache/golangci-lint
+          key: lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', '.golangci.yml') }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', '.golangci.yml') }}-
+            lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
       - id: vxlint
         run: echo "rev=$(sed -n 's/^VXLINT_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -77,13 +102,166 @@ jobs:
       - run: git fetch --no-tags origin main:refs/remotes/origin/main
       - run: go build ./...
       - run: mise run lint
-      - run: mise run test
       - run: pipx install semgrep
       - run: mise run semgrep
 
+  test-plan:
+    needs: changes
+    if: needs.changes.outputs.checks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: race-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            race-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: shinsoku-times-test-${{ github.run_id }}
+          restore-keys: shinsoku-times-test-
+      - name: Build vtc from this commit
+        run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - name: Plan the race tests
+        run: |
+          "$RUNNER_TEMP/bin/shinsoku" plan test --shards "$SHARDS" | tee -a "$GITHUB_STEP_SUMMARY"
+          cp "$RUNNER_TEMP/bin/shinsoku" .shinsoku/shinsoku
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-plan
+          path: |
+            .shinsoku/plan.json
+            .shinsoku/shinsoku
+          include-hidden-files: true
+          retention-days: 3
+
+  test:
+    needs: test-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: race-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            race-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: test-plan
+          path: ${{ runner.temp }}/test-plan
+      - name: Run shard ${{ matrix.shard }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          install -D -m 0644 "$RUNNER_TEMP/test-plan/plan.json" .shinsoku/plan.json
+          install -D -m 0755 "$RUNNER_TEMP/test-plan/shinsoku" "$RUNNER_TEMP/bin/shinsoku"
+          "$RUNNER_TEMP/bin/shinsoku" test --shard "$SHARD" --summary "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-shard-${{ matrix.shard }}
+          path: .shinsoku/shards/${{ matrix.shard }}
+          include-hidden-files: true
+          retention-days: 3
+
+  test-check:
+    needs: [test-plan, test]
+    if: ${{ !cancelled() && needs.test-plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: shinsoku-times-test-${{ github.run_id }}
+          restore-keys: shinsoku-times-test-
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: test-plan
+          path: ${{ runner.temp }}/test-plan
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: test-shard-*
+          path: ${{ runner.temp }}/shards
+      - name: Every planned test ran exactly once and passed
+        run: |
+          install -D -m 0755 "$RUNNER_TEMP/test-plan/shinsoku" "$RUNNER_TEMP/bin/shinsoku"
+          "$RUNNER_TEMP/bin/shinsoku" check "$RUNNER_TEMP/test-plan/plan.json" "$RUNNER_TEMP"/shards/* --summary "$GITHUB_STEP_SUMMARY"
+      - name: Merge the timings for the next plan
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/bin/shinsoku" times merge .shinsoku/times.json "$RUNNER_TEMP"/shards/* --out .shinsoku/times.json
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: shinsoku-times-test-${{ github.run_id }}-${{ github.run_attempt }}
+
+  test-full:
+    needs: changes
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: race-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            race-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+      - name: Race tests, unsplit
+        run: go test -race -count=1 ./...
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: race-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+
   portability:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.portability == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     strategy:
@@ -91,17 +269,21 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            part: all
+            part: rest
+          - os: macos-latest
+            part: app:0/2
+          - os: macos-latest
+            part: app:1/2
           - os: windows-latest
             part: rest
           - os: windows-latest
-            part: app-0
+            part: app:0/4
           - os: windows-latest
-            part: app-1
+            part: app:1/4
           - os: windows-latest
-            part: app-2
+            part: app:2/4
           - os: windows-latest
-            part: app-3
+            part: app:3/4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,21 +305,19 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           case "$PART" in
-            all)
-              go test -count=1 -timeout 45m ./...
-              ;;
             rest)
               go test -count=1 -timeout 45m $(go list ./... | tr -d '\r' | grep -v '/app$')
               ;;
-            app-*)
-              names=$(go test -list '^Test' ./app | tr -d '\r' | grep '^Test' | sort | awk -v s="${PART#app-}" 'NR % 4 == s' | paste -sd'|')
+            app:*)
+              slot=${PART#app:}
+              names=$(go test -list '^Test' ./app | tr -d '\r' | grep '^Test' | sort | awk -v s="${slot%/*}" -v n="${slot#*/}" 'NR % n == s' | paste -sd'|')
               go test -count=1 -timeout 45m -run "^($names)\$" ./app
               ;;
           esac
 
   e2e-browsers:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

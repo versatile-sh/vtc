@@ -1,0 +1,11 @@
+version: 1
+gates:
+  ci:
+    steps:
+      - id: test
+        run: go test -race -count=1 -timeout=0 ./...
+        split:
+          by: gotest
+          shards: 6
+          tests: true
+          flags: "-race -count=1 -timeout=0"

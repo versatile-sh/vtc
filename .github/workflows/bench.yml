@@ -18,22 +18,50 @@ on:
   schedule:
     - cron: "43 5 * * 1"
   pull_request:
-    paths:
-      - app/**
-      - splitter/**
-      - core/**
-      - tools/bench/**
-      - .github/workflows/bench.yml
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
 
 concurrency:
-  group: bench-${{ github.ref }}
+  group: bench-${{ github.ref }}${{ github.event.action == 'labeled' && format('-label-{0}', github.event.label.name) || '' }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      perf: ${{ steps.diff.outputs.perf }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          BENCH_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'bench') }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          perf=false
+          if [ "$ACTION" = labeled ]; then
+            [ "$LABEL" = bench ] && perf=true
+          elif [ "$BENCH_LABEL" = true ]; then
+            perf=true
+          elif ! files=$(git diff --name-only "$BASE...$HEAD") || [ -z "$files" ]; then
+            perf=true
+          elif grep -qE '^(app|splitter|core|tools/bench)/|^\.github/workflows/bench\.yml$|^go\.(mod|sum)$' <<< "$files"; then
+            perf=true
+          fi
+          echo "perf=$perf" | tee -a "$GITHUB_OUTPUT"
+
   bench:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.perf == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
