@@ -29,14 +29,6 @@ const Splitter = "gotest"
 // ErrInvalid reports a plan or a record that cannot be used.
 var ErrInvalid = errors.New("invalid plan or record")
 
-const (
-	exactItems   = 64
-	exactNodeCap = 2_000_000
-)
-
-// DefaultOverhead is the per-package compile, link and start cost a plan assumes before any shard has recorded one.
-const DefaultOverhead = 300 * time.Millisecond
-
 // Identity is what must be equal between the machine that planned and every machine that runs a shard. Build holds the
 // go env values that change what compiles (CGO_ENABLED, GOEXPERIMENT, the GOARCH level); Tool is this binary's version.
 type Identity struct {
@@ -106,7 +98,7 @@ type Plan struct {
 }
 
 // Input is what Build plans from: the task, its packages, what each one's test files declare, the timings, the shard
-// count and the clock that bounds the exact search.
+// count, the step's pinned overhead and the overhead learned from local runs (zero when none).
 type Input struct {
 	Gate     string
 	Task     string
@@ -118,6 +110,8 @@ type Input struct {
 	CutTests bool
 	Times    timing.File
 	Shards   int
+	Overhead time.Duration
+	Local    time.Duration
 }
 
 // Build assigns the units of in to in.Shards shards, minimizing the slowest one with each package's overhead counted
@@ -142,10 +136,7 @@ func Build(in Input) (Plan, error) {
 		}
 	}
 	est := newEstimator(in.Times, listing.Tests, pkgs)
-	overhead := DefaultOverhead
-	if d, ok := in.Times.PackageOverhead(); ok {
-		overhead = d
-	}
+	overhead := overheadOf(in)
 	l := layouter{in: in, pkgs: pkgs, tests: listing.Tests, est: est, overhead: overhead, even: est.none()}
 	whole, err := l.layout(nil, false)
 	if err != nil {
@@ -196,6 +187,19 @@ func Build(in Input) (Plan, error) {
 		p.PredictedMS = max(p.PredictedMS, p.Shards[i].EstimateMS)
 	}
 	return p, nil
+}
+
+func overheadOf(in Input) time.Duration {
+	if in.Overhead > 0 {
+		return in.Overhead
+	}
+	if d, ok := in.Times.PackageOverhead(); ok {
+		return d
+	}
+	if in.Local > 0 {
+		return in.Local
+	}
+	return gotest.DefaultOverhead
 }
 
 func wholeTests(flags string) bool {

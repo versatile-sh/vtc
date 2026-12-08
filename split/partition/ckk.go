@@ -28,6 +28,7 @@ type search struct {
 	bestBits []uint64
 	found    bool
 	aborted  bool
+	clocked  bool
 	overflow bool
 }
 
@@ -65,8 +66,11 @@ func karmarkarKarp(items []Item, k int, budget Budget) (Result, bool, error) {
 	if s.overflow {
 		return Result{}, false, fmt.Errorf("%w: weight overflow", ErrInvalidInput)
 	}
-	if s.aborted {
+	if s.aborted && (s.clocked || !s.found) {
 		return base, false, nil
+	}
+	if s.aborted {
+		return Result{Bins: s.bins(), Method: MethodBest}, true, nil
 	}
 	if !s.found {
 		return base, true, nil
@@ -91,13 +95,7 @@ func (s *search) dfs(gs []grp) {
 	if s.aborted || s.overflow || s.proven() {
 		return
 	}
-	s.nodes++
-	if s.maxNodes > 0 && s.nodes > s.maxNodes {
-		s.aborted = true
-		return
-	}
-	if s.timed && !s.now().Before(s.deadline) {
-		s.aborted = true
+	if s.over() {
 		return
 	}
 	lb := gs[0].sum[0]
@@ -112,6 +110,9 @@ func (s *search) dfs(gs []grp) {
 		return
 	}
 	branches := s.branches(gs[0], gs[1])
+	if s.aborted {
+		return
+	}
 	rest := gs[2:]
 	for _, m := range branches {
 		if s.aborted || s.overflow || s.proven() {
@@ -153,25 +154,41 @@ func (s *search) keep(g grp) {
 	s.found = true
 }
 
+func (s *search) over() bool {
+	if s.maxNodes > 0 && s.nodes > s.maxNodes {
+		s.aborted = true
+	}
+	if !s.aborted && s.timed && s.nodes%64 == 0 && !s.now().Before(s.deadline) {
+		s.aborted, s.clocked = true, true
+	}
+	return s.aborted
+}
+
 func (s *search) branches(a, b grp) []grp {
 	idx := make([]int, s.k)
-	for i := range idx {
-		idx[i] = i
-	}
+	used := make([]bool, s.k)
 	out := make([]grp, 0, 8)
 	var walk func(int)
 	walk = func(n int) {
-		if s.overflow {
+		s.nodes++
+		if s.overflow || s.over() {
 			return
 		}
 		if n == s.k {
 			out = append(out, s.merge(a, b, idx))
 			return
 		}
-		for i := n; i < s.k; i++ {
-			idx[n], idx[i] = idx[i], idx[n]
+		tried := make([]int64, 0, s.k)
+		for i := range s.k {
+			v := b.sum[i]
+			if used[i] || slices.Contains(tried, v) || (n > 0 && a.sum[n] == a.sum[n-1] && v > b.sum[idx[n-1]]) ||
+				(a.sum[n] <= math.MaxInt64-v && a.sum[n]+v >= s.best) {
+				continue
+			}
+			tried = append(tried, v)
+			used[i], idx[n] = true, i
 			walk(n + 1)
-			idx[n], idx[i] = idx[i], idx[n]
+			used[i] = false
 		}
 	}
 	walk(0)

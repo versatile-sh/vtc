@@ -81,6 +81,11 @@ func (t Reporter) Run(w io.Writer, dir port.RunDir, r schema.Report) error {
 		}
 	}
 	if sel := r.Selection; sel != nil {
+		for _, d := range sel.Steps {
+			if d.Decision == schema.DecisionNarrowed && len(d.Unaffected) > 0 {
+				fmt.Fprintf(w, "UNAFFECTED %s: %s, not run and not passed: %s\n", d.ID, plural(len(d.Unaffected), "package"), strings.Join(d.Unaffected, " "))
+			}
+		}
 		fmt.Fprintf(w, "selection since %s: %s changed, %s unaffected", sel.Since, plural(sel.Changed, "file"), plural(unaffected, "step"))
 		if sel.All != "" {
 			fmt.Fprintf(w, "; every step affected: %s", sel.All)

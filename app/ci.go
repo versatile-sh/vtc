@@ -140,7 +140,8 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		pkgs[i] = p.ImportPath
 	}
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
-		Packages: pkgs, Declared: declared, CutTests: t.cutTests, Times: times, Shards: *shards})
+		Packages: pkgs, Declared: declared, CutTests: t.cutTests, Times: times, Shards: *shards,
+		Overhead: t.overhead, Local: localOverhead(env, t.step.ID)})
 	if err != nil {
 		return err
 	}
@@ -212,6 +213,14 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+func localOverhead(env Env, task string) time.Duration {
+	d, ok := env.times().Overhead(task, gotestsplit.Name)
+	if !ok {
+		return 0
+	}
+	return d
+}
+
 func loadTimes(env Env, task, path string, stderr io.Writer) (timing.File, string, error) {
 	explicit := path != ""
 	if !explicit {
@@ -254,6 +263,7 @@ type ciTarget struct {
 	patterns []string
 	flags    string
 	cutTests bool
+	overhead time.Duration
 	runner   gotest.Runner
 	identity ci.Identity
 	environ  []string
@@ -291,6 +301,9 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 		t.patterns = p
 	}
 	t.cutTests = slices.Equal(s.Split.Options["tests"], []string{"true"})
+	if v := s.Split.Options["overhead"]; len(v) == 1 {
+		t.overhead, _ = time.ParseDuration(v[0])
+	}
 	t.environ = slices.Clone(env.Environ)
 	for k, v := range s.Env {
 		t.environ = append(t.environ, k+"="+v)

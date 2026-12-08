@@ -388,3 +388,54 @@ func graham(lpt, opt time.Duration, k int) bool {
 	right := uint64(4*k-1) * uint64(opt)
 	return left <= right
 }
+
+func TestExactSearchOfManyShardsStaysUnder100ms(t *testing.T) {
+	for _, k := range []int{9, 16} {
+		items := randomItems(uint64(k), 64)
+		start := time.Now()
+		got := mustSplit(t, items, k, partition.Budget{MaxItems: len(items), MaxNodes: 500_000})
+		elapsed := time.Since(start)
+		assertPartition(t, items, k, got)
+		if limit := slowdown * 100 * time.Millisecond; elapsed >= limit {
+			t.Fatalf("k=%d over 64 items took %s, over %s (method %s): the step cap must bound every candidate merge", k, elapsed, limit, got.Method)
+		}
+	}
+}
+
+func TestNodeBudgetKeepsTheBestPackingFoundBeforeItRanOut(t *testing.T) {
+	items := randomItems(5, 20)
+	lpt := mustSplit(t, items, 4, partition.Budget{})
+	full := mustSplit(t, items, 4, partition.Budget{MaxItems: len(items)})
+	if full.Method != partition.MethodCKK || peak(full) >= peak(lpt) {
+		t.Fatalf("the corpus must let the exact search beat LPT: ckk %s, lpt %s", peak(full), peak(lpt))
+	}
+	for nodes := 1; nodes <= 1<<20; nodes *= 2 {
+		budget := partition.Budget{MaxItems: len(items), MaxNodes: nodes}
+		got := mustSplit(t, items, 4, budget)
+		assertPartition(t, items, 4, got)
+		if got.Method != partition.MethodBest {
+			continue
+		}
+		if peak(got) >= peak(lpt) {
+			t.Fatalf("%d nodes: the kept packing %s is not lighter than LPT's %s", nodes, peak(got), peak(lpt))
+		}
+		rng := rand.New(rand.NewPCG(9, uint64(nodes)))
+		for range 4 {
+			shuffled := slices.Clone(items)
+			rng.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
+			if again := mustSplit(t, shuffled, 4, budget); !reflect.DeepEqual(again, got) {
+				t.Fatalf("%d nodes: the kept packing changed under shuffle", nodes)
+			}
+		}
+		return
+	}
+	t.Fatal("no node budget aborted after a packing lighter than LPT")
+}
+
+func peak(r partition.Result) time.Duration {
+	var m time.Duration
+	for _, b := range r.Bins {
+		m = max(m, b.Weight)
+	}
+	return m
+}

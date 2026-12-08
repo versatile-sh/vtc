@@ -12,8 +12,6 @@ import (
 const (
 	swapItems  = 2000
 	searchWork = 20_000_000
-	exactWork  = 500_000
-	exactFloor = 1000
 )
 
 type bin struct {
@@ -36,31 +34,19 @@ func pack(items []partition.Item, k int, exact bool) ([][]string, string, error)
 	}
 	method := "lpt+search"
 	improve(bins, weight, len(items) <= swapItems)
-	if nodes := exactNodes(k, len(items)); exact && len(items) <= exactItems && nodes > 0 {
-		res, err := partition.Split(items, k, partition.Budget{MaxItems: exactItems, MaxNodes: nodes})
+	if exact && len(items) <= partition.Exact.MaxItems {
+		res, err := partition.Split(items, k, partition.Exact)
 		if err != nil {
 			return nil, "", err
 		}
-		if res.Method == partition.MethodCKK && heaviestOf(res.Bins) < heaviest(bins) {
+		if res.Method != partition.MethodLPT && heaviestOf(res.Bins) < heaviest(bins) {
 			for i, b := range res.Bins {
 				bins[i] = bin{ids: slices.Clone(b.IDs), sum: b.Weight}
 			}
-			method = partition.MethodCKK
+			method = res.Method
 		}
 	}
 	return arrange(bins), method, nil
-}
-
-func exactNodes(k, n int) int {
-	cost := k * ((n + 63) / 64)
-	for i := 2; i <= k && cost <= exactWork; i++ {
-		cost *= i
-	}
-	nodes := min(exactWork/max(cost, 1), exactNodeCap)
-	if nodes < exactFloor {
-		return 0
-	}
-	return nodes
 }
 
 func heaviest(bins []bin) time.Duration {

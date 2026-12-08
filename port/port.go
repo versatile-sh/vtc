@@ -52,17 +52,21 @@ type Select struct {
 	Options map[string][]string
 }
 
-// SelectRequest is one step to select for, the project root and the changed files, relative to the root.
+// SelectRequest is one step to select for, the project root and the changed files, relative to the root; Strict maps a
+// file only to a unit whose own folder, testdata or embeds hold it, and answers All for any other.
 type SelectRequest struct {
 	Step    Step
 	Root    string
 	Changed []string
+	Strict  bool
 }
 
-// Selection is what a selector answers: All, or the affected Units (none means unaffected), and Reason in words.
+// Selection is what a selector answers: All, or the affected Units (none means unaffected) and the Others the change
+// leaves out, and Reason in words.
 type Selection struct {
 	All    bool
 	Units  []string
+	Others []string
 	Reason string
 }
 
@@ -88,9 +92,10 @@ type Split struct {
 	Options map[string][]string
 }
 
-// SplitRequest is one split step to plan, with recorded unit times and the fallback shard count; Only, when set, limits it
-// to the units a selector named; for Check, Cut and Units hold the units its plan cut further and the universe it froze.
+// SplitRequest is one split step to plan, with recorded unit times, the learned per-package overhead (zero when none) and
+// the fallback shard count; Only limits it to the units a selector named; for Check, Cut and Units hold its cut and universe.
 type SplitRequest struct {
+	Overhead time.Duration
 	Step     Step
 	Root     string
 	Times    map[string]time.Duration
@@ -168,10 +173,12 @@ type Gate struct {
 	Tools  []string
 }
 
-// Config is a whole configuration file, whatever its format: its gates in file order and the run view (UI) it asks for.
+// Config is a whole configuration file, whatever its format: its gates in file order, the run view (UI) it asks for and
+// NoAffected, set by affected: false, which makes every run take every package of its go test tasks.
 type Config struct {
-	Gates []Gate
-	UI    string
+	Gates      []Gate
+	UI         string
+	NoAffected bool
 }
 
 // ConfigFormat reads and writes one configuration file format into Config; File is the name it has at the project root.
@@ -233,13 +240,15 @@ type Comparison struct {
 	Notes []string
 }
 
-// SplitSummary is how one split step was sharded: shard count, slowest and fastest estimate, and balance.
+// SplitSummary is how one split step was sharded: shard count, slowest and fastest estimate, the ideal (every
+// estimate summed over the shard count) and balance.
 type SplitSummary struct {
 	ID       string
 	Splitter string
 	Shards   int
 	Max      time.Duration
 	Min      time.Duration
+	Ideal    time.Duration
 	Balanced bool
 	Note     string
 }

@@ -17,7 +17,7 @@ type Item struct {
 	Weight time.Duration
 }
 
-// Budget caps the exact search. MaxItems is the most items it accepts;
+// Budget caps the exact search: MaxItems is the most items it accepts, MaxNodes the most search steps it takes;
 // zero MaxNodes or MaxTime turns that cap off, and MaxTime reads Now.
 type Budget struct {
 	MaxItems int
@@ -25,6 +25,10 @@ type Budget struct {
 	MaxTime  time.Duration
 	Now      func() time.Time
 }
+
+// Exact is the shared budget of a planner's exact search: at most 64 items and 500,000 search steps, a few tens of
+// milliseconds and the same result on any machine.
+var Exact = Budget{MaxItems: 64, MaxNodes: 500_000}
 
 // Bin is one group of item ids, in ascending id order, and their total weight.
 type Bin struct {
@@ -41,6 +45,9 @@ type Result struct {
 // MethodCKK is the optimal complete Karmarkar-Karp search.
 const MethodCKK = "ckk"
 
+// MethodBest is the lightest packing the exact search found before its node budget ran out: lighter than LPT, not proven optimal.
+const MethodBest = "ckk-best"
+
 // MethodLPT is the longest-processing-time fallback.
 const MethodLPT = "lpt"
 
@@ -48,7 +55,7 @@ const MethodLPT = "lpt"
 var ErrInvalidInput = errors.New("invalid input")
 
 // Split places items into k bins, minimizing the heaviest bin.
-// Within budget it runs complete Karmarkar-Karp; otherwise it uses longest-processing-time.
+// Within budget it runs complete Karmarkar-Karp, keeping its best packing when the node budget runs out; otherwise LPT.
 func Split(items []Item, k int, budget Budget) (Result, error) {
 	if err := validate(items, k, budget); err != nil {
 		return Result{}, err
@@ -73,7 +80,9 @@ func Split(items []Item, k int, budget Budget) (Result, error) {
 		res.Method = MethodLPT
 		return res, nil
 	}
-	res.Method = MethodCKK
+	if res.Method == "" {
+		res.Method = MethodCKK
+	}
 	return res, nil
 }
 

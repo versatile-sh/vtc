@@ -14,6 +14,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/flaky"
 	"github.com/versatile-sh/shinsoku/split/ci"
+	"github.com/versatile-sh/shinsoku/split/gotest"
 	"github.com/versatile-sh/shinsoku/timing"
 )
 
@@ -401,5 +402,34 @@ func TestBuildFinalPlanIsNeverSlowerThanTheUncutPlan(t *testing.T) {
 		if cut.PredictedMS > whole.PredictedMS {
 			t.Fatalf("seed %d: the final plan with cuts %v predicts %dms, the uncut plan %dms", seed, cut.Cut, cut.PredictedMS, whole.PredictedMS)
 		}
+	}
+}
+
+func TestBuildTakesThePinnedOverheadThenTheShardRecordsThenLocalRunsThenTheDefault(t *testing.T) {
+	recorded := times(t, map[string]int64{"m/a": 1000, "m/b": 2000})
+	recorded.Overhead = []timing.Sample{{Milliseconds: 600, At: time.Unix(1, 0).UTC(), Pass: true}}
+	bare := times(t, map[string]int64{"m/a": 1000, "m/b": 2000})
+	cases := []struct {
+		name           string
+		times          timing.File
+		pinned, local  time.Duration
+		wantOverheadMS int64
+	}{
+		{"pinned wins", recorded, 900 * time.Millisecond, 700 * time.Millisecond, 900},
+		{"shard records", recorded, 0, 700 * time.Millisecond, 600},
+		{"local runs", bare, 0, 700 * time.Millisecond, 700},
+		{"default", bare, 0, 0, gotest.DefaultOverhead.Milliseconds()},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p, err := ci.Build(ci.Input{Task: "test", Identity: identity, Packages: []string{"m/a", "m/b"}, Times: c.times, Shards: 2,
+				Overhead: c.pinned, Local: c.local})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.OverheadMS != c.wantOverheadMS {
+				t.Fatalf("overhead_ms %d, want %d", p.OverheadMS, c.wantOverheadMS)
+			}
+		})
 	}
 }

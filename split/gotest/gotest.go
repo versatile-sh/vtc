@@ -44,8 +44,8 @@ func New(r Runner) (*Go, error) {
 	return &Go{run: r}, nil
 }
 
-// Options describes what to plan: packages, recorded times, one of Target or Count, the command, and whether
-// a package over the target is cut by test (CutTests); Listed, when not nil, is the package list already resolved.
+// Options describes what to plan: packages, recorded times, one of Target or Count, the command, whether a package may
+// be cut by test (CutTests) and the cost of one invocation for Count; Listed, when not nil, is the package list resolved.
 type Options struct {
 	Dir      string
 	Patterns []string
@@ -56,12 +56,14 @@ type Options struct {
 	Command  string
 	Flags    string
 	CutTests bool
+	Overhead time.Duration
 }
 
 // PatternBudget is the longest -run or -skip pattern a bucket may carry; a package whose cut needs more stays whole.
 const PatternBudget = 64 << 10
 
-// Shard is one command to run: whole packages, a -run bucket or the -skip remainder of one package.
+// Shard is one command to run: whole packages, a -run bucket or the -skip remainder of one package; with Plan.Bins,
+// Bin is the index of the bin that runs it with the other commands of that bin.
 type Shard struct {
 	Packages []string
 	Tests    []string
@@ -69,6 +71,7 @@ type Shard struct {
 	Skip     string
 	Cost     time.Duration
 	Command  string
+	Bin      int
 }
 
 // Unsplit names an oversized package that stays whole, and why.
@@ -78,7 +81,7 @@ type Unsplit struct {
 }
 
 // Plan is the ordered list of shards, the packages left whole and cut by test, and notes on how tests were listed;
-// Listing is the one listing it was made from: every package, with the listed tests of each cut package.
+// Listing is the one listing it was made from. Bins, when not zero, groups the shards into that many bins (Count).
 type Plan struct {
 	Dir      string
 	Patterns []string
@@ -88,6 +91,8 @@ type Plan struct {
 	Quality  balance.Quality
 	Cut      []string
 	Listing  Listing
+	Bins     int
+	Ideal    time.Duration
 }
 
 // Listing is the package universe of one split step, resolved once: every package, and the tests of the packages cut by test.
@@ -167,6 +172,9 @@ func (g *Go) Plan(ctx context.Context, opts Options) (Plan, error) {
 	listing := Listing{Packages: slices.Clone(pkgs), Tests: map[string][]string{}}
 	if len(pkgs) == 0 {
 		return Plan{Dir: opts.Dir, Patterns: slices.Clone(opts.Patterns), Listing: listing}, nil
+	}
+	if opts.Count > 0 {
+		return g.planCount(ctx, opts, tmpl, pkgs)
 	}
 	units := make([]balance.Unit, len(pkgs))
 	for i, p := range pkgs {
