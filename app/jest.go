@@ -378,7 +378,43 @@ func runJestShard(ctx context.Context, env Env, plan jest.Plan, shard jest.Shard
 	if err != nil {
 		return err
 	}
+	var units []jest.Unit
+	for _, u := range shard.Units {
+		if u.Pattern != "" {
+			units = append(units, u)
+		}
+	}
+	if first := len(reports) - len(units); first >= 0 {
+		if err := trimJestGroups(env, dir, plan, units, first, reports[first:]); err != nil {
+			return err
+		}
+	}
 	return writeJestRecord(env, dir, planJSON, rec, reports)
+}
+
+func trimJestGroups(env Env, dir string, plan jest.Plan, units []jest.Unit, first int, reports []jest.Results) error {
+	for i, u := range units {
+		owns := plan.Owns(u)
+		if owns == nil || i >= len(reports) {
+			continue
+		}
+		path := filepath.Join(dir, fmt.Sprintf("report-%d.json", first+i))
+		raw, err := os.ReadFile(filepath.Clean(path))
+		if err != nil {
+			continue
+		}
+		trimmed, err := jest.TrimReport(raw, owns)
+		if err != nil {
+			continue
+		}
+		if err := pwWrite(path, trimmed); err != nil {
+			return err
+		}
+		if res, ok := readJestReport(env.Dir, path); ok {
+			reports[i] = res
+		}
+	}
+	return nil
 }
 
 func executeJest(ctx context.Context, env Env, dir string, argvs [][]string, junit bool, extra map[string]string, rec *jestRecord) ([]jest.Results, error) {
@@ -554,7 +590,13 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 		}
 	}
 	var groups [][]string
+	var groupUnits []jest.Unit
 	if index <= len(plan.Shards) {
+		for _, u := range plan.Shards[index-1].Units {
+			if u.Pattern != "" {
+				groupUnits = append(groupUnits, u)
+			}
+		}
 		for _, inv := range plan.Shards[index-1].Invocations() {
 			if inv.Pattern == "" {
 				continue
@@ -568,8 +610,12 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 	}
 	if len(groups) > 0 {
 		fmt.Fprintf(stdout, "cut      shard %d runs %s of files cut by test\n", index, plural(len(groups), "group"))
+		first := len(rec.ExitCodes)
 		more, err := executeJest(ctx, env, dir, groups, junit, nil, &rec)
 		if err != nil {
+			return err
+		}
+		if err := trimJestGroups(env, dir, plan, groupUnits, first, more); err != nil {
 			return err
 		}
 		reports = append(reports, more...)
@@ -580,14 +626,25 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 }
 
 func jestWorkers(env Env, args []string) int {
-	for _, arg := range args {
-		if name, value, ok := strings.Cut(arg, "="); ok && (name == "--maxWorkers" || name == "-w") {
-			if n, err := strconv.Atoi(value); err == nil && n > 0 {
-				return n
+	workers := max(1, env.CPUs-1)
+	for i := 0; i < len(args); i++ {
+		name, value, ok := strings.Cut(args[i], "=")
+		if name != "--maxWorkers" && name != "--max-workers" && name != "-w" {
+			continue
+		}
+		if !ok && i+1 < len(args) {
+			i++
+			value = args[i]
+		}
+		if pct, isPct := strings.CutSuffix(value, "%"); isPct {
+			if n, err := strconv.Atoi(pct); err == nil && n > 0 {
+				workers = max(1, env.CPUs*n/100)
 			}
+		} else if n, err := strconv.Atoi(value); err == nil && n > 0 {
+			workers = n
 		}
 	}
-	return max(1, env.CPUs-1)
+	return workers
 }
 
 func jestAssignCmd(args []string, stdout io.Writer) error {
@@ -836,14 +893,14 @@ func emitJestCheck(env Env, dirs []string, junitOut, summaryOut string, stdout i
 		}
 	}
 	if summaryOut != "" {
-		if err := pwWrite(env.pwPath(summaryOut), []byte(jest.Summary(perShard...))); err != nil {
+		if err := pwWrite(env.pwPath(summaryOut), []byte(jest.Summary(plan.Fold(perShard)...))); err != nil {
 			return err
 		}
 	}
 	var files, tests, passed, failed, skipped int
 	seen := map[string]bool{}
 	var bad []string
-	for _, shard := range perShard {
+	for _, shard := range plan.Fold(perShard) {
 		for _, file := range shard.Files {
 			if !seen[file.Path] {
 				seen[file.Path] = true
