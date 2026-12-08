@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/shinsoku/tui/term"
 )
 
 var (
@@ -48,14 +49,18 @@ func TestUIFlagIsValidatedAndTUIFallsBackToStream(t *testing.T) {
 	if r := cli(t, env, "run", "--ui", "fancy"); r.code != app.ExitUsage || !strings.Contains(r.stderr, `--ui "fancy": use auto, tui or stream`) {
 		t.Fatalf("%d %s", r.code, r.stderr)
 	}
+	pipedReason, jsonReason := "stdin and stdout must both be terminals", "--json writes the report to stdout"
+	if !term.Available {
+		pipedReason, jsonReason = "this platform has no interactive interface", "this platform has no interactive interface"
+	}
 	r := cli(t, env, "run", "--concurrency", "1", "--ui=tui")
-	if r.code != app.ExitOK || !strings.Contains(r.stderr, "--ui=tui unavailable (stdin and stdout must both be terminals), using --ui=stream") {
+	if r.code != app.ExitOK || !strings.Contains(r.stderr, "--ui=tui unavailable ("+pipedReason+"), using --ui=stream") {
 		t.Fatalf("%d %s", r.code, r.stderr)
 	}
 	if !strings.Contains(r.stdout, "start    build") {
 		t.Fatalf("the fallback did not stream:\n%s", r.stdout)
 	}
-	if j := cli(t, env, "run", "--json", "--ui=tui"); j.code != app.ExitOK || !strings.Contains(j.stderr, "--json writes the report to stdout") {
+	if j := cli(t, env, "run", "--json", "--ui=tui"); j.code != app.ExitOK || !strings.Contains(j.stderr, jsonReason) {
 		t.Fatalf("%d %s", j.code, j.stderr)
 	}
 }

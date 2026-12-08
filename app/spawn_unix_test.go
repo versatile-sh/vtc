@@ -32,11 +32,11 @@ func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndSixQuestion
 	seedTimes(t, dir)
 	log := spawnLog(t)
 	env := goCacheEnv(t, dir)
-	timedCLI(t, env, "run", "--json")
+	runJSONCLI(t, env, "run", "--json")
 	if err := os.Remove(log); err != nil {
 		t.Fatal(err)
 	}
-	timedCLI(t, env, "run", "--json")
+	runJSONCLI(t, env, "run", "--json")
 	data, err := os.ReadFile(log)
 	if err != nil {
 		t.Fatal(err)

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -368,7 +369,11 @@ func executeJest(ctx context.Context, env Env, dir string, argvs [][]string, jun
 	var reports []jest.Results
 	start := env.Now()
 	for i, argv := range argvs {
-		stepEnv := map[string]string{"TMPDIR": jestHostTmp(env)}
+		host := jestHostTmp(env)
+		stepEnv := map[string]string{"TMPDIR": host}
+		if runtime.GOOS == "windows" {
+			stepEnv["TMP"], stepEnv["TEMP"] = host, host
+		}
 		if junit {
 			stepEnv["JEST_JUNIT_OUTPUT_DIR"] = dir
 			stepEnv["JEST_JUNIT_OUTPUT_NAME"] = fmt.Sprintf("junit-%d.xml", i)

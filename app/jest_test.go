@@ -423,6 +423,7 @@ func TestJestRunKeepsJestsCacheInTheHostTempDir(t *testing.T) {
 	}
 	caches, err := filepath.Glob(filepath.Join(host, "jest_*"))
 	if err != nil || len(caches) == 0 {
-		t.Fatalf("no Jest cache under the host temp dir %s: %v", host, err)
+		entries, _ := os.ReadDir(host)
+		t.Fatalf("no Jest cache under the host temp dir %s: %v (entries %v)", host, err, entries)
 	}
 }

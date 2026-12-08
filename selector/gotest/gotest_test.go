@@ -3,6 +3,7 @@ package gotest_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ type recorder struct {
 }
 
 func (r *recorder) Run(_ context.Context, dir, name string, args ...string) ([]byte, error) {
-	r.dir, r.args = dir, append([]string{name}, args...)
+	r.dir, r.args = filepath.ToSlash(dir), append([]string{name}, args...)
 	return nil, errors.New("exit status 1")
 }
 
@@ -101,7 +102,7 @@ type listed struct {
 }
 
 func (l *listed) Run(_ context.Context, dir, name string, args ...string) ([]byte, error) {
-	l.calls = append(l.calls, append([]string{dir, name}, args...))
+	l.calls = append(l.calls, append([]string{filepath.ToSlash(dir), name}, args...))
 	if args[len(args)-1] == "./..." {
 		return []byte("m/svc/a\nm/svc/b\nm/svc/x/c\n"), nil
 	}

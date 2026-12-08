@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -314,10 +315,11 @@ func names(list []string) string {
 }
 
 func shownPath(env Env, path string) string {
-	if rel, ok := strings.CutPrefix(path, env.Dir+"/"); ok {
-		return rel
+	rel, err := filepath.Rel(env.Dir, path)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return path
 	}
-	return path
+	return filepath.ToSlash(rel)
 }
 
 type standingJSON struct {

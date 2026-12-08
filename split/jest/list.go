@@ -94,11 +94,21 @@ func roots(dir string) ([]string, error) {
 }
 
 func relative(dirs []string, p string) string {
-	for _, d := range dirs {
-		rel, err := filepath.Rel(d, p)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return filepath.ToSlash(rel)
+	orig := p
+	if p != "" && !filepath.IsAbs(p) && !os.IsPathSeparator(p[0]) && len(dirs) > 0 {
+		p = filepath.Join(dirs[0], p)
+	}
+	cands := []string{p}
+	if real, err := filepath.EvalSymlinks(p); err == nil && real != p {
+		cands = append(cands, real)
+	}
+	for _, c := range cands {
+		for _, d := range dirs {
+			rel, err := filepath.Rel(d, c)
+			if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return filepath.ToSlash(rel)
+			}
 		}
 	}
-	return filepath.ToSlash(p)
+	return filepath.ToSlash(orig)
 }

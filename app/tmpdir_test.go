@@ -115,7 +115,7 @@ func TestAGoTestStepGetsTheSameEmptyTMPDIRInEveryRun(t *testing.T) {
 func TestAStepThatWritesIntoTMPDIRBeforeGoTestNeverReplaysAStalePass(t *testing.T) {
 	needGo(t)
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: t\n        run: ['echo \"$V\" > \"$TMPDIR/cfg\"', 'go test ./b']\n"
-	test := "package b\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\nfunc TestCfg(t *testing.T) {\n\tdata, err := os.ReadFile(filepath.Join(os.TempDir(), \"cfg\"))\n\tif err != nil || string(data) != \"good\\n\" {\n\t\tt.Fatalf(\"cfg %q %v\", data, err)\n\t}\n}\n"
+	test := "package b\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\nfunc TestCfg(t *testing.T) {\n\tdata, err := os.ReadFile(filepath.Join(os.Getenv(\"TMPDIR\"), \"cfg\"))\n\tif err != nil || string(data) != \"good\\n\" {\n\t\tt.Fatalf(\"cfg %q %v\", data, err)\n\t}\n}\n"
 	dir := tmpModule(t, map[string]string{"shinsoku.yml": yml, "b/b.go": "package b\n", "b/b_test.go": test})
 	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
 	if r := cli(t, withEnv(env, "V=good"), "run"); r.code != 0 {

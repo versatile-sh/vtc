@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -285,9 +286,10 @@ func TestCITimesMergeSkipsInputsItCannotUse(t *testing.T) {
 	}
 }
 
-func TestCIPlansTwoThousandPackagesInUnderTwoSeconds(t *testing.T) {
+func planMallocs(t *testing.T, packages int) (uint64, int) {
+	t.Helper()
 	files := map[string]string{}
-	for i := range 2000 {
+	for i := range packages {
 		pkg := fmt.Sprintf("p%02d/q%04d", i/100, i)
 		name := filepath.Base(pkg)
 		files[pkg+"/"+name+"_test.go"] = "package " + name + "\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"
@@ -295,14 +297,25 @@ func TestCIPlansTwoThousandPackagesInUnderTwoSeconds(t *testing.T) {
 	dir := guardRepo(t, true, files)
 	env := newEnv(t, dir)
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "8")
-	start := time.Now()
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "8")
-	d := time.Since(start)
-	if d > 2*time.Second {
-		t.Fatalf("planning 2,001 packages took %v, the budget is 2s", d)
+	runtime.ReadMemStats(&after)
+	return after.Mallocs - before.Mallocs, len(readPlan(t, dir).Listing.Packages)
+}
+
+func TestCIPlansTwoThousandPackagesAllocatesLinearlyWithinBudget(t *testing.T) {
+	small, listedSmall := planMallocs(t, 200)
+	large, listed := planMallocs(t, 2000)
+	t.Logf("201 packages: %d mallocs; 2,001 packages: %d mallocs", small, large)
+	if listedSmall != 201 || listed != 2001 {
+		t.Fatalf("listed %d and %d packages, want 201 and 2001", listedSmall, listed)
 	}
-	t.Logf("2,001 packages planned in %v", d)
-	if n := len(readPlan(t, dir).Listing.Packages); n != 2001 {
-		t.Fatalf("listed %d packages", n)
+	if limit := uint64(300_000); large > limit {
+		t.Fatalf("planning 2,001 packages made %d allocations, the budget is %d", large, limit)
+	}
+	if large > 12*small {
+		t.Fatalf("10x the packages cost %.1fx the allocations, want at most 12x", float64(large)/float64(small))
 	}
 }
