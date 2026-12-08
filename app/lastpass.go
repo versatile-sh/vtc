@@ -18,7 +18,6 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
-	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
 	"github.com/versatile-sh/shinsoku/store/fs"
 )
 
@@ -125,8 +124,8 @@ func selectSinceLastPass(ctx context.Context, env Env, g port.Gate, lp *lastPass
 			ch.Unknown = "the definition of " + s.ID + ", the environment or the go toolchain changed since its last pass"
 		default:
 			ch.Files = changedSince(rec.Files, lp.files)
-			if len(ch.Files) == 0 && !(gotestsplit.Splitter{}).Replays(s) {
-				ch.Unknown = s.ID + " asks for -count=1, so an unchanged tree still runs it"
+			if len(ch.Files) == 0 {
+				ch.Unknown = "nothing changed since the last pass of " + s.ID + ", so go test's cache decides what runs again: it also checks the variables and files the tests read"
 			}
 			for _, f := range ch.Files {
 				changed[f] = true
