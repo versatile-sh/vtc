@@ -1,6 +1,7 @@
 package compare_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -261,5 +262,12 @@ func TestRunsOutsideGitAreNeverProvedTheSame(t *testing.T) {
 	c := compare.RunsWith(a, b, compare.Tests{}, compare.Options{AllowDifferentTree: true})
 	if !compare.Same(c) || len(c.Notes) != 1 {
 		t.Fatalf("allowed: rows %+v notes %v", c.Rows, c.Notes)
+	}
+}
+
+func TestATimedOutStepIsNotComparableAndSaysTimeIsOutsideTheClaim(t *testing.T) {
+	cmp := compare.Runs(unsplit(schema.StatusTimedOut), sharded(schema.StatusPassed, schema.StatusPassed), compare.Tests{})
+	if r := row(t, cmp); r.Same || !strings.Contains(r.Reason, "not comparable") || !slices.Contains(cmp.Notes, compare.TimeNote) {
+		t.Fatalf("row %+v notes %v", r, cmp.Notes)
 	}
 }

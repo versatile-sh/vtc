@@ -33,7 +33,28 @@ type splitGroup struct {
 	fallback bool
 	results  map[string]port.ShardResults
 	timeout  time.Duration
-	deadline time.Time
+	budget   budget
+}
+
+type budget struct {
+	running int
+	spent   time.Duration
+	since   time.Time
+}
+
+func (b *budget) start(now time.Time, timeout time.Duration) time.Time {
+	if b.running == 0 {
+		b.since = now
+	}
+	b.running++
+	return b.since.Add(timeout - b.spent)
+}
+
+func (b *budget) stop(now time.Time) {
+	b.running--
+	if b.running == 0 {
+		b.spent += now.Sub(b.since)
+	}
 }
 
 var errGroupTimeout = errors.New("the timeout of the split step expired")
@@ -203,6 +224,7 @@ func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 		return r.replay(step, prior, inv)
 	}
 	if deadline, timeout, ok := r.deadline(step); ok {
+		defer r.stopped(step)
 		if !time.Now().Before(deadline) {
 			reason := groupTimeoutReason(step, timeout)
 			r.note(inv.Log, reason)
@@ -246,10 +268,15 @@ func (r *stepRunner) deadline(step port.Step) (time.Time, time.Duration, bool) {
 	if !ok || g.timeout <= 0 {
 		return time.Time{}, 0, false
 	}
-	if g.deadline.IsZero() {
-		g.deadline = time.Now().Add(g.timeout)
+	return g.budget.start(time.Now(), g.timeout), g.timeout, true
+}
+
+func (r *stepRunner) stopped(step port.Step) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if g, ok := r.groups[step.SplitOf]; ok {
+		g.budget.stop(time.Now())
 	}
-	return g.deadline, g.timeout, true
 }
 
 func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invocation, groupTimeout time.Duration) port.Outcome {

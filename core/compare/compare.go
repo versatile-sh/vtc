@@ -43,6 +43,9 @@ func RunsWith(a, b schema.Report, tests Tests, opts Options) port.Comparison {
 	c := port.Comparison{A: a.Name, B: b.Name}
 	reasons, notes := runs(a, b, opts)
 	c.Notes = notes
+	if timedOut(a) || timedOut(b) {
+		c.Notes = append(c.Notes, TimeNote)
+	}
 	if len(reasons) > 0 {
 		c.Rows = append(c.Rows, port.Row{ID: "run", Reason: strings.Join(reasons, "; ")})
 	}
@@ -152,6 +155,13 @@ func refuse(nameA, nameB string, pa, pb []schema.StepRun) string {
 		return ""
 	}
 	return "not comparable: " + strings.Join(out, ", ")
+}
+
+// TimeNote says why a timed-out step is never SAME: time limits are outside the parity claim.
+const TimeNote = "time limits are outside the parity claim: a timed-out step is not comparable, never SAME, and a parallel run may pass where the serial one timed out because it is faster"
+
+func timedOut(r schema.Report) bool {
+	return slices.ContainsFunc(r.Steps, func(s schema.StepRun) bool { return s.Status == schema.StatusTimedOut })
 }
 
 // Same reports whether every row of c is the same.
