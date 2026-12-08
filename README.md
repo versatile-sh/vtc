@@ -53,12 +53,37 @@ vtc is new. This is what is proven and what is not.
 
 | Proven | Not proven |
 |---|---|
-| Three reviews tried to break the parity between the serial and the parallel run. Their findings are fixed. | No large real project has run it in parallel yet. |
-| The race-enabled test suite of this repository passes: unit tests of every package, and command tests that run real shell steps. | No benchmark against plain `go test` is published, so this README states no speed for Go. |
+| Three reviews tried to break the parity between the serial and the parallel run. Their findings are fixed. | No large real project has run it in parallel yet: the 300-package run below is a generated module. |
+| The race-enabled test suite of this repository passes: unit tests of every package, and command tests that run real shell steps. | Speed for Go is measured only on the three projects [below](#measured), on one hosted runner size. |
 | End-to-end runs of the quick start, `--filter`, `--affected` and `shadow` against a two-package Go module with real `go test`. | A selection has not earned trust on a real commit history. |
 | The Playwright flow passes an end-to-end test with real chromium in CI (the `ci` workflow, in `.github/workflows/ci.yml`). | The Playwright shards have not run in a real project's CI matrix. |
 | Jest shards on a real suite (93 files, 775 tests): the plan is 7% faster than Jest's own `--shard` at 2 shards and 4% at 4. At 8 shards it is 18% slower with the same maximum work, which the measurement attributes to noise and process warm-up; no speed claim is made over Jest's split. | `shinsoku jest run` and `check` run it; no `split` option does yet. |
 | | Linux, macOS and Windows run the whole test suite in CI, and a red portability job blocks a merge. On Windows `--ui=tui` is not available and falls back to the stream. |
+
+<a id="measured"></a>
+
+**Measured: serial against sharded.** The `shard-accept` workflow ([`.github/workflows/shard-accept.yml`](.github/workflows/shard-accept.yml), [run 48078451928](https://github.com/versatile-sh/vtc/actions/runs/48078451928)) ran each project on a GitHub-hosted `ubuntu-latest` runner (4 vCPU) after two training rounds, n = 5, medians. Before is plain `go test -count=1 ./...`. After is `shinsoku run` with the step split into 4 shards on that one machine (`shards: 4`, `min: 0s`, `tests: true`), and the CI matrix flow with 4 jobs (`plan --shards 4`, each shard alone, `check`): its wall time is the plan plus the slowest shard, its CPU is the plan plus every shard. RAM is the peak memory of the process tree. In all 15 repetitions the sharded run ran 4 shards, `shinsoku compare` printed SAME for it against the serial run, and every matrix `check` passed.
+
+| 300 packages (generated) | `go test ./...` | `run --serial` | `run`, 4 shards | matrix, 4 jobs |
+|---|---|---|---|---|
+| Relógio | 14.87 s | 15.00 s | 11.28 s | 4.08 s |
+| CPU | 33.28 s | 33.68 s | 42.79 s | 34.40 s |
+| RAM | 370 MB | 392 MB | 1307 MB | 387 MB |
+
+| echo (3 packages) | `go test ./...` | `run --serial` | `run`, 4 shards | matrix, 4 jobs |
+|---|---|---|---|---|
+| Relógio | 1.79 s | 1.89 s | 1.92 s | 1.50 s |
+| CPU | 2.00 s | 2.26 s | 3.98 s | 4.00 s |
+| RAM | 489 MB | 495 MB | 786 MB | 235 MB |
+
+| cobra (2 packages) | `go test ./...` | `run --serial` | `run`, 4 shards | matrix, 4 jobs |
+|---|---|---|---|---|
+| Relógio | 0.93 s | 1.02 s | 1.12 s | 0.72 s |
+| CPU | 1.55 s | 1.65 s | 3.44 s | 3.40 s |
+| RAM | 242 MB | 250 MB | 567 MB | 161 MB |
+
+- **300 packages.** On one machine, 4 shards cut the wall time by 24% and cost 29% more CPU and 3.5 times the memory, because 4 `go test` processes each build and run packages at once. Across 4 jobs the wall time falls by 73% for 3% more CPU. The slowest shard was 1.2% above the mean on one machine (worst 1.4%) and 2.5% in the matrix (worst 3.2%).
+- **echo and cobra.** With 2 or 3 packages and under a second of tests, a split cannot pay: every shard compiles and links its packages again, so CPU doubles, and the shards cannot even out (the slowest was 39 to 43% above the mean for echo, 21 to 25% for cobra). On one machine the split run is 7% (echo) and 20% (cobra) slower than `go test ./...`; across 4 jobs it finishes 16% and 23% sooner. Without `min: 0s`, `shards: 4` runs these two unsplit, because their recorded time is under one second per shard.
 
 Each feature has one state:
 
@@ -321,7 +346,7 @@ echo "key=test-$(shinsoku inputs test --hash)" >> "$GITHUB_OUTPUT"
   <img src="docs/assets/section-comparison-light.svg" alt="How it differs" width="100%">
 </picture>
 
-Documented features only. No speed is compared, because none is measured ([Status](#status)). The columns state what plain `go test` and a hand-written CI matrix do: check them against the setup you use.
+Documented features only. Speed is measured on three projects only ([Measured](#measured)). The columns state what plain `go test` and a hand-written CI matrix do: check them against the setup you use.
 
 | | vtc | plain `go test` | A hand-written CI matrix |
 |---|---|---|---|
