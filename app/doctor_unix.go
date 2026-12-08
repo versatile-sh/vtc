@@ -11,3 +11,7 @@ func freeBytes(dir string) (uint64, bool) {
 	}
 	return st.Bavail * uint64(st.Bsize), true
 }
+
+func canWrite(dir string) bool {
+	return syscall.Access(dir, 0x2) == nil
+}
