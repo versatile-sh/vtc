@@ -1,0 +1,82 @@
+//go:build unix
+
+package prebuilt_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/prebuilt"
+)
+
+func countingGo(t *testing.T) string {
+	t.Helper()
+	real, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls.log")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + log + "'\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+func calls(t *testing.T, log string) []string {
+	t.Helper()
+	data, err := os.ReadFile(log)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return slices.DeleteFunc(strings.Split(strings.TrimSpace(string(data)), "\n"), func(s string) bool { return s == "" })
+}
+
+func compiles(lines []string) []string {
+	return slices.DeleteFunc(slices.Clone(lines), func(l string) bool {
+		verb, _, _ := strings.Cut(l, " ")
+		return verb != "test" && verb != "build" && verb != "vet"
+	})
+}
+
+func TestTheBuildCompilesEveryGroupOnceAndAShardCompilesNothing(t *testing.T) {
+	dir := module(t, suite)
+	log := countingGo(t)
+	out, _ := build(t, dir, "-count=1", suitePackages)
+	if got := compiles(calls(t, log)); len(got) != 2 {
+		t.Fatalf("the build ran %d go test -c, want one per group of distinct binary names (2): %q", len(got), got)
+	}
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	flags := []string{"-json", "-count=1"}
+	run(t, dir, out, os.Environ(), suitePackages, flags)
+	if got := compiles(calls(t, log)); len(got) != 0 {
+		t.Fatalf("a shard with a matching build ran the go command to compile: %q", got)
+	}
+}
+
+func TestAShardRunsGoTestForABinaryThatChanged(t *testing.T) {
+	dir := module(t, suite)
+	out, _ := build(t, dir, "-count=1", []string{"m/a", "m/x/a"})
+	m, err := prebuilt.Load(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, filepath.FromSlash(m.Packages["m/a"].Binary)), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	flags := []string{"-json", "-count=1"}
+	want := goTest(t, dir, []string{"m/a", "m/x/a"}, flags)
+	log := countingGo(t)
+	same(t, want, run(t, dir, out, os.Environ(), []string{"m/a", "m/x/a"}, flags))
+	if got := compiles(calls(t, log)); !slices.Equal(got, []string{"test -json -count=1 m/a"}) {
+		t.Fatalf("only the changed binary of m/a may run through go test: %q", got)
+	}
+}
