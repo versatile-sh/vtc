@@ -5,9 +5,13 @@ on:
     types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
-  schedule:
-    - cron: "17 3 * * *"
+    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      full:
+        description: Run every test, every e2e, the race tests and macOS and Windows portability
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -25,9 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      portability: ${{ steps.diff.outputs.portability }}
       e2e: ${{ steps.diff.outputs.e2e }}
-      race: ${{ steps.diff.outputs.race }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,44 +37,28 @@ jobs:
           persist-credentials: false
       - id: diff
         env:
+          FULL: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') }}
           EVENT: ${{ github.event_name }}
-          PORTABILITY_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'portability') }}
-          RACE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'race') }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
         run: |
-          portability=true e2e=true race=true range=
-          shopt -s extglob
+          e2e=true range=
           case "$EVENT" in
-            pull_request) range="$BASE...$HEAD" race=$RACE_LABEL ;;
+            pull_request) range="$BASE...$HEAD" ;;
             push) [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && range="$BEFORE..$AFTER" ;;
           esac
-          if [ -n "$range" ] && files=$(git diff --name-only --no-renames "$range") && [ -n "$files" ]; then
-            portability=$PORTABILITY_LABEL e2e=false
+          if [ "$FULL" != true ] && [ -n "$range" ] && files=$(git diff --name-only --no-renames "$range") && [ -n "$files" ]; then
+            e2e=false
             while IFS= read -r f; do
               case "$f" in
-                go.mod|go.sum|mise.toml|shinsoku.yml|.gitattributes|.github/workflows/ci.yml)
-                  portability=true e2e=true ;;
-              esac
-              case "$f" in
-                *_windows.go|*_windows_test.go|*_unix.go|*_unix_test.go|*_darwin.go|*_darwin_test.go|*_linux.go|*_linux_test.go|*_bsd.go|*_other.go|*_other_test.go|*_posix.go) portability=true ;;
-                exec/*|gitrepo/*|gobin/*|tmpslot/*|tui/term/*|timing/*|split/jest/*|split/playwright/*) portability=true ;;
-                .github/workflows/*) portability=true ;;
-                *.go)
-                  if [ ! -f "$f" ] || grep -qE '^//go:build .*(windows|darwin|linux|unix|bsd|plan9)|"(syscall|os/signal|os/exec)"|"golang\.org/x/sys' "$f" \
-                    || compgen -G "$(dirname "$f")/*_@(windows|darwin|linux|unix|bsd|other|posix)?(_test).go" > /dev/null; then
-                    portability=true
-                  fi ;;
-              esac
-              case "$f" in
+                go.mod|go.sum|mise.toml|shinsoku.yml|.github/workflows/ci.yml) e2e=true ;;
                 split/playwright/*|split/jest/*|split/partition/*|balance/*|timing/*) e2e=true ;;
               esac
             done <<< "$files"
-            [ "$EVENT" = push ] && e2e=true
           fi
-          { echo "portability=$portability"; echo "e2e=$e2e"; echo "race=$race"; } | tee -a "$GITHUB_OUTPUT"
+          echo "e2e=$e2e" | tee -a "$GITHUB_OUTPUT"
 
   check:
     runs-on: ubuntu-latest
@@ -115,7 +101,6 @@ jobs:
       - run: mise run semgrep
 
   test:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -134,16 +119,28 @@ jobs:
           restore-keys: shinsoku-local-times-${{ runner.os }}-pr-
       - name: Build vtc from this commit
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
-      - name: The tests the change reaches, by vtc
+      - name: The tests the change reaches, or every test on a full run or when the change is unknown, by vtc
         env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          FULL: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          "$RUNNER_TEMP/bin/shinsoku" plan --gate pr --affected --force-selection --base "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
-          "$RUNNER_TEMP/bin/shinsoku" run --gate pr --affected --force-selection --base "$BASE_SHA" --ui stream
+          scope=(--all)
+          if [ "$FULL" = true ]; then
+            scope=(--all)
+          elif [ "$EVENT" = pull_request ]; then
+            scope=(--affected --force-selection --base "$BASE_SHA")
+          elif [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
+            && git cat-file -e "$BEFORE^{commit}" && git diff --name-only "$BEFORE" HEAD > /dev/null; then
+            scope=(--affected --force-selection --base "$BEFORE")
+          fi
+          "$RUNNER_TEMP/bin/shinsoku" plan --gate pr "${scope[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/bin/shinsoku" run --gate pr "${scope[@]}" --ui stream
 
   race-plan:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.race == 'true') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'race') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -269,41 +266,122 @@ jobs:
           key: shinsoku-times-race-${{ github.run_id }}-${{ github.run_attempt }}
 
   portability:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.portability == 'true') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'portability') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - {os: macos-latest, goos: darwin, shards: 3, shard: 0}
+          - {os: macos-latest, goos: darwin, shards: 3, shard: 1}
+          - {os: macos-latest, goos: darwin, shards: 3, shard: 2}
+          - {os: windows-latest, goos: windows, shards: 4, shard: 0}
+          - {os: windows-latest, goos: windows, shards: 4, shard: 1}
+          - {os: windows-latest, goos: windows, shards: 4, shard: 2}
+          - {os: windows-latest, goos: windows, shards: 4, shard: 3}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Exclude the work folders from Defender
+      - name: Short temp folder and long git paths, excluded from Defender
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path D:\t | Out-Null
+          "TEMP=D:\t" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TMP=D:\t" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          git config --global core.longpaths true
           Set-MpPreference -DisableRealtimeMonitoring $true
-          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP, $env:GITHUB_WORKSPACE, $env:TEMP, "$env:LOCALAPPDATA\go-build"
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP, $env:GITHUB_WORKSPACE, $env:TEMP, "D:\t", "$env:LOCALAPPDATA\go-build"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .shinsoku/times
-          key: shinsoku-local-times-${{ runner.os }}-portability-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: shinsoku-local-times-${{ runner.os }}-portability-
+          path: .shinsoku/times.json
+          key: shinsoku-times-portability-${{ matrix.goos }}-${{ github.run_id }}
+          restore-keys: shinsoku-times-portability-${{ matrix.goos }}-
+          enableCrossOsArchive: true
       - name: Build vtc from this commit
-        shell: bash
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
-      - name: Every test, by vtc
-        shell: bash
+      - name: Plan, then run shard ${{ matrix.shard }} of ${{ matrix.shards }}
+        env:
+          SHARDS: ${{ matrix.shards }}
+          SHARD: ${{ matrix.shard }}
         run: |
-          "$RUNNER_TEMP/bin/shinsoku" plan --gate portability --all | tee -a "$GITHUB_STEP_SUMMARY"
-          "$RUNNER_TEMP/bin/shinsoku" run --gate portability --all --ui stream
+          "$RUNNER_TEMP/bin/shinsoku" plan portability --gate portability --shards "$SHARDS" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/bin/shinsoku" test --shard "$SHARD" --summary "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portability-${{ matrix.goos }}-${{ matrix.shard }}
+          path: |
+            .shinsoku/plan.json
+            .shinsoku/shards/${{ matrix.shard }}
+            .shinsoku/runs
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  portability-check:
+    needs: portability
+    if: ${{ !cancelled() && needs.portability.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [darwin, windows]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: shinsoku-times-portability-${{ matrix.goos }}-${{ github.run_id }}
+          restore-keys: shinsoku-times-portability-${{ matrix.goos }}-
+          enableCrossOsArchive: true
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: portability-${{ matrix.goos }}-*
+          path: ${{ runner.temp }}/shards
+      - name: Every package with tests passed in go test's own output
+        env:
+          TARGET: ${{ matrix.goos }}
+        run: |
+          want=$(GOOS=$TARGET go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... | sed '/^$/d' | sort -u)
+          streams=$(find "$RUNNER_TEMP/shards" -type f -name test.json)
+          [ -n "$streams" ] || { echo "::error::no go test -json stream in any shard"; exit 1; }
+          got=$(cat $streams | jq -rR 'fromjson? | select(.Action == "pass" and .Test == null) | .Package' | sort -u)
+          failed=$(cat $streams | jq -rR 'fromjson? | select(.Action == "fail") | "\(.Package) \(.Test // "")"' | sort -u)
+          missing=$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$got"))
+          [ -z "$failed" ] || { printf '::error::failed in go test output:\n%s\n' "$failed"; exit 1; }
+          [ -z "$missing" ] || { printf '::error::no package pass in go test output:\n%s\n' "$missing"; exit 1; }
+          echo "$(printf '%s\n' "$want" | wc -l) packages passed in go test's own output"
+      - name: One plan, and every planned test ran exactly once and passed
+        run: |
+          go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+          plans=$(find "$RUNNER_TEMP/shards" -mindepth 2 -maxdepth 2 -name plan.json)
+          [ "$(sha256sum $plans | awk '{print $1}' | sort -u | wc -l)" = 1 ] || { echo "::error::the shards planned differently"; exit 1; }
+          "$RUNNER_TEMP/bin/shinsoku" check "$(echo "$plans" | head -1)" $(find "$RUNNER_TEMP/shards" -mindepth 3 -maxdepth 3 -type d -path "$RUNNER_TEMP/shards/*/shards/*") --summary "$GITHUB_STEP_SUMMARY"
+      - name: Merge the timings for the next plan
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/bin/shinsoku" times merge .shinsoku/times.json $(find "$RUNNER_TEMP/shards" -mindepth 3 -maxdepth 3 -type d -path "$RUNNER_TEMP/shards/*/shards/*") --out .shinsoku/times.json
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: shinsoku-times-portability-${{ matrix.goos }}-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
 
   e2e-browsers:
     needs: changes
