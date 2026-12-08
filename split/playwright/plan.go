@@ -64,7 +64,7 @@ var DefaultOverhead = Overhead{File: 500 * time.Millisecond, Worker: 5 * time.Se
 const (
 	maxGrep       = 100 << 10
 	maxCKKItems   = 500
-	maxCKKNodes   = 5_000
+	maxCKKNodes   = 20_000
 	maxCKKShards  = 6
 	noTimesReason = "no timings recorded yet, so Playwright's own --shard i/k splits the suite; run once and merge the timings to balance by time"
 )
