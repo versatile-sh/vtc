@@ -86,7 +86,7 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		r.Now, r.Environ = env.Now, env.Environ
 		env.Registry.Repo = r
 	}
-	env.Registry = env.Registry.withGoEnvCache(env.cache())
+	env.Registry = env.Registry.withGoCLI(env.cache())
 	if len(args) == 0 {
 		fmt.Fprintln(stdout, usageText())
 		return ExitOK

@@ -48,14 +48,14 @@ func main() {
 }
 `
 
-func buildFakeGo(t *testing.T, out string) {
+func buildGoSource(t *testing.T, out, source string) {
 	t.Helper()
 	real, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatalf("building the fake go needs the go tool on PATH: %v", err)
 	}
 	src := filepath.Join(t.TempDir(), "main.go")
-	if err := os.WriteFile(src, []byte(fakeGoSource), 0o644); err != nil {
+	if err := os.WriteFile(src, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), real, "build", "-o", out, src)
@@ -68,13 +68,18 @@ func buildFakeGo(t *testing.T, out string) {
 
 func fakeToolchain(t *testing.T, version, counter string) string {
 	t.Helper()
+	return fakeToolchainOf(t, version, counter, fakeGoSource)
+}
+
+func fakeToolchainOf(t *testing.T, version, counter, source string) string {
+	t.Helper()
 	root := t.TempDir()
 	for _, d := range []string{filepath.Join(root, "bin"), filepath.Join(root, "src", "runtime"), filepath.Join(root, "pkg", "tool")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	buildFakeGo(t, filepath.Join(root, "bin", "go"))
+	buildGoSource(t, filepath.Join(root, "bin", "go"), source)
 	if err := os.WriteFile(filepath.Join(root, "VERSION"), []byte(version+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
