@@ -293,3 +293,13 @@ func TestATreeChangedDuringARunIsADiffEvenWithAllowDifferentTree(t *testing.T) {
 		t.Fatalf("rows %+v: an end tree equal to the start tree is SAME", c.Rows)
 	}
 }
+
+func TestAnUnhashableEndTreeIsADiffEvenWithAllowDifferentTree(t *testing.T) {
+	a, b := unsplit(schema.StatusPassed), unsplit(schema.StatusPassed)
+	a.Name, b.Name = "ref", "par"
+	a.Git, b.Git = &schema.Git{Head: "h", Tree: "t"}, &schema.Git{Head: "h", Tree: "t", EndTree: schema.Unhashable + "a symlink leaves the repository"}
+	c := compare.RunsWith(a, b, compare.Tests{}, compare.Options{AllowDifferentTree: true})
+	if compare.Same(c) || c.Rows[0].ID != "run" || !strings.Contains(c.Rows[0].Reason, "the tree of run par could not be hashed when its steps ended") {
+		t.Fatalf("rows %+v: an end tree that could not be hashed proves nothing", c.Rows)
+	}
+}

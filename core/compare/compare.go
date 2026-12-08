@@ -80,7 +80,9 @@ func runs(a, b schema.Report, opts Options) (reasons, notes []string) {
 		}
 	}
 	for _, r := range []schema.Report{a, b} {
-		if r.Git != nil && r.Git.EndTree != "" && r.Git.EndTree != r.Git.Tree {
+		if r.Git != nil && strings.HasPrefix(r.Git.EndTree, schema.Unhashable) {
+			reasons = append(reasons, fmt.Sprintf("the tree of run %s could not be hashed when its steps ended (%s), so a change during the run cannot be ruled out", r.Name, strings.TrimPrefix(r.Git.EndTree, schema.Unhashable)))
+		} else if r.Git != nil && r.Git.EndTree != "" && r.Git.EndTree != r.Git.Tree {
 			reasons = append(reasons, fmt.Sprintf("the tree changed during run %s: tree %s at the start, %s at the end (a step wrote, removed or edited a file the tree covers; tests that modify the module tree are outside the claim)", r.Name, orNone(r.Git.Tree), r.Git.EndTree))
 		}
 	}

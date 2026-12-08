@@ -32,13 +32,17 @@ const (
 const NoExit = -1
 
 // Git is the state of the repository a run started in; Tree hashes every tracked and untracked, not ignored file and
-// every ignored Go file, and EndTree hashes the same set again when the steps have ended.
+// every ignored Go file, and EndTree hashes the same set again when the steps have ended; TreeError says why a hash could not be made.
 type Git struct {
-	Head    string `json:"head"`
-	Dirty   bool   `json:"dirty"`
-	Tree    string `json:"tree,omitempty"`
-	EndTree string `json:"end_tree,omitempty"`
+	Head      string `json:"head"`
+	Dirty     bool   `json:"dirty"`
+	Tree      string `json:"tree,omitempty"`
+	EndTree   string `json:"end_tree,omitempty"`
+	TreeError string `json:"tree_error,omitempty"`
 }
+
+// Unhashable starts the EndTree of a run whose tree could not be hashed when its steps ended.
+const Unhashable = "unhashable: "
 
 // Report is report.json: one shinsoku run and every step it scheduled; Status is empty while the run has not finished.
 // Inputs hashes the go toolchain, the go env keys that change results and the env of every step.

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/versatile-sh/shinsoku/gitrepo"
 	"github.com/versatile-sh/shinsoku/port"
 )
 
@@ -66,6 +67,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	}
 	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), CPUs: runtime.NumCPU()}
 	env.Registry = DefaultRegistry(env.Environ)
+	env.Registry.Repo = gitrepo.Repo{Now: env.Now}
 	return Run(ctx, env, args, stdout, stderr)
 }
 

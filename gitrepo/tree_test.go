@@ -3,9 +3,11 @@ package gitrepo_test
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/versatile-sh/shinsoku/gitrepo"
 )
@@ -170,7 +172,8 @@ func TestASubmoduleSortsAsAPlainName(t *testing.T) {
 	git(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "m")
 	git(t, dir, "commit", "-q", "-m", "submodule")
 	inner := treeOf(t, filepath.Join(dir, "m"))
-	sum := sha256.Sum256([]byte(git(t, dir, "rev-parse", "HEAD^{tree}") + "\n" + inner + " " + filepath.Join(dir, "m") + "\n"))
+	field := func(s string) string { return fmt.Sprintf("%d:%s", len(s), s) }
+	sum := sha256.Sum256([]byte(field(git(t, dir, "rev-parse", "HEAD^{tree}")) + field("nested "+inner+" "+filepath.Join(dir, "m"))))
 	if got, want := treeOf(t, dir), "nested-"+hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("tree %s, want %s: the root must be the committed tree with the submodule entry", got, want)
 	}
@@ -204,5 +207,72 @@ func TestAProjectInASubfolderSeesItsUntrackedAndIgnoredGoFiles(t *testing.T) {
 			t.Fatalf("%s: tree %q stayed: an edit seen from a subfolder must change the tree", f, after)
 		}
 		before = after
+	}
+}
+
+func TestIgnoredNamesWithANewlineCannotForgeAnotherFileSet(t *testing.T) {
+	blob := func(dir, content string) string {
+		path := filepath.Join(dir, "blob.tmp")
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(path)
+		return git(t, dir, "hash-object", path)
+	}
+	one := committed(t, map[string]string{".gitignore": "x*.go\ny*.go\n", "p.go": "package p\n"})
+	id := blob(one, "package two\n")
+	forged := "x.go\nignored " + id + " y.go"
+	write(t, one, map[string]string{forged: "package one\n"})
+	two := committed(t, map[string]string{".gitignore": "x*.go\ny*.go\n", "p.go": "package p\n"})
+	write(t, two, map[string]string{"x.go": "package one\n", "y.go": "package two\n"})
+	a, b := treeOf(t, one), treeOf(t, two)
+	if a == "" || a == b {
+		t.Fatalf("trees %q and %q: one file whose name embeds a line and two real files must differ", a, b)
+	}
+}
+
+func TestTheExecutableBitOfAnIgnoredGoFileCounts(t *testing.T) {
+	dir := committed(t, map[string]string{".gitignore": "zz_*\n", "p/p.go": "package p\n", "p/zz_g.go": "package p\n"})
+	before := treeOf(t, dir)
+	if err := os.Chmod(filepath.Join(dir, "p", "zz_g.go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if after := treeOf(t, dir); before == "" || before == after {
+		t.Fatalf("tree %q then %q: the executable bit of an ignored Go file must change the tree", before, after)
+	}
+}
+
+func TestAnEditThatKeepsSizeAndModTimeStillChangesTheTree(t *testing.T) {
+	repo := gitrepo.Repo{Now: time.Now}
+	dir := committed(t, map[string]string{"data": "line one\n", "other": "same\n"})
+	path := filepath.Join(dir, "data")
+	old := time.Now().Add(-time.Hour)
+	for _, name := range []string{"data", "other"} {
+		if err := os.Chtimes(filepath.Join(dir, name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, _ := repo.Head(t.Context(), dir)
+	again, _ := repo.Head(t.Context(), dir)
+	if first.Tree == "" || again.Tree != first.Tree {
+		t.Fatalf("tree %q then %q: an untouched tree must hash the same", first.Tree, again.Tree)
+	}
+	write(t, dir, map[string]string{"data": "line two\n"})
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := repo.Head(t.Context(), dir); after.Tree == first.Tree {
+		t.Fatalf("tree %q after a same-size edit with the old mtime: it must still be seen", after.Tree)
+	}
+}
+
+func TestATreeThatCannotBeHashedSaysWhy(t *testing.T) {
+	dir := committed(t, map[string]string{"data": "x\n"})
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	g, ok := gitrepo.Repo{}.Head(t.Context(), dir)
+	if !ok || g.Tree != "" || g.TreeError == "" {
+		t.Fatalf("Head = %+v, %v: a tree that cannot be hashed must leave Tree empty and say why in TreeError", g, ok)
 	}
 }

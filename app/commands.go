@@ -114,6 +114,12 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		detail = io.Discard
 	}
 	g := spec.gate
+	inputs, starts := make(chan string, 1), make(chan gitState, 1)
+	go func() { inputs <- inputsHash(ctx, env, spec.inputs) }()
+	go func() {
+		git, ok := env.Registry.Repo.Head(ctx, env.Dir)
+		starts <- gitState{git, ok}
+	}()
 	wholes, err := validateSplits(ctx, env, g)
 	if err != nil {
 		return schema.Report{}, port.RunDir{}, err
@@ -131,12 +137,14 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	if spec.serial {
 		mode, jobs = schema.ModeSerial, 1
 	}
-	report := schema.Report{Schema: schema.Version, Tool: "shinsoku", Version: Version, Gate: g.Name, Label: spec.label, Mode: mode, Jobs: jobs, FailFast: spec.failFast, HostCPUs: env.CPUs, Selection: spec.selection, Inputs: inputsHash(ctx, env, spec.inputs), Start: env.Now().UTC()}
+	report := schema.Report{Schema: schema.Version, Tool: "shinsoku", Version: Version, Gate: g.Name, Label: spec.label, Mode: mode, Jobs: jobs, FailFast: spec.failFast, HostCPUs: env.CPUs, Selection: spec.selection}
+	start := <-starts
 	head := "nogit"
-	if git, ok := env.Registry.Repo.Head(ctx, env.Dir); ok {
-		report.Git = &git
-		head = cmp.Or(git.Head, "nocommit")
+	if start.ok {
+		report.Git = &start.git
+		head = cmp.Or(start.git.Head, "nocommit")
 	}
+	report.Inputs, report.Start = <-inputs, env.Now().UTC()
 	store := env.store()
 	dir, err := store.Create(runName(env.Now(), head, mode, spec.label))
 	if err != nil {
@@ -171,7 +179,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		runner.finish(res.Steps)
 		if report.Git != nil {
 			end, _ := env.Registry.Repo.Head(ctx, env.Dir)
-			report.Git.EndTree = end.Tree
+			report.Git.EndTree = endState(end)
 		}
 		runner.collect.save(detail, shown)
 		report.Steps = res.Steps
@@ -369,4 +377,16 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+func endState(end schema.Git) string {
+	if end.Tree != "" {
+		return end.Tree
+	}
+	return schema.Unhashable + cmp.Or(end.TreeError, "the repository could not be read")
+}
+
+type gitState struct {
+	git schema.Git
+	ok  bool
 }

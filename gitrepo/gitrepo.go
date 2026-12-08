@@ -19,13 +19,17 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 )
 
-// Repo implements port.Repo with the git found on PATH.
-type Repo struct{}
+// Repo implements port.Repo with the git found on PATH; with Now set, a hash made by one call spares the next call
+// from re-reading files whose stat is unchanged and that were not modified within 2 seconds of that call.
+type Repo struct {
+	Now port.Clock
+}
 
 const ignoreState = ":(exclude).shinsoku"
 
@@ -42,11 +46,15 @@ func (r Repo) Head(ctx context.Context, dir string) (schema.Git, bool) {
 	st, err := status(ctx, dir, ignoreState)
 	out.Dirty = err != nil || st.dirty
 	if err != nil {
+		out.TreeError = err.Error()
 		return out, true
 	}
-	if hash, err := tree(ctx, dir, 0, st); err == nil {
-		out.Tree = hash
+	hash, err := tree(ctx, dir, 0, st, r.now())
+	if err != nil {
+		out.TreeError = err.Error()
+		return out, true
 	}
+	out.Tree = hash
 	return out, true
 }
 
@@ -103,6 +111,8 @@ type entry struct {
 	sha  []byte
 	file string
 	link bool
+	at   stamp
+	seen bool
 }
 
 type format struct {
@@ -116,7 +126,14 @@ var formats = map[string]format{
 	"sha256": {"sha256", sha256.New, sha256.Size},
 }
 
-func tree(ctx context.Context, dir string, depth int, st listing) (string, error) {
+func (r Repo) now() time.Time {
+	if r.Now == nil {
+		return time.Time{}
+	}
+	return r.Now()
+}
+
+func tree(ctx context.Context, dir string, depth int, st listing, since time.Time) (string, error) {
 	if depth > nestedDepth {
 		return "", fmt.Errorf("repositories nested deeper than %d", nestedDepth)
 	}
@@ -129,30 +146,34 @@ func tree(ctx context.Context, dir string, depth int, st listing) (string, error
 		return "", err
 	}
 	all := slices.Concat(entries, ignored)
-	if err := hashFiles(ctx, f, all); err != nil {
+	if err := hashFiles(ctx, f, all, since); err != nil {
 		return "", err
 	}
 	entries, ignored = all[:len(entries)], all[len(entries):]
 	root := hex.EncodeToString(writeTree(f, entries))
 	for _, e := range ignored {
-		links = append(links, fmt.Sprintf("ignored %x %s", e.sha, e.path))
+		links = append(links, fmt.Sprintf("ignored %s %x %s", e.mode, e.sha, e.path))
 	}
 	if len(nested) == 0 && len(links) == 0 {
 		return root, nil
 	}
 	sum := sha256.New()
-	fmt.Fprintf(sum, "%s\n", root)
+	field(sum, root)
 	for _, p := range nested {
-		hash, err := nestedTree(ctx, p, depth)
+		hash, err := nestedTree(ctx, p, depth, since)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(sum, "%s %s\n", hash, p)
+		field(sum, "nested "+hash+" "+p)
 	}
 	for _, line := range links {
-		fmt.Fprintln(sum, line)
+		field(sum, line)
 	}
 	return "nested-" + hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+func field(w io.Writer, s string) {
+	fmt.Fprintf(w, "%d:%s", len(s), s)
 }
 
 func layout(ctx context.Context, dir string) (top, prefix string, f format, err error) {
@@ -225,11 +246,8 @@ func walk(ctx context.Context, top, prefix string, f format, st listing) (entrie
 			entries = append(entries, entry{mode: "160000", path: p, sha: raw})
 			nested = append(nested, full)
 		case fi.Mode().IsRegular():
-			mode := "100644"
-			if fi.Mode().Perm()&0o100 != 0 {
-				mode = "100755"
-			}
-			entries = append(entries, entry{mode: mode, path: p, file: full})
+			at, seen := stampOf(f.name, fi)
+			entries = append(entries, entry{mode: fileMode(fi), path: p, file: full, at: at, seen: seen})
 		}
 	}
 	for _, p := range st.ignored {
@@ -237,11 +255,19 @@ func walk(ctx context.Context, top, prefix string, f format, st listing) (entrie
 			continue
 		}
 		if fi, err := os.Lstat(filepath.Join(top, p)); err == nil && fi.Mode().IsRegular() {
-			ignored = append(ignored, entry{path: p, file: filepath.Join(top, p)})
+			at, seen := stampOf(f.name, fi)
+			ignored = append(ignored, entry{mode: fileMode(fi), path: p, file: filepath.Join(top, p), at: at, seen: seen})
 		}
 	}
 	slices.Sort(links)
 	return entries, ignored, nested, links, nil
+}
+
+func fileMode(fi os.FileInfo) string {
+	if fi.Mode().Perm()&0o100 != 0 {
+		return "100755"
+	}
+	return "100644"
 }
 
 func under(leaves map[string]bool, p string) bool {
@@ -278,12 +304,20 @@ func listed(ctx context.Context, top string) ([]string, map[string]string, error
 	return paths, gitlinks, nil
 }
 
-func hashFiles(ctx context.Context, f format, entries []entry) error {
+func hashFiles(ctx context.Context, f format, entries []entry, since time.Time) error {
 	var jobs []int
-	for i, e := range entries {
-		if e.file != "" {
-			jobs = append(jobs, i)
+	for i := range entries {
+		e := &entries[i]
+		if e.file == "" {
+			continue
 		}
+		if e.seen {
+			if sha, ok := remembered(e.file, e.at, since); ok {
+				e.sha = sha
+				continue
+			}
+		}
+		jobs = append(jobs, i)
 	}
 	workers := min(runtime.GOMAXPROCS(0), len(jobs))
 	next := make(chan int)
@@ -295,6 +329,9 @@ func hashFiles(ctx context.Context, f format, entries []entry) error {
 			for i := range next {
 				if errs[w] == nil {
 					entries[i].sha, errs[w] = blob(f, entries[i], buf)
+					if errs[w] == nil && entries[i].seen {
+						remember(entries[i].file, entries[i].at, entries[i].sha)
+					}
 				}
 			}
 		})
@@ -432,7 +469,7 @@ func outsideLink(top, p string) (string, error) {
 	return fmt.Sprintf("outside %s %s", hex.EncodeToString(sum.Sum(nil)), p), nil
 }
 
-func nestedTree(ctx context.Context, p string, depth int) (string, error) {
+func nestedTree(ctx context.Context, p string, depth int, since time.Time) (string, error) {
 	var top string
 	if out, err := exec.CommandContext(ctx, "git", "-C", p, "rev-parse", "--show-toplevel").Output(); err == nil {
 		top = filepath.Clean(strings.TrimSpace(string(out)))
@@ -444,7 +481,7 @@ func nestedTree(ctx context.Context, p string, depth int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return tree(ctx, p, depth+1, st)
+	return tree(ctx, p, depth+1, st, since)
 }
 
 // AddWorktree checks HEAD of the repository at dir out into a new detached worktree at path.

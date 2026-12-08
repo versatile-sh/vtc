@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -309,5 +310,45 @@ func TestATestThatWritesAnIgnoredGoFileMakesCompareSayTheTreeChanged(t *testing.
 	}
 	if cmp.code == app.ExitOK {
 		t.Fatalf("compare %d: a run whose tree changed is never SAME", cmp.code)
+	}
+}
+
+const escapesMidRun = `package a
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func TestLinksOutsideMidRun(t *testing.T) {
+	time.Sleep(300 * time.Millisecond)
+	if err := os.Symlink("%s", "../escape"); err != nil {
+		t.Fatal(err)
+	}
+}
+`
+
+func TestARunWhoseEndTreeCannotBeHashedIsADiffEvenWithAllowDifferentTree(t *testing.T) {
+	_, env := goModule(t, map[string]string{
+		"a/a_test.go":  fmt.Sprintf(escapesMidRun, t.TempDir()),
+		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+		"shinsoku.yml": oneSplitStep,
+	})
+	commitAll(t, env.Dir, ".shinsoku/\n")
+	link := filepath.Join(env.Dir, "escape")
+	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	parallel := runReport(t, cli(t, env, "run", "--jobs", "2", "--json"))
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range [][]string{nil, {"--allow-different-tree"}} {
+		cmp := cli(t, env, append([]string{"compare", serial.Name, parallel.Name}, flags...)...)
+		if cmp.code == app.ExitOK || !strings.Contains(cmp.stdout, "could not be hashed when its steps ended") {
+			t.Fatalf("compare %v exit %d:\n%s\nwant DIFF naming the unhashable end tree", flags, cmp.code, cmp.stdout)
+		}
 	}
 }
