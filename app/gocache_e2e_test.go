@@ -49,7 +49,7 @@ func seedTimes(t *testing.T, dir string) {
 	for _, u := range []string{"example.com/gocache/a TestA1", "example.com/gocache/a TestA2", "example.com/gocache/a TestA3", "example.com/gocache/b TestB"} {
 		times[u] = cacheSleepMS * time.Millisecond
 	}
-	if _, err := (fs.Times{Root: filepath.Join(dir, ".shinsoku", "times")}).Merge("test", "gotest", times); err != nil {
+	if _, err := (fs.Times{Root: filepath.Join(dir, ".shinsoku", "times")}).Merge("test", "gotest", times, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -148,10 +148,6 @@ func TestAnUnchangedSplitGoTestStepReplaysEveryShardFromGosTestCache(t *testing.
 	seedTimes(t, dir)
 	env := goCacheEnv(t, dir)
 	rep1 := runJSONCLI(t, env, "run", "--json")
-	if err := os.RemoveAll(filepath.Join(dir, ".shinsoku", "times")); err != nil {
-		t.Fatal(err)
-	}
-	seedTimes(t, dir)
 	rep2 := runJSONCLI(t, env, "run", "--json")
 	first, plan1 := runVerdicts(t, rep1)
 	second, plan2 := runVerdicts(t, rep2)
@@ -162,6 +158,46 @@ func TestAnUnchangedSplitGoTestStepReplaysEveryShardFromGosTestCache(t *testing.
 		t.Fatalf("with nothing changed the shards differ:\n%q\n%q", plan1, plan2)
 	}
 	assertReplayed(t, "split", first, second)
+}
+
+func TestASplitStepKeepsItsShardsWhenTimesMoveWithinNoise(t *testing.T) {
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2, tests: true, overhead: 1ms}\n"
+	dir := goCacheRepo(t, yml)
+	seedTimes(t, dir)
+	env := goCacheEnv(t, dir)
+	_, plan1 := runVerdicts(t, runJSONCLI(t, env, "run", "--json"))
+	data, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "times", "test.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded struct {
+		Layout [][]string `json:"layout"`
+	}
+	if err := json.Unmarshal(data, &recorded); err != nil {
+		t.Fatal(err)
+	}
+	pair := slices.IndexFunc(recorded.Layout, func(units []string) bool {
+		return len(units) == 2 && strings.HasPrefix(units[0], cachePackages[0]+" ") && strings.HasPrefix(units[1], cachePackages[0]+" ")
+	})
+	if len(recorded.Layout) != 2 || pair < 0 {
+		t.Fatalf("recorded layout %q, want two shards, one holding two tests of %s", recorded.Layout, cachePackages[0])
+	}
+	moved := map[string]time.Duration{}
+	for _, u := range []string{"example.com/gocache/a TestA1", "example.com/gocache/a TestA2", "example.com/gocache/a TestA3", "example.com/gocache/b TestB"} {
+		moved[u] = cacheSleepMS * time.Millisecond
+	}
+	for _, u := range recorded.Layout[pair] {
+		moved[u] = (cacheSleepMS + 20) * time.Millisecond
+	}
+	moved[cachePackages[0]] = moved["example.com/gocache/a TestA1"] + moved["example.com/gocache/a TestA2"] + moved["example.com/gocache/a TestA3"]
+	moved[cachePackages[1]] = moved["example.com/gocache/b TestB"]
+	if _, err := (fs.Times{Root: filepath.Join(dir, ".shinsoku", "times")}).Merge("test", "gotest", moved, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, plan2 := runVerdicts(t, runJSONCLI(t, env, "run", "--json"))
+	if !slices.Equal(plan1, plan2) {
+		t.Fatalf("times moved by 20ms of %dms re-cut the shards:\n%q\n%q", cacheSleepMS, plan1, plan2)
+	}
 }
 
 func TestACIShardRunTwiceReplaysFromGosTestCache(t *testing.T) {

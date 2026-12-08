@@ -21,7 +21,7 @@ func withLock(path string, fn func() error) (err error) {
 		if err == nil {
 			break
 		}
-		if !lockHeld(err) {
+		if !lockHeld(err, lockPath) {
 			return fmt.Errorf("open timing lock: %w", err)
 		}
 		runtime.Gosched()
@@ -40,6 +40,13 @@ func withLock(path string, fn func() error) (err error) {
 	return fn()
 }
 
-func lockHeld(err error) bool {
-	return errors.Is(err, os.ErrExist) || os.IsPermission(err)
+func lockHeld(err error, lockPath string) bool {
+	if errors.Is(err, os.ErrExist) {
+		return true
+	}
+	if !os.IsPermission(err) {
+		return false
+	}
+	_, statErr := os.Stat(lockPath)
+	return !errors.Is(statErr, os.ErrNotExist)
 }
