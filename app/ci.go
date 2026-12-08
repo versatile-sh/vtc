@@ -35,7 +35,7 @@ const (
 )
 
 var ciPlanCommand = command{
-	name: "plan", args: "[task...]",
+	name: "plan", args: "[task...]", example: "shinsoku plan unit --shards 4",
 	summary: "Print the plan of a run (waves, shards, estimates, the selection); with --shards, freeze a plan of n shards for n machines.",
 	about: "shinsoku plan <task> --shards n lists the packages of a split go test task once (and the tests of each package\n" +
 		"it cuts, with tests: true), assigns them to n shards by recorded time and writes the plan with the tree hash, the\n" +
@@ -50,7 +50,7 @@ var ciPlanCommand = command{
 }
 
 var testCommand = command{
-	name: "test", summary: "Run one shard of a plan on this machine and write its record.",
+	name: "test", example: "shinsoku test --shard 0", summary: "Run one shard of a plan on this machine and write its record.",
 	about: "Refuses to run when the tree hash, the go test flags, GOFLAGS or the go toolchain differ from the plan's. Writes\n" +
 		"record.json, the go test -json stream (test.json), the shard's timings (times.json) and, with --cover, cover.out.\n" +
 		"The exit status is the shard's true verdict.",
@@ -66,20 +66,22 @@ var testCommand = command{
 }
 
 var timesCommand = command{
-	name: "times", args: "merge <file|record dir...>", summary: "Merge the timing files of many shards into one, for the next plan.",
-	about: "Each argument is a times.json or a shard record directory. Pass the previous merged file too, so the last runs of\n" +
-		"every unit are kept. A unit no plan listed in the last --keep-plans plans is dropped. The result is the file to cache\n" +
-		"between CI runs and give to shinsoku plan --times.",
-	options: []option{
-		{[]string{"out"}, "<file>", "where to write the merged file (default " + defaultTimesFile + ")"},
-		{[]string{"keep-plans"}, "<n>", "drop the timing of a unit that none of the last n plans listed (default 5)"},
-		{[]string{"task"}, "<task>", "merge only the timings of this task (default: the task of the shard records)"},
-		cwdOption,
-	},
+	name: "times", args: "[filter] | merge <file|record dir...>", example: "shinsoku times --top 10 --sort wall",
+	summary: "Show the slowest packages, tests or steps with their trend; times merge joins shard timings for the next plan.",
+	about: "Without merge: reads the last --runs runs under .shinsoku/runs/ and lists what took longest in the latest one, against the\n" +
+		"median of the earlier ones (TREND), with one block per run (LAST RUNS). A filter keeps names that contain it.\n" +
+		"With merge: each argument is a times.json or a shard record directory. Pass the previous merged file too, so the last\n" +
+		"runs of every unit are kept. A unit no plan listed in the last --keep-plans plans is dropped. The result is the file\n" +
+		"to cache between CI runs and give to shinsoku plan --times.",
+	options: append(slices.Clone(timesViewOptions),
+		option{[]string{"out"}, "<file>", "merge: where to write the merged file (default " + defaultTimesFile + ")"},
+		option{[]string{"keep-plans"}, "<n>", "merge: drop the timing of a unit that none of the last n plans listed (default 5)"},
+		option{[]string{"task"}, "<task>", "merge: merge only the timings of this task (default: the task of the shard records)"},
+		cwdOption),
 }
 
 var checkCommand = command{
-	name: "check", args: "<plan> <record...>", summary: "Check that the shards of a plan ran every unit exactly once, then report.",
+	name: "check", args: "<plan> <record...>", example: "shinsoku check .shinsoku/plan.json .shinsoku/shards/0 .shinsoku/shards/1", summary: "Check that the shards of a plan ran every unit exactly once, then report.",
 	about: "Fails when a planned package or test ran in no shard or in two, ran without being planned, a shard has no record\n" +
 		"or two, or a record ran on another tree or with other flags. The exit status is the true verdict: 1 when the check\n" +
 		"fails or any shard failed. Each record is a shard record directory or its record.json.",
