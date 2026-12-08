@@ -29,12 +29,13 @@ const (
 	exactNodes = 8_000_000
 )
 
-// Options is the suite to plan. Level defaults to LevelFile and a zero Overhead to DefaultOverhead.
-// Files, when set, replaces the listing. Args are Jest flags, written as --flag=value.
+// Options is the suite to plan. Level defaults to LevelFile and a zero Overhead to DefaultOverhead. Files, when set,
+// replaces the listing; Repeats counts the files Jest runs in several projects. Args are Jest flags, as --flag=value.
 type Options struct {
 	Dir      string
 	Args     []string
 	Files    []File
+	Repeats  map[string]int
 	Times    timing.File
 	Count    int
 	Level    string
@@ -59,12 +60,13 @@ type Shard struct {
 	Cost  time.Duration
 }
 
-// Plan is one split into exactly Count shards. Cut maps each file cut by test to the names it was planned with.
+// Plan is one split into exactly Count shards. Cut maps each file cut by test to its planned names and Repeats a file run in n projects to n.
 // Unknown lists the files costed from their size and Notes the files kept whole for a stated reason; Predicted is the heaviest shard and Ideal an even share.
 type Plan struct {
 	Dir       string
 	Args      []string
 	Files     []string
+	Repeats   map[string]int `json:",omitempty"`
 	Shards    []Shard
 	Cut       map[string][]string
 	Unknown   []string
@@ -122,6 +124,12 @@ func Build(opts Options) (Plan, error) {
 			return Plan{}, fmt.Errorf("%w: file %q", ErrInvalidInput, f.Path)
 		}
 		plan.Files = append(plan.Files, f.Path)
+		if n := opts.Repeats[f.Path]; n > 1 {
+			if plan.Repeats == nil {
+				plan.Repeats = map[string]int{}
+			}
+			plan.Repeats[f.Path] = n
+		}
 	}
 	costs := costFiles(files, opts.Times)
 	var total time.Duration
@@ -135,7 +143,7 @@ func Build(opts Options) (Plan, error) {
 
 	var pieces []piece
 	for _, c := range costs {
-		if level == LevelTest && opts.Count > 1 && c.est+overhead > plan.Ideal && !c.guess {
+		if level == LevelTest && opts.Count > 1 && c.est+overhead > plan.Ideal && !c.guess && plan.Repeats[c.path] == 0 {
 			cut, note := cutFile(c, opts.Times, plan.Ideal, opts.Count, overhead)
 			if note != "" {
 				plan.Notes = append(plan.Notes, note)
