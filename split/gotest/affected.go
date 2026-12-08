@@ -7,16 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 )
 
-// Affected is what a change reaches: All, or the listed packages it reaches (none means unaffected), and Reason in words.
+// Affected is what a change reaches: All, or the listed packages it reaches (none means unaffected) and the Others it
+// leaves out, and Reason in words.
 type Affected struct {
 	All      bool
 	Packages []string
+	Others   []string
 	Reason   string
 }
 
@@ -31,13 +35,26 @@ type listedPackage struct {
 	EmbedFiles      []string
 	TestEmbedFiles  []string
 	XTestEmbedFiles []string
+	GoFiles         []string
+	CgoFiles        []string
+	CFiles          []string
+	CXXFiles        []string
+	MFiles          []string
+	HFiles          []string
+	FFiles          []string
+	SFiles          []string
+	SwigFiles       []string
+	SwigCXXFiles    []string
+	SysoFiles       []string
+	TestGoFiles     []string
+	XTestGoFiles    []string
 }
 
 var moduleFiles = []string{"go.mod", "go.sum", "go.work", "go.work.sum"}
 
-// Affected maps files changed under root to the packages of patterns, listed in dir, that they reach through go list -deps -test.
-// It answers All for module files, vendor, a file in no package, a file outside root and any listing error.
-func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed []string) Affected {
+// Affected maps changed files to the packages of patterns they reach through go list -deps -test, a test file its own only;
+// strict maps only a .go file of a package folder and its embedders; any other file or any symlink answers All.
+func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed []string, strict bool) Affected {
 	if len(changed) == 0 {
 		return Affected{Reason: "no changed file"}
 	}
@@ -63,17 +80,32 @@ func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed [
 	if err != nil {
 		return Affected{All: true, Reason: err.Error()}
 	}
-	reached := map[string]bool{}
+	if idx.symlinked != "" {
+		return Affected{All: true, Reason: idx.symlinked + " is compiled or embedded through a symlink, so no change can be mapped to its packages"}
+	}
+	reached, tested := map[string]bool{}, map[string]bool{}
 	for _, f := range changed {
-		hit := slices.Clone(idx.embeds[f])
-		if p := idx.nearest(f); p != nil {
-			hit = append(hit, p...)
+		if fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f))); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return Affected{All: true, Reason: f + " is a symlink, so no change to it can be mapped to the packages that read it"}
 		}
-		if len(hit) == 0 {
+		test, isTest := idx.tests[f]
+		owner := idx.owner(f, strict)
+		embedders := idx.embeds[f]
+		switch {
+		case isTest:
+			tested[test] = true
+		case owner == nil && strict:
+			return Affected{All: true, Reason: f + " is no Go file of a package folder, and a test of any package may read it"}
+		case owner == nil && len(embedders) == 0:
 			return Affected{All: true, Reason: f + " is in no package"}
 		}
-		for _, p := range hit {
+		for _, p := range embedders {
 			reached[p] = true
+		}
+		if !isTest {
+			for _, p := range owner {
+				reached[p] = true
+			}
 		}
 	}
 	var roots, affected []string
@@ -88,15 +120,16 @@ func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed [
 		if slices.Contains(affected, r) {
 			continue
 		}
-		if reached[bare(p.ImportPath)] || slices.ContainsFunc(p.Deps, func(d string) bool { return reached[bare(d)] }) {
+		if tested[r] || reached[bare(p.ImportPath)] || slices.ContainsFunc(p.Deps, func(d string) bool { return reached[bare(d)] }) {
 			affected = append(affected, r)
 		}
 	}
 	slices.Sort(affected)
+	others := slices.DeleteFunc(slices.Sorted(slices.Values(roots)), func(r string) bool { return slices.Contains(affected, r) })
 	if len(affected) == 0 {
-		return Affected{Reason: fmt.Sprintf("no package of %d reached", len(roots))}
+		return Affected{Others: others, Reason: fmt.Sprintf("no package of %d reached", len(roots))}
 	}
-	return Affected{Packages: affected, Reason: fmt.Sprintf("%d of %d packages reached", len(affected), len(roots))}
+	return Affected{Packages: affected, Others: others, Reason: fmt.Sprintf("%d of %d packages reached", len(affected), len(roots))}
 }
 
 func decodeList(data []byte) ([]listedPackage, error) {
@@ -116,8 +149,10 @@ func decodeList(data []byte) ([]listedPackage, error) {
 }
 
 type packageIndex struct {
-	dirs   map[string][]string
-	embeds map[string][]string
+	dirs      map[string][]string
+	embeds    map[string][]string
+	tests     map[string]string
+	symlinked string
 }
 
 func index(root string, pkgs []listedPackage) (packageIndex, error) {
@@ -125,7 +160,7 @@ func index(root string, pkgs []listedPackage) (packageIndex, error) {
 	if err != nil {
 		return packageIndex{}, fmt.Errorf("resolve %s: %w", root, err)
 	}
-	idx := packageIndex{dirs: map[string][]string{}, embeds: map[string][]string{}}
+	idx := packageIndex{dirs: map[string][]string{}, embeds: map[string][]string{}, tests: map[string]string{}}
 	for _, p := range pkgs {
 		if p.Standard || p.Dir == "" || p.ForTest != "" || strings.Contains(p.ImportPath, " ") || (p.Name == "main" && strings.HasSuffix(p.ImportPath, ".test")) {
 			continue
@@ -139,8 +174,38 @@ func index(root string, pkgs []listedPackage) (packageIndex, error) {
 			f := path.Join(dir, e)
 			idx.embeds[f] = append(idx.embeds[f], p.ImportPath)
 		}
+		for _, t := range slices.Concat(p.TestGoFiles, p.XTestGoFiles) {
+			idx.tests[path.Join(dir, t)] = p.ImportPath
+		}
+		for _, f := range slices.Concat(p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles,
+			p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.TestGoFiles, p.XTestGoFiles, p.EmbedFiles, p.TestEmbedFiles, p.XTestEmbedFiles) {
+			if idx.symlinked == "" && throughLink(root, realRoot, filepath.Join(p.Dir, filepath.FromSlash(f))) {
+				idx.symlinked = path.Join(dir, f)
+			}
+		}
 	}
 	return idx, nil
+}
+
+func throughLink(root, realRoot, file string) bool {
+	lexical, err := filepath.Rel(root, file)
+	if err != nil || outside(lexical) {
+		lexical, err = filepath.Rel(realRoot, file)
+	}
+	if err != nil || outside(lexical) {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		_, missing := os.Lstat(file)
+		return !errors.Is(missing, fs.ErrNotExist)
+	}
+	resolved, err := filepath.Rel(realRoot, real)
+	return err != nil || resolved != lexical
+}
+
+func outside(rel string) bool {
+	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func relative(realRoot, dir string) (string, bool) {
@@ -152,6 +217,16 @@ func relative(realRoot, dir string) (string, bool) {
 		return "", false
 	}
 	return filepath.ToSlash(rel), true
+}
+
+func (idx packageIndex) owner(file string, strict bool) []string {
+	if !strict {
+		return idx.nearest(file)
+	}
+	if path.Ext(file) != ".go" {
+		return nil
+	}
+	return idx.dirs[path.Dir(file)]
 }
 
 func (idx packageIndex) nearest(file string) []string {

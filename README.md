@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/versatile-sh/vtc/actions/workflows/ci.yml"><img src="https://github.com/versatile-sh/vtc/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-informational" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/go-1.27-informational" alt="Go 1.27">
 </p>
@@ -55,7 +56,7 @@ vtc is new. This is what is proven and what is not.
 | Three reviews tried to break the parity between the serial and the parallel run. Their findings are fixed. | No large real project has run it in parallel yet. |
 | The race-enabled test suite of this repository passes: unit tests of every package, and command tests that run real shell steps. | No benchmark against plain `go test` is published, so this README states no speed for Go. |
 | End-to-end runs of the quick start, `--filter`, `--affected` and `shadow` against a two-package Go module with real `go test`. | A selection has not earned trust on a real commit history. |
-| The Playwright flow passes an end-to-end test with real chromium in CI (the run is on pull request #61, whose workflow is in review). | The Playwright shards have not run in a real project's CI matrix. |
+| The Playwright flow passes an end-to-end test with real chromium in CI (the `ci` workflow, in `.github/workflows/ci.yml`). | The Playwright shards have not run in a real project's CI matrix. |
 | Jest shards on a real suite (93 files, 775 tests): the plan is 7% faster than Jest's own `--shard` at 2 shards and 4% at 4. At 8 shards it is 18% slower with the same maximum work, which the measurement attributes to noise and process warm-up; no speed claim is made over Jest's split. | Jest is a library; no command or `split` option runs it yet. |
 | | Only Linux has run it. macOS is not supported yet (issue #62: tests fail) and neither is Windows (issue #60: it does not build). |
 
@@ -63,8 +64,8 @@ Each feature has one state:
 
 | State | Features |
 |---|---|
-| **In `main` today** | Parallel steps with `needs`, `locks` and a per-step `TMPDIR`, stable across runs for `go test`; run records; split `go test` steps with the completeness check and the parity proof (`compare`, `verify`); `shadow` and the selectors with their trust ledger; `--affected` and `--filter`; `--cpus` and `--mem` budgets; `plan`; `ls`; `init --from mise`; `isolate: worktree`; split Playwright steps and `playwright plan`, `test`, `check` and `times merge` for a CI matrix; the `split/jest` library; the flaky recheck, timing, JUnit, coverage and partition libraries |
-| **In review** | Sharding `go test` across CI machines (`plan --shards`, `test --shard`, `times merge`, `check`, pull request #58); `--affected` by default, from the last trusted pass (#56); shard balance for a fixed shard count (#53) |
+| **In `main` today** | Parallel steps with `needs`, `locks` and a per-step `TMPDIR`, stable across runs for `go test`; run records; split `go test` steps with the completeness check and the parity proof (`compare`, `verify`); `shadow` and the selectors with their trust ledger; `--affected` and `--filter`; a trusted `go test` step running only what changed since its last pass, with `--all` and `affected: false`; `--cpus` and `--mem` budgets; `plan`; `ls`; `init --from mise`; `isolate: worktree`; split Playwright steps and `playwright plan`, `test`, `check` and `times merge` for a CI matrix; the `split/jest` library; the flaky recheck, timing, JUnit, coverage and partition libraries |
+| **In review** | Sharding `go test` across CI machines (`plan --shards`, `test --shard`, `times merge`, `check`, pull request #58); shard balance for a fixed shard count (#53) |
 | **Not wired** | Jest as a `split` option and as commands |
 
 "In review" and "Not wired" are not available in `main`: [Being wired](#being-wired) describes them, and their names may change.
@@ -138,7 +139,7 @@ shinsoku plan --affected                   # what a change since the default bra
 shinsoku verify                            # every package and test of a split step is in exactly one shard
 ```
 
-`--affected` narrows a step only when its selection is trusted. Trust is earned by `shinsoku shadow`, which runs the selection and the full check on one tree and compares them (see [Selection and trust](#selection-and-how-it-earns-trust)). Until then `--affected` says why a step still runs whole.
+`shinsoku run` without a flag runs a trusted `go test` step only on the packages that changed since that step last passed on this machine; `--all` runs every package. `--affected` narrows a step only when its selection is trusted. Trust is earned by `shinsoku shadow`, which runs the selection and the full check on one tree and compares them (see [Selection and trust](#selection-and-how-it-earns-trust)). Until then `--affected` says why a step still runs whole.
 
 `shinsoku` with no arguments, `shinsoku --help` and `shinsoku <command> --help` print the help on standard output and exit 0. `run`, `plan`, `ls`, `report`, `compare` and `shadow status` take `--json`. A usage error prints one line and `(see shinsoku <command> --help)`.
 
@@ -181,6 +182,7 @@ Every command takes `--cwd <dir>` (run as if started there: read its configurati
 | `--cpus <n>` | `run` only. CPU budget in cores, default `0`: none, so without `--cpus` and `--mem` steps start as before. With a budget, a step starts only when the cores it used in the last five passed runs (CPU time over wall time, p75) fit what the running steps leave. A step with no passed run counts as 1 core and no memory; a step above the budget starts only when nothing else runs. The jobs limit still applies, and no ready step is passed over for more than twice the jobs limit starts. Flag only: `shinsoku.yml` takes no `cpus` key yet |
 | `--mem <size>` | `run` only. Memory budget such as `512M` or `2G`, default none: the same rule with the p75 peak memory of the last five passed runs; a step with no record counts as no memory |
 | `--dry`, `--dry-run[=json]` | Print the plan (waves, shards, estimates, the selection) instead of running it |
+| `--all` | Run every package of every `go test` step: without it, a trusted `go test` step runs only what changed since its last pass ([Selection](#selection-and-how-it-earns-trust)). Refuses `--affected`; `affected: false` in the file does the same for every run |
 | `--serial` | The reference run: one step at a time, in file order, split steps unsplit. Refuses `--affected` and `--filter` |
 | `--label <text>`, `--allow-dirty`, `--keep-tmp`, `--json`, `--executor local` | `run` takes all of them, `plan` only `--json`. Name the run; run isolated steps on a dirty tree ([Isolation](#isolation)); keep the `TMPDIR` of failed steps (a split `go test` step's until its next run); print the report as JSON; the executor |
 
@@ -275,6 +277,7 @@ gates:
 |---|---|
 | `version` | Always `1` |
 | `gates` | Named gates; each has `steps`, a list run in file order when serial, an optional `env` given to every step under the step's own `env` (the step's value wins), and optionally `always` and `trust` ([Selection](#selection-and-how-it-earns-trust)) |
+| `affected` | Optional, at the top: `false` makes every run take every package of its `go test` steps, as `--all` does ([Selection](#selection-and-how-it-earns-trust)) |
 | `id` | Unique in the gate: letters, digits, `.`, `_`, `:` and `-`. Names the log file |
 | `run` | One shell command, or a list run in order that stops at the first failure. Each runs with `sh -c` |
 | `needs` | Ids that must pass first. A step whose need failed, timed out or was skipped is recorded as `skipped`, never as passed |
@@ -324,7 +327,6 @@ Not available in `main` yet. The names of commands, options and variables below 
 | Feature | State | What it does |
 |---|---|---|
 | **Sharding `go test` across CI machines** | In review, #58 | `shinsoku plan --shards <n> --out plan.json` writes one plan balanced by recorded time; every machine runs `shinsoku test --plan plan.json --shard <i>`; `shinsoku times merge` joins the unit times of all machines for the next plan; `shinsoku check <records...>` fails when a package or test ran on no machine or on two |
-| **`--affected` by default** | In review, #56 | A run takes only what changed since a trusted `go test` step last passed, with no flag |
 | **Shard balance for a fixed count** | In review, #53 | `split: {shards: N, tests: true}` always makes N shards and cuts the heaviest packages only when the cost model says the slowest shard gets shorter |
 | **Jest** | Library merged, not wired | `split: {by: jest}` shards a Jest suite like a Go one: files come from `jest --listTests --json`, times from the `--json` report or jest-junit into the same store (p75 of the last five), a file with no time costs its size, and exactly the asked number of shards are packed by `split/partition` with a per-file overhead. A shard runs its files through `--runTestsByPath`; a check proves every listed file ran exactly once and names a file added after planning; JUnit XML and Istanbul `coverage-final.json` merge, and a Markdown summary is written. The `split/jest` package does all of it today; the step option and the commands are not wired. Cutting a slow file by test (`--testNamePattern` groups) is opt in, keeps names that JavaScript folds together in one group, runs a file whole (and says so in the plan notes) when a name pattern would pass 24 KiB, and adds one module load per extra process to the coverage counts of the modules it requires. |
 
@@ -458,7 +460,7 @@ jobs:
       - run: shinsoku playwright times merge .shinsoku/playwright/shard-* --out .shinsoku/playwright-times.json
 ```
 
-**What was run.** The Playwright flow was proven against a real `npx playwright test --list` of a fixture project, against a stand-in `npx` that writes reports shaped like Playwright's reporters, and by an end-to-end test with real chromium (`SHINSOKU_PLAYWRIGHT_E2E=1`) that passed in CI on pull request #61. The Actions matrix above has not run on GitHub: run it once on a runner that has browsers before relying on it. The JUnit reader and the JSON report fixtures follow the reporters' source, not a recorded run.
+**What was run.** The Playwright flow was proven against a real `npx playwright test --list` of a fixture project, against a stand-in `npx` that writes reports shaped like Playwright's reporters, and by an end-to-end test with real chromium (`SHINSOKU_PLAYWRIGHT_E2E=1`) that passes in the `ci` workflow. The Actions matrix above has not run on GitHub: run it once on a runner that has browsers before relying on it. The JUnit reader and the JSON report fixtures follow the reporters' source, not a recorded run.
 
 <a id="selection-and-how-it-earns-trust"></a>
 
@@ -499,7 +501,7 @@ A step that a running step `needs` always runs. Unknown or unmappable changes al
 
 **The gotest selector.**
 
-`select: gotest` lists the step's packages with `go list -deps -test -json` (with the build flags of `flags`, as the splitter does) and returns every listed package that a changed package reaches, through its imports or its tests' imports. A changed file maps to every package that embeds it (`EmbedFiles`, `TestEmbedFiles`, `XTestEmbedFiles`) and to the package of its nearest folder, so `testdata/` and other non-Go files under a package count for that package. It answers "all" for `go.mod`, `go.sum`, `go.work`, `vendor/`, a file in no package, a file outside the project and any `go list` error. `packages` and `flags` default to those of a `gotest` split on the same step. On a step that is not split, `flags` may hold only the build flags that reach `go list` (`-tags`, `-race`, `-msan`, `-asan`, `-mod`, `-modfile`, `-overlay`), written literally; anything else is refused. On a split step the split's flag check runs first, before any listing, for `run`, `--filter`, `plan`, `shadow` and `ls --packages`. A change to a package's test file also reaches the packages that import it: the selector works at package level and errs wide.
+`select: gotest` lists the step's packages with `go list -deps -test -json` (with the build flags of `flags`, as the splitter does) and returns every listed package that a changed package reaches, through its imports or its tests' imports. A changed file maps to every package that embeds it (`EmbedFiles`, `TestEmbedFiles`, `XTestEmbedFiles`) and to the package of its nearest folder, so `testdata/` and other non-Go files under a package count for that package. It answers "all" for `go.mod`, `go.sum`, `go.work`, `vendor/`, a file in no package, a file outside the project and any `go list` error. `packages` and `flags` default to those of a `gotest` split on the same step. On a step that is not split, `flags` may hold only the build flags that reach `go list` (`-tags`, `-race`, `-msan`, `-asan`, `-mod`, `-modfile`, `-overlay`), written literally; anything else is refused. On a split step the split's flag check runs first, before any listing, for `run`, `--filter`, `plan`, `shadow` and `ls --packages`. A change to a package's own test file (`TestGoFiles`, `XTestGoFiles`) reaches that package only, since no other package compiles it; a change to its other files, `testdata` included, reaches the packages that import it too.
 
 **Running only what a change reaches.**
 
@@ -516,6 +518,28 @@ unaffected docs  inputs: no changed file matches
 ```
 
 A step that does not run is recorded with the status `unaffected` and the rule as its reason. It is never counted as passed: `shinsoku report` lists it apart (`UNAFFECTED docs: inputs: no changed file matches`), the summary counts it apart (`PASSED in 2.1s (3 ran, 1 unaffected)`), and `shinsoku compare` against a full run shows it as a `DIFF`. A run where nothing is affected exits 0 with `NOTHING AFFECTED` and the run status `unaffected`, not `passed`. A step that ran and failed fails the run as always. `--affected` refuses `--serial`, which stays the full reference; `--filter` is applied first, then the selection.
+
+**Since the last pass (the default).**
+
+```sh
+shinsoku run          # a trusted go test task runs what changed since its last pass; every other task runs whole
+shinsoku run --all    # every package of every task
+```
+
+```text
+since last pass: 1 file changed
+affected   vet  not a go test task split and selected by gotest, so it runs whole
+narrowed   test  gotest: 2 of 4 packages reached
+unaffected test  example.com/m example.com/m/c
+```
+
+Without `--affected`, `--filter`, `--serial`, `--all` or `--force`, each `go test` step that has `select: gotest`, a `gotest` split and no `isolate`, and whose selection is trusted ([Trust](#selection-and-how-it-earns-trust)), is measured from its own last pass instead of a git revision. When such a step passes in full, or narrowed this way, on a run whose tree did not change while it ran, vtc writes `.shinsoku/passed/<gate>/<task>.json`: a digest of the content of every file the run's tree hash read (tracked, untracked and ignored Go files), the mode, size and modification time of every other file git ignores, ignored folders included, and a key of the step's definition, the variables it inherits, `go version` and the `go env` that changes a build. A failed, cancelled or unaffected step keeps its earlier record, so a failure runs again until it passes. The next run compares the tree with that record, file by file:
+
+- A changed, added or deleted file goes to the `gotest` selector in strict mode: only a `.go` file in a package's own folder reaches that package, the packages that embed it, and the packages that import any of them, or that package alone for its own `_test.go`. A changed symlink, or any compiled, test or embedded file of a package that resolves through a symlink, makes the step run every package. Any other file makes the step run every package, because a test of any package may read it or a C file may include it: `testdata`, an embedded file, a fixture, assembly, a cgo source or header, a file git ignores, `go.mod`, `go.sum`, `go.work`, vendored code, a nested repository or an `always` file.
+- A different key (another `GOFLAGS`, build tag, variable, toolchain or step definition), or no record at all, makes the step run every package, and the run says why (`whole    test  ...`).
+- The packages the change does not reach are recorded as `unaffected` in the selection of `report.json` and printed by `shinsoku report` (`UNAFFECTED test: 2 packages, not run and not passed: ...`); a step that no change reaches is `unaffected`. Neither ever counts as passed.
+
+An untrusted step runs every package, still records its passes, and keeps earning trust through `shinsoku shadow` as below. A run that narrowed or skipped a step carries its selection with `since: "last pass"`, so `shinsoku compare` never takes it as the full parallel run, and shows what it left out as `DIFF` when it is named; prove a parallel gate with `shinsoku run --all`. The completeness check of a narrowed step judges its shards against the packages it ran. A test that reads another package's Go source files as data, or builds it with `go run ../tool`, is not followed: run it with `--all`.
 
 **Shadow: earning trust.**
 
