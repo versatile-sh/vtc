@@ -204,8 +204,12 @@ func (m Map) pick(root, importPath string, changes []fileChange) Pick {
 		}
 		for _, id := range ch.funcs {
 			fn, ok := pkg.funcs[id]
+			file, _, _ := strings.Cut(id, "#")
 			if !ok || fn.unmapped {
-				return Pick{All: true, Reason: "unmapped function changed: " + id}
+				if path.Dir(file) == pkg.dir {
+					return Pick{All: true, Reason: "unmapped function changed: " + id}
+				}
+				continue
 			}
 			for _, n := range fn.tests {
 				if n >= 0 && n < len(pkg.tests) {

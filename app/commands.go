@@ -85,6 +85,7 @@ type runSpec struct {
 	inputs     port.Gate
 	order      []string
 	only       map[string][]string
+	onlyTests  map[string]map[string][]string
 	unaffected []schema.StepRun
 	selection  *schema.Selection
 	serial     bool
@@ -161,7 +162,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	} else {
 		runner := newStepRunner(env, spec.executor, dir)
 		runner.jobs, runner.keepTmp, runner.live, runner.wholes, runner.prefix = jobs, spec.keepTmp, detail, wholes, projectPrefix(ctx, env)
-		runner.only, runner.reuse, runner.splits = spec.only, spec.reuse, splitSteps(spec.gate)
+		runner.only, runner.onlyTests, runner.reuse, runner.splits = spec.only, spec.onlyTests, spec.reuse, splitSteps(spec.gate)
 		s := sched.Scheduler{
 			Now:      env.Now,
 			Observer: textreport.Live{W: live, Log: func(id string) string { return shown(runner.log(id)) }},
