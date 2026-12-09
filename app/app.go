@@ -28,8 +28,8 @@ const (
 	ExitUsage = 2
 )
 
-// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache are the folders for step temporaries and kept worktrees,
-// Build and Probes replace what the binary reads of itself and of the machine; Terminal is what --ui=tui takes over; Exe is this binary, for callbacks.
+// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache hold step temporaries and kept worktrees, Build and Probes
+// replace what it reads of itself and the machine, Terminal is the --ui=tui input, Exe this binary, Hints the run hint and Profile its report folder.
 type Env struct {
 	Now      port.Clock
 	Dir      string
@@ -43,6 +43,8 @@ type Env struct {
 	Probes   *Probes
 	Terminal *os.File
 	Exe      string
+	Hints    bool
+	Profile  string
 }
 
 func (env Env) temp() string {
@@ -71,7 +73,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "shinsoku:", err)
 		return ExitUsage
 	}
-	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), CPUs: runtime.NumCPU()}
+	profile, environ := takeEnv(os.Environ(), profileVar)
+	hints, _ := lookupEnv(environ, hintsVar)
+	env := Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: runtime.NumCPU(), Hints: hints != "0", Profile: profile}
 	if exe, err := os.Executable(); err == nil {
 		env.Exe = exe
 	}
@@ -114,6 +118,8 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		err = initCmd(ctx, env, args[1:], stdout, stderr)
 	case "run":
 		err = runCmd(ctx, env, args[1:], stdout, stderr)
+	case "profile":
+		err = profileCmd(ctx, env, args[1:], stdout, stderr)
 	case "plan":
 		if hasFlag(args[1:], "shards") {
 			err = ciPlanCmd(ctx, env, args[1:], stdout, stderr)

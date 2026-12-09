@@ -67,6 +67,15 @@ shinsoku explain VTC-E010                        # an error code: cause and fix
 
 A name that is a task of the gate explains the task; `./name` always names a package. The `outcome` of a task is `runs`, `narrowed` (only `units` run) or `skipped`, and `reason` is the rule that decided it.
 
+## Making the tests faster
+
+```sh
+shinsoku profile --top 5     # run the gate once, then write .shinsoku/profile/<run>/report.json and report.md
+shinsoku profile --last      # the same for the last finished run, without running anything
+```
+
+Read `report.md` first: its findings are ordered by the time at stake, each with its evidence, its metrics and the class of fix. `report.json` holds the same facts (schema in the README, "Profiling for agents"). Work one finding at a time and prove each change with `shinsoku run` before and after and `shinsoku compare`. A run of at least 10s prints one `shinsoku hint:` line on stderr when it sees a bottleneck; `VTC_HINTS=0` turns it off. Neither file holds a step command or an environment value.
+
 ## Exit status
 
 | Status | Meaning |
