@@ -83,6 +83,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `shinsoku plan --shards`: a package is cut by test only when the cut lowers the predicted slowest shard by at least 10%, so a package whose tests run in about a second beside a cold build of 15 s or more stays whole instead of paying that build on one more shard and runner (cobra and echo ci-k4-changed planned 3 and 4 shards where go test runs 2 and 3).
+
 - Planning or verifying a `gotest` split that cuts packages by test lists the test files of every heavy package with one `go list` instead of one per package (`shinsoku plan` on echo with two heavy packages: 3 go processes to 2, about 139 ms to 95 ms); when that listing fails, each package is listed on its own as before. Plans are unchanged.
 - Reading a shard's `go test -json` results decodes each line once instead of three times: 65% less wall and 67% fewer allocations on a real echo shard (39 ms to 13 ms), with times, test results and log text unchanged.
 - `shinsoku run` runs a `gotest` split step whose shards would run in waves on one machine (more shards than `--concurrency` jobs) as one `go test` of its listed packages with `-p` at the jobs times `GOMAXPROCS`, so nothing is compiled twice and as many packages run side by side; every unsplit `go test` of a split step lists its packages longest recorded time first, so the longest start first. `shinsoku verify` still proves the split, CI shards are unchanged, and `local: shards` in the split options keeps the shards on one machine.
