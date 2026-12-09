@@ -24,12 +24,9 @@ func WriteSequencer(dir string) (string, error) {
 	return path, nil
 }
 
-// Assign plans the files Jest listed into opts.Count shards and returns the plan and the listed paths of shard index, as given.
-// A path listed once per project it runs in is planned once and expected that many times; only whole files are assigned.
+// Assign plans the files Jest listed into opts.Count shards and returns the plan and the listed paths of the whole files
+// of shard index, as given; its groups of cut files run in their own processes. A file in n projects is expected n times.
 func Assign(opts Options, index int, paths []string) (Plan, []string, error) {
-	if opts.Level != "" && opts.Level != LevelFile {
-		return Plan{}, nil, fmt.Errorf("%w: one Jest process runs whole files only", ErrInvalidInput)
-	}
 	if index < 1 || index > opts.Count {
 		return Plan{}, nil, fmt.Errorf("%w: shard %d of %d", ErrInvalidInput, index, opts.Count)
 	}
@@ -47,7 +44,9 @@ func Assign(opts Options, index int, paths []string) (Plan, []string, error) {
 		return plan, keep, nil
 	}
 	for _, u := range plan.Shards[index-1].Units {
-		keep = append(keep, given[u.File])
+		if u.Pattern == "" {
+			keep = append(keep, given[u.File])
+		}
 	}
 	slices.Sort(keep)
 	return plan, keep, nil
@@ -66,9 +65,10 @@ func ShardCommand(launch []string, args []string, index, count int, sequencer, o
 	return append(argv, fmt.Sprintf("--shard=%d/%d", index, count), "--testSequencer="+sequencer), nil
 }
 
-// EmptyShard reports whether shard index of a plan that lists files got none, so Jest's "no tests found" is not a failure.
+// EmptyShard reports whether shard index of a plan that lists files got no whole file, so Jest's "no tests found" is not a failure.
 func (p Plan) EmptyShard(index int) bool {
-	return len(p.Files) > 0 && index >= 1 && index <= len(p.Shards) && len(p.Shards[index-1].Units) == 0
+	return len(p.Files) > 0 && index >= 1 && index <= len(p.Shards) &&
+		!slices.ContainsFunc(p.Shards[index-1].Units, func(u Unit) bool { return u.Pattern == "" })
 }
 
 var configNames = []string{"jest.config.js", "jest.config.ts", "jest.config.mjs", "jest.config.cjs", "jest.config.cts", "jest.config.mts", "jest.config.json", "package.json"}
