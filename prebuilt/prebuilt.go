@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 // Schema is the version of the manifest format.
@@ -48,7 +50,7 @@ var buildEnv = []string{"GOVERSION", "GOOS", "GOARCH", "GOEXPERIMENT", "GOFLAGS"
 	"GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM"}
 
 func goEnv(ctx context.Context, dir string, environ []string, names ...string) (map[string]string, error) {
-	out, err := goCommand(ctx, dir, environ, slices.Concat([]string{"env", "-json"}, names)...).Output()
+	out, err := trace.Output(ctx, goCommand(ctx, dir, environ, slices.Concat([]string{"env", "-json"}, names)...))
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +235,7 @@ func Build(ctx context.Context, r BuildRequest) (Built, error) {
 		}
 		c := goCommand(ctx, r.Dir, r.Environ, slices.Concat([]string{"test", "-c", "-o", out + string(filepath.Separator)}, buildFlags(r.Environ, p), paths)...)
 		c.Stdout, c.Stderr = io.Discard, io.Discard
-		if c.Run() != nil {
+		if trace.Run(ctx, c) != nil {
 			continue
 		}
 		for _, pk := range group {
@@ -299,7 +301,7 @@ type pkg struct {
 func list(ctx context.Context, dir string, environ []string, p plan, patterns []string) ([]pkg, error) {
 	const format = `{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{if or .TestGoFiles .XTestGoFiles}}t{{end}}{{"\t"}}{{if or .Error .DepsErrors}}e{{end}}`
 	c := goCommand(ctx, dir, environ, slices.Concat([]string{"list", "-e", "-f", format}, p.list, patterns)...)
-	out, err := c.Output()
+	out, err := trace.Output(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -498,7 +500,7 @@ type result struct {
 func goTest(ctx context.Context, r RunRequest, args []string, stdout io.Writer) int {
 	c := goCommand(ctx, r.Dir, r.Environ, slices.Concat([]string{"test"}, args)...)
 	c.Stdout, c.Stderr = stdout, r.Stderr
-	return exitOf(c.Run())
+	return exitOf(trace.Run(ctx, c))
 }
 
 func exitOf(err error) int {
@@ -564,7 +566,7 @@ func sameRoot(dir string, m Manifest) bool {
 }
 
 func testJSON(ctx context.Context, dir string, environ []string) (string, error) {
-	out, err := goCommand(ctx, dir, environ, "tool", "-n", "test2json").Output()
+	out, err := trace.Output(ctx, goCommand(ctx, dir, environ, "tool", "-n", "test2json"))
 	if err != nil {
 		return "", err
 	}
@@ -588,6 +590,7 @@ type converter struct {
 	path  string
 	now   func() time.Time
 	start time.Time
+	mark  trace.Mark
 }
 
 func convert(ctx context.Context, tool, dir, path string, environ []string, now func() time.Time) (*converter, error) {
@@ -599,7 +602,9 @@ func convert(ctx context.Context, tool, dir, path string, environ []string, now 
 		return nil, err
 	}
 	c.in = in
+	c.mark = trace.Begin(ctx)
 	if err := c.cmd.Start(); err != nil {
+		c.mark.Done(c.cmd, err)
 		return nil, err
 	}
 	return c, nil
@@ -612,6 +617,7 @@ func (c *converter) Write(b []byte) (int, error) {
 func (c *converter) finish(w io.Writer, exited error) error {
 	_ = c.in.Close()
 	err := c.cmd.Wait()
+	c.mark.Done(c.cmd, err)
 	ended := false
 	for line := range strings.Lines(c.out.String()) {
 		var ev event
@@ -673,7 +679,7 @@ func runOne(ctx context.Context, p plan, rn run, path, dir, bin string, w io.Wri
 		return err
 	}
 	t0 := now()
-	err := c.Run()
+	err := trace.Run(ctx, c)
 	data := buf.Bytes()
 	t := fmt.Sprintf("%.3fs", now().Sub(t0).Seconds())
 	if err == nil {

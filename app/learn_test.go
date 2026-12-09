@@ -1,6 +1,8 @@
 package app_test
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,9 +14,10 @@ import (
 
 func learnHook(t *testing.T, env *app.Env) {
 	t.Helper()
-	env.Learn = func(dir, gate, step string) {
-		if r := cli(t, *env, "learn-impact", dir, gate, step); r.code != app.ExitOK {
-			t.Errorf("learn-impact: %d\n%s%s", r.code, r.stdout, r.stderr)
+	env.Learn = func(ctx context.Context, dir, gate, step string) {
+		var out, errOut bytes.Buffer
+		if code := app.Run(ctx, *env, []string{"learn-impact", dir, gate, step}, &out, &errOut); code != app.ExitOK {
+			t.Errorf("learn-impact: %d\n%s%s", code, out.String(), errOut.String())
 		}
 	}
 }
