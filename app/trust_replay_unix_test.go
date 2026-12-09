@@ -24,8 +24,13 @@ type trustedRepo struct {
 
 func newTrustedRepo(t *testing.T) trustedRepo {
 	t.Helper()
+	return trustedRepoAt(t, asIs)
+}
+
+func trustedRepoAt(t *testing.T, place func(*testing.T, string) string) trustedRepo {
+	t.Helper()
 	log := spawnLog(t)
-	dir := goCacheRepo(t, trustedProject)
+	dir := place(t, goCacheRepo(t, trustedProject))
 	env := goCacheEnv(t, dir)
 	r := trustedRepo{dir: dir, env: env, log: log}
 	if got := cli(t, env, "run"); got.code != app.ExitOK {

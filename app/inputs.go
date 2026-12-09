@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 var perRunGoEnv = map[string]string{
@@ -60,20 +61,26 @@ func withGoEnvMemo(ctx context.Context) context.Context {
 
 func goEnvOutput(ctx context.Context, env Env, extra map[string]string) ([]byte, error) {
 	read := func() ([]byte, error) {
+		ctx, sp := trace.Start(ctx, "goenv", "go env")
+		defer sp.End()
 		key, cacheable := goEnvKey(env, extra)
 		if cacheable {
 			if out, ok := readGoEnvCache(env, key); ok {
+				sp.Str("cache", "hit")
+				trace.File(ctx, "read", goEnvFile(env, key))
 				return out, nil
 			}
 		}
+		sp.Str("cache", "miss")
 		cmd := exec.CommandContext(ctx, goFor(env, extra), "env", "-json")
 		cmd.Dir, cmd.Env = env.Dir, slices.Clone(env.Environ)
 		for _, k := range slices.Sorted(maps.Keys(extra)) {
 			cmd.Env = append(cmd.Env, k+"="+extra[k])
 		}
-		out, err := cmd.Output()
+		out, err := trace.Output(ctx, cmd)
 		if err == nil && cacheable {
 			writeGoEnvCache(env, key, out)
+			trace.File(ctx, "write", goEnvFile(env, key))
 		}
 		return out, err
 	}
