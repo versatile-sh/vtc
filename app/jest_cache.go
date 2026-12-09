@@ -91,7 +91,7 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 		replay.Reason = err.Error()
 		return keep
 	}
-	facts, err := jest.Facts(root, g.listing, project, graph.Inputs, req.Options.Args, os.Environ())
+	facts, err := jest.Facts(root, g.listing, project, graph.Inputs, req.Options.Args, jest.UserEnv(os.Environ()))
 	if err != nil {
 		replay.Reason = err.Error()
 		return keep
