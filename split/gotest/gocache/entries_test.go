@@ -24,24 +24,19 @@ func fill(t *testing.T, dir string, perFolder int) {
 	}
 }
 
-func TestPopulatedCountsTheEntriesPerPackage(t *testing.T) {
+func TestEntriesEstimatesFromFourFolders(t *testing.T) {
 	dir := t.TempDir()
 	fill(t, dir, 10)
-	for _, c := range []struct {
-		packages, perPackage int
-		want                 bool
-	}{{packages: 100, perPackage: 4, want: true}, {packages: 100, perPackage: 25, want: true}, {packages: 100, perPackage: 26, want: false}} {
-		if got := gocache.Populated(dir, c.packages, c.perPackage); got != c.want {
-			t.Fatalf("Populated(%d packages, %d each) = %v, want %v", c.packages, c.perPackage, got, c.want)
-		}
+	if got, want := gocache.Entries(dir), 4*10*64; got != want {
+		t.Fatalf("Entries = %d, want %d", got, want)
 	}
 }
 
-func TestPopulatedIsFalseForACacheThatIsNotThere(t *testing.T) {
+func TestEntriesIsZeroForACacheThatIsNotThere(t *testing.T) {
 	empty := t.TempDir()
 	for name, dir := range map[string]string{"missing": filepath.Join(empty, "none"), "empty": empty, "relative": "go-build", "unset": ""} {
-		if gocache.Populated(dir, 1, 1) {
-			t.Fatalf("%s cache reported populated", name)
+		if got := gocache.Entries(dir); got != 0 {
+			t.Fatalf("%s cache: Entries = %d, want 0", name, got)
 		}
 	}
 }

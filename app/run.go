@@ -15,6 +15,7 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/report/term"
 	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/split/gotest/gocache"
 	"github.com/versatile-sh/shinsoku/trace"
 	uiterm "github.com/versatile-sh/shinsoku/tui/term"
 )
@@ -169,6 +170,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if env, err = env.at(o.cwd); err != nil {
 		return err
 	}
+	env.cacheEntries = gocache.Entries(goCacheDir(env.Environ))
 	ctx = withGoEnvMemo(ctx)
 	_, loading := trace.Start(ctx, "config", "load")
 	cfg, err := loadConfig(env)

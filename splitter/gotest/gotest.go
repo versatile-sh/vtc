@@ -20,7 +20,6 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/split/gotest/gocache"
 	"github.com/versatile-sh/shinsoku/trace"
 )
 
@@ -441,7 +440,7 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 	if local && req.OneMachine && !o.shardsLocally && len(out.Shards) > 1 && (len(inner.Cut) == 0 || waves) {
 		side := min(len(out.Shards), max(1, req.Fallback))
 		why := fmt.Sprintf(oneMachineNote, len(out.Shards), side)
-		if !gocache.Populated(req.GoCache, len(pkgs), warmEntriesPerPackage) {
+		if req.CacheEntries < len(pkgs)*warmEntriesPerPackage {
 			o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s", side*runtime.GOMAXPROCS(0), o.flags))
 			why += "; the build cache is cold, so -p is that count times GOMAXPROCS and tests that wait leave their CPUs to others"
 		}
