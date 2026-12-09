@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -164,6 +165,7 @@ func index(root string, pkgs []listedPackage) (packageIndex, error) {
 		return packageIndex{}, fmt.Errorf("resolve %s: %w", root, err)
 	}
 	idx := packageIndex{dirs: map[string][]string{}, embeds: map[string][]string{}, tests: map[string]string{}}
+	links := newResolver(filepath.EvalSymlinks)
 	for _, p := range pkgs {
 		if p.Standard || p.Dir == "" || p.ForTest != "" || strings.Contains(p.ImportPath, " ") || (p.Name == "main" && strings.HasSuffix(p.ImportPath, ".test")) {
 			continue
@@ -182,7 +184,7 @@ func index(root string, pkgs []listedPackage) (packageIndex, error) {
 		}
 		for _, f := range slices.Concat(p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles,
 			p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.TestGoFiles, p.XTestGoFiles, p.EmbedFiles, p.TestEmbedFiles, p.XTestEmbedFiles) {
-			if idx.symlinked == "" && throughLink(root, realRoot, filepath.Join(p.Dir, filepath.FromSlash(f))) {
+			if idx.symlinked == "" && links.throughLink(root, realRoot, filepath.Join(p.Dir, filepath.FromSlash(f))) {
 				idx.symlinked = path.Join(dir, f)
 			}
 		}
@@ -190,7 +192,44 @@ func index(root string, pkgs []listedPackage) (packageIndex, error) {
 	return idx, nil
 }
 
-func throughLink(root, realRoot, file string) bool {
+type resolved struct {
+	path string
+	err  error
+}
+
+type resolver struct {
+	eval    func(string) (string, error)
+	folders map[string]resolved
+}
+
+func newResolver(eval func(string) (string, error)) *resolver {
+	return &resolver{eval: eval, folders: map[string]resolved{}}
+}
+
+func (r *resolver) real(file string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return r.eval(file)
+	}
+	dir := filepath.Dir(file)
+	folder, ok := r.folders[dir]
+	if !ok {
+		folder.path, folder.err = r.eval(dir)
+		r.folders[dir] = folder
+	}
+	if folder.err != nil {
+		return r.eval(file)
+	}
+	fi, err := os.Lstat(file)
+	switch {
+	case err != nil:
+		return "", err
+	case fi.Mode()&fs.ModeSymlink != 0:
+		return r.eval(file)
+	}
+	return filepath.Join(folder.path, filepath.Base(file)), nil
+}
+
+func (r *resolver) throughLink(root, realRoot, file string) bool {
 	lexical, err := filepath.Rel(root, file)
 	if err != nil || outside(lexical) {
 		lexical, err = filepath.Rel(realRoot, file)
@@ -198,7 +237,7 @@ func throughLink(root, realRoot, file string) bool {
 	if err != nil || outside(lexical) {
 		return false
 	}
-	real, err := filepath.EvalSymlinks(file)
+	real, err := r.real(file)
 	if err != nil {
 		_, missing := os.Lstat(file)
 		return !errors.Is(missing, fs.ErrNotExist)
