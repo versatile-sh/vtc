@@ -15,11 +15,15 @@ import (
 // LevelFile keeps every test file whole on one shard.
 const LevelFile = "file"
 
-// LevelTest also cuts a file that outweighs a fair shard into groups of tests; a test its file's latest run lacked is dropped.
+// LevelTest also cuts a file that outweighs a fair shard (its per-worker share when Workers > 1) into groups of tests;
+// a test its file's latest run lacked is dropped.
 const LevelTest = "test"
 
 // DefaultOverhead is the cost added to every file for Jest's per-file work that its own times do not show.
 const DefaultOverhead = 5 * time.Millisecond
+
+// DefaultStart is the wall a cut group pays to start its own Jest process, the Start the CLI plans with by default.
+const DefaultStart = time.Second
 
 // DefaultRate is the time per byte of a test file used for a file with no recorded time when no file has one.
 const DefaultRate = 8 * time.Microsecond
@@ -29,8 +33,8 @@ const (
 	exactNodes = 8_000_000
 )
 
-// Options is the suite to plan. Level defaults to LevelFile and a zero Overhead to DefaultOverhead. Files, when set,
-// replaces the listing; Repeats counts the files Jest runs in several projects. Args are Jest flags, as --flag=value.
+// Options is the suite to plan (Level defaults to LevelFile, Overhead to DefaultOverhead); Start is the wall a cut must save, Files
+// replaces the listing, Repeats counts files run in several projects, Workers above 1 is one shard's parallel files; Args are --flag=value.
 type Options struct {
 	Dir      string
 	Args     []string
@@ -40,6 +44,8 @@ type Options struct {
 	Count    int
 	Level    string
 	Overhead time.Duration
+	Start    time.Duration
+	Workers  int
 }
 
 // Unit is what one shard runs: a whole file, or one group of tests of a file cut by test.
@@ -61,7 +67,7 @@ type Shard struct {
 }
 
 // Plan is one split into exactly Count shards. Cut maps each file cut by test to its planned names and Repeats a file run in n projects to n.
-// Unknown lists the files costed from their size and Notes the files kept whole for a stated reason; Predicted is the heaviest shard and Ideal an even share.
+// Unknown lists files costed from their size, Notes files kept whole and why; Predicted is the heaviest shard (whole files at 1/Workers of their cost) and Ideal an even share.
 type Plan struct {
 	Dir       string
 	Args      []string
@@ -74,6 +80,7 @@ type Plan struct {
 	Method    string
 	Predicted time.Duration
 	Ideal     time.Duration
+	Workers   int `json:",omitempty"`
 }
 
 // Plan lists the suite and packs it into Count shards, minimizing the heaviest one.
@@ -116,6 +123,10 @@ func Build(opts Options) (Plan, error) {
 	if overhead < 0 {
 		return Plan{}, fmt.Errorf("%w: negative overhead", ErrInvalidInput)
 	}
+	start := opts.Start
+	if start < 0 {
+		return Plan{}, fmt.Errorf("%w: negative start", ErrInvalidInput)
+	}
 	files := slices.Clone(opts.Files)
 	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	plan := Plan{Dir: opts.Dir, Args: slices.Clone(opts.Args), Cut: map[string][]string{}}
@@ -140,11 +151,16 @@ func Build(opts Options) (Plan, error) {
 		}
 	}
 	plan.Ideal = (total + time.Duration(opts.Count) - 1) / time.Duration(opts.Count)
+	limit := plan.Ideal
+	if opts.Workers > 1 {
+		plan.Workers = opts.Workers
+		limit = max(time.Millisecond, plan.Ideal/time.Duration(opts.Workers))
+	}
 
 	var pieces []piece
 	for _, c := range costs {
-		if level == LevelTest && opts.Count > 1 && c.est+overhead > plan.Ideal && !c.guess && plan.Repeats[c.path] == 0 {
-			cut, note := cutFile(c, opts.Times, plan.Ideal, opts.Count, overhead)
+		if level == LevelTest && opts.Count > 1 && c.est+overhead > limit && !c.guess && plan.Repeats[c.path] == 0 {
+			cut, note := cutFile(c, opts.Times, limit, opts.Count, overhead, start)
 			if note != "" {
 				plan.Notes = append(plan.Notes, note)
 			}
@@ -163,9 +179,14 @@ func Build(opts Options) (Plan, error) {
 	}
 	items := make([]partition.Item, len(pieces))
 	byID := make(map[string]Unit, len(pieces))
+	weight := map[string]time.Duration{}
 	for i, p := range pieces {
-		items[i] = partition.Item{ID: p.id, Weight: p.unit.Cost}
-		byID[p.id] = p.unit
+		w := p.unit.Cost
+		if plan.Workers > 1 && p.unit.Pattern == "" {
+			w = max(1, w/time.Duration(plan.Workers))
+		}
+		items[i] = partition.Item{ID: p.id, Weight: w}
+		byID[p.id], weight[p.id] = p.unit, w
 	}
 	res, err := partition.Split(items, opts.Count, partition.Budget{MaxItems: exactItems, MaxNodes: exactNodes})
 	if err != nil {
@@ -177,7 +198,7 @@ func Build(opts Options) (Plan, error) {
 		for _, id := range bin.IDs {
 			u := byID[id]
 			shard.Units = append(shard.Units, u)
-			shard.Cost += u.Cost
+			shard.Cost += weight[id]
 		}
 		slices.SortFunc(shard.Units, func(a, b Unit) int {
 			if c := strings.Compare(a.File, b.File); c != 0 {
@@ -244,7 +265,7 @@ type atom struct {
 	est   time.Duration
 }
 
-func cutFile(c fileCost, times timing.File, ideal time.Duration, k int, overhead time.Duration) ([]piece, string) {
+func cutFile(c fileCost, times timing.File, ideal time.Duration, k int, overhead, start time.Duration) ([]piece, string) {
 	prefix := c.path + Sep
 	atoms := map[string]*atom{}
 	var sum time.Duration
@@ -263,11 +284,16 @@ func cutFile(c fileCost, times timing.File, ideal time.Duration, k int, overhead
 		atoms[key].est += d
 		sum += d
 	}
-	groups := min(k, len(atoms), int((c.est+overhead+ideal-1)/ideal))
+	load := max(0, c.est-sum)
+	var longest time.Duration
+	for _, a := range atoms {
+		longest = max(longest, a.est)
+	}
+	target := max(ideal, longest+load+overhead)
+	groups := min(k, len(atoms), int((c.est+overhead+target-1)/target))
 	if groups < 2 {
 		return nil, ""
 	}
-	load := max(0, c.est-sum)
 	list := make([]*atom, 0, len(atoms))
 	for _, a := range atoms {
 		slices.Sort(a.names)
@@ -300,6 +326,10 @@ func cutFile(c fileCost, times timing.File, ideal time.Duration, k int, overhead
 		}
 		return slices.Compare(a.names, b.names)
 	})
+	whole := c.est + overhead
+	if gain := whole - max(buckets[0].cost+load+overhead, ideal); gain <= start {
+		return nil, fmt.Sprintf("%s runs whole: cutting it saves %s, not more than a Jest start (%s)", c.path, max(0, gain).Round(time.Millisecond), start)
+	}
 	rest := len(buckets) - 1
 	var others []string
 	for _, b := range buckets[:rest] {
