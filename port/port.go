@@ -54,17 +54,18 @@ type SelectRequest struct {
 	Step    Step
 	Root    string
 	Changed []string
-	Strict  bool
 	Base    string
+	Strict  bool
 }
 
-// Selection is what a selector answers: All, or the affected Units (none means unaffected) and the Others the change
-// leaves out, and Reason in words.
+// Selection is what a selector answers: All, or the affected Units (none means unaffected), the Others the change leaves
+// out and Reason in words; Tests narrows a unit to its listed tests (none: compile only; a unit not listed runs them all).
 type Selection struct {
 	All    bool
 	Units  []string
 	Others []string
 	Reason string
+	Tests  map[string][]string
 }
 
 // Selector maps changed files to the units of a step they reach; it answers All whenever it cannot be sure.
@@ -175,12 +176,13 @@ type Gate struct {
 	Tools     []string
 }
 
-// Config is a whole configuration file, whatever its format: its gates in file order, NoAffected (set by affected:
-// false, every run takes every package of its go test steps) and the run Budget the file sets.
+// Config is a whole configuration file, whatever its format: its gates in file order, NoAffected (affected: false),
+// NoFailureFirst (failure-first: false) and the run Budget the file sets.
 type Config struct {
-	Gates      []Gate
-	NoAffected bool
-	Budget     Budget
+	Gates          []Gate
+	NoAffected     bool
+	NoFailureFirst bool
+	Budget         Budget
 }
 
 // Budget is the CPU and memory budget of a configuration file as written ("8", "4G"): empty is not set, "0" is no limit.

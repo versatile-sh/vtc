@@ -90,7 +90,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
 		env.Terminal = os.Stdin
 	}
-	env.Registry = DefaultRegistry(env.Environ)
+	env.Registry = DefaultRegistry(env.Environ).WithTestLevel(env.Environ)
 	env.Learn = func(ctx context.Context, dir, gate, step string) { spawnLearn(ctx, env.Environ, dir, gate, step) }
 	defer startProfiles(env.Environ)()
 	return Run(ctx, env, args, stdout, stderr)
@@ -193,6 +193,8 @@ func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Wri
 		}
 	case "check":
 		err = ciCheckCmd(ctx, env, args[1:], stdout)
+	case "deps":
+		err = depsCmd(ctx, env, args[1:], stdout)
 	case "ls":
 		err = lsCmd(ctx, env, args[1:], stdout, stderr)
 	case "verify":

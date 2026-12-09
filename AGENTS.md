@@ -25,7 +25,7 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 
 | Command | Prints |
 |---|---|
-| `run --json` | The run report at the end: status, wall and CPU time, one entry per step with its status, exit code and log |
+| `run --json` | The run report at the end: status, wall and CPU time, one entry per step with its status, exit code and log; `order` is `failure-first` when the run started its ready steps by history, `first_failure` is `{id, at_ms}` of the first step or shard that failed |
 | `plan --json` | The waves, the shards with their units and estimates, and the selection with `--affected` |
 | `ls --json` | `{"gate", "tasks"}`: each task's commands, folder, needs, split and selector; `--packages` adds its Go packages |
 | `report [run] --json` | A recorded run, the same document as `run --json` |

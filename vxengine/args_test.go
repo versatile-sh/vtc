@@ -1,0 +1,51 @@
+package vxengine_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/vxengine"
+)
+
+func TestTheEngineTakesOnlyWhatItCanRunAsGoTestWould(t *testing.T) {
+	r := vxengine.Request{Binary: "/bin/vxtest", Dir: "/m", Environ: []string{"PATH=/bin"}, Cache: "/c"}
+	for _, c := range []struct {
+		words []string
+		ok    bool
+	}{
+		{[]string{"-json", "-count=1", "-race", "-timeout", "75m", "m/a"}, true},
+		{[]string{"-json", "-run", "^T$", "-tags=x", "m/a", "m/b"}, true},
+		{[]string{"-count=1", "m/a"}, false},
+		{[]string{"-json", "-count=2", "m/a"}, false},
+		{[]string{"-json", "-v", "m/a"}, false},
+		{[]string{"-json", "-cover", "m/a"}, false},
+		{[]string{"-json", "-failfast", "m/a"}, false},
+		{[]string{"-json", "-p", "0", "m/a"}, false},
+		{[]string{"-json", "m/a", "-run", "x"}, false},
+		{[]string{"-json", "-run"}, false},
+		{[]string{"-json"}, false},
+	} {
+		r.Args = c.words
+		args, ok := vxengine.Args(r)
+		if ok != c.ok {
+			t.Fatalf("%q: engine %v, want %v", c.words, ok, c.ok)
+		}
+		if ok && (!slices.Contains(args, "-all") || !slices.Contains(args, "--")) {
+			t.Fatalf("%q: vxtest args %q run a selection", c.words, args)
+		}
+	}
+	r.Args = []string{"-json", "-count=1", "m/a", "m/b"}
+	want := []string{"-all", "-no-config", "-remote=", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
+	if args, ok := vxengine.Args(r); !ok || !slices.Equal(args, want) {
+		t.Fatalf("args %q (%v), want %q", args, ok, want)
+	}
+	for name, rr := range map[string]vxengine.Request{
+		"no binary": {Dir: "/m", Args: r.Args, Cache: "/c"},
+		"no cache":  {Binary: "/bin/vxtest", Dir: "/m", Args: r.Args},
+		"GOFLAGS":   {Binary: "/bin/vxtest", Dir: "/m", Args: r.Args, Environ: []string{"GOFLAGS=-mod=mod"}, Cache: "/c"},
+	} {
+		if _, ok := vxengine.Args(rr); ok {
+			t.Fatalf("%s: the engine must fall back to go test", name)
+		}
+	}
+}

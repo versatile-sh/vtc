@@ -561,3 +561,49 @@ func TestBuildCutsOnlyWhenTheGainIsWorthAnotherColdBuild(t *testing.T) {
 		t.Fatalf("cut %v, predicted %d ms: 20s of tests beside a 10s build must be cut", p.Cut, p.PredictedMS)
 	}
 }
+
+func TestBuildNeverCutsTheSmallCorporaWhereAColdBuildDominates(t *testing.T) {
+	type pkg struct {
+		heavy []int64
+		light int
+	}
+	cases := map[string]struct {
+		overhead int64
+		pkgs     map[string]pkg
+	}{
+		"cobra": {4300, map[string]pkg{"m/cobra": {[]int64{850, 200}, 70}, "m/cobra/doc": {[]int64{5}, 1}}},
+		"echo":  {5400, map[string]pkg{"m/echo": {[]int64{400, 150}, 38}, "m/echo/middleware": {[]int64{850, 100, 60}, 259}, "m/echo/echotest": {[]int64{5}, 2}}},
+	}
+	for name, c := range cases {
+		ms := map[string]int64{}
+		d := map[string]ci.Declared{}
+		var names []string
+		for path, k := range c.pkgs {
+			var tests []string
+			var sum int64
+			add := func(test string, v int64) {
+				tests = append(tests, test)
+				ms[path+" "+test] = v
+				sum += v
+			}
+			for j, v := range k.heavy {
+				add(fmt.Sprintf("TestHeavy%d", j), v)
+			}
+			for j := range k.light {
+				add(fmt.Sprintf("TestLight%03d", j), 1)
+			}
+			ms[path] = sum
+			d[path] = ci.Declared{Tests: tests}
+			names = append(names, path)
+		}
+		tf := times(t, ms)
+		tf.Overhead = []timing.Sample{{Milliseconds: c.overhead, At: time.Unix(1, 0).UTC(), Pass: true}}
+		p, err := ci.Build(ci.Input{Task: "test", Identity: identity, Packages: names, Declared: d, Times: tf, Shards: 4, CutTests: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Cut) != 0 {
+			t.Fatalf("%s: cut %v, predicted %d ms: a build of %d ms dominates every package, so each stays whole", name, p.Cut, p.PredictedMS, c.overhead)
+		}
+	}
+}

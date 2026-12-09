@@ -44,31 +44,33 @@ const goSplitter = "gotest"
 
 // Record is shinsoku.run/1: one run or CI shard, its steps, units, cache, flaky signal and hints.
 type Record struct {
-	Schema     string    `json:"schema"`
-	ID         string    `json:"id"`
-	Kind       string    `json:"kind"`
-	Tool       string    `json:"tool"`
-	Version    string    `json:"version"`
-	Gate       string    `json:"gate,omitempty"`
-	Task       string    `json:"task,omitempty"`
-	Shard      *ShardOf  `json:"shard,omitempty"`
-	Git        Git       `json:"git"`
-	Mode       string    `json:"mode,omitempty"`
-	OS         string    `json:"os"`
-	Arch       string    `json:"arch"`
-	HostCPUs   int       `json:"host_cpus"`
-	Start      time.Time `json:"start"`
-	End        time.Time `json:"end"`
-	WallMS     int64     `json:"wall_ms"`
-	CPUMS      int64     `json:"cpu_ms"`
-	PeakRSSKiB int64     `json:"peak_rss_kib"`
-	Status     string    `json:"status"`
-	Steps      []Step    `json:"steps"`
-	Packages   []Unit    `json:"packages"`
-	Tests      []Unit    `json:"tests"`
-	Cache      Cache     `json:"cache"`
-	Flaky      []Flaky   `json:"flaky"`
-	Hints      []Hint    `json:"hints"`
+	Schema       string          `json:"schema"`
+	ID           string          `json:"id"`
+	Kind         string          `json:"kind"`
+	Tool         string          `json:"tool"`
+	Version      string          `json:"version"`
+	Gate         string          `json:"gate,omitempty"`
+	Task         string          `json:"task,omitempty"`
+	Shard        *ShardOf        `json:"shard,omitempty"`
+	Git          Git             `json:"git"`
+	Mode         string          `json:"mode,omitempty"`
+	OS           string          `json:"os"`
+	Arch         string          `json:"arch"`
+	HostCPUs     int             `json:"host_cpus"`
+	Start        time.Time       `json:"start"`
+	End          time.Time       `json:"end"`
+	WallMS       int64           `json:"wall_ms"`
+	CPUMS        int64           `json:"cpu_ms"`
+	PeakRSSKiB   int64           `json:"peak_rss_kib"`
+	Status       string          `json:"status"`
+	Order        string          `json:"order,omitempty"`
+	FirstFailure *schema.Failure `json:"first_failure,omitempty"`
+	Steps        []Step          `json:"steps"`
+	Packages     []Unit          `json:"packages"`
+	Tests        []Unit          `json:"tests"`
+	Cache        Cache           `json:"cache"`
+	Flaky        []Flaky         `json:"flaky"`
+	Hints        []Hint          `json:"hints"`
 }
 
 // ShardOf places a CI shard in its plan: its index from 0 and the shard count.
@@ -161,7 +163,7 @@ func Build(in Input) Record {
 	rep := in.Report
 	r := Record{
 		Schema: Schema, ID: in.ID, Kind: in.Kind, Tool: rep.Tool, Version: rep.Version, Gate: rep.Gate, Task: in.Task, Shard: in.Shard,
-		OS: in.OS, Arch: in.Arch, Mode: string(rep.Mode), HostCPUs: rep.HostCPUs, Start: rep.Start.UTC(), WallMS: rep.WallMS, Status: string(rep.Status),
+		OS: in.OS, Arch: in.Arch, Mode: string(rep.Mode), HostCPUs: rep.HostCPUs, Start: rep.Start.UTC(), WallMS: rep.WallMS, Status: string(rep.Status), Order: rep.Order, FirstFailure: rep.FirstFailure,
 		Steps: []Step{}, Packages: []Unit{}, Tests: []Unit{}, Flaky: []Flaky{}, Hints: []Hint{},
 	}
 	r.End = r.Start.Add(time.Duration(rep.WallMS) * time.Millisecond)

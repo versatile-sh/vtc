@@ -191,3 +191,24 @@ func TestAReadOnlyFolderLeftInTMPDIRBreaksNoLaterRun(t *testing.T) {
 		}
 	}
 }
+
+func TestTwoGoTestStepsOfOneGateShareTheirTMPDIRSoASecondStepReplaysTheFirstOnesCache(t *testing.T) {
+	needGo(t)
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: warm\n        run: go test ./...\n      - id: changed\n        run: go test ./...\n"
+	dir := tmpModule(t, map[string]string{
+		"shinsoku.yml": yml,
+		"a/a.go":       "package a\n", "a/a_test.go": fmt.Sprintf(tmpReaderTest, "a", "a"),
+	})
+	record := filepath.Join(t.TempDir(), "record.txt")
+	env := withEnv(newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off", "GOCACHE="+t.TempDir()), "RECORD="+record)
+	if r := cli(t, env, "run", "warm"); r.code != 0 {
+		t.Fatalf("warm run: %s%s", r.stdout, r.stderr)
+	}
+	if r := cli(t, env, "run", "changed"); r.code != 0 {
+		t.Fatalf("changed run: %s%s", r.stdout, r.stderr)
+	}
+	data, _ := os.ReadFile(record)
+	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 1 {
+		t.Fatalf("records %q: the second step must replay the package from go's test cache under the same TMPDIR", lines)
+	}
+}
