@@ -199,7 +199,7 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `shinsoku jest run\|check\|times` | Shards a Jest suite by recorded time, on one machine (`--workers k`) or as one CI shard (`--shard i/n`), checks and merges ([Split steps](#split-steps)) |
 | `shinsoku explain <task\|package\|package.TestName\|code> [--affected] [--base <rev>] [--codes]` | Why a package or test runs, or is left out, in the next run: the step, the decision and its rule (the same selection `run` takes), the last pass of the step and the last result recorded. A task of the gate prints what it runs, its needs, inputs, split and selector, whether it runs whole, narrowed or not at all and why, and its last pass; `./name` always names a package. An error code such as `VTC-E010` prints its exit status, cause and fix; `--codes` lists them all |
 | `shinsoku flaky [--top <n>]` | Tests that failed and then passed on one tree across runs, and the tests a shard rerun labelled flaky or passes-alone |
-| `shinsoku profile [step...] [--top <n>] [--runs <n>] [--out <dir>] [--last]` | Runs the gate (or, with `--last`, reads the last finished run) and writes `report.json` and `report.md`: where the time goes, what drifted from its history and what to fix first; see [Profiling for agents](#profiling-for-agents) |
+| `shinsoku profile [step...] [--top <n>] [--runs <n>] [--rerun <n>] [--out <dir>] [--last]` | Runs the gate (or, with `--last`, reads the last finished run) and writes `report.json` and `report.md`: where the time goes, what drifted from its history and what to fix first; see [Profiling for agents](#profiling-for-agents) |
 | `shinsoku doctor` | Go, `GOFLAGS`, `GOCACHE`, `TMPDIR`, the state folder, cgroup limits, CPUs, the configuration and git, each ok, warn or fail with a fix line; exit 1 when a check fails. It runs `go` in the project with its environment and writes nothing: a folder that does not exist yet is checked through its nearest parent |
 | `shinsoku history [-n <count>]` | The past runs and CI shard records, newest first: when, commit (`+` when the tree was dirty), mode, shards, wall, CPU, largest peak memory of a step, verdict (a CI shard accepted by `--flaky-pass` reads `passed by flaky-pass`, or `flaky-pass unchecked` when its plan is gone), tests run and failed tests; a package that failed with no failing test shows only in the verdict |
 | `shinsoku version` | The version, commit, build date, Go version and platform; set the commit and date with `-ldflags "-X github.com/versatile-sh/shinsoku/app.Commit=<sha> -X github.com/versatile-sh/shinsoku/app.Date=<UTC time>"`, or let a `go build` inside the repository stamp the commit, its dirty mark and its time (`committed`); the build date stays `unknown` without `-ldflags` |
@@ -275,6 +275,8 @@ finding  regression: m/a.TestBig took 12s against 4.2s over its last 3 runs
 
 `shinsoku profile` takes the flags and steps of `shinsoku run`, runs the gate once and writes two files to `--out` (default `.shinsoku/profile/<run>/`); `--last` writes them for the last finished run without running anything. `report.md` is short and lists the findings first, each with its evidence, its metrics, the time at stake and the class of fix; `report.json` holds the same facts for a program. `VTC_PROFILE=<dir> shinsoku run` writes the same two files to `<dir>` after any run; it is off by default and costs nothing when off, and steps never see the variable. Neither file holds a step's command or an environment value.
 
+Then it reruns the `--rerun` slowest Go packages (default 3, `0` for none) once each with `go test -count=1 -cpuprofile -memprofile`, and keeps in the same folder `<package>.cpu.pprof`, `<package>.mem.pprof` and `<package>.top.txt` (the `go tool pprof -top` text). Those reruns happen only in profile mode, never in a normal run. Code-level detectors read the profiles and the package's test files and add findings that name a `file:line`, the share of the time and the class of fix.
+
 A run of at least 10s also prints one hint line on stderr when its own results show a bottleneck, for example `shinsoku hint: 3 slow tests take 55% of the test time; run "shinsoku profile --last" for details`. It reads no history, never changes stdout or the exit status, and `VTC_HINTS=0` turns it off.
 
 `report.json`, schema 1. Times are milliseconds, shares are fractions of `run.test_ms` (the summed package times) or, for steps, of `run.wall_ms`:
@@ -290,6 +292,7 @@ A run of at least 10s also prints one hint line on stderr when its own results s
 | `cache` | `packages`, `cached` (replayed from the go test cache), `hit_rate` |
 | `flaky` | Tests that failed and passed on one tree, or that a shard rerun labelled: `name`, `failed`, `runs`, `source` |
 | `regressions` | Tests slower than their history: `name`, `ms`, `p75_ms` and `spread` of their earlier passing times, `samples`; a test regresses when it is 200ms and half its p75 (or its spread, if larger) above that p75, with at least 3 samples |
+| `profiles` | One entry per rerun package: `package`, `wall_ms`, `cpu_ms`, and the files `cpu`, `mem`, `top`, relative to the report folder; `error` when the rerun failed (its profiles may be partial) |
 | `findings` | Ordered by `impact_ms`, the time at stake: `kind`, `subject`, `detail`, `fix`, `evidence` (the metrics, in ms or counts) |
 
 | Finding | Fires when | Fix class |
@@ -302,6 +305,12 @@ A run of at least 10s also prints one hint line on stderr when its own results s
 | `shard-imbalance` | The slowest shard of at least 5s took 1.5 times the mean | Split the dominant unit by test, or refresh the recorded times |
 | `regression` | A test is slower than its history, as above | Find the change that slowed it |
 | `flaky` | As `shinsoku flaky` | Remove its dependence on order, time or shared state |
+| `regexp-compile` | Regexp compilation takes 5% of a rerun's CPU; the subject is the calling line | Compile once into a package-level variable |
+| `encode-format-heavy` | `encoding/json` or `fmt` formatting takes 15% of the CPU | Decode once; build strings with `strconv` or a reused buffer |
+| `gc-heavy` | Garbage collection and allocation take 25% of the CPU; the subject is the line that allocates most bytes | Cut allocations there, reuse buffers or preallocate |
+| `goroutine-spin` | Scheduling, spinning and lock contention take 20% of the CPU | Bound the workers; block on channels instead of polling |
+| `sleep-bound` | A package of at least 2s used less than 20% of its wall as CPU; the subject is the first `time.Sleep` of its tests | Wait on a signal, back off briefly, or fake the clock |
+| `ignores-short` | A test of at least 5s never calls `testing.Short` | Skip it under `testing.Short()` |
 
 Every command takes `--cwd <dir>` (run as if started there: read its configuration, keep its records under its `.shinsoku`) and `--gate <name>` where it reads a gate. `--concurrency` takes a count or a percentage of the CPUs (`50%`), with `--jobs` as an alias.
 
