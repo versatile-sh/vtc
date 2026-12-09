@@ -56,8 +56,8 @@ type listedPackage struct {
 
 var moduleFiles = []string{"go.mod", "go.sum", "go.work", "go.work.sum"}
 
-// Affected maps changed files to the packages of patterns they reach through go list -deps -test, a test file its own only;
-// strict maps only a .go file of a package folder and its embedders; any other file or any symlink answers All.
+// Affected maps changed files to the packages of patterns they reach, read from the main module's files or else through go
+// list -deps -test, a test file its own only; strict maps only a .go file of a package folder and its embedders, else All.
 func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed []string, strict bool) Affected {
 	if len(changed) == 0 {
 		return Affected{Reason: "no changed file"}
@@ -72,14 +72,23 @@ func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed [
 			return Affected{All: true, Reason: f + " is outside the project"}
 		}
 	}
+	pkgs, why := g.nativeList(ctx, dir, patterns)
+	g.oracle(ctx, root, dir, patterns, pkgs, why)
+	if why == "" {
+		return affectedBy(root, pkgs, changed, strict)
+	}
 	out, err := g.run.Run(ctx, dir, "go", append([]string{"list", "-deps", "-test", AffectedJSON}, orAll(patterns)...)...)
 	if err != nil {
 		return Affected{All: true, Reason: "go list failed: " + err.Error()}
 	}
-	pkgs, err := decodeList(out)
+	pkgs, err = decodeList(out)
 	if err != nil {
 		return Affected{All: true, Reason: "go list output unreadable: " + err.Error()}
 	}
+	return affectedBy(root, pkgs, changed, strict)
+}
+
+func affectedBy(root string, pkgs []listedPackage, changed []string, strict bool) Affected {
 	idx, err := index(root, pkgs)
 	if err != nil {
 		return Affected{All: true, Reason: err.Error()}
