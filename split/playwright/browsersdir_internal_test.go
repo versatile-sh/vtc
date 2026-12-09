@@ -19,7 +19,8 @@ func TestBrowsersDirReadsWindowsVariablesInAnyCase(t *testing.T) {
 			t.Errorf("%s: browsersDir = %q, want %q", c.name, got, c.want)
 		}
 	}
-	if got := browsersDir("step", "core", []string{"xdg_cache_home=/c", "HOME=/h"}, "linux"); got != filepath.Join("/h", ".cache", "ms-playwright") {
+	home := filepath.Join(t.TempDir(), "h")
+	if got := browsersDir("step", "core", []string{"xdg_cache_home=" + t.TempDir(), "HOME=" + home}, "linux"); got != filepath.Join(home, ".cache", "ms-playwright") {
 		t.Errorf("linux names are case-sensitive: browsersDir = %q", got)
 	}
 }

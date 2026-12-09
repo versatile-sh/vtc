@@ -56,9 +56,6 @@ type Facts struct {
 	StopAfter int `json:"stopAfter"`
 }
 
-// EnvAllowlist names the run-shaping variables whose values join a key as they are, so Bypass can read them.
-var EnvAllowlist = []string{"CI", "NODE_ENV", "NODE_OPTIONS", "BABEL_ENV", "TZ", "LANG", "LC_ALL"}
-
 // VolatileEnv names the variables that change from run to run without changing a result: the shell's own, terminal
 // and session ids, the host name and CI build numbers. Every variable outside it and VolatilePrefixes joins a key.
 var VolatileEnv = []string{
@@ -96,7 +93,7 @@ func envNames(environ []string, goos string) []string {
 	return out
 }
 
-// EnvKey maps each variable EnvNames keeps to its value for EnvAllowlist and to a digest of its value for the rest,
+// EnvKey maps each variable EnvNames keeps to a digest of its value, but CI, which Bypass reads, to the value itself,
 // so no other value is held in a key's facts.
 func EnvKey(environ []string) map[string]string {
 	return envKey(environ, runtime.GOOS)
@@ -113,7 +110,7 @@ func envKey(environ []string, goos string) map[string]string {
 		if _, found := slices.BinarySearch(names, k); !ok || !found {
 			continue
 		}
-		if slices.Contains(EnvAllowlist, k) {
+		if k == "CI" {
 			out[k] = v
 			continue
 		}
