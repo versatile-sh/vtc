@@ -44,16 +44,17 @@ type Options struct {
 
 // Report is the versioned analysis of one run against its history.
 type Report struct {
-	Schema      int          `json:"schema"`
-	Run         RunSummary   `json:"run"`
-	History     int          `json:"history_runs"`
-	Packages    []Package    `json:"packages"`
-	Tests       []Test       `json:"tests"`
-	Shards      []Balance    `json:"shards"`
-	Cache       Cache        `json:"cache"`
-	Flaky       []Flaky      `json:"flaky"`
-	Regressions []Regression `json:"regressions"`
-	Findings    []Finding    `json:"findings"`
+	Schema      int              `json:"schema"`
+	Run         RunSummary       `json:"run"`
+	History     int              `json:"history_runs"`
+	Packages    []Package        `json:"packages"`
+	Tests       []Test           `json:"tests"`
+	Shards      []Balance        `json:"shards"`
+	Cache       Cache            `json:"cache"`
+	Flaky       []Flaky          `json:"flaky"`
+	Regressions []Regression     `json:"regressions"`
+	Findings    []Finding        `json:"findings"`
+	Profiles    []PackageProfile `json:"profiles"`
 }
 
 // RunSummary is the run analysed: its totals and its steps, slowest first.
@@ -165,6 +166,7 @@ func Analyze(cur Run, past []Run, flaky []Flaky, opt Options) Report {
 	if r.Flaky == nil {
 		r.Flaky = []Flaky{}
 	}
+	r.Profiles = []PackageProfile{}
 	return r
 }
 
