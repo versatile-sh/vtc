@@ -17,20 +17,23 @@ import (
 const exportSecret = "exp0rt-s3cret-value"
 
 type fakeCollector struct {
-	mu     sync.Mutex
-	paths  []string
-	bodies []string
-	auth   []string
-	status int
-	hang   bool
+	mu      sync.Mutex
+	paths   []string
+	bodies  []string
+	auth    []string
+	status  int
+	release chan struct{}
 }
 
 func (c *fakeCollector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if c.hang {
-		<-r.Context().Done()
+	data, _ := io.ReadAll(r.Body)
+	if c.release != nil {
+		select {
+		case <-r.Context().Done():
+		case <-c.release:
+		}
 		return
 	}
-	data, _ := io.ReadAll(r.Body)
 	c.mu.Lock()
 	c.paths = append(c.paths, r.URL.Path)
 	c.bodies = append(c.bodies, string(data))
@@ -94,8 +97,10 @@ func TestTheExporterIsOffWithoutAnEndpointOrWhenDisabled(t *testing.T) {
 func TestAFailingCollectorNeverChangesTheRun(t *testing.T) {
 	failing := httptest.NewServer(&fakeCollector{status: http.StatusInternalServerError})
 	defer failing.Close()
-	hanging := httptest.NewServer(&fakeCollector{hang: true})
+	release := make(chan struct{})
+	hanging := httptest.NewServer(&fakeCollector{release: release})
 	defer hanging.Close()
+	defer close(release)
 	dir := secretProject(t)
 	for _, endpoint := range []string{failing.URL, hanging.URL, "http://127.0.0.1:1"} {
 		start := time.Now()

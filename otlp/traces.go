@@ -51,7 +51,7 @@ func spans(rec runrec.Record) []span {
 		str("shinsoku.status", rec.Status).str("shinsoku.mode", rec.Mode).str("vcs.ref.head.revision", rec.Git.Commit).str("vcs.ref.head.name", rec.Git.Branch).
 		str("shinsoku.git.tree", rec.Git.Tree).flag("shinsoku.git.dirty", rec.Git.Dirty).num("shinsoku.wall_ms", rec.WallMS).num("shinsoku.cpu_ms", rec.CPUMS).
 		num("shinsoku.peak_rss_kib", rec.PeakRSSKiB).num("shinsoku.cache.hits", int64(rec.Cache.Hits)).num("shinsoku.cache.misses", int64(rec.Cache.Misses)).
-		float("shinsoku.cache.hit_rate", rec.Cache.HitRate).num("shinsoku.cache.saved_ms", rec.Cache.SavedMS)
+		float("shinsoku.cache.hit_rate", rec.Cache.HitRate).num("shinsoku.cache.saved_ms_est", rec.Cache.SavedMS)
 	if rec.Shard != nil {
 		root.Attributes = root.Attributes.num("shinsoku.shard.index", int64(rec.Shard.Index)).num("shinsoku.shard.of", int64(rec.Shard.Of))
 	}

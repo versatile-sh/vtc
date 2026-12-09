@@ -159,6 +159,7 @@ func TestExportNamesAFailureWithoutTheEndpointOrHeaders(t *testing.T) {
 func TestExportGivesUpOnAHangingCollector(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
 		select {
 		case <-r.Context().Done():
 		case <-release:
