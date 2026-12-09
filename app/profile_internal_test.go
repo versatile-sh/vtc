@@ -31,7 +31,7 @@ func TestHintsAndProfileOffCostNothing(t *testing.T) {
 	var stderr bytes.Buffer
 	allocs := testing.AllocsPerRun(100, func() {
 		seen := watchResults(env)
-		afterRun(env, report, seen, &stderr)
+		afterRun(t.Context(), env, report, seen, &stderr)
 	})
 	if allocs != 0 || stderr.Len() != 0 {
 		t.Fatalf("hints and profile off: %v allocations, stderr %q; they must cost nothing", allocs, stderr.String())
@@ -48,7 +48,7 @@ func TestARunOfTenSecondsPrintsOneHintLineOnStderr(t *testing.T) {
 	}})
 	report := schema.Report{WallMS: 20_000, Steps: []schema.StepRun{{ID: "unit", Splitter: "gotest", Status: schema.StatusPassed, WallMS: 20_000, UserCPUMS: 19_000}}}
 	var stderr bytes.Buffer
-	afterRun(Env{Hints: true}, report, seen, &stderr)
+	afterRun(t.Context(), Env{Hints: true}, report, seen, &stderr)
 	lines := strings.Split(strings.TrimSuffix(stderr.String(), "\n"), "\n")
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], "shinsoku hint: 3 slow tests take 70% of the test time") || !strings.HasSuffix(lines[0], "for details") {
 		t.Fatalf("stderr %q, want one hint line", stderr.String())
@@ -83,7 +83,7 @@ func TestWriteProfileReadsTheLastRunAndHoldsNoSecret(t *testing.T) {
 	if err := store.Save(run, report); err != nil {
 		t.Fatal(err)
 	}
-	out, r, err := writeProfile(env, "prof", 5, 5)
+	out, r, err := writeProfile(t.Context(), env, "prof", 5, 5, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,11 +102,11 @@ func TestWriteProfileReadsTheLastRunAndHoldsNoSecret(t *testing.T) {
 }
 
 func TestParseProfileKeepsRunFlagsForTheRun(t *testing.T) {
-	o, rest, err := parseProfile([]string{"--top", "3", "--runs=7", "--affected", "--out", "p", "unit", "--last=false", "--prompt", "--cwd", "sub"})
+	o, rest, err := parseProfile([]string{"--top", "3", "--runs=7", "--rerun", "0", "--affected", "--out", "p", "unit", "--last=false", "--prompt", "--cwd", "sub"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !o.prompt || o.top != 3 || o.runs != 7 || o.out != "p" || o.last || o.cwd != "sub" || strings.Join(rest, " ") != "--affected unit" {
+	if !o.prompt || o.top != 3 || o.runs != 7 || o.rerun != 0 || o.out != "p" || o.last || o.cwd != "sub" || strings.Join(rest, " ") != "--affected unit" {
 		t.Fatalf("parseProfile = %+v %q", o, rest)
 	}
 	if !wantsJSON([]string{"unit", "--json"}) || wantsJSON([]string{"--json=false"}) || wantsJSON([]string{"json"}) {

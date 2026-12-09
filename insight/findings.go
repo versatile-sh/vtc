@@ -29,6 +29,12 @@ var fixes = map[string]string{
 	KindShardImbalance: "one unit dominates a shard: split it by test so the planner can spread it",
 	KindRegression:     "the test got slower than its history: find the change that slowed it and revert or fix that work",
 	KindFlaky:          "flaky test: remove its dependence on order, time or shared state",
+	KindRegexpCompile:  "a regular expression is compiled on every call: compile it once into a package-level variable",
+	KindEncodeFormat:   "encoding or formatting dominates: decode once, and build strings with strconv or a reused buffer instead of fmt",
+	KindGCHeavy:        "garbage collection dominates: cut allocations at the site named, reuse buffers or preallocate",
+	KindSpin:           "goroutines spin or contend: bound the workers and block on channels or a condition instead of polling",
+	KindSleepBound:     "time.Sleep or waits dominate: wait on a signal, poll with a short backoff, or fake the clock",
+	KindIgnoresShort:   "a long test that ignores -short: skip it under testing.Short() so quick runs stay quick",
 }
 
 const (
@@ -126,10 +132,14 @@ func findings(r Report, u unitSet) []Finding {
 		out = append(out, newFinding(KindFlaky, f.Name, 0,
 			fmt.Sprintf("%s failed %d of %d runs", f.Name, f.Failed, f.Runs), map[string]int64{"failed": int64(f.Failed), "runs": int64(f.Runs)}))
 	}
+	sortFindings(out)
+	return out
+}
+
+func sortFindings(out []Finding) {
 	slices.SortStableFunc(out, func(a, b Finding) int {
 		return cmp.Or(cmp.Compare(b.ImpactMS, a.ImpactMS), strings.Compare(a.Kind, b.Kind), strings.Compare(a.Subject, b.Subject))
 	})
-	return out
 }
 
 func dur(ms int64) string {

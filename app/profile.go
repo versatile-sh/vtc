@@ -31,6 +31,7 @@ var profileOwn = []option{
 	{[]string{"top"}, "<n>", "how many packages, tests, flaky tests and regressions to list (default " + strconv.Itoa(insight.DefaultTop) + ")"},
 	{[]string{"runs"}, "<n>", "how many earlier runs of the gate form the history (default " + strconv.Itoa(defaultRuns) + ")"},
 	{[]string{"out"}, "<dir>", "where to write report.json and report.md (default .shinsoku/profile/<run>)"},
+	{[]string{"rerun"}, "<n>", "rerun the n slowest Go packages once each with CPU and memory profiles, 0 for none (default " + strconv.Itoa(defaultRerun) + ")"},
 	{[]string{"last"}, "", "profile the last finished run instead of running the gate"},
 	{[]string{"prompt"}, "", "print a compact brief for an AI agent on stdout (the top findings and the paths of the report and profiles); the run lines go to stderr"},
 	cwdOption,
@@ -51,6 +52,7 @@ var profileCommand = command{
 
 type profileOptions struct {
 	top, runs int
+	rerun     int
 	out       string
 	last      bool
 	prompt    bool
@@ -81,7 +83,7 @@ func profileCmd(ctx context.Context, env Env, args []string, stdout, stderr io.W
 			return ran
 		}
 	}
-	dir, r, err := writeProfile(env, o.out, o.top, o.runs)
+	dir, r, err := writeProfile(ctx, env, o.out, o.top, o.runs, o.rerun)
 	if err != nil {
 		return err
 	}
@@ -103,7 +105,7 @@ func profileCmd(ctx context.Context, env Env, args []string, stdout, stderr io.W
 }
 
 func parseProfile(args []string) (profileOptions, []string, error) {
-	o := profileOptions{top: insight.DefaultTop, runs: defaultRuns}
+	o := profileOptions{top: insight.DefaultTop, runs: defaultRuns, rerun: defaultRerun}
 	var rest []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -121,7 +123,7 @@ func parseProfile(args []string) (profileOptions, []string, error) {
 		case "prompt":
 			o.prompt = !hasValue || value == "true"
 			continue
-		case "top", "runs", "out", "cwd":
+		case "top", "runs", "rerun", "out", "cwd":
 		default:
 			rest = append(rest, a)
 			continue
@@ -140,13 +142,16 @@ func parseProfile(args []string) (profileOptions, []string, error) {
 			o.cwd = value
 		default:
 			n, err := strconv.Atoi(value)
-			if err != nil || n < 1 {
-				return o, nil, badUsage(fmt.Sprintf("--%s %q: give a whole number of at least 1", name, value))
+			if err != nil || n < 0 || (n == 0 && name != "rerun") {
+				return o, nil, badUsage(fmt.Sprintf("--%s %q: give a whole number of at least 1 (0 too for --rerun)", name, value))
 			}
-			if name == "top" {
+			switch name {
+			case "top":
 				o.top = n
-			} else {
+			case "runs":
 				o.runs = n
+			default:
+				o.rerun = n
 			}
 		}
 	}
@@ -168,7 +173,7 @@ func profileFiles(env Env, dir string) []string {
 	return out
 }
 
-func writeProfile(env Env, out string, top, runs int) (string, insight.Report, error) {
+func writeProfile(ctx context.Context, env Env, out string, top, runs, rerun int) (string, insight.Report, error) {
 	recent, err := env.store().Recent(runs+1, func(r schema.Report) bool { return r.Status != "" })
 	if err != nil {
 		return "", insight.Report{}, err
@@ -200,6 +205,7 @@ func writeProfile(env Env, out string, top, runs int) (string, insight.Report, e
 	if err := os.MkdirAll(out, 0o750); err != nil {
 		return "", insight.Report{}, err
 	}
+	collectProfiles(ctx, env, cur, &r, out, rerun)
 	var js bytes.Buffer
 	if err := printJSON(&js, r); err != nil {
 		return "", insight.Report{}, err
@@ -249,9 +255,9 @@ func (s *runResults) add(id string, got port.ShardResults) {
 	s.mu.Unlock()
 }
 
-func afterRun(env Env, report schema.Report, seen *runResults, stderr io.Writer) {
+func afterRun(ctx context.Context, env Env, report schema.Report, seen *runResults, stderr io.Writer) {
 	if env.Profile != "" {
-		out, _, err := writeProfile(env, env.Profile, insight.DefaultTop, defaultRuns)
+		out, _, err := writeProfile(ctx, env, env.Profile, insight.DefaultTop, defaultRuns, defaultRerun)
 		if err != nil {
 			fmt.Fprintf(stderr, "shinsoku: %s: %v\n", profileVar, err)
 			return

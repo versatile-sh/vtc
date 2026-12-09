@@ -219,7 +219,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 		return err
 	}
 	work.last.record(ctx, env, report, dir.Path, stderr)
-	afterRun(env, report, seen, stderr)
+	afterRun(ctx, env, report, seen, stderr)
 	if !report.Succeeded() {
 		return errFailed
 	}

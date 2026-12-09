@@ -173,7 +173,7 @@ func TestKeptWorktreesAndStepTempDirsLiveOutsideTheProject(t *testing.T) {
 	if broken.Worktree == "" || strings.HasPrefix(broken.Worktree, dir) {
 		t.Fatalf("kept worktree %q must be outside the project %s", broken.Worktree, dir)
 	}
-	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: tmp\n        run: 'case \"$TMPDIR\" in \"$PWD\"*) exit 9;; esac; test -d \"$TMPDIR\" && touch \"$TMPDIR/x\" && echo \"$TMPDIR\" > \"$PWD/tmpdir.txt\" && false'\n      - id: own\n        run: test \"$TMPDIR\" = /custom\n        env: {TMPDIR: /custom}\n"
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: tmp\n        run: 'case \"$TMPDIR\" in \"$PWD\"*) exit 9;; esac; test -d \"$TMPDIR\" && touch \"$TMPDIR/x\" && (cd \"$TMPDIR\" && { pwd -W 2>/dev/null || pwd; }) > \"$PWD/tmpdir.txt\" && false'\n      - id: own\n        run: test \"$TMPDIR\" = /custom\n        env: {TMPDIR: /custom}\n"
 	plain := t.TempDir()
 	writeTree(t, plain, map[string]string{"shinsoku.yml": yml})
 	r := cli(t, newEnv(t, plain), "run")
