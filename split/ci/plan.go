@@ -27,6 +27,15 @@ const Schema = 1
 // Splitter is the timing identity of every plan: the gotest splitter.
 const Splitter = "gotest"
 
+const minCutGain = 0.10
+
+func beats(try, best layout) bool {
+	if len(try.cut) > len(best.cut) {
+		return float64(try.predicted) < float64(best.predicted)*(1-minCutGain)
+	}
+	return try.predicted < best.predicted
+}
+
 // ErrInvalid reports a plan or a record that cannot be used.
 var ErrInvalid = errors.New("invalid plan or record")
 
@@ -118,7 +127,7 @@ type Input struct {
 }
 
 // Build assigns the units of in to in.Shards shards, minimizing the slowest one with each package's overhead counted
-// once per shard it runs in. A package is cut by test only when that lowers the predicted slowest shard.
+// once per shard it runs in. A package is cut by test only when that lowers the predicted slowest shard by minCutGain.
 func Build(in Input) (Plan, error) {
 	if in.Shards < 1 {
 		return Plan{}, fmt.Errorf("%w: the shard count must be at least 1", ErrInvalid)
@@ -152,7 +161,7 @@ func Build(in Input) (Plan, error) {
 			if err != nil {
 				return Plan{}, err
 			}
-			if try.predicted < best.predicted {
+			if beats(try, best) {
 				best = try
 			}
 		}
@@ -264,7 +273,7 @@ func (l layouter) final(whole, cut layout) (layout, error) {
 	}
 	best := tries[0]
 	for _, t := range tries[1:] {
-		if t.predicted < best.predicted {
+		if beats(t, best) {
 			best = t
 		}
 	}
