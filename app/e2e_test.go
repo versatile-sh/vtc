@@ -13,7 +13,7 @@ import (
 
 var tinyModule = map[string]string{
 	"go.mod":       "module example.com/tiny\n\ngo 1.21\n",
-	"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 200ms, flags: \"-count=1\"}\n",
+	"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, target: 200ms, flags: \"-count=1\"}\n",
 	".gitignore":   ".shinsoku/\n",
 	"a/a.go":       "package a\n\nfunc Double(n int) int { return 2 * n }\n",
 	"a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestDouble(t *testing.T) {\n\tif Double(2) != 4 {\n\t\tt.Fatal(Double(2))\n\t}\n}\n\nfunc TestTable(t *testing.T) {\n\tfor _, n := range []int{1, 2} {\n\t\tt.Run(\"n\", func(t *testing.T) {\n\t\t\tif Double(n) != n+n {\n\t\t\t\tt.Fatal(n)\n\t\t\t}\n\t\t})\n\t}\n}\n",
@@ -23,7 +23,7 @@ var tinyModule = map[string]string{
 
 var selectModule = map[string]string{
 	"go.mod":       "module example.com/sel\n\ngo 1.21\n",
-	"shinsoku.yml": "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n        inputs: [\"**/*.go\"]\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, target: 100ms, flags: \"-count=1\"}\n",
+	"shinsoku.yml": "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n        inputs: [\"**/*.go\"]\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 100ms, flags: \"-count=1\"}\n",
 	".gitignore":   ".shinsoku/\n",
 	"a/a.go":       "package a\n\nfunc A() int { return 1 }\n",
 	"b/b.go":       "package b\n\nimport \"example.com/sel/a\"\n\nfunc B() int { return a.A() + 1 }\n",

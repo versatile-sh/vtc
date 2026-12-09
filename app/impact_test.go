@@ -16,7 +16,7 @@ import (
 
 var impactModule = map[string]string{
 	"go.mod":       "module example.com/im\n\ngo 1.21\n",
-	"shinsoku.yml": "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, target: 1h, flags: \"-count=1\"}\n",
+	"shinsoku.yml": "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 1h, flags: \"-count=1\"}\n",
 	".gitignore":   ".shinsoku/\n",
 	"a/a.go":       "package a\n\nfunc Hit() int { return 1 }\n",
 	"a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestHit(t *testing.T) {\n\tif Hit() != 1 {\n\t\tt.Fatal(Hit())\n\t}\n}\n\nfunc TestMiss(t *testing.T) {\n\tif 2+2 != 4 {\n\t\tt.Fatal(\"math\")\n\t}\n}\n",

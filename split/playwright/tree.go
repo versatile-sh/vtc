@@ -88,6 +88,8 @@ type treeHash struct {
 	h            hash.Hash
 	files, bytes int64
 	skip         map[string]bool
+	omit         func(path string) bool
+	dots         func(path string) bool
 }
 
 func (tr Tree) sum(dir string) (string, error) {
@@ -116,7 +118,7 @@ func (th *treeHash) walk(root string) error {
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
 		switch {
-		case d.IsDir() && path != root && (d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".") || th.skip[filepath.Clean(path)]):
+		case d.IsDir() && path != root && (d.Name() == "node_modules" || (strings.HasPrefix(d.Name(), ".") && (th.dots == nil || !th.dots(path))) || th.skip[filepath.Clean(path)]):
 			return filepath.SkipDir
 		case d.IsDir():
 			return nil
@@ -127,7 +129,7 @@ func (th *treeHash) walk(root string) error {
 			}
 			fmt.Fprintf(th.h, "link %q %q\n", rel, target)
 			return nil
-		case !d.Type().IsRegular():
+		case !d.Type().IsRegular() || (th.omit != nil && th.omit(path)):
 			return nil
 		}
 		return th.file(path, rel)

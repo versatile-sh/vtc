@@ -35,6 +35,7 @@ type Registry struct {
 	Repo      port.Repo
 	Formats   []port.ConfigFormat
 	Commands  gotest.Runner
+	JSImports JSImports
 }
 
 // DefaultRegistry wires the adapters this build ships; environ is what every step inherits.

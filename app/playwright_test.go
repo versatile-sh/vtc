@@ -32,6 +32,7 @@ type fakeSpec struct {
 type fakeTest struct {
 	ProjectName    string       `json:"projectName"`
 	ExpectedStatus string       `json:"expectedStatus"`
+	Status         string       `json:"status,omitempty"`
 	Results        []fakeResult `json:"results"`
 }
 
@@ -135,14 +136,20 @@ func fakeNpx(args []string) int {
 			cur = next
 		}
 		cur.Specs = append(cur.Specs, fakeSpec{Title: parts[len(parts)-1], File: t.File, Line: t.Line,
-			Tests: []fakeTest{{ProjectName: t.Project, ExpectedStatus: "passed", Results: []fakeResult{{Duration: float64(100 * (k + 1)), Status: "passed"}}}}})
+			Tests: []fakeTest{{ProjectName: t.Project, ExpectedStatus: "passed", Status: "expected", Results: []fakeResult{{Duration: float64(100 * (k + 1)), Status: "passed"}}}}})
 	}
 	doc := struct {
-		Suites []*fakeNode `json:"suites"`
-		Errors []string    `json:"errors"`
-	}{Errors: []string{}}
+		Suites []*fakeNode    `json:"suites"`
+		Errors []string       `json:"errors"`
+		Stats  map[string]int `json:"stats"`
+	}{Errors: []string{}, Stats: map[string]int{"expected": len(picked), "skipped": 0, "unexpected": 0, "flaky": 0}}
 	for _, f := range order {
 		doc.Suites = append(doc.Suites, files[f])
+	}
+	if flag := os.Getenv("FAKE_NO_REPORT"); flag != "" {
+		if _, err := os.Stat(flag); err == nil {
+			return 0
+		}
 	}
 	out, _ := json.Marshal(doc)
 	if err := os.WriteFile(os.Getenv("PLAYWRIGHT_JSON_OUTPUT_FILE"), out, 0o644); err != nil {

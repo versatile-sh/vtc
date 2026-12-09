@@ -433,19 +433,19 @@ type RunRequest struct {
 func Run(ctx context.Context, r RunRequest) int {
 	p, ok := parse(r.Args)
 	if !ok || !p.json || len(p.packages) == 0 || r.Now == nil {
-		return goTest(ctx, r, r.Args, r.Stdout)
+		return goTest(ctx, r, r.Args, r.Stdout, r.Stderr)
 	}
 	m, err := Load(r.Build)
 	if err != nil {
-		return goTest(ctx, r, r.Args, r.Stdout)
+		return goTest(ctx, r, r.Args, r.Stdout, r.Stderr)
 	}
 	environ, ok := testEnviron(r.Environ, m)
 	if !ok || !sameRoot(r.Dir, m) || !builtFor(ctx, r.Dir, r.Environ, m) {
-		return goTest(ctx, r, r.Args, r.Stdout)
+		return goTest(ctx, r, r.Args, r.Stdout, r.Stderr)
 	}
 	tool, err := testJSON(ctx, r.Dir, r.Environ)
 	if err != nil {
-		return goTest(ctx, r, r.Args, r.Stdout)
+		return goTest(ctx, r, r.Args, r.Stdout, r.Stderr)
 	}
 	flags := r.Args[:len(r.Args)-len(p.packages)]
 	results := make([]*result, len(p.packages))
@@ -471,12 +471,12 @@ func Run(ctx context.Context, r RunRequest) int {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			if bin == "" {
-				res.code = goTest(ctx, r, slices.Concat(flags, []string{path}), &res.out)
+				res.code = goTest(ctx, r, slices.Concat(flags, []string{path}), &res.out, &res.err)
 				return
 			}
 			code, ran := runOne(ctx, p, run{environ: environ, now: r.Now, tool: tool}, path, filepath.Join(r.Dir, filepath.FromSlash(e.Dir)), bin, &res.out)
 			if !ran {
-				code = goTest(ctx, r, slices.Concat(flags, []string{path}), &res.out)
+				code = goTest(ctx, r, slices.Concat(flags, []string{path}), &res.out, &res.err)
 			}
 			res.code = code
 		})
@@ -485,6 +485,7 @@ func Run(ctx context.Context, r RunRequest) int {
 	for _, res := range results {
 		<-res.done
 		_, _ = r.Stdout.Write(res.out.Bytes())
+		_, _ = r.Stderr.Write(res.err.Bytes())
 		code = max(code, res.code)
 	}
 	wg.Wait()
@@ -493,13 +494,14 @@ func Run(ctx context.Context, r RunRequest) int {
 
 type result struct {
 	out  bytes.Buffer
+	err  bytes.Buffer
 	code int
 	done chan struct{}
 }
 
-func goTest(ctx context.Context, r RunRequest, args []string, stdout io.Writer) int {
+func goTest(ctx context.Context, r RunRequest, args []string, stdout, stderr io.Writer) int {
 	c := goCommand(ctx, r.Dir, r.Environ, slices.Concat([]string{"test"}, args)...)
-	c.Stdout, c.Stderr = stdout, r.Stderr
+	c.Stdout, c.Stderr = stdout, stderr
 	return exitOf(trace.Run(ctx, c))
 }
 

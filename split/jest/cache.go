@@ -173,7 +173,7 @@ func Facts(root string, l Listing, p Project, imports Imports, args, environ []s
 		Tool:      resultcache.Jest,
 		Version:   l.Version,
 		Config:    config,
-		Env:       resultcache.AllowedEnv(environ),
+		Env:       resultcache.EnvKey(environ),
 		Args:      FactArgs(args),
 		StopAfter: l.Bail,
 	}
