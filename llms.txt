@@ -10,6 +10,7 @@
 ## Commands an agent uses
 
 - `shinsoku ls --json`: the tasks of the gate
+- `shinsoku config check --json`: every problem of shinsoku.yml with line, key and fix; `shinsoku config schema`: its JSON Schema (docs/shinsoku.schema.json)
 - `shinsoku plan [--affected] --json`: what a run would do, and what a change reaches
 - `shinsoku run [--affected] --json`: run the gate; report on stdout
 - `shinsoku explain <task|package|package.TestName|code> --json`: why something runs, is narrowed or skipped; what an error code means

@@ -1,0 +1,437 @@
+{
+  "$id": "https://raw.githubusercontent.com/versatile-sh/vtc/main/docs/shinsoku.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "shinsoku.yml: the gates of a project, read by vtc.",
+  "properties": {
+    "affected": {
+      "description": "false makes every run take every package of its go test steps, as --all does.",
+      "type": "boolean"
+    },
+    "budget": {
+      "additionalProperties": false,
+      "description": "Replaces the machine's CPUs and available memory as the run budget. --cpus and --mem win over it.",
+      "properties": {
+        "cpus": {
+          "description": "CPU budget in cores; 0 turns the limit off.",
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "mem": {
+          "description": "Memory budget such as 512M or 2G; 0 turns the limit off.",
+          "type": [
+            "string",
+            "number"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "gates": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "description": "One gate: a list of steps and the options that apply to all of them.",
+        "properties": {
+          "always": {
+            "description": "Globs of files that reach every step when they change under --affected.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cache": {
+            "additionalProperties": false,
+            "description": "Options of the inputs digest.",
+            "properties": {
+              "ignore-env": {
+                "description": "Variable names left out of the inputs digest.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "Variables given to every step; a step's own env wins.",
+            "type": "object"
+          },
+          "steps": {
+            "description": "The steps, run in file order when serial, in waves by needs otherwise.",
+            "items": {
+              "additionalProperties": false,
+              "description": "One step of a gate.",
+              "properties": {
+                "dir": {
+                  "description": "Working directory, relative to the project root.",
+                  "not": {
+                    "anyOf": [
+                      {
+                        "pattern": "^/"
+                      },
+                      {
+                        "pattern": "(^|/)\\.\\.(/|$)"
+                      }
+                    ]
+                  },
+                  "type": "string"
+                },
+                "env": {
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "description": "Variables added to the inherited environment, over the gate's env.",
+                  "type": "object"
+                },
+                "id": {
+                  "description": "Unique in the gate: letters, digits, '.', '_', ':' and '-'. Names the log file.",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+                  "type": "string"
+                },
+                "inputs": {
+                  "description": "Globs of the files that can change the step's result, relative to the project root; a leading ! excludes.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "isolate": {
+                  "description": "worktree runs the step in a fresh detached git worktree of HEAD.",
+                  "enum": [
+                    "worktree"
+                  ],
+                  "type": "string"
+                },
+                "locks": {
+                  "description": "Named exclusive resources: two steps sharing a lock never run at the same time.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "needs": {
+                  "description": "Ids of the steps that must pass first. A step whose need failed or was skipped is skipped.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "run": {
+                  "description": "One shell command, or a list run in order that stops at the first failure. Each runs with sh -c.",
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "select": {
+                  "description": "A selector that maps changed files to the step's units: a name, or a mapping with by and its options.",
+                  "oneOf": [
+                    {
+                      "description": "A selector that maps changed files to the step's units: a name, or a mapping with by and its options.",
+                      "enum": [
+                        "gotest",
+                        "playwright"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": {
+                        "items": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      "properties": {
+                        "by": {
+                          "description": "The selector.",
+                          "enum": [
+                            "gotest",
+                            "playwright"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "by"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "split": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "array"
+                    ]
+                  },
+                  "description": "Shards the step: by names the splitter, then exactly one of target or shards, then the splitter's options.",
+                  "oneOf": [
+                    {
+                      "required": [
+                        "target"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "shards"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "args": {
+                      "description": "playwright: the words after npx playwright test in run.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "binaries": {
+                      "description": "gotest: reuse or link; reuse keeps each test binary and links it again only when its build changes.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "by": {
+                      "description": "The splitter.",
+                      "enum": [
+                        "gotest",
+                        "playwright"
+                      ],
+                      "type": "string"
+                    },
+                    "command": {
+                      "description": "gotest: the command template, with {flags} and {packages}.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "flags": {
+                      "description": "gotest: the go test flags every shard runs with.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "local": {
+                      "description": "gotest: shards keeps the shards on one machine instead of one go test.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "min": {
+                      "description": "gotest: a duration under which the step runs unsplit; 0s always splits by target.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "overhead": {
+                      "description": "gotest: a duration charged to every package in a shard for its test binary.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "packages": {
+                      "description": "gotest: the package patterns to list, default ./...",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "shards": {
+                      "description": "A fixed number of shards.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "target": {
+                      "description": "A duration each shard should take, such as 2m.",
+                      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                      "type": "string"
+                    },
+                    "tests": {
+                      "description": "gotest: true lets a package over the target be cut by top-level test.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "by"
+                  ],
+                  "type": "object"
+                },
+                "timeout": {
+                  "description": "A Go duration such as 90s or 30m. At the timeout the step's process group is killed.",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "tools": {
+            "description": "Commands whose output joins the inputs digest, for example a tool version.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "trust": {
+            "additionalProperties": false,
+            "description": "How much agreement a selection needs before it narrows a real run.",
+            "properties": {
+              "agreements": {
+                "description": "Agreements in a row between the selection and the full run before --affected narrows a step.",
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Named gates. Each has steps; a gate named check is the default.",
+      "type": "object"
+    },
+    "version": {
+      "description": "The format version. Always 1.",
+      "enum": [
+        1
+      ],
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "gates"
+  ],
+  "title": "shinsoku.yml",
+  "type": "object"
+}

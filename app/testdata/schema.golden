@@ -172,6 +172,19 @@ shinsoku.check/1  check --json
   .missing[] string
   .problems array
   .problems[] string
+shinsoku.config.check/1  config check --json; on a problem it is on stdout and exit 2 with the error line on stderr
+  .schema string
+  .file string
+  .ok bool
+  .gates int
+  .steps int
+  .problems array
+  .problems[] object
+  .problems[].file string
+  .problems[].line int
+  .problems[].key string
+  .problems[].message string
+  .problems[].fix string
 shinsoku.verify/1  verify --json
   .schema string
   .gate string

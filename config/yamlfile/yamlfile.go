@@ -342,7 +342,7 @@ func (e invalidError) Error() string        { return e.err.Error() }
 func (e invalidError) Unwrap() error        { return e.err }
 func (e invalidError) Is(target error) bool { return target == port.ErrInvalid }
 
-// Encode writes cfg as shinsoku.yml, steps in order, a single command as a scalar.
+// Encode writes cfg as shinsoku.yml with the schema modeline, steps in order, a single command as a scalar.
 func Encode(cfg port.Config) ([]byte, error) {
 	gates := &yaml.Node{Kind: yaml.MappingNode}
 	for _, g := range cfg.Gates {
@@ -382,8 +382,10 @@ func Encode(cfg port.Config) ([]byte, error) {
 	if err := enc.Close(); err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return append([]byte(schemaLine), buf.Bytes()...), nil
 }
+
+const schemaLine = "# yaml-language-server: $schema=" + SchemaURL + "\n"
 
 func stepNode(s port.Step) *yaml.Node {
 	pairs := []any{"id", str(s.ID)}
@@ -478,9 +480,9 @@ func flow(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-// Starter is the commented shinsoku.yml written when no task runner is detected.
+// Starter is the commented shinsoku.yml written when no task runner is detected, with the schema modeline editors read.
 func Starter() []byte {
-	return []byte(starter)
+	return []byte(schemaLine + starter)
 }
 
 const starter = `# shinsoku.yml: the steps of your project's check. Reference: README, "shinsoku.yml reference".

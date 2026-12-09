@@ -1,0 +1,240 @@
+package yamlfile
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/versatile-sh/shinsoku/port"
+)
+
+// SchemaURL is where the published schema is served; init writes it into the starter file.
+const SchemaURL = "https://raw.githubusercontent.com/versatile-sh/vtc/main/docs/shinsoku.schema.json"
+
+// Names lists the registered splitters and selectors the schema offers as values of by.
+type Names struct{ Splitters, Selectors []string }
+
+var (
+	commandsType = reflect.TypeFor[commands]()
+	durationType = reflect.TypeFor[duration]()
+	selectType   = reflect.TypeFor[selectDef]()
+	splitType    = reflect.TypeFor[splitDef]()
+	runnerType   = reflect.TypeFor[runnerKey]()
+)
+
+const durationPattern = `^(0|([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$`
+
+var scalarTypes = []string{"string", "number", "boolean"}
+
+var descriptions = map[string]string{
+	"file":                "shinsoku.yml: the gates of a project, read by vtc.",
+	"file.version":        "The format version. Always 1.",
+	"file.affected":       "false makes every run take every package of its go test steps, as --all does.",
+	"file.budget":         "Replaces the machine's CPUs and available memory as the run budget. --cpus and --mem win over it.",
+	"file.gates":          "Named gates. Each has steps; a gate named check is the default.",
+	"budgetDef":           "The run budget.",
+	"budgetDef.cpus":      "CPU budget in cores; 0 turns the limit off.",
+	"budgetDef.mem":       "Memory budget such as 512M or 2G; 0 turns the limit off.",
+	"gateDef":             "One gate: a list of steps and the options that apply to all of them.",
+	"gateDef.env":         "Variables given to every step; a step's own env wins.",
+	"gateDef.steps":       "The steps, run in file order when serial, in waves by needs otherwise.",
+	"gateDef.always":      "Globs of files that reach every step when they change under --affected.",
+	"gateDef.trust":       "How much agreement a selection needs before it narrows a real run.",
+	"gateDef.cache":       "Options of the inputs digest.",
+	"gateDef.tools":       "Commands whose output joins the inputs digest, for example a tool version.",
+	"trustDef":            "Trust of the selection.",
+	"trustDef.agreements": "Agreements in a row between the selection and the full run before --affected narrows a step.",
+	"cacheDef":            "Options of the inputs digest.",
+	"cacheDef.ignore-env": "Variable names left out of the inputs digest.",
+	"stepDef":             "One step of a gate.",
+	"stepDef.id":          "Unique in the gate: letters, digits, '.', '_', ':' and '-'. Names the log file.",
+	"stepDef.run":         "One shell command, or a list run in order that stops at the first failure. Each runs with sh -c.",
+	"stepDef.needs":       "Ids of the steps that must pass first. A step whose need failed or was skipped is skipped.",
+	"stepDef.locks":       "Named exclusive resources: two steps sharing a lock never run at the same time.",
+	"stepDef.env":         "Variables added to the inherited environment, over the gate's env.",
+	"stepDef.dir":         "Working directory, relative to the project root.",
+	"stepDef.timeout":     "A Go duration such as 90s or 30m. At the timeout the step's process group is killed.",
+	"stepDef.isolate":     "worktree runs the step in a fresh detached git worktree of HEAD.",
+	"stepDef.inputs":      "Globs of the files that can change the step's result, relative to the project root; a leading ! excludes.",
+	"stepDef.select":      "A selector that maps changed files to the step's units: a name, or a mapping with by and its options.",
+	"stepDef.split":       "Shards the step: by names the splitter, then exactly one of target or shards, then the splitter's options.",
+	"select.by":           "The selector.",
+	"split.by":            "The splitter.",
+	"split.target":        "A duration each shard should take, such as 2m.",
+	"split.shards":        "A fixed number of shards.",
+	"split.packages":      "gotest: the package patterns to list, default ./...",
+	"split.flags":         "gotest: the go test flags every shard runs with.",
+	"split.command":       "gotest: the command template, with {flags} and {packages}.",
+	"split.tests":         "gotest: true lets a package over the target be cut by top-level test.",
+	"split.binaries":      "gotest: reuse or link; reuse keeps each test binary and links it again only when its build changes.",
+	"split.min":           "gotest: a duration under which the step runs unsplit; 0s always splits by target.",
+	"split.overhead":      "gotest: a duration charged to every package in a shard for its test binary.",
+	"split.local":         "gotest: shards keeps the shards on one machine instead of one go test.",
+	"split.args":          "playwright: the words after npx playwright test in run.",
+}
+
+var overrides = map[string]map[string]any{
+	"file.version":    {"enum": []any{Version}},
+	"budgetDef.cpus":  {"type": []any{"string", "number"}},
+	"budgetDef.mem":   {"type": []any{"string", "number"}},
+	"stepDef.id":      {"pattern": `^[A-Za-z0-9][A-Za-z0-9:._-]*$`},
+	"stepDef.isolate": {"enum": []any{port.IsolateWorktree}},
+	"stepDef.dir":     {"not": map[string]any{"anyOf": []any{map[string]any{"pattern": `^/`}, map[string]any{"pattern": `(^|/)\.\.(/|$)`}}}},
+}
+
+var splitOptions = []string{"packages", "flags", "command", "tests", "binaries", "min", "overhead", "local", "args"}
+
+type builder struct{ names Names }
+
+// Schema renders the JSON Schema (draft-07) of shinsoku.yml from the types the loader decodes into.
+func Schema(n Names) ([]byte, error) {
+	b := builder{names: n}
+	root := b.structNode(reflect.TypeFor[file]())
+	root["$schema"] = "http://json-schema.org/draft-07/schema#"
+	root["$id"] = SchemaURL
+	root["title"] = "shinsoku.yml"
+	root["required"] = []any{"version", "gates"}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(root); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (b builder) structNode(t reflect.Type) map[string]any {
+	kind := t.Name()
+	props := map[string]any{}
+	for _, f := range reflect.VisibleFields(t) {
+		key := yamlKey(f)
+		if key == "" || isRunnerKey(f.Type) {
+			continue
+		}
+		n := b.node(f.Type)
+		if o, ok := overrides[kind+"."+key]; ok {
+			if _, retype := o["type"]; retype {
+				delete(n, "type")
+			}
+			maps.Copy(n, o)
+		}
+		if d, ok := descriptions[kind+"."+key]; ok {
+			n["description"] = d
+		}
+		props[key] = n
+	}
+	out := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if d, ok := descriptions[kind]; ok {
+		out["description"] = d
+	}
+	return out
+}
+
+func (b builder) node(t reflect.Type) map[string]any {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t {
+	case commandsType:
+		return map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}}
+	case durationType:
+		return map[string]any{"type": "string", "pattern": durationPattern}
+	case selectType:
+		return b.selectNode()
+	case splitType:
+		return b.splitNode()
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return map[string]any{"type": "string"}
+	case reflect.Bool:
+		return map[string]any{"type": "boolean"}
+	case reflect.Int:
+		return map[string]any{"type": "integer"}
+	case reflect.Slice:
+		return map[string]any{"type": "array", "items": b.node(t.Elem())}
+	case reflect.Map:
+		if t.Elem().Kind() == reflect.String {
+			return map[string]any{"type": "object", "additionalProperties": map[string]any{"type": scalarAny()}}
+		}
+		return map[string]any{"type": "object", "additionalProperties": b.node(t.Elem())}
+	case reflect.Struct:
+		return b.structNode(t)
+	}
+	panic("yamlfile: no schema for " + t.String())
+}
+
+func scalarAny() []any {
+	out := make([]any, len(scalarTypes))
+	for i, s := range scalarTypes {
+		out[i] = s
+	}
+	return out
+}
+
+func optionValue() map[string]any {
+	return map[string]any{"type": append(scalarAny(), "array"), "items": map[string]any{"type": scalarAny()}}
+}
+
+func byNode(values []string, desc string) map[string]any {
+	n := map[string]any{"type": "string", "description": desc}
+	if len(values) > 0 {
+		n["enum"] = toAny(slices.Sorted(slices.Values(values)))
+	}
+	return n
+}
+
+func toAny(vs []string) []any {
+	out := make([]any, len(vs))
+	for i, v := range vs {
+		out[i] = v
+	}
+	return out
+}
+
+func (b builder) selectNode() map[string]any {
+	by := byNode(b.names.Selectors, descriptions["select.by"])
+	return map[string]any{"oneOf": []any{
+		byNode(b.names.Selectors, descriptions["stepDef.select"]),
+		map[string]any{"type": "object", "required": []any{"by"}, "properties": map[string]any{"by": by}, "additionalProperties": optionValue()},
+	}}
+}
+
+func (b builder) splitNode() map[string]any {
+	props := map[string]any{
+		"by":     byNode(b.names.Splitters, descriptions["split.by"]),
+		"target": map[string]any{"type": "string", "pattern": durationPattern, "description": descriptions["split.target"]},
+		"shards": map[string]any{"type": "integer", "minimum": 1, "description": descriptions["split.shards"]},
+	}
+	for _, k := range splitOptions {
+		n := optionValue()
+		n["description"] = descriptions["split."+k]
+		props[k] = n
+	}
+	return map[string]any{
+		"type": "object", "required": []any{"by"}, "properties": props, "additionalProperties": optionValue(),
+		"oneOf": []any{map[string]any{"required": []any{"target"}}, map[string]any{"required": []any{"shards"}}},
+	}
+}
+
+func yamlKey(f reflect.StructField) string {
+	if !f.IsExported() {
+		return ""
+	}
+	name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+	if name == "-" {
+		return ""
+	}
+	return name
+}
+
+func isRunnerKey(t reflect.Type) bool {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t == runnerType
+}
