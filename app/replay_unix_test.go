@@ -31,6 +31,13 @@ func TestATrustedUnchangedRunStartsNoGoTest(t *testing.T) {
 	}
 }
 
+func TestATrustedUnchangedRunOfARepositoryReachedThroughASymlinkStartsNoGoTest(t *testing.T) {
+	r := trustedRepoAt(t, throughSymlink)
+	if out, starts := r.rerun(t); !strings.Contains(out, "NOTHING AFFECTED") {
+		t.Fatalf("a trusted unchanged run through a symlinked path must skip the step as through the real path: %q\n%s", starts, out)
+	}
+}
+
 type replayFixture struct {
 	trustedRepo
 	outside string

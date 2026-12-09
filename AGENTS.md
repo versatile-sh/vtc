@@ -51,6 +51,7 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 | `.shinsoku/runs/<run>/report.json` | `shinsoku.report`, the same as `run --json` without `dir` |
 | `.shinsoku/plan.json` | `shinsoku.ci.plan`, written by `plan <task> --shards n` |
 | `<record dir>/record.json` | `shinsoku.ci.record`, written by `test --shard i` |
+| `.shinsoku/runs/<run>/run.json` | `shinsoku.run`, one per `run` and per `test --shard i`: outcomes, times, CPU, memory, cache, flaky labels and hints, with no command or environment value; `VTC_RUN_RECORDS=<n>` caps how many are kept (default 200, `0` writes none) |
 
 `test --shard`, `times merge`, `init`, `jest` and `playwright` print progress, not a document: read the files they write.
 
@@ -66,6 +67,15 @@ shinsoku explain VTC-E010                        # an error code: cause and fix
 ```
 
 A name that is a task of the gate explains the task; `./name` always names a package. The `outcome` of a task is `runs`, `narrowed` (only `units` run) or `skipped`, and `reason` is the rule that decided it.
+
+## Making the tests faster
+
+```sh
+shinsoku profile --top 5     # run the gate once, then write .shinsoku/profile/<run>/report.json and report.md
+shinsoku profile --last      # the same for the last finished run, without running anything
+```
+
+Read `report.md` first: its findings are ordered by the time at stake, each with its evidence, its metrics and the class of fix. `report.json` holds the same facts (schema in the README, "Profiling for agents"). Work one finding at a time and prove each change with `shinsoku run` before and after and `shinsoku compare`. A run of at least 10s prints one `shinsoku hint:` line on stderr when it sees a bottleneck; `VTC_HINTS=0` turns it off. Neither file holds a step command or an environment value.
 
 ## Exit status
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 // Name is the name the splitter is registered under: split.by in shinsoku.yml.
@@ -42,7 +43,8 @@ type Splitter struct {
 	Self   string
 }
 
-// CLI runs a command with environ and returns its standard output; a failure carries the last lines of standard error.
+// CLI runs a command with environ and PWD set to its directory, and returns its standard output; a failure carries the
+// last lines of standard error.
 type CLI struct {
 	Environ []string
 }
@@ -51,9 +53,12 @@ type CLI struct {
 func (c CLI) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env = dir, c.Environ
+	if abs, err := filepath.Abs(dir); err == nil {
+		cmd.Env = append(slices.DeleteFunc(slices.Clone(c.Environ), func(kv string) bool { return strings.HasPrefix(kv, "PWD=") }), "PWD="+abs)
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := trace.Output(ctx, cmd)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, lastLines(stderr.String(), stderrLines))
 	}
@@ -366,7 +371,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, waves bool) (
 	if opts.Overhead == 0 {
 		opts.Overhead = req.Overhead
 	}
-	pkgs, err := g.ListPackages(ctx, opts.Dir, opts.Patterns)
+	pkgs, err := packagesOf(ctx, g, opts.Dir, req.Only, opts.Patterns)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
@@ -626,6 +631,19 @@ func listed(names []string) string {
 		return strings.Join(names, ", ")
 	}
 	return fmt.Sprintf("%s and %d more", strings.Join(names[:shown], ", "), len(names)-shown)
+}
+
+func packagesOf(ctx context.Context, g *gotest.Go, dir string, only, patterns []string) ([]string, error) {
+	if len(only) == 0 {
+		return g.ListPackages(ctx, dir, patterns)
+	}
+	out := make([]string, 0, len(only))
+	for _, p := range only {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 func patterns(o options, req port.SplitRequest) []string {

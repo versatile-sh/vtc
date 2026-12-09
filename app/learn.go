@@ -14,6 +14,7 @@ import (
 	"github.com/versatile-sh/shinsoku/split/gotest"
 	"github.com/versatile-sh/shinsoku/split/gotest/impact"
 	splitter "github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const learnLockTTL = 2 * time.Hour
@@ -127,14 +128,18 @@ func stepEnv(step port.Step) []string {
 	return out
 }
 
-func spawnLearn(environ []string, dir, gate, step string) {
+func spawnLearn(ctx context.Context, environ []string, dir, gate, step string) {
 	exe := self()
 	if exe == "" {
 		return
 	}
 	attr := &os.ProcAttr{Dir: dir, Env: environ}
 	detach(attr)
-	if p, err := os.StartProcess(exe, []string{exe, "learn-impact", dir, gate, step}, attr); err == nil {
+	argv := []string{exe, "learn-impact", dir, gate, step}
+	m := trace.Begin(ctx)
+	p, err := os.StartProcess(exe, argv, attr)
+	m.Detached(argv, err)
+	if err == nil {
 		_ = p.Release()
 	}
 }

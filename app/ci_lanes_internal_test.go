@@ -113,7 +113,7 @@ func TestLanesRunAtOnceAndKeepIndexOrder(t *testing.T) {
 		{Invocations: []ci.Invocation{{Packages: []string{"m/c"}, Run: "^TestX$", Tests: []string{"TestX"}}}},
 	}
 	var rec ci.Record
-	stream, _, err := runShard(t.Context(), env, ciTarget{step: port.Step{ID: "test"}, flags: "-count=1"}, lanes, dir, 0, false, &rec)
+	stream, _, err := runShard(t.Context(), env, ciTarget{step: port.Step{ID: "test"}, flags: "-count=1"}, lanes, dir, 0, false, &rec, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestAnErrorInOneLaneWaitsForTheOther(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		var err error
-		stream, _, err = runShard(ctx, env, ciTarget{step: port.Step{ID: "test"}, flags: "-count=1"}, lanes, dir, 1, false, &rec)
+		stream, _, err = runShard(ctx, env, ciTarget{step: port.Step{ID: "test"}, flags: "-count=1"}, lanes, dir, 1, false, &rec, nil)
 		done <- err
 	}()
 	select {

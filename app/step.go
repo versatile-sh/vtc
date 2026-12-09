@@ -19,6 +19,7 @@ import (
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/split/gotest"
 	"github.com/versatile-sh/shinsoku/tmpslot"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const exitNotFound = 127
@@ -87,6 +88,7 @@ type stepRunner struct {
 	scripted  map[string]bool
 	units     map[string]int
 	capture   map[string]bool
+	observe   func(id string, got port.ShardResults)
 }
 
 func newStepRunner(env Env, executor port.Executor, dir port.RunDir) *stepRunner {
@@ -313,6 +315,18 @@ func (r *stepRunner) removeTree(ctx context.Context, tree string) error {
 }
 
 func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
+	ctx, sp := trace.Start(ctx, "step", step.ID)
+	out := r.runStep(ctx, step)
+	sp.Str("status", string(out.Status))
+	sp.Int("exit", int64(out.ExitCode))
+	sp.Int("user_ms", out.UserCPU.Milliseconds())
+	sp.Int("sys_ms", out.SystemCPU.Milliseconds())
+	sp.Int("child_rss_kib", out.PeakRSSKiB)
+	sp.End()
+	return out
+}
+
+func (r *stepRunner) runStep(ctx context.Context, step port.Step) port.Outcome {
 	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(step.ID)}
 	if step.Splitter != "" {
 		inv.Results = r.results(step.ID)
@@ -421,6 +435,9 @@ func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invoc
 }
 
 func (r *stepRunner) keepResults(step port.Step, got port.ShardResults, passed bool) {
+	if r.observe != nil {
+		r.observe(step.ID, got)
+	}
 	r.mu.Lock()
 	g, grouped := r.groups[step.SplitOf]
 	if grouped {
@@ -446,6 +463,14 @@ func (r *stepRunner) release(ctx context.Context, id, tree string, status schema
 }
 
 func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, error) {
+	ctx, planning := trace.Start(ctx, "split-plan", step.ID)
+	shards, err := r.expand(ctx, step)
+	planning.Int("shards", int64(len(shards)))
+	planning.End()
+	return shards, err
+}
+
+func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, error) {
 	sp, err := r.env.Registry.splitter(step.Split.By)
 	if err != nil {
 		return nil, err
@@ -466,6 +491,8 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		r.drop(ctx, g)
 		return nil, err
 	}
+	trace.File(ctx, "read", r.env.times().Path(step.ID))
+	trace.File(ctx, "read", r.env.times().Path(step.ID))
 	g.req.Root = root
 	p, err := sp.Plan(ctx, g.req)
 	switch {
@@ -538,6 +565,8 @@ func (r *stepRunner) scripts(shards []port.Step) error {
 }
 
 func (r *stepRunner) Check(ctx context.Context, step port.Step, shards []schema.StepRun) error {
+	ctx, checking := trace.Start(ctx, "split-check", step.ID)
+	defer checking.End()
 	r.mu.Lock()
 	g := r.groups[step.ID]
 	r.mu.Unlock()

@@ -2,6 +2,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -10,11 +11,13 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/versatile-sh/shinsoku/gitrepo"
 	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/trace"
 	"github.com/versatile-sh/shinsoku/tui/term"
 )
 
@@ -28,8 +31,8 @@ const (
 	ExitUsage = 2
 )
 
-// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache are the folders for step temporaries and kept worktrees,
-// Build and Probes replace what the binary reads of itself and of the machine; Terminal is what --ui=tui takes over; Exe is this binary, for callbacks.
+// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache hold step temporaries and kept worktrees, Build and Probes
+// replace what it reads of itself and the machine, Terminal is the --ui=tui input, Exe this binary, Hints the run hint, Profile its report and Trace the trace file.
 type Env struct {
 	Now      port.Clock
 	Dir      string
@@ -38,11 +41,14 @@ type Env struct {
 	Registry Registry
 	Temp     string
 	Cache    string
-	Learn    func(dir, gate, step string)
+	Learn    func(ctx context.Context, dir, gate, step string)
 	Build    *BuildInfo
 	Probes   *Probes
 	Terminal *os.File
 	Exe      string
+	Hints    bool
+	Profile  string
+	Trace    string
 }
 
 func (env Env) temp() string {
@@ -71,7 +77,10 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "shinsoku:", err)
 		return ExitUsage
 	}
-	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), CPUs: runtime.NumCPU()}
+	traced, environ := trace.Take(os.Environ())
+	profile, environ := takeEnv(environ, profileVar)
+	hints, _ := lookupEnv(environ, hintsVar)
+	env := Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: runtime.NumCPU(), Hints: hints != "0", Profile: profile, Trace: traced}
 	if exe, err := os.Executable(); err == nil {
 		env.Exe = exe
 	}
@@ -79,24 +88,72 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		env.Terminal = os.Stdin
 	}
 	env.Registry = DefaultRegistry(env.Environ)
-	env.Learn = func(dir, gate, step string) { spawnLearn(env.Environ, dir, gate, step) }
+	env.Learn = func(ctx context.Context, dir, gate, step string) { spawnLearn(ctx, env.Environ, dir, gate, step) }
 	defer startProfiles(env.Environ)()
 	return Run(ctx, env, args, stdout, stderr)
 }
 
-// Run dispatches one command line and returns the exit code.
+// Run dispatches one command line and returns the exit code; a leading --trace <file>, Env.Trace or VTC_TRACE turns the trace on.
 func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
+	fromEnviron, environ := trace.Take(env.Environ)
+	env.Environ = environ
+	flagged, args, err := traceFlag(args)
+	if err != nil {
+		return exitCode(err, stderr, false)
+	}
+	path := cmp.Or(flagged, env.Trace, fromEnviron)
+	if path == "" {
+		return dispatch(ctx, env, args, stdout, stderr)
+	}
+	rec, err := trace.Open(path, env.Now)
+	if err != nil {
+		return exitCode(fmt.Errorf("trace: %w", err), stderr, false)
+	}
+	code := dispatch(trace.With(ctx, rec), env, args, stdout, stderr)
+	name := ""
+	if len(args) > 0 {
+		name = args[0]
+	}
+	if err := rec.Close(name, stderr); err != nil {
+		fmt.Fprintln(stderr, "shinsoku: trace:", err)
+	}
+	return code
+}
+
+func traceFlag(args []string) (string, []string, error) {
+	if len(args) == 0 {
+		return "", args, nil
+	}
+	if v, ok := strings.CutPrefix(args[0], "--trace="); ok {
+		if v == "" {
+			return "", nil, badUsage("--trace takes a file")
+		}
+		return v, args[1:], nil
+	}
+	if args[0] != "--trace" {
+		return "", args, nil
+	}
+	if len(args) < 2 || args[1] == "" {
+		return "", nil, badUsage("--trace takes a file")
+	}
+	return args[1], args[2:], nil
+}
+
+func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
 	if r, ok := env.Registry.Repo.(gitrepo.Repo); ok && r.Now == nil {
 		r.Now, r.Environ = env.Now, env.Environ
 		env.Registry.Repo = r
 	}
-	env.Registry = env.Registry.withGoEnvCache(env.cache())
+	env.Registry = env.Registry.withGoCLI(env.cache())
 	if len(args) == 0 {
 		fmt.Fprintln(stdout, usageText())
 		return ExitOK
 	}
 	if args[0] == "go-test" {
 		return goTestCmd(ctx, env, args[1:], stdout, stderr)
+	}
+	if args[0] == goTestBuiltCmd {
+		return goTestBuilt(ctx, env, args[1:], stdout, stderr)
 	}
 	if args[0] == "learn-impact" {
 		if err := learnCmd(ctx, env, args[1:], stdout, stderr); err != nil {
@@ -111,6 +168,8 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		err = initCmd(ctx, env, args[1:], stdout, stderr)
 	case "run":
 		err = runCmd(ctx, env, args[1:], stdout, stderr)
+	case "profile":
+		err = profileCmd(ctx, env, args[1:], stdout, stderr)
 	case "plan":
 		if hasFlag(args[1:], "shards") {
 			err = ciPlanCmd(ctx, env, args[1:], stdout, stderr)
