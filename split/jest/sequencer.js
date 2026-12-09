@@ -34,13 +34,49 @@ function loadBase() {
 const loaded = loadBase();
 const Base = loaded.default || loaded;
 
+function jestVersion() {
+  const names = ['jest/package.json', 'jest-cli/package.json', '@jest/core/package.json'];
+  const start = require.main && require.main.filename ? require.main.filename : path.join(process.cwd(), 'index.js');
+  const req = createRequire(start);
+  for (const name of names) {
+    try {
+      return req(name).version || '';
+    } catch (err) {
+      continue;
+    }
+  }
+  return '';
+}
+
+function listing(tests, globalConfig) {
+  const configs = new Map();
+  for (const t of tests) {
+    const config = t.context && t.context.config;
+    if (config && !configs.has(config.id)) {
+      configs.set(config.id, config);
+    }
+  }
+  return {
+    paths: tests.map((t) => t.path),
+    configs: [...configs.values()],
+    bail: Number(globalConfig.bail) || 0,
+    version: jestVersion(),
+    node: process.version,
+    arch: process.arch,
+  };
+}
+
 class ShinsokuSequencer extends Base {
+  constructor(options) {
+    super(options);
+    this.shinsokuGlobal = (options && options.globalConfig) || {};
+  }
+
   shard(tests, options) {
-    const paths = tests.map((t) => t.path);
     const out = execFileSync(
       process.env.SHINSOKU_JEST_EXE,
       ['jest', 'assign', process.env.SHINSOKU_JEST_REQUEST, `${options.shardIndex}/${options.shardCount}`],
-      { input: JSON.stringify(paths), encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'] },
+      { input: JSON.stringify(listing(tests, this.shinsokuGlobal)), encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'] },
     );
     const keep = new Set(JSON.parse(out));
     return tests.filter((t) => keep.has(t.path));
