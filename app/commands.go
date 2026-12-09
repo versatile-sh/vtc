@@ -178,13 +178,14 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	}
 	fmt.Fprintf(live, "%s: %d steps, %s, run %s\n", g.Name, len(g.Steps), modeText(mode, jobs), shown(dir.Path))
 	printSelection(detail, spec.selection)
+	feed := newRecordFeed(env, g)
 	if len(g.Steps) == 0 {
 		report.Start, report.Status, report.Steps = env.Now().UTC(), schema.StatusUnaffected, ordered(spec.order, spec.unaffected)
 	} else {
 		runner := newStepRunner(env, spec.executor, dir)
 		runner.jobs, runner.keepTmp, runner.live, runner.wholes, runner.prefix = jobs, spec.keepTmp, detail, wholes, projectPrefix(ctx, env)
 		runner.only, runner.onlyTests, runner.reuse, runner.splits = spec.only, spec.onlyTests, spec.reuse, splitSteps(spec.gate)
-		runner.capture, runner.observe = spec.capture, spec.observe
+		runner.capture, runner.observe = spec.capture, feed.observe(spec.observe)
 		s := sched.Scheduler{
 			Now:      env.Now,
 			Observer: textreport.Live{W: live, Log: func(id string) string { return shown(runner.log(id)) }},
@@ -225,6 +226,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		return schema.Report{}, port.RunDir{}, err
 	}
 	trace.File(ctx, "write", filepath.Join(dir.Path, fs.ReportFile))
+	feed.write(env, report, stderr)
 	if spec.asJSON {
 		if err := env.Registry.reporter(true).Run(stdout, dir, report); err != nil {
 			return schema.Report{}, port.RunDir{}, err

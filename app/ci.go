@@ -609,10 +609,11 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	rec := ci.Record{Schema: ci.Schema, Plan: ci.ID(data), Task: plan.Task, Shard: shard, Of: len(plan.Shards), Identity: t.identity, Cover: *withCover, FlakyPass: *flakyPass}
+	use := &shardUse{}
 	start := env.Now()
 	rctx, running := trace.Start(ctx, "shard", "run")
 	running.Int("lanes", int64(len(lanes)))
-	stream, parts, err := runShard(rctx, env, t, lanes, dir, shard, *withCover, &rec)
+	stream, parts, err := runShard(rctx, env, t, lanes, dir, shard, *withCover, &rec, use)
 	running.End()
 	if err != nil {
 		return err
@@ -668,6 +669,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	trace.File(ctx, "write", filepath.Join(dir, ci.RecordFile))
+	writeShardRecord(env, cmp.Or(*gate, plan.Gate), plan, rec, stream, start, use, stderr)
 	accepted, why := ci.Accepted(plan, rec)
 	verdict := "PASS"
 	switch {
@@ -743,7 +745,7 @@ func cleanRecord(dir string) error {
 	return nil
 }
 
-func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir string, shard int, withCover bool, rec *ci.Record) ([]byte, []string, error) {
+func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir string, shard int, withCover bool, rec *ci.Record, use *shardUse) ([]byte, []string, error) {
 	ex, ok := env.Registry.Executors["local"]
 	if !ok {
 		return nil, nil, errors.New("no local executor")
@@ -778,6 +780,9 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 	}
 	if len(steps) > 0 {
 		rec.ExitCodes = make([]int, len(steps))
+	}
+	if use != nil {
+		*use = *newShardUse(len(steps))
 	}
 	logs := make([]string, len(lanes))
 	units := make([][]string, len(lanes))
@@ -831,6 +836,7 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 					code = -1
 				}
 				rec.ExitCodes[k] = code
+				use.add(k, o)
 				if err := ctx.Err(); err != nil {
 					errs[li] = err
 					return
@@ -909,7 +915,7 @@ func rerunTestMains(ctx context.Context, env Env, t ciTarget, plan ci.Plan, invs
 	}
 	defer os.RemoveAll(tmp)
 	var scratch ci.Record
-	stream, _, err := runShard(ctx, env, t, []ci.Lane{{Invocations: again}}, tmp, shard, false, &scratch)
+	stream, _, err := runShard(ctx, env, t, []ci.Lane{{Invocations: again}}, tmp, shard, false, &scratch, nil)
 	if err != nil {
 		return nil, err
 	}

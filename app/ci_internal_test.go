@@ -40,7 +40,7 @@ func TestAShardCommandOverTheArgumentLimitRunsFromAScript(t *testing.T) {
 	invs := []ci.Invocation{{Packages: []string{"m/small"}}, {Packages: []string{"m/big"}, Run: "^(" + strings.Join(names, "|") + ")$"}}
 	dir := t.TempDir()
 	var rec ci.Record
-	if _, _, err := runShard(t.Context(), env, ciTarget{step: port.Step{ID: "test"}, flags: "-count=1"}, []ci.Lane{{Invocations: invs}}, dir, 0, false, &rec); err != nil {
+	if _, _, err := runShard(t.Context(), env, ciTarget{step: port.Step{ID: "test"}, flags: "-count=1"}, []ci.Lane{{Invocations: invs}}, dir, 0, false, &rec, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(ex.runs) != 2 || strings.HasPrefix(ex.runs[0], "sh ") || !strings.HasPrefix(ex.runs[1], "sh '") {
