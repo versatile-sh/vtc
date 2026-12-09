@@ -197,7 +197,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	if err := store.Save(dir, report); err != nil {
 		return schema.Report{}, port.RunDir{}, err
 	}
-	feed.write(env, report, stderr)
+	feed.write(ctx, env, report, stderr)
 	if spec.asJSON {
 		if err := env.Registry.reporter(true).Run(stdout, dir, report); err != nil {
 			return schema.Report{}, port.RunDir{}, err

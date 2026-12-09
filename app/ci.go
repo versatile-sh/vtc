@@ -635,7 +635,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err := writeAtomic(filepath.Join(dir, ci.RecordFile), encoded); err != nil {
 		return err
 	}
-	writeShardRecord(env, cmp.Or(*gate, plan.Gate), plan, rec, stream, start, use, stderr)
+	writeShardRecord(ctx, env, cmp.Or(*gate, plan.Gate), plan, rec, stream, start, use, stderr)
 	accepted, why := ci.Accepted(plan, rec)
 	verdict := "PASS"
 	switch {
