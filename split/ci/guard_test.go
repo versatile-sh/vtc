@@ -444,9 +444,9 @@ func TestBuildTakesThePinnedOverheadThenTheShardRecordsThenLocalRunsThenTheDefau
 }
 
 func TestBuildRunsACutPackageInNoMoreShardsThanItsTestsNeed(t *testing.T) {
-	ms := map[string]int64{"m/root": 1000, "m/small": 50, "m/cut TestSlow": 1500}
+	ms := map[string]int64{"m/root": 1000, "m/small": 50, "m/cut TestSlow": 1350}
 	names := []string{"TestSlow"}
-	for j := range 120 {
+	for j := range 270 {
 		name := fmt.Sprintf("TestFast%03d", j)
 		names = append(names, name)
 		ms["m/cut "+name] = 1
@@ -532,5 +532,32 @@ func TestBuildLeavesNoCutPackageInAShardItCouldLeave(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestBuildCutsOnlyWhenTheGainIsWorthAnotherColdBuild(t *testing.T) {
+	plan := func(testMS int64) ci.Plan {
+		ms := map[string]int64{"m/b": 500}
+		var names []string
+		for j := 1; j <= 20; j++ {
+			name := fmt.Sprintf("TestT%d", j)
+			names = append(names, name)
+			ms["m/a "+name] = testMS
+		}
+		ms["m/a"] = 20 * testMS
+		tf := times(t, ms)
+		tf.Overhead = []timing.Sample{{Milliseconds: 10000, At: time.Unix(1, 0).UTC(), Pass: true}}
+		d := map[string]ci.Declared{"m/a": {Tests: names}, "m/b": {}}
+		p, err := ci.Build(ci.Input{Task: "test", Identity: identity, Packages: []string{"m/a", "m/b"}, Declared: d, Times: tf, Shards: 3, CutTests: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := plan(100); len(p.Cut) != 0 {
+		t.Fatalf("cut %v, predicted %d ms: 2s of tests beside a 10s build gain under 10%%, not worth one more cold build", p.Cut, p.PredictedMS)
+	}
+	if p := plan(1000); len(p.Cut) != 1 {
+		t.Fatalf("cut %v, predicted %d ms: 20s of tests beside a 10s build must be cut", p.Cut, p.PredictedMS)
 	}
 }
