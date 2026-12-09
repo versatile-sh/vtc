@@ -60,6 +60,7 @@ var (
 		{[]string{"plan"}, "<file>", "the plan file (default " + playwrightPlanFile + ")"},
 		{[]string{"shard"}, "<i>", "the shard to run, from 0"},
 		{[]string{"out"}, "<dir>", "where to write the record (default " + playwrightShardDir + "/<i>)"},
+		{[]string{"cache"}, "", "replay files whose tests, imports and run facts are unchanged since they last passed whole"},
 		gateOption, cwdOption,
 	}}
 	playwrightCheckForm = command{name: "playwright check", options: []option{
@@ -232,7 +233,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	plan.Dir = t.step.Dir
 	plan.Changed = base
-	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Tree: &tree, Plan: plan}.Bytes()
+	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Tree: &tree, Cache: playwright.CacheRootsOf(t.dir, listing), Plan: plan}.Bytes()
 	if err != nil {
 		return err
 	}
@@ -342,6 +343,7 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	outDir := fs.String("out", "", "")
 	gate := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
+	useCache := fs.Bool("cache", false, "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
 		return err
@@ -385,18 +387,30 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	rec := shardRecord{Schema: recordSchema, Plan: playwright.PlanID(data), Task: file.Task, Shard: shard, Of: len(plan.Shards), Version: file.Version}
 	listPath := filepath.Join(dir, playwrightList)
-	argv, err := plan.Select(shard+1, listPath)
+	start := env.Now()
+	run := plan
+	var rc *pwCache
+	if *useCache && len(plan.Shards[shard].IDs) > 0 {
+		var why string
+		if rc, why = openPlaywrightCache(ctx, env, t, file, shard); rc == nil {
+			fmt.Fprintf(stdout, "cache    off: %s\n", why)
+		} else {
+			run = plan.Without(shard, rc.replay)
+		}
+	}
+	argv, err := run.Select(shard+1, listPath)
 	if err != nil {
 		return err
 	}
 	reportPath := filepath.Join(dir, playwrightReport)
-	start := env.Now()
-	if argv == nil {
+	switch {
+	case argv == nil && rc != nil:
+	case argv == nil:
 		rec.Empty = true
 		if err := pwWrite(reportPath, []byte(`{"suites":[]}`)); err != nil {
 			return err
 		}
-	} else {
+	default:
 		var log bytes.Buffer
 		environ := append(slices.Clone(t.environ), "PLAYWRIGHT_JSON_OUTPUT_FILE="+reportPath, "PLAYWRIGHT_JUNIT_OUTPUT_FILE="+filepath.Join(dir, playwrightJUnit))
 		code, err := playwright.Execute(ctx, t.dir, environ, argv, &log)
@@ -407,6 +421,15 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 			return err
 		}
 		rec.ExitCode = code
+	}
+	if _, missing := os.Stat(reportPath); rc != nil && (argv == nil || missing == nil) {
+		ok, err := rc.finish(reportPath, argv != nil, stdout)
+		if err != nil {
+			return err
+		}
+		if argv == nil && !ok {
+			rec.ExitCode = 1
+		}
 	}
 	rec.WallMS = env.Now().Sub(start).Milliseconds()
 	verdict, err := recordShard(env, dir, reportPath, plan, shard, &rec)

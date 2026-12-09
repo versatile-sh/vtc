@@ -45,3 +45,21 @@ func TestNpxPlaywrightRunsTheLocalBinWithoutStartingNpx(t *testing.T) {
 		t.Fatalf("no local bin: %q %v, want npx", out, err)
 	}
 }
+
+func TestRuntimeAsksTheNodeOnTheGivenPath(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "node"), []byte("#!/bin/sh\necho v24.0.0 x64\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tests, err := playwright.New(playwright.ExecEnv([]string{"PATH=" + bin}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := tests.Runtime(context.Background(), t.TempDir())
+	if err != nil || got != "v24.0.0 x64" {
+		t.Fatalf("runtime %q %v, want the fake node's version", got, err)
+	}
+	if _, err := playwright.ExecEnv([]string{"PATH=" + bin}).Run(context.Background(), t.TempDir(), "sh", "-c", "true"); err == nil {
+		t.Fatal("a program other than npx or node ran")
+	}
+}

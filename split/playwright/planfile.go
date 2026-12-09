@@ -10,14 +10,16 @@ import (
 // PlanSchema is the plan file version.
 const PlanSchema = 1
 
-// File is a plan on disk: the plan, the task it came from, the Playwright version that listed it and the tree it listed.
+// File is a plan on disk: the plan, the task it came from, the Playwright version that listed it, the tree it listed and the
+// roots the result cache keys on.
 type File struct {
-	Schema  int    `json:"schema"`
-	Gate    string `json:"gate,omitempty"`
-	Task    string `json:"task"`
-	Version string `json:"version,omitempty"`
-	Tree    *Tree  `json:"tree,omitempty"`
-	Plan    Plan   `json:"plan"`
+	Schema  int         `json:"schema"`
+	Gate    string      `json:"gate,omitempty"`
+	Task    string      `json:"task"`
+	Version string      `json:"version,omitempty"`
+	Tree    *Tree       `json:"tree,omitempty"`
+	Cache   *CacheRoots `json:"cache,omitempty"`
+	Plan    Plan        `json:"plan"`
 }
 
 // Bytes encodes the file as indented JSON ending in a newline.
