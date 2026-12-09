@@ -21,7 +21,10 @@ var depsCompiledLine = regexp.MustCompile(`: (\d+) compiled, (\d+) cached`)
 
 func depsModule(t *testing.T, project string) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	writeFiles(t, dir, map[string]string{
 		"go.mod":                           "module " + depsModulePath + "\n\ngo 1.21\n\nrequire example.com/lib v1.0.0\n",
 		"vendor/modules.txt":               "# example.com/lib v1.0.0\n## explicit; go 1.21\nexample.com/lib\n",
