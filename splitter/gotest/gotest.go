@@ -20,6 +20,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/split/gotest/gocache"
 	"github.com/versatile-sh/shinsoku/trace"
 )
 
@@ -32,10 +33,12 @@ const (
 	cutNote        = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
 	wrapperNote    = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
 	emptyNote      = "no package listed, so it runs unsplit, as the serial run does"
-	oneMachineNote = "its %d shards would share this machine, %d at a time, each go test compiling the shared packages again; -p is that count times GOMAXPROCS, the packages the shards would run side by side"
+	oneMachineNote = "its %d shards would share this machine, %d at a time, each go test compiling the shared packages again; go's own -p already runs as many packages as there are CPUs"
 )
 
 const stderrLines = 10
+
+const warmEntriesPerPackage = 4
 
 // Splitter implements port.Splitter over the go tool, which it runs through Runner.
 type Splitter struct {
@@ -438,7 +441,10 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 	if local && req.OneMachine && !o.shardsLocally && len(out.Shards) > 1 && (len(inner.Cut) == 0 || waves) {
 		side := min(len(out.Shards), max(1, req.Fallback))
 		why := fmt.Sprintf(oneMachineNote, len(out.Shards), side)
-		o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s", side*runtime.GOMAXPROCS(0), o.flags))
+		if !gocache.Populated(req.GoCache, len(pkgs), warmEntriesPerPackage) {
+			o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s", side*runtime.GOMAXPROCS(0), o.flags))
+			why += "; the build cache is cold, so -p is that count times GOMAXPROCS and tests that wait leave their CPUs to others"
+		}
 		one, whole := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, longest packages first, because "+why, measured))
 		return one, whole, nil
 	}
