@@ -33,7 +33,7 @@ func (env Env) request(step port.Step, jobs int, only []string, tests map[string
 		return port.SplitRequest{}, err
 	}
 	overhead, _ := env.times().Overhead(step.ID, step.Split.By)
-	req := port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, Only: only, OnlyTests: tests, Overhead: overhead}
+	req := port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, OneMachine: true, Only: only, OnlyTests: tests, Overhead: overhead}
 	if len(only) == 0 && len(tests) == 0 {
 		req.Previous = env.times().Layout(step.ID, step.Split.By)
 	}
