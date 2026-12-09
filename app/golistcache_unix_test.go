@@ -49,7 +49,7 @@ func main() {
 	}
 	switch os.Args[1] {
 	case "env":
-		out, _ := json.Marshal(map[string]string{"GOVERSION": "go1.27.3", "GOMOD": filepath.Join(wd, "go.mod"), "GOWORK": os.Getenv("GOWORK"), "GOFLAGS": os.Getenv("GOFLAGS")})
+		out, _ := json.Marshal(map[string]string{"GOVERSION": "go1.27.3", "GOMOD": filepath.Join(wd, "go.mod"), "GOWORK": os.Getenv("GOWORK"), "GOFLAGS": os.Getenv("GOFLAGS"), "GOMODCACHE": os.Getenv("GOMODCACHE")})
 		os.Stdout.Write(append(out, '\n'))
 	case "list":
 		entries, _ := os.ReadDir(wd)
@@ -67,6 +67,7 @@ type listFixture struct {
 	counter string
 	dir     string
 	root    string
+	modules string
 	cli     goCLI
 }
 
@@ -75,14 +76,14 @@ func newListFixture(t *testing.T, settled bool) *listFixture {
 	counter := filepath.Join(t.TempDir(), "runs")
 	root := fakeToolchainOf(t, "go1.27.3", counter, listingGoSource)
 	env := shimEnv(t, filepath.Join(root, "bin"))
-	f := &listFixture{t: t, counter: counter, dir: env.Dir, root: root}
+	f := &listFixture{t: t, counter: counter, dir: env.Dir, root: root, modules: t.TempDir()}
 	f.write("go.mod", "module m\n")
 	f.write("a/a.go", "package a\n")
 	now := time.Now
 	if settled {
 		now = func() time.Time { return time.Now().Add(time.Minute) }
 	}
-	f.cli = goCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache, now: now}
+	f.cli = goCLI{cli: gotestsplit.CLI{Environ: append(env.Environ, "GOMODCACHE="+f.modules)}, cache: env.Cache, now: now}
 	return f
 }
 
@@ -288,6 +289,19 @@ func TestEveryInputOfTheKeyAsksGoAgainWhenItAloneChanges(t *testing.T) {
 		"an ancestor go.mod":    {change: func(f *listFixture) { f.write("../go.mod", "module up\n") }},
 		"an ancestor go.work":   {change: func(f *listFixture) { f.write("../go.work", "go 1.27\n") }},
 		"the toolchain changed": {change: func(f *listFixture) { f.writeRoot("VERSION", "go1.27.4\n") }},
+		"a module added to the module cache": {change: func(f *listFixture) {
+			if err := os.MkdirAll(filepath.Join(f.modules, "e.com", "d@v1.0.1"), 0o755); err != nil {
+				f.t.Fatal(err)
+			}
+		}},
+		"the module cache replaced by an empty one": {change: func(f *listFixture) {
+			if err := os.RemoveAll(f.modules); err != nil {
+				f.t.Fatal(err)
+			}
+			if err := os.Mkdir(f.modules, 0o755); err != nil {
+				f.t.Fatal(err)
+			}
+		}},
 		"a symlinked .go file retargeted": {
 			setup:  func(f *listFixture) { f.link(outside(f.t, "package a\n"), "a/l.go") },
 			change: func(f *listFixture) { f.link(outside(f.t, "package a\n"), "a/l.go") },
