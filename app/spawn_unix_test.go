@@ -111,7 +111,7 @@ func toolchainShaped(t *testing.T, real, log, root string) string {
 }
 
 func TestAnUnchangedSplitRunStartsGoWithNothingButItsShardCommandsAndThreeQuestions(t *testing.T) {
-	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2, tests: true, overhead: 1ms}\n"
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, local: shards, shards: 2, tests: true, overhead: 1ms}\n"
 	dir := goCacheRepo(t, yml)
 	seedTimes(t, dir)
 	log := spawnLog(t)

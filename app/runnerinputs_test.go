@@ -16,7 +16,7 @@ import (
 var inputsModule = map[string]string{
 	"go.mod":                "module example.com/in\n\ngo 1.21\n",
 	"go.sum":                "",
-	"shinsoku.yml":          "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 200ms, flags: \"-count=1\"}\n      - id: docs\n        run: cat docs/*\n        inputs: [\"docs/**\"]\n      - id: bare\n        run: echo hi\n",
+	"shinsoku.yml":          "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, target: 200ms, flags: \"-count=1\"}\n      - id: docs\n        run: cat docs/*\n        inputs: [\"docs/**\"]\n      - id: bare\n        run: echo hi\n",
 	"docs/readme.md":        "docs\n",
 	"a/a.go":                "package a\n\nimport \"example.com/in/b\"\n\nfunc A() int { return b.B() + 1 }\n",
 	"a/a_test.go":           "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif A() != 3 {\n\t\tt.Fatal(A())\n\t}\n}\n",

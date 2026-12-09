@@ -33,7 +33,7 @@ func TestAPackageOverTheTargetStaysWholeSoParallelFailsLikeSerial(t *testing.T) 
 			dir, env := goModule(t, map[string]string{
 				"p/p_test.go":  c.test,
 				"q/q_test.go":  "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {}\n",
-				"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + c.flags + " ./...\n        split: {by: gotest, target: 6s, min: 0s, flags: \"" + c.flags + "\"}\n",
+				"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + c.flags + " ./...\n        split: {by: gotest, local: shards, target: 6s, min: 0s, flags: \"" + c.flags + "\"}\n",
 			})
 			commitAll(t, dir, ".shinsoku/\n")
 			overTarget(t, dir)
@@ -58,7 +58,7 @@ func TestCuttingByTestIsOptInAndSaysWhatItAssumes(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
 		"p/p_test.go":  "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nfunc TestB(t *testing.T) {}\n",
 		"q/q_test.go":  "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {}\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 6s, flags: \"-count=1\", tests: true, local: shards}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, target: 6s, flags: \"-count=1\", tests: true}\n",
 	})
 	overTarget(t, dir)
 	for _, cmd := range [][]string{{"plan"}, {"run", "--jobs", "2"}} {
@@ -72,7 +72,7 @@ func TestCuttingByTestIsOptInAndSaysWhatItAssumes(t *testing.T) {
 func TestAShellGOFLAGSThatASplitCannotHonourIsRefusedBeforeAnythingRuns(t *testing.T) {
 	_, env := goModule(t, map[string]string{
 		"a/a_test.go":  passing,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
 	})
 	env = newEnv(t, env.Dir, "GOTOOLCHAIN=local", "GOWORK=off", "GOFLAGS=-run=TestOK")
 	for _, mode := range [][]string{{"run", "--serial"}, {"run"}, {"plan"}} {
@@ -107,7 +107,7 @@ func TestShardsOfThousandsOfPackagesStayUnderTheArgumentLimit(t *testing.T) {
 	bin := filepath.Join(dir, ".bin")
 	writeTree(t, dir, map[string]string{
 		".bin/go":      fakeGo,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
 	})
 	if runtime.GOOS == "windows" {
 		cmd := "@echo off\r\nsh \"%~dp0go\" %*\r\n"
@@ -248,7 +248,7 @@ func (w *unsafeWriter) Write(p []byte) (int, error) {
 
 func TestLiveLinesFromPlanningAndFromStepsNeverRace(t *testing.T) {
 	env := splitEnv(t, "")
-	writeTree(t, env.Dir, map[string]string{"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n      - id: quick\n        run: \"true\"\n"})
+	writeTree(t, env.Dir, map[string]string{"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n      - id: quick\n        run: \"true\"\n"})
 	env.Registry.Splitters[gotestsplit.Name] = gotestsplit.Splitter{Runner: listRunner{}}
 	for range 20 {
 		var out unsafeWriter
@@ -263,7 +263,7 @@ func TestLiveLinesFromPlanningAndFromStepsNeverRace(t *testing.T) {
 func TestThePlanningWorktreeIsRemoved(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
 		"a/a_test.go":  passing,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        isolate: worktree\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        isolate: worktree\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
 	})
 	commitAll(t, dir, ".shinsoku/\n")
 	if r := cli(t, env, "run", "--jobs", "2"); r.code != app.ExitOK {

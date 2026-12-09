@@ -11,7 +11,7 @@ import (
 	"github.com/versatile-sh/shinsoku/app"
 )
 
-const twoPackages = "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2}\n"
+const twoPackages = "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, local: shards, shards: 2}\n"
 
 func cachedModule(t *testing.T, yml string) (string, app.Env) {
 	t.Helper()
@@ -58,7 +58,7 @@ func TestAParallelRunOfCachedReplaysComparesSameAsTheSerialRun(t *testing.T) {
 }
 
 func TestASplitThatCannotPayRunsAsOneGoTestAndComparesSame(t *testing.T) {
-	_, env := cachedModule(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 1m, flags: \"-count=1\"}\n")
+	_, env := cachedModule(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, target: 1m, flags: \"-count=1\"}\n")
 	serial := cli(t, env, "run", "--serial", "--json")
 	parallel := cli(t, env, "run", "--jobs", "4", "--json")
 	if serial.code != app.ExitOK || parallel.code != app.ExitOK {
@@ -84,7 +84,7 @@ func TestACutPackageUnderAnOverlayIsListedAsTheOverlayGivesIt(t *testing.T) {
 		"p/a_test.go":  fmt.Sprintf(slow, "TestSlowB"),
 		"a_test.go.ov": fmt.Sprintf(slow, "TestOverlay"),
 		"ov.json":      `{"Replace":{"p/a_test.go":"a_test.go.ov"}}`,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -overlay=ov.json -count=1 ./...\n        split: {by: gotest, target: 200ms, tests: true, min: 0s, flags: \"-overlay=ov.json -count=1\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -overlay=ov.json -count=1 ./...\n        split: {by: gotest, local: shards, target: 200ms, tests: true, min: 0s, flags: \"-overlay=ov.json -count=1\"}\n",
 	})
 	commitAll(t, dir, ".shinsoku/\n")
 	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
