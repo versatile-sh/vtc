@@ -17,7 +17,7 @@ gates:
     steps:
       - id: test
         run: go test -count=1 ./...
-        split: {by: gotest, target: 2m, flags: "-count=1"}
+        split: {by: gotest, local: shards, target: 2m, flags: "-count=1"}
 `
 
 const tmpRecorderTest = `package rec

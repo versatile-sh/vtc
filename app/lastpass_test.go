@@ -13,7 +13,7 @@ import (
 
 var lastPassModule = map[string]string{
 	"go.mod":            "module example.com/lp\n\ngo 1.21\n",
-	"shinsoku.yml":      "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, target: 50ms}\n",
+	"shinsoku.yml":      "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 50ms}\n",
 	".gitignore":        ".shinsoku/\n",
 	"lp.go":             "package lp\n",
 	"fixtures/data.txt": "ok\n",
@@ -164,7 +164,7 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 }
 
 const (
-	shinsokuTrusted = "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    always: [local.conf]\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, target: 50ms, flags: \"-count=1\"}\n"
+	shinsokuTrusted = "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    always: [local.conf]\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 50ms, flags: \"-count=1\"}\n"
 	testV           = "package p\n\nimport \"testing\"\n\nfunc TestV(t *testing.T) {\n\tif V() != 1 {\n\t\tt.Fatal(V())\n\t}\n}\n"
 	testEmbedX      = "package p\n\nimport (\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestEmbed(t *testing.T) {\n\tif !strings.Contains(Src, \"X = 1\") {\n\t\tt.Fatal(Src)\n\t}\n}\n"
 )
