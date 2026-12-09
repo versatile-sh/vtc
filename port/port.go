@@ -54,17 +54,18 @@ type SelectRequest struct {
 	Step    Step
 	Root    string
 	Changed []string
-	Strict  bool
 	Base    string
+	Strict  bool
 }
 
-// Selection is what a selector answers: All, or the affected Units (none means unaffected) and the Others the change
-// leaves out, and Reason in words.
+// Selection is what a selector answers: All, or the affected Units (none means unaffected), the Others the change leaves
+// out and Reason in words; Tests narrows a unit to its listed tests (none: compile only; a unit not listed runs them all).
 type Selection struct {
 	All    bool
 	Units  []string
 	Others []string
 	Reason string
+	Tests  map[string][]string
 }
 
 // Selector maps changed files to the units of a step they reach; it answers All whenever it cannot be sure.

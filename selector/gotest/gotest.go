@@ -16,9 +16,36 @@ import (
 // Name is the name the selector is registered under: select.by in shinsoku.yml.
 const Name = "gotest"
 
-// Selector implements port.Selector over the go tool, which it runs through Runner.
+// Selector implements port.Selector over the go tool, which it runs through Runner; Narrower, when set, cuts the
+// selected packages of a step split by gotest to the tests that reach the change.
 type Selector struct {
-	Runner gotest.Runner
+	Runner   gotest.Runner
+	Narrower Narrower
+}
+
+// NarrowRequest is one test-level question: the step's folder, its package patterns and go test flags, the git revision
+// the change is against and the changed files, absolute.
+type NarrowRequest struct {
+	Dir      string
+	Packages []string
+	Flags    []string
+	Base     string
+	Changed  []string
+}
+
+// Narrowing is a test-level answer: All when the change reaches every package, else the Whole packages, the Tests of
+// others, and compile only for the rest; Engine names the analysis and its version, Reason says why in words.
+type Narrowing struct {
+	All    bool
+	Whole  []string
+	Tests  map[string][]string
+	Engine string
+	Reason string
+}
+
+// Narrower answers which tests of the selected packages a change reaches; an error keeps the package-level selection.
+type Narrower interface {
+	Narrow(ctx context.Context, req NarrowRequest) (Narrowing, error)
 }
 
 type envRunner interface {
@@ -42,7 +69,50 @@ func (s Selector) Select(ctx context.Context, req port.SelectRequest) (port.Sele
 		return port.Selection{}, err
 	}
 	a := g.Affected(ctx, req.Root, filepath.Join(req.Root, req.Step.Dir), o.packages, req.Changed, req.Strict)
-	return port.Selection{All: a.All, Units: a.Packages, Others: a.Others, Reason: a.Reason}, nil
+	sel := port.Selection{All: a.All, Units: a.Packages, Others: a.Others, Reason: a.Reason}
+	if s.Narrower == nil || sel.All || len(sel.Units) == 0 || req.Base == "" || len(req.Step.Env) > 0 || req.Step.Isolate != "" || req.Step.Split == nil || req.Step.Split.By != Name {
+		return sel, nil
+	}
+	changed := make([]string, len(req.Changed))
+	for i, f := range req.Changed {
+		changed[i] = filepath.Join(req.Root, filepath.FromSlash(f))
+	}
+	n, err := s.Narrower.Narrow(ctx, NarrowRequest{Dir: filepath.Join(req.Root, req.Step.Dir), Packages: o.packages, Flags: strings.Fields(o.flags), Base: req.Base, Changed: changed})
+	return Narrow(sel, n, err), nil
+}
+
+// Narrow applies a test-level answer to a package-level selection: an error keeps sel, All widens it to every package,
+// else each selected package runs whole, its listed tests, or compiles only.
+func Narrow(sel port.Selection, n Narrowing, err error) port.Selection {
+	switch {
+	case err != nil:
+		sel.Reason += "; test level skipped: " + err.Error()
+		return sel
+	case n.All:
+		return port.Selection{All: true, Reason: n.Engine + ": " + n.Reason}
+	}
+	tests := map[string][]string{}
+	whole, count, build := 0, 0, 0
+	for _, u := range sel.Units {
+		names := n.Tests[u]
+		switch {
+		case slices.Contains(n.Whole, u):
+			whole++
+		case len(names) > 0:
+			tests[u] = slices.Clone(names)
+			count += len(names)
+		default:
+			tests[u] = []string{}
+			build++
+		}
+	}
+	if len(tests) == 0 {
+		sel.Reason += "; " + n.Engine + ": every test of each package reached"
+		return sel
+	}
+	sel.Tests = tests
+	sel.Reason += fmt.Sprintf("; %s: %d tests in %d packages, %d whole, %d compiled only", n.Engine, count, len(tests)-build, whole, build)
+	return sel
 }
 
 // Validate refuses select options the selector does not take, and on a step split by gotest, packages or flags that
