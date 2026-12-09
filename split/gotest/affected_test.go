@@ -60,7 +60,7 @@ func TestAffectedFollowsReverseDependenciesIncludingTests(t *testing.T) {
 			if got.All || !slices.Equal(got.Packages, c.want) {
 				t.Fatalf("got %+v, want %v", got, c.want)
 			}
-			if !slices.Equal(r.args, []string{"go", "list", "-deps", "-test", "-json", "./..."}) {
+			if !slices.Equal(r.args, []string{"go", "list", "-deps", "-test", gotest.AffectedJSON, "./..."}) {
 				t.Fatalf("args %v", r.args)
 			}
 		})
@@ -151,7 +151,7 @@ func TestBuildFlagsReachGoList(t *testing.T) {
 	root, r := depsModule(t)
 	g, _ := gotest.New(gotest.WithBuildFlags(r, gotest.BuildFlags("-race -count=1 -tags integration -run X")))
 	g.Affected(t.Context(), root, root, []string{"./..."}, []string{"a/a.go"}, false)
-	if !slices.Equal(r.args, []string{"go", "list", "-race", "-tags", "integration", "-deps", "-test", "-json", "./..."}) {
+	if !slices.Equal(r.args, []string{"go", "list", "-race", "-tags", "integration", "-deps", "-test", gotest.AffectedJSON, "./..."}) {
 		t.Fatalf("args %v", r.args)
 	}
 }

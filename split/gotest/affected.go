@@ -24,6 +24,9 @@ type Affected struct {
 	Reason   string
 }
 
+// AffectedJSON is the -json flag of Affected's go list -deps -test: only the fields it decodes, so go skips its staleness build.
+const AffectedJSON = "-json=ImportPath,Name,Dir,Standard,DepOnly,ForTest,Deps,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,TestGoFiles,XTestGoFiles"
+
 type listedPackage struct {
 	ImportPath      string
 	Name            string
@@ -68,7 +71,7 @@ func (g *Go) Affected(ctx context.Context, root, dir string, patterns, changed [
 			return Affected{All: true, Reason: f + " is outside the project"}
 		}
 	}
-	out, err := g.run.Run(ctx, dir, "go", append([]string{"list", "-deps", "-test", "-json"}, orAll(patterns)...)...)
+	out, err := g.run.Run(ctx, dir, "go", append([]string{"list", "-deps", "-test", AffectedJSON}, orAll(patterns)...)...)
 	if err != nil {
 		return Affected{All: true, Reason: "go list failed: " + err.Error()}
 	}
