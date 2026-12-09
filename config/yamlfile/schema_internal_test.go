@@ -362,7 +362,7 @@ func TestSchemaRefusesWhatTheLoaderRefuses(t *testing.T) {
 		"split target not a time":  step("        split: {by: gotest, target: soon}\n"),
 		"split by an unknown name": step("        split: {by: nope, shards: 3}\n"),
 		"select by an unknown":     step("        select: nope\n"),
-		"run is a map":             step("        run: {x: 1}\n"),
+		"run is a map":             "version: 1\ngates: {check: {steps: [{id: a, run: {x: 1}}]}}\n",
 		"absolute dir":             step("        dir: /etc\n"),
 		"dir outside":              step("        dir: ../x\n"),
 		"id with a hash":           "version: 1\ngates: {check: {steps: [{id: 'a#01', run: x}]}}\n",
