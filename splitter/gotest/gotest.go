@@ -249,8 +249,8 @@ func whole(o options, packages []string) []string {
 	return []string{command(o.template, strings.TrimSpace("-json "+o.flags), packages) + resultsRedirect}
 }
 
-// Plan packs the listed packages, or only req.Only, into shards by recorded time, or into one go test, longest first, when
-// several shards would share one machine (req.OneMachine); req.OnlyTests adds an anchored -run per package.
+// Plan packs the listed packages, or only req.Only, into shards by recorded time, or into one go test, longest first, when shards
+// would share one machine (req.OneMachine), unless a cut package's shards all run at once; req.OnlyTests anchors -run per package.
 func (s Splitter) Plan(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
 	_, _, out, err := s.plan(ctx, req, true)
 	return out, err
@@ -429,7 +429,8 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
 	out.Shards, out.Layout = shards(inner), inner.Layout()
-	if local && req.OneMachine && !o.shardsLocally && len(out.Shards) > 1 {
+	waves := req.Fallback > 0 && len(out.Shards) > req.Fallback
+	if local && req.OneMachine && !o.shardsLocally && len(out.Shards) > 1 && (len(inner.Cut) == 0 || waves) {
 		side := min(len(out.Shards), max(1, req.Fallback))
 		why := fmt.Sprintf(oneMachineNote, len(out.Shards), side)
 		o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s", side*runtime.GOMAXPROCS(0), o.flags))

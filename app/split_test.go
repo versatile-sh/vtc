@@ -27,7 +27,7 @@ gates:
       - id: test
         run: go test -count=1 ./...
         needs: [tools]
-        split: {by: gotest, local: shards, target: 2m, flags: "-count=1"}
+        split: {by: gotest, target: 2m, flags: "-count=1", local: shards}
       - id: after
         run: echo after
         needs: [test]
