@@ -1,0 +1,63 @@
+{
+  "title": "vtc architecture",
+  "tag": "BLUEPRINT / REV 01",
+  "subtitle": "From a change to a test run that is proven against the serial run",
+  "alt": "vtc architecture. A gate file or a mise task gives the steps; git gives the changed files; the project code gives the import graphs. The plan orders the steps in waves. The selection narrows them to what the change reaches, through the Go reverse import closure and the JavaScript import graph, and only after shadow runs have agreed with the full run. The shard planner cuts each split step into shards balanced by the recorded unit times, using one partitioner for go test, Jest and Playwright. The scheduler runs the steps within jobs, locks and a CPU and memory budget, starting go test, Jest and Playwright shards. Results go to the run record. A completeness check fails the step when a package or test ran in no shard or in two, a compare prints SAME or DIFF per step against the serial run, and reports render text, JSON, JUnit and OTLP.",
+  "rows": 5,
+  "nodes": [
+    {"id": "cfg", "cat": "input", "title": "Gate config", "sub": "shinsoku.yml or mise task", "at": [0, 0]},
+    {"id": "git", "cat": "input", "title": "Git tree", "sub": "HEAD, dirty, changed files", "at": [1, 0]},
+    {"id": "code", "cat": "input", "title": "Project code", "sub": "go list, import graph", "at": [2, 0]},
+
+    {"id": "plan", "cat": "plan", "title": "Plan", "sub": "core/plan, waves, cycles", "at": [0, 1]},
+    {"id": "sel", "cat": "plan", "title": "Selection", "sub": "core/affect, globs, trust", "at": [1, 1]},
+    {"id": "selr", "cat": "plan", "title": "Selectors", "sub": "go closure, jsgraph", "at": [2, 1]},
+    {"id": "shadow", "cat": "proof", "title": "Shadow runs", "sub": "agree with the full run", "at": [3, 1]},
+
+    {"id": "sched", "cat": "run", "title": "Scheduler", "sub": "jobs, locks, CPU, memory", "at": [0, 2]},
+    {"id": "shard", "cat": "plan", "title": "Shard planner", "sub": "balance, recorded time", "at": [1, 2]},
+    {"id": "times", "cat": "store", "title": "Unit times", "sub": "from passing runs", "at": [3, 2]},
+
+    {"id": "go", "cat": "run", "title": "go test", "sub": "split/gotest, gobin", "at": [0, 3]},
+    {"id": "jest", "cat": "run", "title": "Jest", "sub": "split/jest, resultcache", "at": [1, 3]},
+    {"id": "pw", "cat": "run", "title": "Playwright", "sub": "split/playwright", "at": [2, 3]},
+
+    {"id": "check", "cat": "proof", "title": "Completeness", "sub": "no unit lost or doubled", "at": [0, 4]},
+    {"id": "rec", "cat": "store", "title": "Run record", "sub": "report.json, logs, times", "at": [1, 4]},
+    {"id": "cmp", "cat": "proof", "title": "Compare", "sub": "SAME or DIFF per step", "at": [2, 4]},
+    {"id": "rep", "cat": "out", "title": "Reports", "sub": "text, JSON, JUnit, OTLP", "at": [3, 4]}
+  ],
+  "edges": [
+    {"from": "cfg", "to": "plan", "label": "steps"},
+    {"from": "git", "to": "sel", "label": "changed files"},
+    {"from": "code", "to": "selr", "label": "imports"},
+    {"from": "plan", "to": "sel", "label": "steps"},
+    {"from": "selr", "to": "sel", "label": "reach"},
+    {"from": "shadow", "to": "sel", "label": "earned trust", "dashed": true, "sides": ["top", "top"], "dx1": 56, "t": 0.2},
+    {"from": "sel", "to": "shard", "label": "units"},
+    {"from": "plan", "to": "sched", "label": "waves"},
+    {"from": "shard", "to": "sched", "label": "shards"},
+    {"from": "times", "to": "shard", "label": "unit times", "dashed": true},
+    {"from": "sched", "to": "go", "label": "steps"},
+    {"from": "sched", "to": "jest", "sides": ["bottom", "top"]},
+    {"from": "sched", "to": "pw", "sides": ["bottom", "top"]},
+    {"from": "go", "to": "rec", "sides": ["bottom", "top"], "dx1": -56},
+    {"from": "jest", "to": "rec", "label": "results"},
+    {"from": "pw", "to": "rec", "sides": ["bottom", "top"], "dx1": 56},
+    {"from": "rec", "to": "check", "label": "units"},
+    {"from": "rec", "to": "cmp", "label": "runs"},
+    {"from": "cmp", "to": "rep", "label": "verdict"}
+  ],
+  "groups": [
+    {"label": "Inputs", "cat": "input", "from": [0, 0], "to": [3, 0]},
+    {"label": "Plan and select", "cat": "plan", "from": [0, 1], "to": [3, 1]},
+    {"label": "Shard, schedule", "cat": "run", "from": [0, 2], "to": [3, 2]},
+    {"label": "Runners", "cat": "run", "from": [0, 3], "to": [3, 3]},
+    {"label": "Record and prove", "cat": "proof", "from": [0, 4], "to": [3, 4]}
+  ],
+  "cards": [
+    {"cat": "plan", "title": "Time-balanced shards", "lines": ["One partitioner for Go, Jest and Playwright", "Packed by recorded unit times, not by count", "One machine, or one shard per CI machine"]},
+    {"cat": "proof", "title": "Proved against the serial run", "lines": ["Each package and test runs in one shard", "compare prints SAME or DIFF for each step", "A DIFF exits 1: no run is taken on trust"]},
+    {"cat": "input", "title": "Selection that earns trust", "lines": ["Go reverse closure and the JS import graph", "Narrows a run only after shadow runs agree", "Unknown reach fails closed and runs all"]}
+  ]
+}

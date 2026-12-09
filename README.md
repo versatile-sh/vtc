@@ -77,8 +77,8 @@ Each feature has one state:
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-flow-dark.svg">
-  <img src="docs/assets/diagram-flow-light.svg" alt="How a gate flows. The steps of the configuration run in waves by their needs, within a CPU and memory budget. A split test step is cut into shards balanced by recorded time. A completeness check fails the step when a package or test ran in no shard or in two. Every run is recorded with status, wall time, CPU time, peak memory, log and tree hash. The compare command then prints SAME or DIFF for each step against the serial reference run." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-architecture-dark.svg">
+  <img src="docs/assets/diagram-architecture-light.svg" alt="vtc architecture. A gate file or a mise task gives the steps; git gives the changed files; the project code gives the import graphs. The plan orders the steps in waves. The selection narrows them to what the change reaches, through the Go reverse import closure and the JavaScript import graph, and only after shadow runs have agreed with the full run. The shard planner cuts each split step into shards balanced by the recorded unit times, using one partitioner for go test, Jest and Playwright. The scheduler runs the steps within jobs, locks and a CPU and memory budget, starting go test, Jest and Playwright shards. Results go to the run record. A completeness check fails the step when a package or test ran in no shard or in two, a compare prints SAME or DIFF per step against the serial run, and reports render text, JSON, JUnit and OTLP." width="100%">
 </picture>
 
 1. **Steps.** The configuration is checked when it loads: unknown keys, duplicate ids, unknown `needs` and cycles stop everything with the file and the fix. Steps run in waves by their `needs`, two holders of one `lock` never run together, and each step gets its own empty `TMPDIR`. A step can run in its own git worktree (`isolate: worktree`). With `--cpus` or `--mem`, a step also waits until the cores and memory it used before fit the budget.
