@@ -479,7 +479,7 @@ shinsoku.runs/1  runs --json
   .runs[].failed int
   .runs[].flaky int
   .runs[].cache_hit_rate number
-  .runs[].cache_saved_ms int
+  .runs[].cache_saved_ms_est int
 shinsoku.runs.trends/1  runs trends --json
   .schema string
   .runs int

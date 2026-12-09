@@ -55,3 +55,15 @@ func TestTrendsRankTheSlowestTestsByTheirMedian(t *testing.T) {
 		t.Fatalf("slowest %+v: want the steady test, its series oldest first", s)
 	}
 }
+
+func TestTrendsNeverCallATestFlakyAcrossPlatformsOrModes(t *testing.T) {
+	linux, mac := trendRecord("c1", "T", false, unit("m.TestPlatform", "pass", 1)), trendRecord("c1", "T", false, unit("m.TestPlatform", "fail", 1))
+	linux.OS, linux.Arch, mac.OS, mac.Arch = "linux", "amd64", "darwin", "arm64"
+	serial, parallel := trendRecord("c2", "U", false, unit("m.TestMode", "pass", 1)), trendRecord("c2", "U", false, unit("m.TestMode", "fail", 1))
+	serial.Mode, parallel.Mode = "serial", "parallel"
+	shard, local := trendRecord("c3", "V", false, unit("m.TestKind", "pass", 1)), trendRecord("c3", "V", false, unit("m.TestKind", "fail", 1))
+	shard.Kind = runrec.KindShard
+	if doc := trends([]runrec.Record{linux, mac, serial, parallel, shard, local}, 10); len(doc.Flaky) != 0 {
+		t.Fatalf("flaky %+v: a test that differs by OS, architecture, mode or kind of run is not flaky", doc.Flaky)
+	}
+}

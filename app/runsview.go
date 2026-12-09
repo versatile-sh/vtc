@@ -26,8 +26,9 @@ var runsCommand = command{
 	about: "Reads the run records, .shinsoku/runs/<run>/run.json, that every run and test --shard writes. With no argument it lists\n" +
 		"the newest records; with a run name it prints that record; trends lists the slowest tests over the last --runs records\n" +
 		"(by their median) and the flaky ones: a test that failed and passed in records of the same tree hash (or, without one,\n" +
-		"the same commit on a clean tree), or that a shard rerun labelled flaky or passes-alone. A record of a dirty tree with\n" +
-		"no tree hash never counts for flakiness: a test fixed between two runs of an edited tree is not flaky.",
+		"the same commit on a clean tree), the same OS and architecture and the same kind and mode of run, or that a shard\n" +
+		"rerun labelled flaky or passes-alone. A record of a dirty tree with no tree hash never counts for flakiness: a test\n" +
+		"fixed between two runs of an edited tree is not flaky. A record that cannot be read is skipped with one warning.",
 	options: []option{
 		{[]string{"n"}, "<count>", "list: how many records to show (default " + strconv.Itoa(defaultRunsList) + ")"},
 		{[]string{"runs"}, "<n>", "trends: how many recent records to read (default " + strconv.Itoa(defaultRunsTrend) + ")"},
@@ -53,7 +54,7 @@ type runsEntry struct {
 	Failed     int       `json:"failed"`
 	Flaky      int       `json:"flaky"`
 	HitRate    float64   `json:"cache_hit_rate"`
-	SavedMS    int64     `json:"cache_saved_ms"`
+	SavedMS    int64     `json:"cache_saved_ms_est"`
 }
 
 type runsDoc struct {
@@ -86,7 +87,7 @@ type trendsDoc struct {
 	Flaky   []trendFlaky `json:"flaky"`
 }
 
-func runsCmd(env Env, args []string, stdout io.Writer) error {
+func runsCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	c := runsCommand
 	fs := flagSet(c)
 	count := fs.Int("n", defaultRunsList, "")
@@ -111,9 +112,12 @@ func runsCmd(env Env, args []string, stdout io.Writer) error {
 	root := env.store().Root
 	switch ref {
 	case "":
-		return listRuns(env, root, *count, *asJSON, stdout)
+		return listRuns(env, root, *count, *asJSON, stdout, stderr)
 	case "trends":
-		return runTrends(env, root, *window, *top, *asJSON, stdout)
+		return runTrends(env, root, *window, *top, *asJSON, stdout, stderr)
+	}
+	if !runrec.ValidName(ref) {
+		return badUsage(fmt.Sprintf("%q is not a run name: name a run as shinsoku runs lists it, such as 20261208T101500Z-4f3a9c1-parallel", ref))
 	}
 	rec, err := runrec.Load(root, ref)
 	if errors.Is(err, runrec.ErrNotFound) {
@@ -129,20 +133,28 @@ func runsCmd(env Env, args []string, stdout io.Writer) error {
 	return nil
 }
 
-func loadRecords(root string, n int) []runrec.Record {
+func loadRecords(root string, n int, stderr io.Writer) []runrec.Record {
 	names := runrec.List(root)
 	var out []runrec.Record
+	var bad []string
+	var first error
 	for i := len(names) - 1; i >= 0 && len(out) < n; i-- {
-		if r, err := runrec.Load(root, names[i]); err == nil {
-			out = append(out, r)
+		r, err := runrec.Load(root, names[i])
+		if err != nil {
+			bad, first = append(bad, names[i]), cmp.Or(first, err)
+			continue
 		}
+		out = append(out, r)
+	}
+	if len(bad) > 0 {
+		fmt.Fprintf(stderr, "shinsoku: warning: skipped %s that cannot be read (%v)\n", plural(len(bad), "run record"), first)
 	}
 	return out
 }
 
-func listRuns(env Env, root string, n int, asJSON bool, stdout io.Writer) error {
+func listRuns(env Env, root string, n int, asJSON bool, stdout, stderr io.Writer) error {
 	entries := []runsEntry{}
-	for _, r := range loadRecords(root, n) {
+	for _, r := range loadRecords(root, n, stderr) {
 		e := runsEntry{ID: r.ID, Kind: r.Kind, Gate: r.Gate, Task: r.Task, Commit: r.Git.Commit, Branch: r.Git.Branch, Dirty: r.Git.Dirty, Start: r.Start,
 			Status: r.Status, WallMS: r.WallMS, CPUMS: r.CPUMS, PeakRSSKiB: r.PeakRSSKiB, Tests: len(r.Tests), Flaky: len(r.Flaky), HitRate: r.Cache.HitRate, SavedMS: r.Cache.SavedMS}
 		for _, t := range r.Tests {
@@ -194,7 +206,7 @@ func renderRecord(w io.Writer, p term.Palette, r runrec.Record) {
 		ref += "+"
 	}
 	fmt.Fprintf(w, "%s  %s %s, %s, %s on %s\n", r.ID, r.Kind, cmp.Or(r.Task, r.Gate), verdictPaint(p, r.Status), ref, cmp.Or(r.Git.Branch, "-"))
-	fmt.Fprintf(w, "wall %s, cpu %s, max rss %s, cache %d of %d packages (%s saved)\n", term.Dur(r.WallMS), cpuCell(r.CPUMS), term.MB(r.PeakRSSKiB),
+	fmt.Fprintf(w, "wall %s, cpu %s, max rss %s, cache %d of %d packages (%s saved, est.)\n", term.Dur(r.WallMS), cpuCell(r.CPUMS), term.MB(r.PeakRSSKiB),
 		r.Cache.Hits, r.Cache.Units, term.Dur(r.Cache.SavedMS))
 	rows := make([][]string, len(r.Steps))
 	for i, s := range r.Steps {
@@ -227,10 +239,7 @@ func trends(records []runrec.Record, top int) trendsDoc {
 	rerun := map[[2]string]bool{}
 	for i := len(records) - 1; i >= 0; i-- {
 		r := records[i]
-		key := r.Git.Tree
-		if key == "" && !r.Git.Dirty {
-			key = r.Git.Commit
-		}
+		key := flakyKey(r)
 		for _, t := range r.Tests {
 			s := series[t.Name]
 			if s == nil {
@@ -280,8 +289,19 @@ func trends(records []runrec.Record, top int) trendsDoc {
 	return doc
 }
 
-func runTrends(env Env, root string, window, top int, asJSON bool, stdout io.Writer) error {
-	doc := trends(loadRecords(root, window), top)
+func flakyKey(r runrec.Record) string {
+	source := r.Git.Tree
+	if source == "" && !r.Git.Dirty {
+		source = r.Git.Commit
+	}
+	if source == "" {
+		return ""
+	}
+	return strings.Join([]string{source, r.OS, r.Arch, r.Kind, r.Mode}, "\x00")
+}
+
+func runTrends(env Env, root string, window, top int, asJSON bool, stdout, stderr io.Writer) error {
+	doc := trends(loadRecords(root, window, stderr), top)
 	if asJSON {
 		return printJSON(stdout, doc)
 	}
