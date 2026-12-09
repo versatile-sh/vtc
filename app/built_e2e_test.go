@@ -45,8 +45,30 @@ func shardStreams(t *testing.T, dir string, n int) string {
 	return all.String()
 }
 
+func asIs(_ *testing.T, dir string) string {
+	return dir
+}
+
+func throughSymlink(t *testing.T, dir string) string {
+	t.Helper()
+	link := filepath.Join(t.TempDir(), "repo")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	return link
+}
+
 func TestCIShardsRunTheBinariesThePlanBuiltOnce(t *testing.T) {
-	dir := builtRepo(t)
+	runBuiltShards(t, asIs)
+}
+
+func TestCIShardsRunThePlanBinariesOfARepositoryReachedThroughASymlink(t *testing.T) {
+	runBuiltShards(t, throughSymlink)
+}
+
+func runBuiltShards(t *testing.T, place func(*testing.T, string) string) {
+	t.Helper()
+	dir := place(t, builtRepo(t))
 	env := newEnv(t, dir)
 	plan := mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2", "--build")
 	if !strings.Contains(plan.stdout, "built    4 packages with a test binary, 1 package without test files, 0 packages left to go test") {
