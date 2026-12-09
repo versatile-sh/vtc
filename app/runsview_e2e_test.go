@@ -42,7 +42,7 @@ func TestRunsListsInspectsAndTrendsTheRunRecords(t *testing.T) {
 	if r := cli(t, env, "runs", newest); r.code != app.ExitOK || !strings.HasPrefix(r.stdout, newest+"  run check") || !strings.Contains(r.stdout, "STEP") {
 		t.Fatalf("inspect text: exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	if r := cli(t, env, "runs", "nosuch", "--json"); r.code != app.ExitUsage || !strings.Contains(r.stderr, `"code":"VTC-E020"`) {
+	if r := cli(t, env, "runs", "20200101T000000Z-0000000-parallel", "--json"); r.code != app.ExitUsage || !strings.Contains(r.stderr, `"code":"VTC-E020"`) {
 		t.Fatalf("unknown run: exit %d\n%s", r.code, r.stderr)
 	}
 	var tr struct {
