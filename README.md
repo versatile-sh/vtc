@@ -1021,6 +1021,22 @@ A split step also writes `.shinsoku/times/<step id>.json`: `{ "schema": 1, "step
 
 The values of a step's `env` are not copied into `report.json`. Commands are recorded as written, including the `export` prefixes `shinsoku init --from mise` generates for nested steps.
 
+<a id="run-record"></a>
+
+**The run record, `run.json`.** Every `run` (so `profile` and `shadow` too) writes `run.json` beside its `report.json`, and every `test --shard i` writes one in its own folder, `.shinsoku/runs/<UTC time>-<short commit>-shard<i>-<task>/`. It is the document a dashboard reads: one per run, versioned `shinsoku.run/1` (`shinsoku schema run` prints its shape), with no command, failure reason, log path or environment value, so it can leave the machine. A project keeps the newest 200 records; `VTC_RUN_RECORDS=<n>` changes the cap and `VTC_RUN_RECORDS=0` writes none. Pruning removes only older `run.json` files, and a shard folder it empties; it never removes a `report.json` or a log. A record that cannot be written prints one warning on stderr and changes nothing else.
+
+| Key | Holds |
+|---|---|
+| `schema`, `id`, `kind` | `shinsoku.run/1`, the folder name, `run` or `shard` |
+| `gate`, `task`, `shard` | The gate; for a CI shard, its task and `{index, of}` |
+| `git` | `commit` (short for a local run, full for a shard), `branch` (from `GITHUB_HEAD_REF`, `GITHUB_REF_NAME`, `CI_COMMIT_REF_NAME`, `BUILDKITE_BRANCH`, `CIRCLE_BRANCH` or `BRANCH_NAME`, else the branch `HEAD` names, read without starting git on Linux), `tree`, `dirty` |
+| `start`, `end`, `wall_ms`, `cpu_ms`, `peak_rss_kib`, `status`, `mode`, `host_cpus` | The run's totals: CPU summed over steps, memory the largest peak of a step |
+| `steps` | Each step or shard: `id`, `split_of`, `status`, `exit_code`, `start_offset_ms`, `wall_ms`, `cpu_ms`, `peak_rss_kib`, `estimate_ms`, `reused_from` |
+| `packages`, `tests` | Each Go package and top-level test (or Playwright and Jest unit) the split steps ran, slowest first: `name`, `package`, `step`, `outcome`, `ms`, `cached` (replayed from the go test cache), `saved_ms`, and for a test a shard reran, `retries` and its `flaky` label. Subtests are left out |
+| `cache` | `units`, `hits`, `misses` and `hit_rate` of the go test cache, `saved_ms` (an estimate: the recorded times, before this run, of the units it replayed), `unaffected_steps` |
+| `flaky` | The tests a shard reran alone with `--flaky`: `name`, `package`, `label`, and the reruns that `passed` and `failed` |
+| `hints` | The findings of [Profiling for agents](#profiling-for-agents) on the run's own results, without history: `kind`, `subject`, `impact_ms`, `detail` |
+
 <a id="proving-a-parallel-gate"></a>
 
 <picture>

@@ -1,0 +1,160 @@
+package app
+
+import (
+	"bytes"
+	"cmp"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/versatile-sh/shinsoku/gitrepo"
+	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/runrec"
+	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/split/ci"
+)
+
+const recordsVar = "VTC_RUN_RECORDS"
+
+var branchVars = []string{"GITHUB_HEAD_REF", "GITHUB_REF_NAME", "CI_COMMIT_REF_NAME", "BUILDKITE_BRANCH", "CIRCLE_BRANCH", "BRANCH_NAME"}
+
+func (env Env) recordsKeep() int {
+	v, ok := lookupEnv(env.Environ, recordsVar)
+	if !ok {
+		return runrec.DefaultKeep
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 0 {
+		return runrec.DefaultKeep
+	}
+	return n
+}
+
+func (env Env) branch() string {
+	for _, k := range branchVars {
+		if v, ok := lookupEnv(env.Environ, k); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return gitrepo.Branch(env.Dir)
+}
+
+type recordFeed struct {
+	mu      sync.Mutex
+	results map[string]port.ShardResults
+	before  map[string]map[string]time.Duration
+}
+
+func newRecordFeed(env Env, g port.Gate) *recordFeed {
+	if env.recordsKeep() == 0 {
+		return nil
+	}
+	f := &recordFeed{results: map[string]port.ShardResults{}, before: map[string]map[string]time.Duration{}}
+	for _, s := range g.Steps {
+		if s.Split == nil {
+			continue
+		}
+		if got, err := env.times().Load(s.ID, s.Split.By); err == nil && got != nil {
+			f.before[s.ID] = got
+		}
+	}
+	return f
+}
+
+func (f *recordFeed) observe(next func(string, port.ShardResults)) func(string, port.ShardResults) {
+	if f == nil {
+		return next
+	}
+	return func(id string, got port.ShardResults) {
+		f.mu.Lock()
+		f.results[id] = got
+		f.mu.Unlock()
+		if next != nil {
+			next(id, got)
+		}
+	}
+}
+
+func (f *recordFeed) write(env Env, report schema.Report, stderr io.Writer) {
+	if f == nil || report.Status == "" {
+		return
+	}
+	f.mu.Lock()
+	rec := runrec.Build(runrec.Input{ID: report.Name, Kind: runrec.KindRun, Report: report, Results: f.results, Before: f.before, Branch: env.branch()})
+	f.mu.Unlock()
+	if _, err := runrec.Write(env.store().Root, rec, env.recordsKeep()); err != nil {
+		fmt.Fprintf(stderr, "shinsoku: warning: %v\n", err)
+	}
+}
+
+type shardUse struct {
+	user, system []time.Duration
+	rss          []int64
+}
+
+func newShardUse(n int) *shardUse {
+	return &shardUse{user: make([]time.Duration, n), system: make([]time.Duration, n), rss: make([]int64, n)}
+}
+
+func (u *shardUse) add(k int, o port.Outcome) {
+	if u == nil || k >= len(u.rss) {
+		return
+	}
+	u.user[k], u.system[k], u.rss[k] = o.UserCPU, o.SystemCPU, o.PeakRSSKiB
+}
+
+func (u *shardUse) totals() (int64, int64, int64) {
+	if u == nil {
+		return 0, 0, 0
+	}
+	var user, system time.Duration
+	var peak int64
+	for k := range u.rss {
+		user, system, peak = user+u.user[k], system+u.system[k], max(peak, u.rss[k])
+	}
+	return user.Milliseconds(), system.Milliseconds(), peak
+}
+
+func writeShardRecord(env Env, gate string, plan ci.Plan, rec ci.Record, stream []byte, start time.Time, use *shardUse, stderr io.Writer) {
+	keep := env.recordsKeep()
+	if keep == 0 {
+		return
+	}
+	id := fmt.Sprintf("%s#shard%d", rec.Task, rec.Shard)
+	status := schema.StatusFailed
+	if rec.Passed {
+		status = schema.StatusPassed
+	}
+	exit := 0
+	for _, c := range rec.ExitCodes {
+		if c != 0 {
+			exit = c
+		}
+	}
+	user, system, peak := use.totals()
+	step := schema.StepRun{ID: id, SplitOf: rec.Task, Splitter: gotestName, Status: status, ExitCode: exit, WallMS: rec.WallMS, UserCPUMS: user, SystemCPUMS: system, PeakRSSKiB: peak}
+	if rec.Shard >= 0 && rec.Shard < len(plan.Shards) {
+		step.EstimateMS = plan.Shards[rec.Shard].EstimateMS
+	}
+	report := schema.Report{Tool: "shinsoku", Version: Version, Gate: gate, Mode: schema.ModeParallel, HostCPUs: env.CPUs, Start: start.UTC(), WallMS: rec.WallMS, Status: status,
+		Git: &schema.Git{Head: rec.Identity.Commit, Tree: rec.Identity.Tree}, Steps: []schema.StepRun{step}}
+	results := map[string]port.ShardResults{}
+	if sp, ok := env.Registry.Splitters[step.Splitter]; ok {
+		if got, err := sp.Read(bytes.NewReader(stream), io.Discard); err == nil {
+			results[id] = got
+		}
+	}
+	var before map[string]map[string]time.Duration
+	if times, err := env.times().Load(rec.Task, step.Splitter); err == nil && times != nil {
+		before = map[string]map[string]time.Duration{rec.Task: times}
+	}
+	name := runName(start, cmp.Or(shortRef(rec.Identity.Commit), "nocommit"), schema.Mode(fmt.Sprintf("shard%d", rec.Shard)), rec.Task)
+	r := runrec.Build(runrec.Input{ID: name, Kind: runrec.KindShard, Task: rec.Task, Shard: &runrec.ShardOf{Index: rec.Shard, Of: rec.Of}, Report: report,
+		Results: results, Before: before, Branch: env.branch(), Flaky: rec.Flaky})
+	if _, err := runrec.Write(env.store().Root, r, keep); err != nil {
+		fmt.Fprintf(stderr, "shinsoku: warning: %v\n", err)
+	}
+}

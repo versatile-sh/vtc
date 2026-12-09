@@ -300,6 +300,84 @@ shinsoku.ci.record/1  the record.json test --shard i writes in its record folder
   .lanes[].wall_ms int
   .reran? object
   .reran.* string
+shinsoku.run/1  the run.json every run and test --shard writes under .shinsoku/runs/<run>/
+  .schema string
+  .id string
+  .kind string
+  .tool string
+  .version string
+  .gate? string
+  .task? string
+  .shard? object
+  .shard.index int
+  .shard.of int
+  .git object
+  .git.commit string
+  .git.branch? string
+  .git.tree? string
+  .git.dirty bool
+  .mode? string
+  .host_cpus int
+  .start time
+  .end time
+  .wall_ms int
+  .cpu_ms int
+  .peak_rss_kib int
+  .status string
+  .steps array
+  .steps[] object
+  .steps[].id string
+  .steps[].split_of? string
+  .steps[].status string
+  .steps[].exit_code int
+  .steps[].start_offset_ms int
+  .steps[].wall_ms int
+  .steps[].cpu_ms int
+  .steps[].peak_rss_kib int
+  .steps[].estimate_ms? int
+  .steps[].reused_from? string
+  .packages array
+  .packages[] object
+  .packages[].name string
+  .packages[].package? string
+  .packages[].step string
+  .packages[].outcome string
+  .packages[].ms int
+  .packages[].cached? bool
+  .packages[].saved_ms? int
+  .packages[].retries? int
+  .packages[].flaky? string
+  .tests array
+  .tests[] object
+  .tests[].name string
+  .tests[].package? string
+  .tests[].step string
+  .tests[].outcome string
+  .tests[].ms int
+  .tests[].cached? bool
+  .tests[].saved_ms? int
+  .tests[].retries? int
+  .tests[].flaky? string
+  .cache object
+  .cache.units int
+  .cache.hits int
+  .cache.misses int
+  .cache.hit_rate number
+  .cache.saved_ms int
+  .cache.unaffected_steps int
+  .flaky array
+  .flaky[] object
+  .flaky[].name string
+  .flaky[].package string
+  .flaky[].label string
+  .flaky[].passed int
+  .flaky[].failed int
+  .hints array
+  .hints[] object
+  .hints[].kind string
+  .hints[].subject string
+  .hints[].impact_ms int
+  .hints[].detail string
 shinsoku.explain/1  explain <package|package.TestName> --json
   .package string
   .test? string
