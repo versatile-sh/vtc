@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- The shards of a split `go test` step run through an external `vxtest` binary when one is found (`SHINSOKU_VXTEST`, else `vxtest` on `PATH`): it keeps the test binaries of unchanged packages, overlaps linking and running and answers steps without `-count=1` from its result cache, with go test's events, standard error and exit code. Any word, environment or start failure it cannot handle runs `go test`; `engine: go` turns it off for a step.
 - `shinsoku profile` reruns the slowest Go packages (`--rerun`, default 3) with CPU and memory profiles, keeps them with their `go tool pprof -top` text, and adds code-level findings with a `file:line`, a share and a fix class: regexp compiled per call, encoding or formatting heavy, GC-heavy, goroutine spin, sleep-bound, long tests that ignore `-short`.
 - `shinsoku profile --prompt` prints a compact brief for an AI agent: the run, the top five findings with their fix class, the slowest tests and the paths of the report and the profiles.
 - `shinsoku report --html` writes one self-contained offline page of the run history (wall trend, slowest tests and their trend, flaky tests with their flip rate, regressions, shard balance, cache hit rate, findings; filters by tool and package) and `summary.md` for a CI step summary; the README shows the GitHub Actions step.

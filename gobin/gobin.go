@@ -156,6 +156,11 @@ func Run(ctx context.Context, r Request) int {
 	return runAll(rctx, r, p, pkgs, bins, tool)
 }
 
+// Command returns name with args run in dir under environ, PWD set to dir, as gobin starts every command.
+func Command(ctx context.Context, dir string, environ []string, name string, args ...string) *exec.Cmd {
+	return command(ctx, Request{Environ: environ}, dir, name, args...)
+}
+
 func command(ctx context.Context, r Request, dir, name string, args ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, name, args...)
 	c.Dir = dir
