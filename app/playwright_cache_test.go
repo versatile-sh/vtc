@@ -199,3 +199,27 @@ func TestPlaywrightShardRunsAgainWhenAnUnimportedServerScriptChanges(t *testing.
 	}
 	checkOnce(t, env, "after a server script change")
 }
+
+func TestPlaywrightShardStoresNothingWhenARunWritesNoReport(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "npx.log")
+	env := cachedPlaywrightEnv(t, log)
+	timedPlaywrightPlan(t, env)
+	flag := filepath.Join(t.TempDir(), "no-report")
+	if err := os.WriteFile(flag, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env = withEnv(env, "FAKE_NO_REPORT="+flag)
+	lost := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+	if lost.code == app.ExitOK || strings.Contains(lost.stdout, "stored") {
+		t.Fatalf("a run that wrote no report must fail and store nothing: %d\n%s%s", lost.code, lost.stdout, lost.stderr)
+	}
+	runs := testRuns(t, log)
+	if err := os.Remove(flag); err != nil {
+		t.Fatal(err)
+	}
+	again := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+	if again.code != app.ExitOK || !strings.Contains(again.stdout, "cache    0 files replayed, 3 files stored") || testRuns(t, log) != runs+1 {
+		t.Fatalf("the next run must replay nothing and run every file: %d\n%s%s", again.code, again.stdout, again.stderr)
+	}
+	checkOnce(t, env, "after a run without a report")
+}

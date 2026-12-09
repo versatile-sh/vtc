@@ -3,6 +3,8 @@
 package resultcache
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,7 +48,7 @@ type Facts struct {
 	Runtime string `json:"runtime"`
 	// Browsers maps each Playwright browser to its version.
 	Browsers map[string]string `json:"browsers"`
-	// Env holds the values of the allowlisted variables (see AllowedEnv); they reach the key, never an entry.
+	// Env is EnvKey of the run's environment; it reaches the key, never an entry.
 	Env map[string]string `json:"env"`
 	// Args keeps run-shaping arguments (-t, --grep, --project) and drops file lists, shards, output files and reporters.
 	Args []string `json:"args"`
@@ -54,18 +56,69 @@ type Facts struct {
 	StopAfter int `json:"stopAfter"`
 }
 
-// EnvAllowlist names the variables whose values join a key by default; a port adds its own through AllowedEnv.
+// EnvAllowlist names the run-shaping variables whose values join a key as they are, so Bypass can read them.
 var EnvAllowlist = []string{"CI", "NODE_ENV", "NODE_OPTIONS", "BABEL_ENV", "TZ", "LANG", "LC_ALL"}
 
-// AllowedEnv picks from environ the values of EnvAllowlist and of extra, the variables a project's tests read.
-func AllowedEnv(environ []string, extra ...string) map[string]string {
-	allowed := slices.Concat(EnvAllowlist, extra)
-	out := map[string]string{}
+// VolatileEnv names the variables that change from run to run without changing a result: the shell's own, terminal
+// and session ids, the host name and CI build numbers. Every variable outside it and VolatilePrefixes joins a key.
+var VolatileEnv = []string{
+	"PWD", "OLDPWD", "SHLVL", "_", "TERM_SESSION_ID", "WINDOWID", "TMUX", "TMUX_PANE", "STY", "SSH_AUTH_SOCK",
+	"SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "XDG_SESSION_ID", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+	"HOSTNAME", "COLUMNS", "LINES", "INVOCATION_ID", "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "WT_SESSION", "VTE_VERSION",
+	"BUILD_ID", "BUILD_NUMBER", "BUILD_URL", "JOB_URL", "EXECUTOR_NUMBER",
+}
+
+// VolatilePrefixes are the CI families whose variables carry run, job and commit metadata, never a test input.
+var VolatilePrefixes = []string{"GITHUB_", "RUNNER_", "ACTIONS_", "CI_", "BUILDKITE_", "CIRCLE_", "KONSOLE_"}
+
+// EnvNames are the variables of environ that join a key: every one but VolatileEnv, VolatilePrefixes and output paths
+// (a name holding _OUTPUT_), sorted; on Windows names compare in upper case, as the OS reads them.
+func EnvNames(environ []string) []string {
+	return envNames(environ, runtime.GOOS)
+}
+
+func envNames(environ []string, goos string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, kv := range environ {
+		k, _, ok := strings.Cut(kv, "=")
+		if goos == "windows" {
+			k = strings.ToUpper(k)
+		}
+		if !ok || k == "" || seen[k] || slices.Contains(VolatileEnv, k) || strings.Contains(k, "_OUTPUT_") ||
+			slices.ContainsFunc(VolatilePrefixes, func(p string) bool { return strings.HasPrefix(k, p) }) {
+			continue
+		}
+		seen[k] = true
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// EnvKey maps each variable EnvNames keeps to its value for EnvAllowlist and to a digest of its value for the rest,
+// so no other value is held in a key's facts.
+func EnvKey(environ []string) map[string]string {
+	return envKey(environ, runtime.GOOS)
+}
+
+func envKey(environ []string, goos string) map[string]string {
+	names := envNames(environ, goos)
+	out := make(map[string]string, len(names))
 	for _, kv := range environ {
 		k, v, ok := strings.Cut(kv, "=")
-		if ok && slices.Contains(allowed, k) {
-			out[k] = v
+		if goos == "windows" {
+			k = strings.ToUpper(k)
 		}
+		if _, found := slices.BinarySearch(names, k); !ok || !found {
+			continue
+		}
+		if slices.Contains(EnvAllowlist, k) {
+			out[k] = v
+			continue
+		}
+		sum := sha256.Sum256([]byte(v))
+		out[k] = hex.EncodeToString(sum[:])
 	}
 	return out
 }
