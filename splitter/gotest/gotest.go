@@ -20,6 +20,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 // Name is the name the splitter is registered under: split.by in shinsoku.yml.
@@ -57,7 +58,7 @@ func (c CLI) Run(ctx context.Context, dir, name string, args ...string) ([]byte,
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := trace.Output(ctx, cmd)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, lastLines(stderr.String(), stderrLines))
 	}
