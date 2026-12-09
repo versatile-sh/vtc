@@ -84,7 +84,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
@@ -96,11 +96,11 @@ jobs:
             lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
       - id: vxlint
         run: echo "rev=$(sed -n 's/^VXLINT_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/vtc/vxlint
           key: vxlint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ steps.vxlint.outputs.rev }}
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: true
       - run: git fetch --no-tags origin main:refs/remotes/origin/main
@@ -109,9 +109,35 @@ jobs:
       - run: pipx install semgrep
       - run: mise run semgrep
 
+  deps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        race: ["false", "true"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build vtc from this commit, outside the cache it saves
+        run: GOCACHE="$RUNNER_TEMP/tool-cache" go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - uses: ./action/deps-cache
+        with:
+          race: ${{ matrix.race }}
+          modules: "false"
+          save: "true"
+          shinsoku: ${{ runner.temp }}/bin/shinsoku
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      SHINSOKU_SKIP_VXTEST_CUTOFF: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,13 +147,30 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: ./action/deps-cache
+        with:
+          modules: "false"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .shinsoku/times
           key: shinsoku-local-times-${{ runner.os }}-pr-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: shinsoku-local-times-${{ runner.os }}-pr-
       - name: Build vtc from this commit
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - id: vxtest
+        run: echo "rev=$(sed -n 's/^VXTEST_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/vtc/vxtest
+          key: vxtest-${{ runner.os }}-${{ steps.vxtest.outputs.rev }}
+      - name: Build the pinned vxtest for the engine parity test
+        env:
+          VXTEST_REV: ${{ steps.vxtest.outputs.rev }}
+        run: |
+          set -euo pipefail
+          bin="$(tools/vxtest.sh)"
+          test -x "$bin"
+          echo "SHINSOKU_VXTEST_PARITY=$bin" >> "$GITHUB_ENV"
       - name: The tests the change reaches, or every test on a full run or when the change is unknown, by vtc
         env:
           EVENT: ${{ github.event_name }}
@@ -189,6 +232,9 @@ jobs:
           path: .shinsoku/times.json
           key: shinsoku-times-race-${{ github.run_id }}
           restore-keys: shinsoku-times-race-
+      - uses: ./action/deps-cache
+        with:
+          modules: "false"
       - name: Build vtc from this commit
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
       - name: Plan the race tests
@@ -213,6 +259,8 @@ jobs:
     needs: race-plan
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      SHINSOKU_SKIP_VXTEST_PARITY: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -225,6 +273,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: ./action/deps-cache
+        with:
+          race: "true"
+          modules: "false"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: race-plan
@@ -301,6 +353,8 @@ jobs:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'portability') || needs.changes.outputs.portability == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      SHINSOKU_SKIP_VXTEST_PARITY: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -428,7 +482,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Install Playwright browsers

@@ -29,6 +29,10 @@
       },
       "type": "object"
     },
+    "failure-first": {
+      "description": "false keeps plan order: by default a run starts first the ready steps and shards that failed in recent runs.",
+      "type": "boolean"
+    },
     "gates": {
       "additionalProperties": {
         "additionalProperties": false,

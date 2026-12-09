@@ -44,6 +44,10 @@ shinsoku.report/1  run --json, report --json
   .selection.steps[].unaffected? array
   .selection.steps[].unaffected[] string
   .selection.steps[].streak int
+  .order? string
+  .first_failure? object
+  .first_failure.id string
+  .first_failure.at_ms int
   .steps array
   .steps[] object
   .steps[].id string
@@ -339,6 +343,10 @@ shinsoku.run/1  the run.json every run and test --shard writes under .shinsoku/r
   .cpu_ms int
   .peak_rss_kib int
   .status string
+  .order? string
+  .first_failure? object
+  .first_failure.id string
+  .first_failure.at_ms int
   .steps array
   .steps[] object
   .steps[].id string
@@ -525,6 +533,12 @@ shinsoku.times/1  times --json
   .times[].trend_pct? int
   .times[].series_ms array
   .times[].series_ms[] int
+  .first_failures array
+  .first_failures[] object
+  .first_failures[].run string
+  .first_failures[].step string
+  .first_failures[].at_ms int
+  .first_failures[].order string
 shinsoku.flaky/1  flaky --json
   .flaky array
   .flaky[] object

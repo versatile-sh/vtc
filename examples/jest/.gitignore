@@ -1,0 +1,4 @@
+.shinsoku/
+node_modules/
+coverage/
+junit.xml

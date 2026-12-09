@@ -43,6 +43,7 @@ type file struct {
 	Version  int                `yaml:"version"`
 	UI       *runnerKey         `yaml:"ui"`
 	Affected *bool              `yaml:"affected"`
+	First    *bool              `yaml:"failure-first"`
 	Budget   *budgetDef         `yaml:"budget"`
 	Gates    map[string]gateDef `yaml:"gates"`
 }
@@ -206,7 +207,7 @@ func Parse(path string, data []byte) (port.Config, error) {
 	if err != nil {
 		return port.Config{}, wrap(path, err)
 	}
-	cfg := port.Config{NoAffected: f.Affected != nil && !*f.Affected}
+	cfg := port.Config{NoAffected: f.Affected != nil && !*f.Affected, NoFailureFirst: f.First != nil && !*f.First}
 	if f.Budget != nil {
 		if err := checkBudget(*f.Budget); err != nil {
 			return port.Config{}, wrap(path, err)
@@ -328,7 +329,7 @@ func allowed(t string) string {
 	case "trustDef":
 		return "trust takes agreements"
 	default:
-		return "the file takes version, affected, budget and gates"
+		return "the file takes version, affected, failure-first, budget and gates"
 	}
 }
 
@@ -368,6 +369,9 @@ func Encode(cfg port.Config) ([]byte, error) {
 	head := []any{"version", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: fmt.Sprint(Version)}}
 	if cfg.NoAffected {
 		head = append(head, "affected", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+	}
+	if cfg.NoFailureFirst {
+		head = append(head, "failure-first", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
 	}
 	if b := budgetNode(cfg.Budget); b != nil {
 		head = append(head, "budget", b)

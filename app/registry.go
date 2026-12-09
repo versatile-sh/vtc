@@ -16,12 +16,14 @@ import (
 	textreport "github.com/versatile-sh/shinsoku/report/text"
 	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
 	playwrightselect "github.com/versatile-sh/shinsoku/selector/playwright"
+	vxcselect "github.com/versatile-sh/shinsoku/selector/vxc"
 	"github.com/versatile-sh/shinsoku/source/mise"
 	"github.com/versatile-sh/shinsoku/split/gotest"
 	"github.com/versatile-sh/shinsoku/split/playwright"
 	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
 	playwrightsplit "github.com/versatile-sh/shinsoku/splitter/playwright"
 	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/shinsoku/vxengine"
 )
 
 // Registry holds the adapters by name: a new step source, executor, splitter, selector, reporter or configuration format is one entry here.
@@ -44,7 +46,7 @@ func DefaultRegistry(environ []string) Registry {
 		Sources:   map[string]port.StepSource{"mise": mise.Source{}},
 		Executors: map[string]port.Executor{"local": local.Executor{Environ: environ}},
 		Splitters: map[string]port.Splitter{
-			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self()},
+			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self(), Vxtest: func() bool { return vxengine.Selected(environ) }},
 			playwrightsplit.Name: playwrightsplit.Splitter{Runner: playwright.ExecEnv(environ)},
 		},
 		Selectors: map[string]port.Selector{
@@ -56,6 +58,19 @@ func DefaultRegistry(environ []string) Registry {
 		Formats:   []port.ConfigFormat{yamlfile.Format{}},
 		Commands:  gotestsplit.CLI{Environ: environ},
 	}
+}
+
+// WithTestLevel adds the vxc test-level narrowing to the gotest selector when SHINSOKU_SELECT_TESTS=vxc; only the registry
+// of a process whose steps inherit its environment, as Main's, may take it, because vxc reads that environment.
+func (r Registry) WithTestLevel(environ []string) Registry {
+	sel, ok := r.Selectors[gotestselect.Name].(gotestselect.Selector)
+	if !ok || !vxcselect.Enabled(environ) {
+		return r
+	}
+	sel.Narrower = vxcselect.Narrower{Environ: environ}
+	r.Selectors = maps.Clone(r.Selectors)
+	r.Selectors[gotestselect.Name] = sel
+	return r
 }
 
 func (r Registry) splitter(name string) (port.Splitter, error) {

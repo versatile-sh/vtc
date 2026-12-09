@@ -3,3 +3,4 @@
 /shinsoku
 *.test
 *.out
+/docs/assets/src/node_modules/

@@ -41,6 +41,7 @@ type runOptions struct {
 	cwd            string
 	ui             string
 	units          bool
+	failureFirst   switchFlag
 }
 
 func parseRun(c command, args []string, cpus int) (runOptions, error) {
@@ -68,6 +69,7 @@ func parseRun(c command, args []string, cpus int) (runOptions, error) {
 		fs.BoolVar(&o.keepTmp, "keep-tmp", false, "")
 		fs.StringVar(&o.executor, "executor", "local", "")
 		fs.StringVar(&o.ui, "ui", "", "")
+		fs.Var(&o.failureFirst, "failure-first", "")
 	}
 	fs.BoolVar(&o.serial, "serial", false, "")
 	fs.StringVar(&o.gate, "gate", "", "")
@@ -216,7 +218,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	spec := runSpec{
 		gate: work.gate, inputs: scoped, order: ids(scoped), only: work.only, onlyTests: work.onlyTests, unaffected: work.skipped, selection: work.selection,
 		serial: o.serial, jobs: o.jobs, cpus: cpus, memKiB: memKiB, keepTmp: o.keepTmp, label: o.label, asJSON: o.asJSON,
-		allowDirty: o.allowDirty, executor: executor, ui: chooseUI(env, o, stderr),
+		allowDirty: o.allowDirty, executor: executor, ui: chooseUI(env, o, stderr), failureFirst: !o.serial && o.failureFirst.orElse(!cfg.NoFailureFirst),
 	}
 	if work.last != nil {
 		spec.start = &gitState{git: work.last.git, ok: true}
