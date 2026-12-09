@@ -207,6 +207,8 @@ func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Wri
 		err = versionCmd(ctx, env, args[1:], stdout)
 	case "history":
 		err = historyCmd(env, args[1:], stdout)
+	case "runs":
+		err = runsCmd(env, args[1:], stdout, stderr)
 	case "doctor":
 		err = doctorCmd(ctx, env, args[1:], stdout)
 	case "flaky":
