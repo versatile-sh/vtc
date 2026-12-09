@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 type checker struct {
@@ -330,7 +332,7 @@ func (commandRunner) Run(ctx context.Context, dir string, args []string, env []s
 	if len(env) > 0 {
 		cmd.Env = env
 	}
-	return cmd.CombinedOutput()
+	return trace.CombinedOutput(ctx, cmd)
 }
 
 func groupsOf(jobs []job) [][]job {

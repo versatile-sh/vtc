@@ -17,6 +17,7 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/tmpslot"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const killGrace = 2 * time.Second
@@ -98,7 +99,7 @@ func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, co
 	dieWithGate(cmd.SysProcAttr)
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = killGrace
-	err := cmd.Run()
+	err := trace.Run(ctx, cmd)
 	if cmd.ProcessState == nil {
 		return rusage{}, schema.NoExit, fmt.Errorf("start %s: %w", shell, err)
 	}

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const notIgnored = 1
@@ -19,20 +21,20 @@ func (Repo) Ignored(ctx context.Context, dir string, paths []string) ([]string, 
 	cmd := exec.CommandContext(ctx, "git", "check-ignore", "--stdin", "-z")
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
-	return nulList(cmd, "git check-ignore")
+	return nulList(ctx, cmd, "git check-ignore")
 }
 
 // IgnoredTree returns the ignored untracked paths under dir, relative to it; a wholly ignored directory ends in a slash.
 func (Repo) IgnoredTree(ctx context.Context, dir string) ([]string, error) {
 	cmd := exec.CommandContext(ctx, "git", "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
 	cmd.Dir = dir
-	return nulList(cmd, "git ls-files --ignored")
+	return nulList(ctx, cmd, "git ls-files --ignored")
 }
 
-func nulList(cmd *exec.Cmd, what string) ([]string, error) {
+func nulList(ctx context.Context, cmd *exec.Cmd, what string) ([]string, error) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := trace.Output(ctx, cmd)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == notIgnored && len(out) == 0 {
 		return nil, nil
