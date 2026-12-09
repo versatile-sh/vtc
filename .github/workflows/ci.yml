@@ -109,6 +109,30 @@ jobs:
       - run: pipx install semgrep
       - run: mise run semgrep
 
+  deps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        race: ["false", "true"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build vtc from this commit, outside the cache it saves
+        run: GOCACHE="$RUNNER_TEMP/tool-cache" go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - uses: ./action/deps-cache
+        with:
+          race: ${{ matrix.race }}
+          modules: "false"
+          save: "true"
+          shinsoku: ${{ runner.temp }}/bin/shinsoku
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -123,6 +147,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: ./action/deps-cache
+        with:
+          modules: "false"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .shinsoku/times
@@ -205,6 +232,9 @@ jobs:
           path: .shinsoku/times.json
           key: shinsoku-times-race-${{ github.run_id }}
           restore-keys: shinsoku-times-race-
+      - uses: ./action/deps-cache
+        with:
+          modules: "false"
       - name: Build vtc from this commit
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
       - name: Plan the race tests
@@ -243,6 +273,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: ./action/deps-cache
+        with:
+          race: "true"
+          modules: "false"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: race-plan
