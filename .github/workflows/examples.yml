@@ -1,0 +1,523 @@
+name: examples
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "examples/**"
+      - ".github/examples/**"
+      - .github/bench/shard.py
+      - .github/workflows/examples.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: examples-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUN: python3 ${{ github.workspace }}/.github/examples/run.py
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin/shinsoku
+
+  go-one:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: examples/go
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Warm the build cache
+        run: go test -count=1 -run '^$' ./... > /dev/null
+      - name: go test ./...
+        run: $RUN measure --label "go test ./..." --metrics "$RUNNER_TEMP/out/metrics-plain.json" --stdout "$RUNNER_TEMP/out/plain.json" -- go test -json -count=1 ./...
+      - name: Serial reference
+        run: shinsoku run --serial --label reference
+      - name: Three shards on one machine
+        run: $RUN measure --label "shinsoku run (1 machine, 3 shards)" --metrics "$RUNNER_TEMP/out/metrics-one.json" -- shinsoku run --all --concurrency 3
+      - name: Compare with the serial run
+        run: shinsoku compare | tee "$RUNNER_TEMP/out/compare.txt"
+      - name: Plan the CI matrix
+        run: shinsoku plan test --shards 3 | tee "$RUNNER_TEMP/out/plan.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-plan
+          path: examples/go/.shinsoku/plan.json
+          include-hidden-files: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-one
+          path: ${{ runner.temp }}/out
+
+  go-shard:
+    needs: go-one
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    defaults:
+      run:
+        working-directory: examples/go
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-plan
+          path: examples/go/.shinsoku
+      - name: Warm the build cache
+        run: go test -count=1 -run '^$' ./... > /dev/null
+      - name: One shard
+        run: $RUN measure --label "shard $SHARD" --metrics "$RUNNER_TEMP/out/metrics-shard-$SHARD.json" -- shinsoku test --shard "$SHARD"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-shard-${{ matrix.shard }}
+          path: examples/go/.shinsoku/shards/${{ matrix.shard }}
+          include-hidden-files: true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-metrics-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out/metrics-shard-${{ matrix.shard }}.json
+
+  go-check:
+    needs: [go-one, go-shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/go
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-plan
+          path: examples/go/.shinsoku
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: go-shard-*
+          path: examples/go/.shinsoku/shards
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-one
+          path: ${{ runner.temp }}/out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: go-metrics-*
+          path: ${{ runner.temp }}/out
+          merge-multiple: true
+      - name: Check the matrix ran the plan exactly once
+        run: shinsoku check .shinsoku/plan.json .shinsoku/shards/go-shard-* --summary "$RUNNER_TEMP/check.md"
+      - name: The matrix ran the same tests as go test
+        run: $RUN same --kind go --reference "$RUNNER_TEMP/out/plain.json" --reference-label "go test" --candidate .shinsoku/shards/go-shard-*/test.json --candidate-label "the 3 shard jobs" | tee "$RUNNER_TEMP/same.txt"
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            $RUN summary --title "Go: examples/go" --rows "$RUNNER_TEMP/out/metrics-plain.json" "$RUNNER_TEMP/out/metrics-one.json" \
+              --matrix "$RUNNER_TEMP"/out/metrics-shard-*.json --matrix-label "shinsoku matrix (3 jobs)" \
+              --note "Matrix: Relógio is the slowest shard job's test command, CPU the sum of the three, RAM the largest peak process-tree RSS. Every column starts from a warm build cache."
+            echo '```text'
+            cat "$RUNNER_TEMP/out/compare.txt" "$RUNNER_TEMP/out/plan.txt" "$RUNNER_TEMP/same.txt" 2>/dev/null || true
+            echo '```'
+            cat "$RUNNER_TEMP/check.md" 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  jest-one:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: examples/jest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: npm ci --no-fund --no-audit --ignore-scripts
+      - name: Warm the module cache
+        run: npx jest --listTests > /dev/null
+      - name: npx jest
+        run: $RUN measure --label "npx jest" --metrics "$RUNNER_TEMP/out/metrics-plain.json" -- npx jest --json --outputFile="$RUNNER_TEMP/out/plain.json"
+      - name: Record test times
+        run: shinsoku jest run --workers 1 --level test --out "$RUNNER_TEMP/jest-ref"
+      - name: Three shards on one machine
+        run: $RUN measure --label "shinsoku jest run (1 machine, 3 shards)" --metrics "$RUNNER_TEMP/out/metrics-one.json" -- shinsoku jest run --workers 3 --level test --out "$RUNNER_TEMP/jest-one"
+      - name: The shards ran the same tests as npx jest
+        run: $RUN same --kind jest --reference "$RUNNER_TEMP/out/plain.json" --reference-label "npx jest" --candidate "$RUNNER_TEMP"/jest-one/*/report-*.json --candidate-label "the 3 shards" | tee "$RUNNER_TEMP/out/same-one.txt"
+      - run: cp .shinsoku/jest-times.json "$RUNNER_TEMP/out/jest-times.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jest-one
+          path: ${{ runner.temp }}/out
+
+  jest-shard:
+    needs: jest-one
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: examples/jest
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: jest-one
+          path: ${{ runner.temp }}/one
+      - run: npm ci --no-fund --no-audit --ignore-scripts
+      - name: Warm the module cache
+        run: npx jest --listTests > /dev/null
+      - name: One shard
+        run: $RUN measure --label "shard $SHARD" --metrics "$RUNNER_TEMP/out/metrics-shard-$SHARD.json" -- shinsoku jest run --shard "$SHARD/3" --level test --times "$RUNNER_TEMP/one/jest-times.json"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jest-shard-${{ matrix.shard }}
+          path: examples/jest/.shinsoku/jest/${{ matrix.shard }}
+          include-hidden-files: true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jest-metrics-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out/metrics-shard-${{ matrix.shard }}.json
+
+  jest-check:
+    needs: [jest-one, jest-shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/jest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: npm ci --no-fund --no-audit --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: jest-shard-*
+          path: examples/jest/.shinsoku/jest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: jest-one
+          path: ${{ runner.temp }}/out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: jest-metrics-*
+          path: ${{ runner.temp }}/out
+          merge-multiple: true
+      - name: Check the matrix ran every file exactly once
+        run: shinsoku jest check .shinsoku/jest/jest-shard-* --summary "$RUNNER_TEMP/check.md"
+      - name: The matrix ran the same tests as npx jest
+        run: $RUN same --kind jest --reference "$RUNNER_TEMP/out/plain.json" --reference-label "npx jest" --candidate .shinsoku/jest/jest-shard-*/report-*.json --candidate-label "the 3 shard jobs" | tee "$RUNNER_TEMP/same.txt"
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            $RUN summary --title "Jest: examples/jest" --rows "$RUNNER_TEMP/out/metrics-plain.json" "$RUNNER_TEMP/out/metrics-one.json" \
+              --matrix "$RUNNER_TEMP"/out/metrics-shard-*.json --matrix-label "shinsoku matrix (3 jobs)" \
+              --note "Matrix: Relógio is the slowest shard job's jest command, CPU the sum of the three, RAM the largest peak process-tree RSS. Jest has no shinsoku compare: the proof is jest check (every file exactly once) and the same test results as npx jest, test by test."
+            echo '```text'
+            cat "$RUNNER_TEMP/out/same-one.txt" "$RUNNER_TEMP/same.txt" 2>/dev/null || true
+            echo '```'
+            cat "$RUNNER_TEMP/check.md" 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  playwright-one:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: examples/playwright
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: npm ci --no-fund --no-audit --ignore-scripts
+      - name: Warm the module cache
+        run: npx playwright test --list > /dev/null
+      - name: npx playwright test
+        run: $RUN measure --label "npx playwright test" --metrics "$RUNNER_TEMP/out/metrics-plain.json" --stdout "$RUNNER_TEMP/out/plain.json" -- npx playwright test --reporter=json
+      - name: Serial reference
+        run: shinsoku run --serial --label reference
+      - name: Three shards on one machine
+        run: $RUN measure --label "shinsoku run (1 machine, 3 shards)" --metrics "$RUNNER_TEMP/out/metrics-one.json" -- shinsoku run --concurrency 3
+      - name: Compare with the serial run
+        run: shinsoku compare | tee "$RUNNER_TEMP/out/compare.txt"
+      - name: Plan the CI matrix
+        run: shinsoku playwright plan e2e --shards 3 | tee "$RUNNER_TEMP/out/plan.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-plan
+          path: examples/playwright/.shinsoku/playwright-plan.json
+          include-hidden-files: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-one
+          path: ${{ runner.temp }}/out
+
+  playwright-shard:
+    needs: playwright-one
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    defaults:
+      run:
+        working-directory: examples/playwright
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: playwright-plan
+          path: examples/playwright/.shinsoku
+      - run: npm ci --no-fund --no-audit --ignore-scripts
+      - name: Warm the module cache
+        run: npx playwright test --list > /dev/null
+      - name: One shard
+        run: $RUN measure --label "shard $SHARD" --metrics "$RUNNER_TEMP/out/metrics-shard-$SHARD.json" -- shinsoku playwright test --shard "$SHARD"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-shard-${{ matrix.shard }}
+          path: examples/playwright/.shinsoku/playwright/${{ matrix.shard }}
+          include-hidden-files: true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-metrics-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out/metrics-shard-${{ matrix.shard }}.json
+
+  playwright-check:
+    needs: [playwright-one, playwright-shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/playwright
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: playwright-plan
+          path: examples/playwright/.shinsoku
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: playwright-shard-*
+          path: examples/playwright/.shinsoku/playwright
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: playwright-one
+          path: ${{ runner.temp }}/out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: playwright-metrics-*
+          path: ${{ runner.temp }}/out
+          merge-multiple: true
+      - name: Check the matrix ran every test exactly once
+        run: shinsoku playwright check .shinsoku/playwright-plan.json .shinsoku/playwright/playwright-shard-* --summary "$RUNNER_TEMP/check.md"
+      - name: The matrix ran the same tests as npx playwright test
+        run: $RUN same --kind playwright --reference "$RUNNER_TEMP/out/plain.json" --reference-label "npx playwright test" --candidate .shinsoku/playwright/playwright-shard-*/report.json --candidate-label "the 3 shard jobs" | tee "$RUNNER_TEMP/same.txt"
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            $RUN summary --title "Playwright: examples/playwright" --rows "$RUNNER_TEMP/out/metrics-plain.json" "$RUNNER_TEMP/out/metrics-one.json" \
+              --matrix "$RUNNER_TEMP"/out/metrics-shard-*.json --matrix-label "shinsoku matrix (3 jobs)" \
+              --note "Matrix: Relógio is the slowest shard job's playwright command, CPU the sum of the three, RAM the largest peak process-tree RSS. No browser starts: the specs only wait."
+            echo '```text'
+            cat "$RUNNER_TEMP/out/compare.txt" "$RUNNER_TEMP/out/plan.txt" "$RUNNER_TEMP/same.txt" 2>/dev/null || true
+            echo '```'
+            cat "$RUNNER_TEMP/check.md" 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  monorepo:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: A repository of its own, so the change below is the only one
+        run: |
+          cp -R examples/monorepo "$RUNNER_TEMP/mono"
+          cd "$RUNNER_TEMP/mono"
+          git init -q
+          git -c user.name=examples -c user.email=examples@example.com add -A
+          git -c user.name=examples -c user.email=examples@example.com commit -qm "monorepo example"
+          for d in packages/shared apps/web apps/admin; do (cd "$d" && npm ci --no-fund --no-audit --ignore-scripts); done
+          git status --porcelain | tee "$RUNNER_TEMP/status.txt"
+          test ! -s "$RUNNER_TEMP/status.txt"
+      - name: Every app, one after another
+        working-directory: ${{ runner.temp }}/mono
+        run: $RUN measure --label "jest, jest, playwright in turn" --metrics "$RUNNER_TEMP/out/metrics-plain.json" -- sh -c '(cd packages/shared && npx jest) && (cd apps/web && npx jest) && (cd apps/admin && npx playwright test)'
+      - name: Serial reference
+        working-directory: ${{ runner.temp }}/mono
+        run: shinsoku run --serial --label reference
+      - name: Every app at once
+        working-directory: ${{ runner.temp }}/mono
+        run: $RUN measure --label "shinsoku run (every app)" --metrics "$RUNNER_TEMP/out/metrics-one.json" -- shinsoku run --concurrency 3
+      - name: Compare with the serial run
+        working-directory: ${{ runner.temp }}/mono
+        run: shinsoku compare | tee "$RUNNER_TEMP/out/compare.txt"
+      - name: A change to apps/web reaches web only
+        working-directory: ${{ runner.temp }}/mono
+        run: |
+          echo "module.exports.touched = true;" >> apps/web/src/greet.js
+          shinsoku plan --affected --base HEAD --force-selection | tee "$RUNNER_TEMP/out/affected-web.txt"
+          grep -Eq '^ *affected +web ' "$RUNNER_TEMP/out/affected-web.txt"
+          grep -Eq '^ *unaffected +shared ' "$RUNNER_TEMP/out/affected-web.txt"
+          grep -Eq '^ *unaffected +admin ' "$RUNNER_TEMP/out/affected-web.txt"
+          $RUN measure --label "shinsoku run --affected (web changed)" --metrics "$RUNNER_TEMP/out/metrics-affected.json" -- shinsoku run --affected --base HEAD --force-selection --concurrency 3
+          git checkout -q -- apps/web/src/greet.js
+      - name: A change to packages/shared reaches every app
+        working-directory: ${{ runner.temp }}/mono
+        run: |
+          echo "module.exports.touched = true;" >> packages/shared/src/price.js
+          shinsoku plan --affected --base HEAD --force-selection | tee "$RUNNER_TEMP/out/affected-shared.txt"
+          if grep -Eq '^ *unaffected ' "$RUNNER_TEMP/out/affected-shared.txt"; then echo "a change to packages/shared left a step out"; exit 1; fi
+          git checkout -q -- packages/shared/src/price.js
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            $RUN summary --title "Monorepo: examples/monorepo" --rows "$RUNNER_TEMP/out/metrics-plain.json" "$RUNNER_TEMP/out/metrics-one.json" "$RUNNER_TEMP/out/metrics-affected.json" \
+              --note "One machine. The last column runs only what a change to apps/web reaches, chosen by the inputs of each step; --force-selection narrows without the trust that shinsoku shadow earns."
+            echo '```text'
+            cat "$RUNNER_TEMP/out/compare.txt" "$RUNNER_TEMP/out/affected-web.txt" "$RUNNER_TEMP/out/affected-shared.txt" 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

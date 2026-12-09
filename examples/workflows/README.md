@@ -1,0 +1,22 @@
+# CI workflows to copy
+
+GitHub Actions workflows that run a test suite across three jobs with vtc: one job plans, one job per shard runs exactly its part, and a last job checks that together they ran everything exactly once.
+
+| File | Suite | Plan | Shard | Check |
+|---|---|---|---|---|
+| [`go-matrix.yml`](go-matrix.yml) | `go test`, a split step named `test` | `plan test --shards 3` | `test --shard i`, from 0 | `check`, then `times merge` |
+| [`jest-matrix.yml`](jest-matrix.yml) | Jest | every job plans from the same times file | `jest run --shard i/3`, from 1 | `jest check`, then `jest times merge` |
+| [`playwright-matrix.yml`](playwright-matrix.yml) | Playwright, a split step named `e2e` | `playwright plan e2e --shards 3` | `playwright test --shard i`, from 0 | `playwright check`, then `playwright times merge` |
+
+To use one:
+
+1. Copy it into `.github/workflows/` of your repository.
+2. Set `VTC_REF` to a release tag or a commit of vtc. Every job runs the one binary the first job builds: a shard refuses a plan made by another build.
+3. For Go and Playwright, add the split step to your `shinsoku.yml`, as in [`../go/shinsoku.yml`](../go/shinsoku.yml) and [`../playwright/shinsoku.yml`](../playwright/shinsoku.yml). Jest needs no configuration.
+4. Change the shard count in two places: the plan (`--shards 3`, or `--shard i/3` for Jest) and the `matrix.shard` list.
+
+The timing file is kept in the Actions cache between runs, so each plan is balanced by the times of the last run. The first run has none: Go and Jest spread the units by size and Playwright hands the split to its own `--shard`, and from the second run on the shards follow the recorded times.
+
+Building vtc needs the Go version its own `go.mod` names; with the default `GOTOOLCHAIN=auto`, go fetches it. The Playwright workflow installs browsers on every shard job; drop `npx playwright install --with-deps` if your tests open no page.
+
+These files are examples and are not run by this repository's CI. The workflow that is run, on the example suites, is [`../../.github/workflows/examples.yml`](../../.github/workflows/examples.yml).
