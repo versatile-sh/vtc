@@ -64,7 +64,7 @@ func scriptFlag(a string) bool {
 }
 
 func redactWord(a string) string {
-	if len(a) > 2 && a[0] == '-' && a[1] != '-' && (headerFlags[a[1:2]] || userFlags[a[1:2]]) && strings.Contains(a, ":") && !strings.Contains(a, "=") {
+	if len(a) > 2 && a[0] == '-' && a[1] != '-' && (headerFlags[a[1:2]] || userFlags[a[1:2]]) && strings.Contains(a, ":") {
 		return a[:2] + hidden
 	}
 	if name, _, ok := strings.Cut(a, "="); ok {

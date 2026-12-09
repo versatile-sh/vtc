@@ -39,6 +39,12 @@ func TestRedactHidesSecretShapedArguments(t *testing.T) {
 		{[]string{"git", "-C", "dir", "-c", "http.extraHeader=Authorization: Bearer " + planted, "fetch"}, "git -C dir -c http.extraHeader=[redacted] fetch"},
 		{[]string{"git", "-c", "credential.helper=" + planted, "fetch"}, "git -c <script " + strconv.Itoa(len("credential.helper="+planted)) + " bytes> fetch"},
 		{[]string{"wget", "--no-verbose", "Authorization: Bearer " + planted}, "wget --no-verbose Authorization: [redacted]"},
+		{[]string{"curl", "-HAuthorization:" + planted + "=="}, "curl -H[redacted]"},
+		{[]string{"curl", "-HX-Custom:tok=" + planted}, "curl -H[redacted]"},
+		{[]string{"curl", "-uuser:pa=" + planted}, "curl -u[redacted]"},
+		{[]string{"curl", "-u", "user:pa=" + planted}, "curl -u [redacted]"},
+		{[]string{"curl", "-H", "Authorization: Bearer " + planted + "=="}, "curl -H Authorization: [redacted]"},
+		{[]string{"curl", "--header=Authorization: Basic " + planted + "=="}, "curl --header=Authorization: [redacted]"},
 		{[]string{"git", "push", "-u", "origin", "main"}, "git push -u origin main"},
 		{[]string{"go", "test", "-update", "./..."}, "go test -update ./..."},
 	}
