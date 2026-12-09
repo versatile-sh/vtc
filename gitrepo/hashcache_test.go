@@ -7,15 +7,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func countHashes(t *testing.T) *int {
+func countHashes(t *testing.T) *atomic.Int64 {
 	t.Helper()
-	n := new(int)
+	n := new(atomic.Int64)
 	hashBlob = func(f format, e entry, buf []byte) ([]byte, error) {
-		*n++
+		n.Add(1)
 		return blob(f, e, buf)
 	}
 	t.Cleanup(func() { hashBlob = blob })
@@ -39,27 +40,27 @@ func TestARacyIndexIsHashedOnceAcrossRunsThenOnlyWhatChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *n != 3 || first.native.list.dirty {
-		t.Fatalf("first run hashed %d files, dirty %v: files written within 2 s of the index are hashed, and the tree is clean", *n, first.native.list.dirty)
+	if n.Load() != 3 || first.native.list.dirty {
+		t.Fatalf("first run hashed %d files, dirty %v: files written within 2 s of the index are hashed, and the tree is clean", n.Load(), first.native.list.dirty)
 	}
 	forgetHashes()
-	*n = 0
+	n.Store(0)
 	second, err := native(dir, later, os.Environ(), cache)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *n != 0 || second.native.list.dirty {
-		t.Fatalf("a new run hashed %d files, dirty %v: unchanged files take their hash from the cache folder", *n, second.native.list.dirty)
+	if n.Load() != 0 || second.native.list.dirty {
+		t.Fatalf("a new run hashed %d files, dirty %v: unchanged files take their hash from the cache folder", n.Load(), second.native.list.dirty)
 	}
 	putFiles(t, dir, map[string]string{"b.go": "package x\n"})
 	forgetHashes()
-	*n = 0
+	n.Store(0)
 	third, err := native(dir, later, os.Environ(), cache)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *n != 1 || !third.native.list.dirty {
-		t.Fatalf("after b.go changed a run hashed %d files, dirty %v: only the changed file is hashed and the tree is dirty", *n, third.native.list.dirty)
+	if n.Load() != 1 || !third.native.list.dirty {
+		t.Fatalf("after b.go changed a run hashed %d files, dirty %v: only the changed file is hashed and the tree is dirty", n.Load(), third.native.list.dirty)
 	}
 }
 
@@ -70,20 +71,20 @@ func TestAHashMadeWithinTwoSecondsOfAChangeIsNeverReused(t *testing.T) {
 	n := countHashes(t)
 	for run := range 2 {
 		forgetHashes()
-		*n = 0
+		n.Store(0)
 		if _, err := native(dir, time.Now(), os.Environ(), cache); err != nil {
 			t.Fatal(err)
 		}
-		if *n != 2 {
-			t.Fatalf("run %d hashed %d files, want 2: a hash made within 2 s of the file's change could miss a later change in the same tick", run, *n)
+		if n.Load() != 2 {
+			t.Fatalf("run %d hashed %d files, want 2: a hash made within 2 s of the file's change could miss a later change in the same tick", run, n.Load())
 		}
 	}
 }
 
-func hashesAgain(t *testing.T, dir, cache string, later time.Time, n *int) int {
+func hashesAgain(t *testing.T, dir, cache string, later time.Time, n *atomic.Int64) int {
 	t.Helper()
 	forgetHashes()
-	*n = 0
+	n.Store(0)
 	snap, err := native(dir, later, os.Environ(), cache)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +92,7 @@ func hashesAgain(t *testing.T, dir, cache string, later time.Time, n *int) int {
 	if snap.native.list.dirty {
 		t.Fatalf("%s reads dirty", dir)
 	}
-	return *n
+	return int(n.Load())
 }
 
 func TestACorruptHashFileIsIgnoredAndRewritten(t *testing.T) {
