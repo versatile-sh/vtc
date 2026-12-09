@@ -16,13 +16,16 @@ import (
 )
 
 var explainCommand = command{
-	name: "explain", args: "<package|package.TestName>",
-	summary: "Say why a package or test runs, or is left out, in the next run.",
+	name: "explain", args: "<task|package|package.TestName|code>",
+	summary: "Say why a task, package or test runs, or is left out, in the next run; or what an error code means.",
 	about: "Asks the same selection `shinsoku run` takes: the last pass of each task on this machine, or with --affected the change since\n" +
-		"--base. Tests are selected with their package. A package is matched by its import path or the end of it.",
+		"--base. Tests are selected with their package. A package is matched by its import path or the end of it. A name that is a\n" +
+		"task of the gate explains the task; ./name always means a package. A code such as VTC-E010 prints its cause and fix.",
 	example: "shinsoku explain ./internal/store",
 	options: []option{
-		affectedOption, baseOption, sinceOption, forceSelectionOption, gateOption, jsonOption, cwdOption,
+		affectedOption, baseOption, sinceOption, forceSelectionOption, gateOption,
+		{[]string{"codes"}, "", "print every error code with its exit status, cause and fix"},
+		jsonOption, cwdOption,
 	},
 }
 
@@ -61,12 +64,26 @@ func explainCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	fs.StringVar(&o.gate, "gate", "", "")
 	fs.BoolVar(&o.asJSON, "json", false, "")
 	fs.StringVar(&o.cwd, "cwd", "", "")
+	codes := fs.Bool("codes", false, "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
 		return err
 	}
+	if *codes {
+		if len(positional) > 0 {
+			return badUsage("explain --codes takes no arguments")
+		}
+		return explainCodes(stdout, o.asJSON, errorCatalog)
+	}
 	if len(positional) != 1 {
-		return badUsage("explain takes one package or test: shinsoku explain <package|package.TestName>")
+		return badUsage("explain takes one package or test, a task or an error code: shinsoku explain <task|package|package.TestName|code>")
+	}
+	if codePattern.MatchString(positional[0]) {
+		class, ok := errorClassOf(ErrorCode(positional[0]))
+		if !ok {
+			return codedUsage(codeUnknownTarget, fmt.Sprintf("no error code %s (see shinsoku explain --codes)", positional[0]))
+		}
+		return explainCode(stdout, o.asJSON, class)
 	}
 	if err := o.check(); err != nil {
 		return err
@@ -81,6 +98,9 @@ func explainCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	g, err := pickGate(cfg, o.gate)
 	if err != nil {
 		return err
+	}
+	if i := slices.IndexFunc(g.Steps, func(s port.Step) bool { return s.ID == positional[0] }); i >= 0 {
+		return env.explainTaskCmd(ctx, stdout, g, cfg, g.Steps[i], o)
 	}
 	if _, err := validateSplits(ctx, env, g); err != nil {
 		return err
@@ -134,7 +154,7 @@ func resolveUnit(ctx context.Context, env Env, g port.Gate, arg string) (pkg, te
 	}
 	switch {
 	case len(found) == 0:
-		return "", "", nil, badUsage(fmt.Sprintf("no package of any step matches %q (see shinsoku ls --packages)", want))
+		return "", "", nil, codedUsage(codeUnknownTarget, fmt.Sprintf("no package of any step matches %q (see shinsoku ls --packages)", want))
 	case len(found) > 1:
 		if i := slices.Index(found, want); i >= 0 {
 			found = found[i : i+1]
@@ -152,22 +172,10 @@ func resolveUnit(ctx context.Context, env Env, g port.Gate, arg string) (pkg, te
 
 func (env Env) explainStep(g port.Gate, s port.Step, pkg string, work narrowed) explainStep {
 	e := explainStep{Step: s.ID, Outcome: "runs", Decision: schema.DecisionFull}
-	var dec *schema.StepSelection
-	if work.selection != nil {
-		for i := range work.selection.Steps {
-			if work.selection.Steps[i].ID == s.ID {
-				dec = &work.selection.Steps[i]
-			}
-		}
-	}
+	dec := work.decision(s.ID)
 	switch {
 	case dec == nil:
-		e.Reason = "no selection narrows it, so the step runs whole"
-		for _, w := range work.whole {
-			if w.id == s.ID {
-				e.Reason = w.text
-			}
-		}
+		e.Reason = cmp.Or(work.wholeReason(s.ID), "no selection narrows it, so the step runs whole")
 	case dec.Decision == schema.DecisionUnaffected:
 		e.Outcome, e.Decision, e.Reason = "skipped", dec.Decision, dec.Rule
 	case dec.Decision == schema.DecisionNarrowed && !slices.Contains(dec.Units, pkg):
@@ -175,13 +183,40 @@ func (env Env) explainStep(g port.Gate, s port.Step, pkg string, work narrowed) 
 	default:
 		e.Decision, e.Reason = dec.Decision, dec.Rule
 	}
-	if rec, ok := env.passes().Load(g.Name, s.ID); ok {
-		e.LastPass = rec.Run
-		if r, _, err := env.store().Load(rec.Run); err == nil {
-			e.PassWhen = term.Ago(env.Now(), r.Start)
+	e.LastPass, e.PassWhen = env.lastPassOf(g, s.ID)
+	return e
+}
+
+func (n narrowed) decision(id string) *schema.StepSelection {
+	if n.selection == nil {
+		return nil
+	}
+	for i := range n.selection.Steps {
+		if n.selection.Steps[i].ID == id {
+			return &n.selection.Steps[i]
 		}
 	}
-	return e
+	return nil
+}
+
+func (n narrowed) wholeReason(id string) string {
+	for _, w := range n.whole {
+		if w.id == id {
+			return w.text
+		}
+	}
+	return ""
+}
+
+func (env Env) lastPassOf(g port.Gate, id string) (run, when string) {
+	rec, ok := env.passes().Load(g.Name, id)
+	if !ok {
+		return "", ""
+	}
+	if r, _, err := env.store().Load(rec.Run); err == nil {
+		when = term.Ago(env.Now(), r.Start)
+	}
+	return rec.Run, when
 }
 
 func (env Env) lastSeen(pkg, test string) *explainSeen {

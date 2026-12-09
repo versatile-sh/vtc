@@ -48,13 +48,14 @@ type Select struct {
 	Options map[string][]string
 }
 
-// SelectRequest is one step to select for, the project root and the changed files, relative to the root; Strict maps a
-// file only to a unit whose own folder, testdata or embeds hold it, and answers All for any other.
+// SelectRequest is one step, the project root, the changed files relative to it and the Base they changed since (empty when
+// unknown); Strict maps a file only to a unit whose own folder, testdata or embeds hold it, and answers All for any other.
 type SelectRequest struct {
 	Step    Step
 	Root    string
 	Changed []string
 	Strict  bool
+	Base    string
 }
 
 // Selection is what a selector answers: All, or the affected Units (none means unaffected) and the Others the change
@@ -200,7 +201,7 @@ type StepSource interface {
 }
 
 // Invocation is one step to execute, with the absolute paths it runs in and writes to; Results, when set, is $SHINSOKU_RESULTS.
-// Hold, when set, is a file every process of the step inherits, so a lock on it lasts as long as any of them lives.
+// Hold, when set, is a file every process of the step inherits; Shared marks a TmpDir other steps use now, left for the caller to remove.
 type Invocation struct {
 	Step    Step
 	Dir     string
@@ -208,6 +209,7 @@ type Invocation struct {
 	TmpDir  string
 	Results string
 	Hold    *os.File
+	Shared  bool
 }
 
 // Outcome is how one execution ended and what the kernel accounted for it.

@@ -20,6 +20,7 @@ type Listing struct {
 	Notes         []string
 	inputs        []string
 	outputs       []string
+	reach         reachConfig
 }
 
 // Digest returns a hash of the sorted test ids, to freeze a listing in a plan and detect a test added or moved since.
@@ -85,9 +86,14 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, e
 	}
 	l := Listing{Root: rep.Config.RootDir, Version: versionPattern.FindString(rep.Config.Version),
 		Workers: rep.Config.Workers, FullyParallel: rep.Config.FullyParallel, Tests: make([]Test, len(items))}
+	l.reach = reachConfig{config: rep.Config.ConfigFile, setup: scripts(rep.Config.GlobalSetup, rep.Config.GlobalTeardown), needed: map[string]bool{}}
 	for _, p := range rep.Config.Projects {
 		l.inputs = append(l.inputs, p.TestDir)
 		l.outputs = append(l.outputs, p.OutputDir)
+		l.reach.testDirs = append(l.reach.testDirs, p.TestDir)
+		for _, d := range p.Dependencies {
+			l.reach.needed[d] = true
+		}
 	}
 	l.inputs = append(l.inputs, rep.Config.ConfigFile)
 	groups, notes := t.serialGroups(items, rep.Config.RootDir)
