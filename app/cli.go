@@ -102,7 +102,11 @@ var commands = []command{
 		gateOption, cwdOption,
 	}},
 	{name: "report", args: "[run]", summary: "Print the last run, or the run named.", example: "shinsoku report --json", options: []option{
-		{[]string{"json"}, "", "print JSON"}, cwdOption,
+		{[]string{"json"}, "", "print JSON"},
+		{[]string{"html"}, "", "write report.html, one self-contained offline page of the run history (trends, slowest tests, flaky tests,\nregressions, shard balance, cache, findings), and summary.md, the top findings for a CI step summary"},
+		{[]string{"out"}, "<dir>", "with --html: the folder to write to (default .shinsoku/report)"},
+		{[]string{"runs"}, "<n>", "with --html: how many recent runs of the gate to show (default 20)"},
+		cwdOption,
 	}},
 	{name: "compare", args: "[runA [runB]]", summary: "SAME or DIFF per task between two runs of one tree; exit 1 on any DIFF.", example: "shinsoku compare",
 		about: "With no run named, compares the newest serial run with the newest full parallel run; with one,\ncompares it with the newest other run.",

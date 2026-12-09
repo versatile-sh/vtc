@@ -191,7 +191,7 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `shinsoku shadow [--base <rev>]` | Runs the selection and the full gate on the same tree, compares them step by step, package by package and test by test, and appends one line to `.shinsoku/shadow/ledger.jsonl`. `--base` defaults to the default branch (`origin/HEAD`, then `main`, then `master`); `--since` is an alias. `--independent-full` reruns every step instead of reusing identical ones; `--confirm=false` skips the rerun of a disagreement |
 | `shinsoku shadow status` | Per step: agreements in a row since the last miss, whether that reaches `trust`, agreements, misses, flaky disagreements and the time the selection saved |
 | `shinsoku verify` | Checks, without running a step, that every split step runs each unit exactly once; exit 1 when a unit is dropped or doubled |
-| `shinsoku report [run]` | Prints the last run, or the named one |
+| `shinsoku report [run]` | Prints the last run, or the named one; `--html [--out <dir>] [--runs <n>]` writes an offline HTML page of the run history and `summary.md` instead (see [Profiling for agents](#profiling-for-agents)) |
 | `shinsoku compare [runA] [runB]` | `SAME` or `DIFF` per step; a split step is one row, compared package by package and test by test. With no run named, it compares the newest serial run with the newest parallel run that selected nothing; with one, that run with the newest other run. `--allow-different-tree` accepts runs of different trees and says so in the output ([Proving a parallel gate](#proving-a-parallel-gate)) |
 | `shinsoku inputs <step> [--format list\|turbo\|shinsoku] [--hash] [--plan <file> --shard <i>]` | Prints what a step reads, repo-relative and sorted ([Under a task runner](#usage)): for a `go test` step, every file of the project packages its tests build (the Go files of every dependency, embeds, `testdata`, every file in a package folder and in its subfolders that hold no other package, except files git ignores), `go.mod`, `go.sum`, the configuration and the files its `inputs` select, then the variables that change the result as `$NAME`; for another step, the files its `inputs` select. `--format turbo` prints the `inputs` and `env` of a `turbo.json` task, `--format shinsoku` the `go` and `inputs` keys of a task runner step. `--hash` prints one digest of the files, the values of those variables, the Go version and the vtc version. With `--plan` and `--shard`, it prints what that shard of a [CI sharding](#ci-sharding) plan reads |
 | `shinsoku playwright plan\|test\|check\|times` | The CI flow of a split Playwright step ([Split steps](#split-steps)) |
@@ -287,6 +287,21 @@ Full report: .shinsoku/profile/20261201T100000Z-c3d4e5f-parallel/report.md; mach
 Findings, largest time at stake first:
 1. [slow-tests] m/a.TestBig, m/b.TestS1, m/b.TestS2: 3 slow tests take 55% of the test time (14.8s at stake). Fix: ...
 ...
+```
+
+`shinsoku report --html [--out <dir>] [--runs <n>]` writes `report.html`, one self-contained page (inline style, script and data; no network, no external asset) built from the recent runs of the gate: wall time per run, the slowest tests and their trend, flaky tests with their flip rate, regressions, shard balance per run, the test cache hit rate and the findings, filtered by tool (Go, Playwright) and by package or name. Its data is the same as `report.json`. It also writes `summary.md`, the top findings as a Markdown table. In GitHub Actions:
+
+```yaml
+- name: Test report
+  if: always()
+  run: |
+    shinsoku report --html --out test-report
+    cat test-report/summary.md >> "$GITHUB_STEP_SUMMARY"
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: test-report
+    path: test-report/
 ```
 
 A run of at least 10s also prints one hint line on stderr when its own results show a bottleneck, for example `shinsoku hint: 3 slow tests take 55% of the test time; run "shinsoku profile --last" for details`. It reads no history, never changes stdout or the exit status, and `VTC_HINTS=0` turns it off.

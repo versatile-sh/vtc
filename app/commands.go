@@ -244,6 +244,9 @@ func reportCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	c, _ := findCommand("report")
 	fs := flagSet(c)
 	asJSON := fs.Bool("json", false, "")
+	asHTML := fs.Bool("html", false, "")
+	out := fs.String("out", "", "")
+	runs := fs.Int("runs", defaultRuns, "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
@@ -251,6 +254,12 @@ func reportCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
+	}
+	if *asHTML {
+		if len(positional) > 0 || *asJSON || *runs < 1 {
+			return badUsage("report --html takes no run, no --json and --runs of at least 1 (see shinsoku help report)")
+		}
+		return writeDashboard(env, *out, *runs, stdout)
 	}
 	ref, err := oneOptional(positional, "run")
 	if err != nil {
