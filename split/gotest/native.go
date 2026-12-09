@@ -43,8 +43,12 @@ func (g *Go) nativeList(ctx context.Context, dir string, patterns []string) ([]l
 	if why != "" {
 		return nil, why
 	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, "the step folder cannot be resolved"
+	}
 	l := &nativeLoader{mod: m, tags: tags, pkgs: map[string]*nativePackage{}}
-	roots, why := l.match(dir, orAll(patterns))
+	roots, why := l.match(real, orAll(patterns))
 	if why != "" {
 		return nil, why
 	}
@@ -211,7 +215,11 @@ func openModule(env map[string]string) (module, string) {
 	if err != nil {
 		return module{}, "go.mod unreadable"
 	}
-	m := module{root: filepath.Dir(gomod)}
+	root, err := filepath.EvalSymlinks(filepath.Dir(gomod))
+	if err != nil {
+		return module{}, "the module folder cannot be resolved"
+	}
+	m := module{root: root}
 	block := ""
 	for line := range strings.Lines(string(data)) {
 		line, _, _ = strings.Cut(line, "//")
