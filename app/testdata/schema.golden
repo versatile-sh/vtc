@@ -459,6 +459,47 @@ shinsoku.history/1  history --json
   .history[].verdict string
   .history[].tests int
   .history[].failed int
+shinsoku.runs/1  runs --json
+  .schema string
+  .runs array
+  .runs[] object
+  .runs[].id string
+  .runs[].kind string
+  .runs[].gate? string
+  .runs[].task? string
+  .runs[].commit string
+  .runs[].branch? string
+  .runs[].dirty bool
+  .runs[].start time
+  .runs[].status string
+  .runs[].wall_ms int
+  .runs[].cpu_ms int
+  .runs[].peak_rss_kib int
+  .runs[].tests int
+  .runs[].failed int
+  .runs[].flaky int
+  .runs[].cache_hit_rate number
+  .runs[].cache_saved_ms_est int
+shinsoku.runs.trends/1  runs trends --json
+  .schema string
+  .runs int
+  .slowest array
+  .slowest[] object
+  .slowest[].name string
+  .slowest[].package? string
+  .slowest[].runs int
+  .slowest[].last_ms int
+  .slowest[].median_ms int
+  .slowest[].max_ms int
+  .slowest[].series_ms array
+  .slowest[].series_ms[] int
+  .flaky array
+  .flaky[] object
+  .flaky[].name string
+  .flaky[].failed int
+  .flaky[].passed int
+  .flaky[].commit string
+  .flaky[].source string
 shinsoku.times/1  times --json
   .times array
   .times[] object

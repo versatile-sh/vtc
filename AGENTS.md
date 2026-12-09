@@ -37,6 +37,7 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 | `inputs <task> --json [--hash]` | The files and variables a task reads, and with `--hash` their digest |
 | `plan <task> --shards n --json` | The CI plan written: its file, the shards with their unit counts and estimates |
 | `check <plan> <record...> --json` | The CI verdict: complete, passed, each shard's state, missing units, problems |
+| `runs --json`, `runs <run> --json`, `runs trends --json` | The run records, newest first (`shinsoku.runs`); one record (`shinsoku.run`); the slowest tests over the last records and the tests flaky on one tree or commit (`shinsoku.runs.trends`) |
 | `history --json`, `times --json`, `flaky --json`, `doctor --json`, `version --json` | Past runs, slowest units, flaky tests, environment checks, the build |
 | `schema [name] --json` | The shape of every document above |
 
