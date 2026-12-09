@@ -156,3 +156,46 @@ func TestPlaywrightShardCacheStaysOffWhenNoSpecHasACompleteImportGraph(t *testin
 		t.Fatalf("shard: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 }
+
+func TestPlaywrightShardKeysEveryVariableButTheVolatileOnes(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "npx.log")
+	env := cachedPlaywrightEnv(t, log)
+	timedPlaywrightPlan(t, env)
+	first := cli(t, withEnv(env, "FOO=1", "GITHUB_RUN_ID=1", "SHLVL=1"), "playwright", "test", "--shard", "0", "--cache")
+	if first.code != app.ExitOK || !strings.Contains(first.stdout, "cache    0 files replayed, 3 files stored") {
+		t.Fatalf("storing run: %d\n%s%s", first.code, first.stdout, first.stderr)
+	}
+	runs := testRuns(t, log)
+	volatile := cli(t, withEnv(env, "FOO=1", "GITHUB_RUN_ID=2", "SHLVL=2"), "playwright", "test", "--shard", "0", "--cache")
+	if volatile.code != app.ExitOK || !strings.Contains(volatile.stdout, "cache    3 files replayed, 0 files stored") || testRuns(t, log) != runs {
+		t.Fatalf("only volatile variables changed, want every file replayed: %d\n%s%s", volatile.code, volatile.stdout, volatile.stderr)
+	}
+	changed := cli(t, withEnv(env, "FOO=2", "GITHUB_RUN_ID=2", "SHLVL=2"), "playwright", "test", "--shard", "0", "--cache")
+	if changed.code != app.ExitOK || !strings.Contains(changed.stdout, "cache    0 files replayed, 3 files stored") || testRuns(t, log) != runs+1 {
+		t.Fatalf("FOO, which a spec may read, changed: want every file run again: %d\n%s%s", changed.code, changed.stdout, changed.stderr)
+	}
+	checkOnce(t, env, "after a changed variable")
+}
+
+func TestPlaywrightShardRunsAgainWhenAnUnimportedServerScriptChanges(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "npx.log")
+	env := cachedPlaywrightEnv(t, log)
+	mock := filepath.Join(env.Dir, "mock-server.ts")
+	if err := os.WriteFile(mock, []byte("serve(1)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	timedPlaywrightPlan(t, env)
+	first := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+	if first.code != app.ExitOK || !strings.Contains(first.stdout, "cache    0 files replayed, 3 files stored") {
+		t.Fatalf("storing run: %d\n%s%s", first.code, first.stdout, first.stderr)
+	}
+	runs := testRuns(t, log)
+	if err := os.WriteFile(mock, []byte("serve(2)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+	if r.code != app.ExitOK || !strings.Contains(r.stdout, "cache    0 files replayed, 3 files stored") || testRuns(t, log) != runs+1 {
+		t.Fatalf("a server script no spec imports changed: want every file run again: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	checkOnce(t, env, "after a server script change")
+}

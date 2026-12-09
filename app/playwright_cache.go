@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -62,7 +63,7 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 	if err != nil || lockfile == "" {
 		return nil, "no package manager lockfile"
 	}
-	browsers, err := playwright.Browsers(t.dir)
+	browsers, err := playwright.Browsers(t.dir, t.environ)
 	if err != nil {
 		return nil, "no playwright-core/browsers.json to read the browser builds from"
 	}
@@ -74,14 +75,26 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 	if file.Tree != nil {
 		skip = file.Tree.Skip
 	}
-	world, err := playwright.World(t.dir, *file.Cache, skip)
+	root := filepath.Join(t.dir, filepath.FromSlash(file.Cache.Root))
+	inputs := map[string]resultcache.Inputs{}
+	var keyed []string
+	for _, f := range file.Plan.Files() {
+		spec := filepath.Join(root, filepath.FromSlash(f))
+		in, err := imports(t.dir, file.Cache.Global, spec)
+		if err != nil || !in.Complete {
+			continue
+		}
+		inputs[f] = in
+		keyed = append(keyed, path.Join(file.Cache.Root, f))
+		keyed = append(keyed, in.Files...)
+	}
+	world, err := playwright.World(t.dir, *file.Cache, skip, keyed)
 	if err != nil || world == "" {
 		return nil, "the repository is too big or unreadable to digest"
 	}
-	root := filepath.Join(t.dir, filepath.FromSlash(file.Cache.Root))
 	keyer, err := resultcache.NewKeyer(t.dir, resultcache.Facts{
 		Tool: resultcache.Playwright, Version: file.Version, Config: world, Lockfile: lockfile, Runtime: runtime,
-		Browsers: browsers, Env: resultcache.AllowedEnv(t.environ, playwright.EnvNames(t.environ)...), Args: file.Plan.Args,
+		Browsers: browsers, Env: playwright.EnvKey(t.environ), Args: file.Plan.Args,
 		StopAfter: file.Cache.StopAfter,
 	})
 	if err != nil {
@@ -99,8 +112,8 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 	slices.Sort(files)
 	for _, f := range files {
 		spec := filepath.Join(root, filepath.FromSlash(f))
-		in, err := imports(t.dir, file.Cache.Global, spec)
-		if err != nil {
+		in, ok := inputs[f]
+		if !ok {
 			continue
 		}
 		key, err := keyer.Key(spec, in)

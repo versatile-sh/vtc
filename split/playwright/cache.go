@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -141,8 +142,9 @@ func (t *Tests) Runtime(ctx context.Context, dir string) (string, error) {
 	return v, nil
 }
 
-// Browsers reads, by name, the revision and version of each browser the nearest installed playwright-core pins, from dir up.
-func Browsers(dir string) (map[string]string, error) {
+// Browsers reads, by name, the revision and version each browser the nearest installed playwright-core pins, from dir up,
+// and whether that revision is installed in the browsers directory Playwright would use under environ.
+func Browsers(dir string, environ []string) (map[string]string, error) {
 	path, err := upward(dir, filepath.Join("node_modules", "playwright-core", "browsers.json"))
 	if err != nil {
 		return nil, err
@@ -161,16 +163,66 @@ func Browsers(dir string) (map[string]string, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrInvalidInput, path, err)
 	}
+	installs := browsersDir(dir, filepath.Dir(path), environ, runtime.GOOS)
 	out := map[string]string{}
 	for _, b := range doc.Browsers {
-		if b.Name != "" {
-			out[b.Name] = b.Revision + " " + b.BrowserVersion
+		if b.Name == "" {
+			continue
 		}
+		state := "absent"
+		marker := filepath.Join(installs, strings.ReplaceAll(b.Name, "-", "_")+"-"+b.Revision, "INSTALLATION_COMPLETE")
+		if installs != "" {
+			if _, err := os.Stat(marker); err == nil {
+				state = "installed"
+			}
+		}
+		out[b.Name] = b.Revision + " " + b.BrowserVersion + " " + state
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%w: %s names no browser", ErrInvalidInput, path)
 	}
 	return out, nil
+}
+
+func browsersDir(dir, core string, environ []string, goos string) string {
+	get := func(k string) string {
+		v := ""
+		for _, kv := range environ {
+			if after, ok := strings.CutPrefix(kv, k+"="); ok {
+				v = after
+			}
+		}
+		return v
+	}
+	home := get("HOME")
+	if goos == "windows" {
+		home = get("USERPROFILE")
+	}
+	var out string
+	switch v := get("PLAYWRIGHT_BROWSERS_PATH"); {
+	case v == "0":
+		out = filepath.Join(core, ".local-browsers")
+	case v != "":
+		out = v
+	case goos == "linux" && get("XDG_CACHE_HOME") != "":
+		out = filepath.Join(get("XDG_CACHE_HOME"), "ms-playwright")
+	case goos == "windows" && get("LOCALAPPDATA") != "":
+		out = filepath.Join(get("LOCALAPPDATA"), "ms-playwright")
+	case home == "":
+		return ""
+	case goos == "linux":
+		out = filepath.Join(home, ".cache", "ms-playwright")
+	case goos == "darwin":
+		out = filepath.Join(home, "Library", "Caches", "ms-playwright")
+	case goos == "windows":
+		out = filepath.Join(home, "AppData", "Local", "ms-playwright")
+	default:
+		return ""
+	}
+	if !filepath.IsAbs(out) {
+		out = filepath.Join(dir, out)
+	}
+	return out
 }
 
 var lockfiles = []string{"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"}
@@ -199,9 +251,9 @@ func Lockfile(dir string) (string, error) {
 	}
 }
 
-// World digests every file of the repository holding dir that no import graph of a spec sees: all but node_modules, dot and
-// skipped output directories and the scripts inside the test directories other than the Global ones; "" when too big to hash.
-func World(dir string, roots CacheRoots, skip []string) (string, error) {
+// World digests the repository holding dir but node_modules, .git, .shinsoku, skipped outputs, dot directories outside the
+// test directories and, inside them, the keyed step-relative files (specs and their imports); "" when too big to hash.
+func World(dir string, roots CacheRoots, skip, keyed []string) (string, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
@@ -220,12 +272,18 @@ func World(dir string, roots CacheRoots, skip []string) (string, error) {
 	for _, t := range roots.TestDirs {
 		tests = append(tests, filepath.Join(abs, filepath.FromSlash(t)))
 	}
-	global := map[string]bool{}
-	for _, g := range roots.Global {
-		global[filepath.Join(abs, filepath.FromSlash(g))] = true
+	inTests := func(path string) bool {
+		return slices.ContainsFunc(tests, func(t string) bool { return inside(t, path) })
+	}
+	covered := map[string]bool{}
+	for _, k := range keyed {
+		covered[filepath.Join(abs, filepath.FromSlash(k))] = true
 	}
 	th := &treeHash{h: sha256.New(), skip: map[string]bool{}, omit: func(path string) bool {
-		return !global[path] && slices.Contains(scriptExts, strings.ToLower(filepath.Ext(path))) && slices.ContainsFunc(tests, func(t string) bool { return inside(t, path) })
+		return covered[path] && inTests(path)
+	}, dots: func(path string) bool {
+		name := filepath.Base(path)
+		return name != ".git" && name != stateDirName && inTests(path)
 	}}
 	for _, s := range skip {
 		th.skip[filepath.Clean(filepath.Join(abs, filepath.FromSlash(s)))] = true
@@ -239,14 +297,60 @@ func World(dir string, roots CacheRoots, skip []string) (string, error) {
 	return hex.EncodeToString(th.h.Sum(nil)), nil
 }
 
-// EnvNames are the variables of environ, besides resultcache.EnvAllowlist, that may change a Playwright result:
-// BASE_URL and every PLAYWRIGHT_ or PW_ one except the output paths. Their values only ever reach a digest.
+const stateDirName = ".shinsoku"
+
+// VolatileEnv names the variables that change from run to run without changing a result: the shell's own, terminal
+// and session ids, the host name and CI build numbers. Every variable outside it and VolatilePrefixes joins the key.
+var VolatileEnv = []string{
+	"PWD", "OLDPWD", "SHLVL", "_", "TERM_SESSION_ID", "WINDOWID", "TMUX", "TMUX_PANE", "STY", "SSH_AUTH_SOCK",
+	"SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "XDG_SESSION_ID", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+	"HOSTNAME", "COLUMNS", "LINES", "INVOCATION_ID", "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "WT_SESSION", "VTE_VERSION",
+	"BUILD_ID", "BUILD_NUMBER", "BUILD_URL", "JOB_URL", "EXECUTOR_NUMBER",
+}
+
+// VolatilePrefixes are the CI families whose variables carry run, job and commit metadata, never a test input.
+var VolatilePrefixes = []string{"GITHUB_", "RUNNER_", "ACTIONS_", "CI_", "BUILDKITE_", "CIRCLE_", "KONSOLE_"}
+
+// EnvNames are the variables of environ that join the key: every one but VolatileEnv, VolatilePrefixes and Playwright's
+// output paths. Their values only ever reach a digest.
 func EnvNames(environ []string) []string {
-	out := []string{"BASE_URL"}
+	var out []string
 	for _, kv := range environ {
 		k, _, ok := strings.Cut(kv, "=")
-		if ok && (strings.HasPrefix(k, "PLAYWRIGHT_") || strings.HasPrefix(k, "PW_")) && !strings.Contains(k, "_OUTPUT_") && !slices.Contains(out, k) {
-			out = append(out, k)
+		if !ok || k == "" || slices.Contains(out, k) || slices.Contains(VolatileEnv, k) || strings.Contains(k, "_OUTPUT_") {
+			continue
+		}
+		if slices.ContainsFunc(VolatilePrefixes, func(p string) bool { return strings.HasPrefix(k, p) }) {
+			continue
+		}
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// EnvKey maps each variable of environ that EnvNames keeps to a digest of its value, so no value is held in a key's facts.
+func EnvKey(environ []string) map[string]string {
+	names := EnvNames(environ)
+	out := make(map[string]string, len(names))
+	for _, kv := range environ {
+		k, v, ok := strings.Cut(kv, "=")
+		if _, found := slices.BinarySearch(names, k); ok && found {
+			sum := sha256.Sum256([]byte(v))
+			out[k] = hex.EncodeToString(sum[:])
+		}
+	}
+	return out
+}
+
+// Files are the test files of the plan, relative to the report's rootDir, sorted.
+func (p Plan) Files() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range p.Tests {
+		if t.File != "" && !seen[t.File] {
+			seen[t.File] = true
+			out = append(out, t.File)
 		}
 	}
 	slices.Sort(out)

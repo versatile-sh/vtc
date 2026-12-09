@@ -79,21 +79,35 @@ func writeFile(t *testing.T, path, body string) {
 	}
 }
 
-func TestBrowsersReadsTheNearestPlaywrightCorePinsAndFailsWithoutThem(t *testing.T) {
+func TestBrowsersReadsThePinsAndWhetherEachRevisionIsInstalled(t *testing.T) {
 	root := t.TempDir()
 	step := filepath.Join(root, "e2e")
 	if err := os.MkdirAll(step, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := playwright.Browsers(step); err == nil {
+	installs := filepath.Join(t.TempDir(), "browsers")
+	environ := []string{"PLAYWRIGHT_BROWSERS_PATH=" + installs}
+	if _, err := playwright.Browsers(step, environ); err == nil {
 		t.Fatal("no browsers.json: want an error")
 	}
 	writeFile(t, filepath.Join(root, "node_modules", "playwright-core", "browsers.json"),
-		`{"browsers":[{"name":"chromium","revision":"1200","browserVersion":"143.0.0.0"},{"name":"firefox","revision":"1490","browserVersion":"144.0"}]}`)
-	got, err := playwright.Browsers(step)
-	want := map[string]string{"chromium": "1200 143.0.0.0", "firefox": "1490 144.0"}
+		`{"browsers":[{"name":"chromium","revision":"1200","browserVersion":"143.0.0.0"},{"name":"chromium-headless-shell","revision":"1200","browserVersion":"143.0.0.0"},{"name":"firefox","revision":"1490","browserVersion":"144.0"}]}`)
+	writeFile(t, filepath.Join(installs, "chromium-1200", "INSTALLATION_COMPLETE"), "")
+	writeFile(t, filepath.Join(installs, "chromium_headless_shell-1200", "INSTALLATION_COMPLETE"), "")
+	writeFile(t, filepath.Join(installs, "firefox-1489", "INSTALLATION_COMPLETE"), "")
+	got, err := playwright.Browsers(step, environ)
+	want := map[string]string{
+		"chromium":                "1200 143.0.0.0 installed",
+		"chromium-headless-shell": "1200 143.0.0.0 installed",
+		"firefox":                 "1490 144.0 absent",
+	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Browsers = %v, %v; want %v", got, err, want)
+	}
+	writeFile(t, filepath.Join(root, "node_modules", "playwright-core", ".local-browsers", "firefox-1490", "INSTALLATION_COMPLETE"), "")
+	local, err := playwright.Browsers(step, []string{"PLAYWRIGHT_BROWSERS_PATH=0"})
+	if err != nil || local["firefox"] != "1490 144.0 installed" || local["chromium"] != "1200 143.0.0.0 absent" {
+		t.Fatalf("PLAYWRIGHT_BROWSERS_PATH=0 reads playwright-core/.local-browsers: %v, %v", local, err)
 	}
 }
 
@@ -117,51 +131,69 @@ func TestLockfileDigestsTheNearestLockfileAndIsEmptyWithoutOne(t *testing.T) {
 	}
 }
 
-func TestWorldChangesWithTheAppAndTestDataButNotWithTestScripts(t *testing.T) {
+func TestWorldChangesWithEveryFileNoSpecKeyCovers(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
 	step := filepath.Join(root, "e2e")
 	writeFile(t, filepath.Join(root, "app", "server.mjs"), "serve(1)\n")
 	writeFile(t, filepath.Join(step, "tests", "a.spec.ts"), "test('a')\n")
+	writeFile(t, filepath.Join(step, "tests", "helper.ts"), "export const h = 1\n")
+	writeFile(t, filepath.Join(step, "tests", "mock-server.ts"), "serve(1)\n")
+	writeFile(t, filepath.Join(step, "tests", ".fixtures", "user.json"), `{"n":1}`)
 	writeFile(t, filepath.Join(step, "tests", "data.json"), `{"n":1}`)
+	writeFile(t, filepath.Join(step, "tests", ".shinsoku", "state"), "1\n")
 	writeFile(t, filepath.Join(step, "node_modules", "x", "index.js"), "1\n")
 	writeFile(t, filepath.Join(step, "tests", "global-setup.ts"), "export default 1\n")
 	roots := playwright.CacheRoots{Root: "tests", TestDirs: []string{"tests"}, Global: []string{"tests/global-setup.ts"}}
+	keyed := []string{"tests/a.spec.ts", "tests/helper.ts"}
 	world := func() string {
 		t.Helper()
-		sum, err := playwright.World(step, roots, nil)
+		sum, err := playwright.World(step, roots, nil, keyed)
 		if err != nil || sum == "" {
 			t.Fatalf("World = %q, %v", sum, err)
 		}
 		return sum
 	}
-	base := world()
+	last := world()
 	writeFile(t, filepath.Join(step, "tests", "a.spec.ts"), "test('a', 2)\n")
+	writeFile(t, filepath.Join(step, "tests", "helper.ts"), "export const h = 2\n")
+	writeFile(t, filepath.Join(step, "tests", ".shinsoku", "state"), "2\n")
 	writeFile(t, filepath.Join(step, "node_modules", "x", "index.js"), "2\n")
-	if got := world(); got != base {
-		t.Fatal("a test script or node_modules changed the world digest")
+	if got := world(); got != last {
+		t.Fatal("a keyed spec or import, vtc state or node_modules changed the world digest")
 	}
-	writeFile(t, filepath.Join(step, "tests", "global-setup.ts"), "export default 2\n")
-	setup := world()
-	if setup == base {
-		t.Fatal("a global setup inside the test directory left the world digest unchanged")
-	}
-	writeFile(t, filepath.Join(step, "tests", "data.json"), `{"n":2}`)
-	data := world()
-	if data == setup {
-		t.Fatal("test data read at run time left the world digest unchanged")
-	}
-	writeFile(t, filepath.Join(root, "app", "server.mjs"), "serve(2)\n")
-	if world() == data {
-		t.Fatal("an app change outside the step left the world digest unchanged")
+	for _, c := range []struct{ what, file, body string }{
+		{"an unimported webServer mock", filepath.Join(step, "tests", "mock-server.ts"), "serve(2)\n"},
+		{"a file in a dot directory of the tests", filepath.Join(step, "tests", ".fixtures", "user.json"), `{"n":2}`},
+		{"a global setup", filepath.Join(step, "tests", "global-setup.ts"), "export default 2\n"},
+		{"test data read at run time", filepath.Join(step, "tests", "data.json"), `{"n":2}`},
+		{"the app outside the step", filepath.Join(root, "app", "server.mjs"), "serve(2)\n"},
+	} {
+		writeFile(t, c.file, c.body)
+		got := world()
+		if got == last {
+			t.Fatalf("%s changed and the world digest did not", c.what)
+		}
+		last = got
 	}
 }
 
-func TestEnvNamesAddPlaywrightVariablesButNotOutputPaths(t *testing.T) {
-	got := playwright.EnvNames([]string{"CI=true", "HOME=/home/x", "PLAYWRIGHT_BROWSERS_PATH=/b", "PLAYWRIGHT_JSON_OUTPUT_FILE=/r.json", "PW_TEST_X=1"})
-	want := []string{"BASE_URL", "PLAYWRIGHT_BROWSERS_PATH", "PW_TEST_X"}
+func TestEnvNamesKeepEveryVariableButTheVolatileOnesAndOutputPaths(t *testing.T) {
+	got := playwright.EnvNames([]string{
+		"CI=true", "HOME=/home/x", "FOO=1", "API_URL=http://x", "PLAYWRIGHT_BROWSERS_PATH=/b", "PLAYWRIGHT_JSON_OUTPUT_FILE=/r.json",
+		"PW_TEST_X=1", "PWD=/w", "SHLVL=2", "_=/usr/bin/env", "GITHUB_RUN_ID=9", "GITHUB_SHA=abc", "RUNNER_TRACKING_ID=x", "HOSTNAME=h",
+	})
+	want := []string{"API_URL", "CI", "FOO", "HOME", "PLAYWRIGHT_BROWSERS_PATH", "PW_TEST_X"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("EnvNames = %v, want %v", got, want)
+	}
+}
+
+func TestEnvKeyHoldsADigestOfEachValueNeverTheValue(t *testing.T) {
+	a := playwright.EnvKey([]string{"FOO=secret", "SHLVL=1"})
+	b := playwright.EnvKey([]string{"FOO=other", "SHLVL=2"})
+	if len(a) != 1 || a["FOO"] == "" || a["FOO"] == "secret" || a["FOO"] == b["FOO"] {
+		t.Fatalf("EnvKey = %v and %v: want FOO only, by a digest that differs with its value", a, b)
 	}
 }
 
