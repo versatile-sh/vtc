@@ -67,3 +67,15 @@ func TestTrendsNeverCallATestFlakyAcrossPlatformsOrModes(t *testing.T) {
 		t.Fatalf("flaky %+v: a test that differs by OS, architecture, mode or kind of run is not flaky", doc.Flaky)
 	}
 }
+
+func TestTrendsKeepTestsOfOneNameInTwoPackagesApart(t *testing.T) {
+	a, b := unit("TestSame", "pass", 100), unit("TestSame", "fail", 300)
+	a.Package, b.Package = "m/a", "m/b"
+	doc := trends([]runrec.Record{trendRecord("c1", "T", false, a), trendRecord("c1", "T", false, b)}, 10)
+	if len(doc.Flaky) != 0 {
+		t.Fatalf("flaky %+v: a pass in one package and a fail in another are two tests", doc.Flaky)
+	}
+	if len(doc.Slowest) != 2 || doc.Slowest[0].Package != "m/b" || doc.Slowest[0].Runs != 1 {
+		t.Fatalf("slowest %+v: want one series per package", doc.Slowest)
+	}
+}

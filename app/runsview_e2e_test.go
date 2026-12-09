@@ -57,6 +57,11 @@ func TestRunsListsInspectsAndTrendsTheRunRecords(t *testing.T) {
 	if r := cli(t, env, "runs", "--top", "0"); r.code != app.ExitUsage {
 		t.Fatalf("--top 0: exit %d", r.code)
 	}
+	for _, args := range [][]string{{"runs", "trends", "--runs", "1001"}, {"runs", "-n", "1001"}} {
+		if r := cli(t, env, args...); r.code != app.ExitUsage || !strings.Contains(r.stderr, "at most 1000") {
+			t.Fatalf("%v: exit %d\n%s", args, r.code, r.stderr)
+		}
+	}
 }
 
 func TestRunsReadsOnlyRunNamesAndWarnsOnceAboutBrokenRecords(t *testing.T) {

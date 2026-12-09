@@ -18,6 +18,7 @@ import (
 const (
 	defaultRunsList  = 10
 	defaultRunsTrend = 20
+	maxRunsRead      = 1000
 )
 
 var runsCommand = command{
@@ -27,11 +28,12 @@ var runsCommand = command{
 		"the newest records; with a run name it prints that record; trends lists the slowest tests over the last --runs records\n" +
 		"(by their median) and the flaky ones: a test that failed and passed in records of the same tree hash (or, without one,\n" +
 		"the same commit on a clean tree), the same OS and architecture and the same kind and mode of run, or that a shard\n" +
-		"rerun labelled flaky or passes-alone. A record of a dirty tree with no tree hash never counts for flakiness: a test\n" +
-		"fixed between two runs of an edited tree is not flaky. A record that cannot be read is skipped with one warning.",
+		"rerun labelled flaky or passes-alone. A test is its package and name. A record of a dirty tree with no tree hash never\n" +
+		"counts for flakiness: a test fixed between two runs of an edited tree is not flaky. A record that cannot be read is\n" +
+		"skipped with one warning. -n and --runs read at most 1000 records.",
 	options: []option{
-		{[]string{"n"}, "<count>", "list: how many records to show (default " + strconv.Itoa(defaultRunsList) + ")"},
-		{[]string{"runs"}, "<n>", "trends: how many recent records to read (default " + strconv.Itoa(defaultRunsTrend) + ")"},
+		{[]string{"n"}, "<count>", "list: how many records to show (default " + strconv.Itoa(defaultRunsList) + ", at most " + strconv.Itoa(maxRunsRead) + ")"},
+		{[]string{"runs"}, "<n>", "trends: how many recent records to read (default " + strconv.Itoa(defaultRunsTrend) + ", at most " + strconv.Itoa(maxRunsRead) + ")"},
 		{[]string{"top"}, "<n>", "trends: how many slowest tests to show (default " + strconv.Itoa(defaultTop) + ")"},
 		jsonOption, cwdOption,
 	},
@@ -73,11 +75,12 @@ type trendTest struct {
 }
 
 type trendFlaky struct {
-	Name   string `json:"name"`
-	Failed int    `json:"failed"`
-	Passed int    `json:"passed"`
-	Commit string `json:"commit"`
-	Source string `json:"source"`
+	Name    string `json:"name"`
+	Package string `json:"package,omitempty"`
+	Failed  int    `json:"failed"`
+	Passed  int    `json:"passed"`
+	Commit  string `json:"commit"`
+	Source  string `json:"source"`
 }
 
 type trendsDoc struct {
@@ -105,6 +108,9 @@ func runsCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	}
 	if *count < 1 || *window < 1 || *top < 1 {
 		return badUsage("-n, --runs and --top must be at least 1")
+	}
+	if *count > maxRunsRead || *window > maxRunsRead {
+		return badUsage(fmt.Sprintf("-n and --runs read at most %d records", maxRunsRead))
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -230,21 +236,22 @@ func renderRecord(w io.Writer, p term.Palette, r runrec.Record) {
 
 func trends(records []runrec.Record, top int) trendsDoc {
 	doc := trendsDoc{Schema: "shinsoku.runs.trends/1", Runs: len(records), Slowest: []trendTest{}, Flaky: []trendFlaky{}}
-	series := map[string]*trendTest{}
+	series := map[[2]string]*trendTest{}
 	type tally struct {
 		failed, passed int
 		commit         string
 	}
-	outcomes := map[[2]string]*tally{}
-	rerun := map[[2]string]bool{}
+	outcomes := map[[3]string]*tally{}
+	rerun := map[[3]string]bool{}
 	for i := len(records) - 1; i >= 0; i-- {
 		r := records[i]
 		key := flakyKey(r)
 		for _, t := range r.Tests {
-			s := series[t.Name]
+			id := [2]string{t.Package, t.Name}
+			s := series[id]
 			if s == nil {
 				s = &trendTest{Name: t.Name, Package: t.Package}
-				series[t.Name] = s
+				series[id] = s
 			}
 			s.Runs++
 			s.LastMS = t.MS
@@ -252,7 +259,7 @@ func trends(records []runrec.Record, top int) trendsDoc {
 			if key == "" || (t.Outcome != "fail" && t.Outcome != "pass") {
 				continue
 			}
-			k := [2]string{key, t.Name}
+			k := [3]string{key, t.Package, t.Name}
 			o := outcomes[k]
 			if o == nil {
 				o = &tally{commit: r.Git.Commit}
@@ -265,15 +272,17 @@ func trends(records []runrec.Record, top int) trendsDoc {
 			}
 		}
 		for _, f := range r.Flaky {
-			if k := [2]string{r.Git.Commit, f.Name}; !rerun[k] {
+			if k := [3]string{r.Git.Commit, f.Package, f.Name}; !rerun[k] {
 				rerun[k] = true
-				doc.Flaky = append(doc.Flaky, trendFlaky{Name: f.Name, Failed: f.Failed + 1, Passed: f.Passed, Commit: r.Git.Commit, Source: "rerun " + f.Label})
+				doc.Flaky = append(doc.Flaky, trendFlaky{Name: f.Name, Package: f.Package, Failed: f.Failed + 1, Passed: f.Passed, Commit: r.Git.Commit, Source: "rerun " + f.Label})
 			}
 		}
 	}
-	for _, k := range slices.SortedFunc(maps.Keys(outcomes), func(a, b [2]string) int { return cmp.Or(strings.Compare(a[1], b[1]), strings.Compare(a[0], b[0])) }) {
+	for _, k := range slices.SortedFunc(maps.Keys(outcomes), func(a, b [3]string) int {
+		return cmp.Or(strings.Compare(a[2], b[2]), strings.Compare(a[1], b[1]), strings.Compare(a[0], b[0]))
+	}) {
 		if o := outcomes[k]; o.failed > 0 && o.passed > 0 {
-			doc.Flaky = append(doc.Flaky, trendFlaky{Name: k[1], Failed: o.failed, Passed: o.passed, Commit: o.commit, Source: "runs"})
+			doc.Flaky = append(doc.Flaky, trendFlaky{Name: k[2], Package: k[1], Failed: o.failed, Passed: o.passed, Commit: o.commit, Source: "runs"})
 		}
 	}
 	for _, s := range series {

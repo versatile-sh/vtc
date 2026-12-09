@@ -496,6 +496,7 @@ shinsoku.runs.trends/1  runs trends --json
   .flaky array
   .flaky[] object
   .flaky[].name string
+  .flaky[].package? string
   .flaky[].failed int
   .flaky[].passed int
   .flaky[].commit string
