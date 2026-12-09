@@ -71,7 +71,7 @@ func files(l []string) []string {
 
 func agree(t *testing.T, dir string, wantNative bool) {
 	t.Helper()
-	got, err := native(dir, time.Now(), os.Environ())
+	got, err := native(dir, time.Now(), os.Environ(), "")
 	if err != nil {
 		if wantNative || !errors.Is(err, errFallback) {
 			t.Fatalf("in-process read of %s fell back: %v", dir, err)
@@ -445,7 +445,7 @@ func TestAnAgedTreeReusesTheIndexBlobIdsAndStillAgreesWithGit(t *testing.T) {
 	run(t, dir, "add", "-A")
 	run(t, dir, "commit", "-q", "-m", "init")
 	agree(t, dir, true)
-	snap, err := native(dir, time.Now(), os.Environ())
+	snap, err := native(dir, time.Now(), os.Environ(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func TestAnAgedTreeReusesTheIndexBlobIdsAndStillAgreesWithGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	agree(t, dir, true)
-	snap, err = native(dir, time.Now(), os.Environ())
+	snap, err = native(dir, time.Now(), os.Environ(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -589,7 +589,7 @@ func TestATrackedFileRemovedAfterItsHashMakesTheTreeDirty(t *testing.T) {
 		return sha, err
 	}
 	t.Cleanup(func() { hashBlob = blob })
-	snap, err := native(dir, time.Now(), os.Environ())
+	snap, err := native(dir, time.Now(), os.Environ(), "")
 	if err != nil {
 		t.Fatalf("a file removed after its hash fell back: %v", err)
 	}
