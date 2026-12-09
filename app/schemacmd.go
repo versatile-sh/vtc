@@ -80,6 +80,8 @@ func documents() []document {
 		{"shinsoku.explain.codes", 1, "explain --codes --json", codesDoc{}},
 		{"shinsoku.shadow.status", 1, "shadow status --json", shadowStatusDoc{}},
 		{"shinsoku.history", 1, "history --json", historyDoc{}},
+		{"shinsoku.runs", 1, "runs --json", runsDoc{}},
+		{"shinsoku.runs.trends", 1, "runs trends --json", trendsDoc{}},
 		{"shinsoku.times", 1, "times --json", timesDoc{}},
 		{"shinsoku.flaky", 1, "flaky --json", flakyDoc{}},
 		{"shinsoku.doctor", 1, "doctor --json", doctorDoc{}},

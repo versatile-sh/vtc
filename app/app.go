@@ -156,6 +156,8 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		err = versionCmd(ctx, env, args[1:], stdout)
 	case "history":
 		err = historyCmd(env, args[1:], stdout)
+	case "runs":
+		err = runsCmd(env, args[1:], stdout)
 	case "doctor":
 		err = doctorCmd(ctx, env, args[1:], stdout)
 	case "flaky":
