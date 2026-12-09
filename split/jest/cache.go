@@ -133,11 +133,28 @@ func (p Project) setup() []string {
 }
 
 func under(root, p string) (string, error) {
-	rel, err := filepath.Rel(root, filepath.Clean(p))
-	if err != nil || !filepath.IsLocal(rel) && rel != "." {
-		return "", fmt.Errorf("jest path %s is outside the project %s", p, root)
+	return RelPath(root, p)
+}
+
+// RelPath names the absolute path p relative to root, matching either side through its symlinks (Jest reports real paths,
+// so /var/x and /private/var/x on macOS are one file); a path outside root is an error.
+func RelPath(root, p string) (string, error) {
+	dirs, err := roots(root)
+	if err != nil {
+		return "", err
 	}
-	return filepath.ToSlash(rel), nil
+	cands := []string{filepath.Clean(p)}
+	if real, err := filepath.EvalSymlinks(p); err == nil && real != cands[0] {
+		cands = append(cands, real)
+	}
+	for _, c := range cands {
+		for _, d := range dirs {
+			if rel, err := filepath.Rel(d, c); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+				return filepath.ToSlash(rel), nil
+			}
+		}
+	}
+	return "", fmt.Errorf("jest path %s is outside the project %s", p, root)
 }
 
 // Facts are the run-wide result-cache inputs of a Jest run under root: versions, the config and every project file

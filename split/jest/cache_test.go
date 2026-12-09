@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -95,6 +96,35 @@ func TestFactsChangeWithASetupFileOrItsImportButNotWithTheCheckoutPath(t *testin
 			t.Fatalf("editing %s left the config digest unchanged", name)
 		}
 		base = facts(b)
+	}
+}
+
+func TestRelPathMatchesAProjectReachedThroughASymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(real, "tests"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(real, "tests", "a.test.js")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range [][2]string{{link, file}, {real, filepath.Join(link, "tests", "a.test.js")}, {real, file}} {
+		if rel, err := jest.RelPath(c[0], c[1]); err != nil || rel != "tests/a.test.js" {
+			t.Fatalf("RelPath(%s, %s) = %q, %v", c[0], c[1], rel, err)
+		}
+	}
+	if _, err := jest.RelPath(link, filepath.Dir(real)); err == nil {
+		t.Fatal("a path above the project was named inside it")
 	}
 }
 

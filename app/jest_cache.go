@@ -109,8 +109,7 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 	reader := &jest.FileReader{Root: root}
 	run := make([]string, 0, len(keep))
 	for _, p := range keep {
-		rel, err := filepath.Rel(root, p)
-		rel = filepath.ToSlash(rel)
+		rel, err := jest.RelPath(root, p)
 		if err != nil || plan.Repeats[rel] > 1 {
 			run = append(run, p)
 			continue
