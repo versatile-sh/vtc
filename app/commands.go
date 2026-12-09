@@ -226,7 +226,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		return schema.Report{}, port.RunDir{}, err
 	}
 	trace.File(ctx, "write", filepath.Join(dir.Path, fs.ReportFile))
-	feed.write(env, report, stderr)
+	feed.write(ctx, env, report, stderr)
 	if spec.asJSON {
 		if err := env.Registry.reporter(true).Run(stdout, dir, report); err != nil {
 			return schema.Report{}, port.RunDir{}, err

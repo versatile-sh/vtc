@@ -3,8 +3,10 @@ package app
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"runtime"
 	"strconv"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/versatile-sh/shinsoku/gitrepo"
+	"github.com/versatile-sh/shinsoku/otlp"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/runrec"
 	"github.com/versatile-sh/shinsoku/schema"
@@ -44,16 +47,18 @@ func (env Env) branch() string {
 }
 
 type recordFeed struct {
+	sink    recordSink
 	mu      sync.Mutex
 	results map[string]port.ShardResults
 	before  map[string]map[string]time.Duration
 }
 
 func newRecordFeed(env Env, g port.Gate) *recordFeed {
-	if env.recordsKeep() == 0 {
+	sink := env.recordSink()
+	if !sink.on() {
 		return nil
 	}
-	f := &recordFeed{results: map[string]port.ShardResults{}, before: map[string]map[string]time.Duration{}}
+	f := &recordFeed{sink: sink, results: map[string]port.ShardResults{}, before: map[string]map[string]time.Duration{}}
 	for _, s := range g.Steps {
 		if s.Split == nil {
 			continue
@@ -79,15 +84,47 @@ func (f *recordFeed) observe(next func(string, port.ShardResults)) func(string, 
 	}
 }
 
-func (f *recordFeed) write(env Env, report schema.Report, stderr io.Writer) {
+func (f *recordFeed) write(ctx context.Context, env Env, report schema.Report, stderr io.Writer) {
 	if f == nil || report.Status == "" {
 		return
 	}
 	f.mu.Lock()
 	rec := runrec.Build(runrec.Input{ID: report.Name, Kind: runrec.KindRun, Report: report, Results: f.results, Before: f.before, Branch: env.branch(), OS: runtime.GOOS, Arch: runtime.GOARCH})
 	f.mu.Unlock()
-	if _, err := runrec.Write(env.store().Root, rec, env.recordsKeep()); err != nil {
-		fmt.Fprintf(stderr, "shinsoku: warning: %v\n", err)
+	f.sink.emit(ctx, env, rec, stderr)
+}
+
+type recordSink struct {
+	keep   int
+	otel   otlp.Config
+	export bool
+	warn   string
+}
+
+func (env Env) recordSink() recordSink {
+	s := recordSink{keep: env.recordsKeep()}
+	s.otel, s.export, s.warn = otlp.FromEnv(env.Environ)
+	return s
+}
+
+func (s recordSink) on() bool {
+	return s.keep > 0 || s.export || s.warn != ""
+}
+
+func (s recordSink) emit(ctx context.Context, env Env, rec runrec.Record, stderr io.Writer) {
+	if s.keep > 0 {
+		if _, err := runrec.Write(env.store().Root, rec, s.keep); err != nil {
+			fmt.Fprintf(stderr, "shinsoku: warning: %v\n", err)
+		}
+	}
+	if s.warn != "" {
+		fmt.Fprintf(stderr, "shinsoku: warning: %s\n", s.warn)
+	}
+	if !s.export {
+		return
+	}
+	if err := otlp.Export(context.WithoutCancel(ctx), &http.Client{}, s.otel, rec); err != nil {
+		fmt.Fprintf(stderr, "shinsoku: warning: OpenTelemetry export failed: %v\n", err)
 	}
 }
 
@@ -119,9 +156,9 @@ func (u *shardUse) totals() (int64, int64, int64) {
 	return user.Milliseconds(), system.Milliseconds(), peak
 }
 
-func writeShardRecord(env Env, gate string, plan ci.Plan, rec ci.Record, stream []byte, start time.Time, use *shardUse, stderr io.Writer) {
-	keep := env.recordsKeep()
-	if keep == 0 {
+func writeShardRecord(ctx context.Context, env Env, gate string, plan ci.Plan, rec ci.Record, stream []byte, start time.Time, use *shardUse, stderr io.Writer) {
+	sink := env.recordSink()
+	if !sink.on() {
 		return
 	}
 	id := fmt.Sprintf("%s#shard%d", rec.Task, rec.Shard)
@@ -155,7 +192,5 @@ func writeShardRecord(env Env, gate string, plan ci.Plan, rec ci.Record, stream 
 	name := runName(start, cmp.Or(shortRef(rec.Identity.Commit), "nocommit"), schema.Mode(fmt.Sprintf("shard%d", rec.Shard)), rec.Task)
 	r := runrec.Build(runrec.Input{ID: name, Kind: runrec.KindShard, Task: rec.Task, Shard: &runrec.ShardOf{Index: rec.Shard, Of: rec.Of}, Report: report,
 		Results: results, Before: before, Branch: env.branch(), Flaky: rec.Flaky, OS: runtime.GOOS, Arch: runtime.GOARCH})
-	if _, err := runrec.Write(env.store().Root, r, keep); err != nil {
-		fmt.Fprintf(stderr, "shinsoku: warning: %v\n", err)
-	}
+	sink.emit(ctx, env, r, stderr)
 }

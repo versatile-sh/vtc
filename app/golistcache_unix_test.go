@@ -235,12 +235,40 @@ func TestAListingGoCannotBeCachedRunsGoEveryTime(t *testing.T) {
 	}
 }
 
-func TestATreeChangedInTheLastTwoSecondsIsNotCached(t *testing.T) {
+func TestATreeChangedInTheLastTwoSecondsIsCachedAndCheckedByContent(t *testing.T) {
 	f := newListFixture(t, false)
 	f.list("./...")
 	f.list("./...")
-	if n := f.lists(); n != 2 {
-		t.Fatalf("go list ran %d times, want 2: a file changed within two seconds cannot be stamped", n)
+	if n := f.lists(); n != 1 {
+		t.Fatalf("go list ran %d times, want 1: a tree changed just now is cached, its recent files checked by content", n)
+	}
+}
+
+func TestARecentChangeTheStampCannotSeeAsksGoAgain(t *testing.T) {
+	f := newListFixture(t, false)
+	f.cli.stamp = func(string) (string, time.Time, bool) { return "one tick", time.Now(), true }
+	steps := []struct {
+		name   string
+		change func()
+		want   int
+	}{
+		{"first listing", func() {}, 1},
+		{"nothing changed", func() {}, 1},
+		{"a file rewritten in the same tick", func() { f.write("a/a.go", "package b\n") }, 2},
+		{"a file added to a folder in the same tick", func() { f.write("a/b.s", "") }, 3},
+		{"the module cache changed in the same tick", func() {
+			if err := os.Mkdir(filepath.Join(f.modules, "e.com"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, 4},
+		{"nothing changed again", func() {}, 4},
+	}
+	for _, s := range steps {
+		s.change()
+		f.list("./...")
+		if n := f.lists(); n != s.want {
+			t.Fatalf("%s: go list ran %d times, want %d: a stamp that did not move cannot vouch for a file changed within two seconds", s.name, n, s.want)
+		}
 	}
 }
 

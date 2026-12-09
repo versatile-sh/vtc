@@ -669,7 +669,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	trace.File(ctx, "write", filepath.Join(dir, ci.RecordFile))
-	writeShardRecord(env, cmp.Or(*gate, plan.Gate), plan, rec, stream, start, use, stderr)
+	writeShardRecord(ctx, env, cmp.Or(*gate, plan.Gate), plan, rec, stream, start, use, stderr)
 	accepted, why := ci.Accepted(plan, rec)
 	verdict := "PASS"
 	switch {

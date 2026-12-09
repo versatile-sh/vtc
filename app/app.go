@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -141,7 +142,7 @@ func traceFlag(args []string) (string, []string, error) {
 
 func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
 	if r, ok := env.Registry.Repo.(gitrepo.Repo); ok && r.Now == nil {
-		r.Now, r.Environ = env.Now, env.Environ
+		r.Now, r.Environ, r.Cache = env.Now, env.Environ, filepath.Join(env.cache(), "shinsoku", "githashes")
 		env.Registry.Repo = r
 	}
 	env.Registry = env.Registry.withGoCLI(env.cache())
@@ -206,6 +207,8 @@ func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Wri
 		err = versionCmd(ctx, env, args[1:], stdout)
 	case "history":
 		err = historyCmd(env, args[1:], stdout)
+	case "runs":
+		err = runsCmd(env, args[1:], stdout, stderr)
 	case "doctor":
 		err = doctorCmd(ctx, env, args[1:], stdout)
 	case "flaky":

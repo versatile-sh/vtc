@@ -168,13 +168,13 @@ func TestWriteToleratesARecordItCannotPrune(t *testing.T) {
 
 func TestLoadRefusesAnotherSchema(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "r"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "20261201T000000Z-r-parallel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "r", runrec.File), []byte(`{"schema":"shinsoku.run/9"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "20261201T000000Z-r-parallel", runrec.File), []byte(`{"schema":"shinsoku.run/9"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runrec.Load(root, "r"); err == nil || !strings.Contains(err.Error(), "shinsoku.run/9") {
+	if _, err := runrec.Load(root, "20261201T000000Z-r-parallel"); err == nil || !strings.Contains(err.Error(), "shinsoku.run/9") {
 		t.Fatalf("another schema: %v", err)
 	}
 }
@@ -190,5 +190,29 @@ func TestAFailedWriteLeavesNoTemporaryFile(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, id, runrec.File+".tmp")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the failed write left %s.tmp: %v", runrec.File, err)
+	}
+}
+
+func TestOnlyARunNameReachesTheDisk(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "runs")
+	outside := filepath.Join(filepath.Dir(root), "x")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, runrec.File), []byte(`{"schema":"shinsoku.run/1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"../x", "../../x", "/etc", "20261201T000000Z-a/../../x", "20261201T000000Z-A-parallel", ".", ""} {
+		if runrec.ValidName(name) {
+			t.Errorf("%q passed as a run name", name)
+		}
+		if _, err := runrec.Load(root, name); !errors.Is(err, runrec.ErrNotFound) {
+			t.Errorf("Load(%q) = %v, want ErrNotFound without reading it", name, err)
+		}
+	}
+	for _, name := range []string{"20261208T101500Z-4f3a9c1-parallel", "20261208T101500Z-nogit-serial-reference-2", "20261208T101500Z-0123abc-shard3-unit"} {
+		if !runrec.ValidName(name) {
+			t.Errorf("%q refused", name)
+		}
 	}
 }
