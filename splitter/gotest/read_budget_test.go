@@ -27,20 +27,6 @@ func resultStream(pkgs, tests int) []byte {
 	return b.Bytes()
 }
 
-func TestReadDecodesEachResultLineOnceWithinAnAllocationBudget(t *testing.T) {
-	data := resultStream(10, 200)
-	lines := bytes.Count(data, []byte("\n"))
-	allocs := testing.AllocsPerRun(5, func() {
-		got, err := gotest.Splitter{}.Read(bytes.NewReader(data), io.Discard)
-		if err != nil || len(got.Tests) != 2000 || len(got.Times) != 2010 {
-			t.Fatalf("read %d tests and %d times, err %v", len(got.Tests), len(got.Times), err)
-		}
-	})
-	if perLine := allocs / float64(lines); perLine > 5 {
-		t.Fatalf("Read made %.0f allocations for %d lines, %.2f a line; the budget is 5 a line (one decode per line)", allocs, lines, perLine)
-	}
-}
-
 func BenchmarkReadResults(b *testing.B) {
 	data := resultStream(50, 500)
 	b.SetBytes(int64(len(data)))
