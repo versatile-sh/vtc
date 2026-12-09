@@ -127,6 +127,9 @@ func TestWriteKeepsTheNewestRecordsAndNothingElse(t *testing.T) {
 	if _, err := runrec.Write(root, runrec.Record{Schema: runrec.Schema, ID: "20261203T000000Z-c-shard0-test"}, 10); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "20261201T000000Z-a-parallel", runrec.File+".tmp"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := runrec.Write(root, runrec.Record{Schema: runrec.Schema, ID: "20261204T000000Z-d-shard0-test"}, 2); err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +140,9 @@ func TestWriteKeepsTheNewestRecordsAndNothingElse(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, name, "report.json")); err != nil {
 			t.Fatalf("pruning removed the report of %s: %v", name, err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "20261201T000000Z-a-parallel", runrec.File+".tmp")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a temporary record outlived its pruned record: %v", err)
 	}
 	if r, err := runrec.Load(root, "20261204T000000Z-d-shard0-test"); err != nil || r.ID != "20261204T000000Z-d-shard0-test" {
 		t.Fatalf("load %+v %v", r, err)
@@ -170,5 +176,19 @@ func TestLoadRefusesAnotherSchema(t *testing.T) {
 	}
 	if _, err := runrec.Load(root, "r"); err == nil || !strings.Contains(err.Error(), "shinsoku.run/9") {
 		t.Fatalf("another schema: %v", err)
+	}
+}
+
+func TestAFailedWriteLeavesNoTemporaryFile(t *testing.T) {
+	root := t.TempDir()
+	id := "20261201T000000Z-a-parallel"
+	if err := os.MkdirAll(filepath.Join(root, id, runrec.File, "held"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runrec.Write(root, runrec.Record{Schema: runrec.Schema, ID: id}, 10); err == nil {
+		t.Fatal("a record written over a folder reported success")
+	}
+	if _, err := os.Stat(filepath.Join(root, id, runrec.File+".tmp")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the failed write left %s.tmp: %v", runrec.File, err)
 	}
 }

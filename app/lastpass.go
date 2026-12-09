@@ -225,7 +225,7 @@ func (lp *lastPass) record(ctx context.Context, env Env, r schema.Report, runDir
 			continue
 		}
 		if env.Learn != nil {
-			env.Learn(env.Dir, lp.gate, id)
+			env.Learn(ctx, env.Dir, lp.gate, id)
 		}
 	}
 }

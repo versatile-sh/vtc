@@ -51,13 +51,17 @@ func Dir(userCache string) string {
 	return filepath.Join(userCache, "shinsoku", "results")
 }
 
-// Open makes dir if needed and returns its store, capped at maxBytes (DefaultMaxBytes when not positive), timed by now.
+// Open makes dir if needed, private to the current user (on Windows by an access list its entries inherit), and returns
+// its store, capped at maxBytes (DefaultMaxBytes when not positive), timed by now.
 func Open(dir string, maxBytes int64, now func() time.Time) (*Cache, error) {
 	if dir == "" || now == nil {
 		return nil, errors.New("result cache: a directory and a clock are needed")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("result cache: %w", err)
+	}
+	if err := private(dir); err != nil {
+		return nil, fmt.Errorf("result cache: make %s private: %w", dir, err)
 	}
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxBytes

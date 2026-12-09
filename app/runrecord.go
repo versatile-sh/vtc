@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -88,7 +89,7 @@ func (f *recordFeed) write(ctx context.Context, env Env, report schema.Report, s
 		return
 	}
 	f.mu.Lock()
-	rec := runrec.Build(runrec.Input{ID: report.Name, Kind: runrec.KindRun, Report: report, Results: f.results, Before: f.before, Branch: env.branch()})
+	rec := runrec.Build(runrec.Input{ID: report.Name, Kind: runrec.KindRun, Report: report, Results: f.results, Before: f.before, Branch: env.branch(), OS: runtime.GOOS, Arch: runtime.GOARCH})
 	f.mu.Unlock()
 	f.sink.emit(ctx, env, rec, stderr)
 }
@@ -190,6 +191,6 @@ func writeShardRecord(ctx context.Context, env Env, gate string, plan ci.Plan, r
 	}
 	name := runName(start, cmp.Or(shortRef(rec.Identity.Commit), "nocommit"), schema.Mode(fmt.Sprintf("shard%d", rec.Shard)), rec.Task)
 	r := runrec.Build(runrec.Input{ID: name, Kind: runrec.KindShard, Task: rec.Task, Shard: &runrec.ShardOf{Index: rec.Shard, Of: rec.Of}, Report: report,
-		Results: results, Before: before, Branch: env.branch(), Flaky: rec.Flaky})
+		Results: results, Before: before, Branch: env.branch(), Flaky: rec.Flaky, OS: runtime.GOOS, Arch: runtime.GOARCH})
 	sink.emit(ctx, env, r, stderr)
 }
