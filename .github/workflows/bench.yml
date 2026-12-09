@@ -1,0 +1,79 @@
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Interleaved measured runs per case
+        default: "21"
+      runs_large:
+        description: Interleaved measured runs for the multi-second synth cases
+        default: "5"
+      runs_budget:
+        description: Interleaved measured runs of the memory budget case
+        default: "7"
+      only_budget:
+        description: Skip the other cases and measure only the memory budget
+        default: "false"
+  schedule:
+    - cron: "43 5 * * 1"
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  bench:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'bench')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build vtc
+        run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - name: Build main for the same-job comparison
+        run: |
+          git fetch --depth 1 origin main
+          git worktree add --detach "$RUNNER_TEMP/main-src" FETCH_HEAD
+          (cd "$RUNNER_TEMP/main-src" && go build -o "$RUNNER_TEMP/bin/main-shinsoku" ./cmd/shinsoku)
+      - name: Fixtures
+        if: inputs.only_budget != 'true'
+        run: tools/bench/fixtures.sh "$RUNNER_TEMP/fixtures"
+      - name: Measure
+        if: inputs.only_budget != 'true'
+        env:
+          RUNS: ${{ inputs.runs || '21' }}
+          RUNS_LARGE: ${{ inputs.runs_large || '5' }}
+        run: tools/bench/run.sh "$RUNNER_TEMP/fixtures" "$RUNNER_TEMP/bin/shinsoku" "$RUNS" "$RUNS_LARGE" "$RUNNER_TEMP/bench.tsv" "$RUNNER_TEMP/bin/main-shinsoku"
+      - name: Summary
+        if: inputs.only_budget != 'true'
+        run: python3 -I tools/bench/summarize.py "$RUNNER_TEMP/bench.tsv" "$RUNNER_TEMP/bench.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Memory budget
+        run: |
+          tools/bench/budget.sh "$RUNNER_TEMP/budget" "$RUNNER_TEMP/bin/shinsoku" "$RUNNER_TEMP/bin/main-shinsoku" "${RUNS_BUDGET}" "$RUNNER_TEMP/budget.tsv"
+          python3 -I tools/bench/summarize.py "$RUNNER_TEMP/budget.tsv" "$RUNNER_TEMP/budget.json" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          RUNS_BUDGET: ${{ inputs.runs_budget || '7' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench
+          path: |
+            ${{ runner.temp }}/bench.json
+            ${{ runner.temp }}/bench.tsv
+            ${{ runner.temp }}/budget.json
+            ${{ runner.temp }}/budget.tsv

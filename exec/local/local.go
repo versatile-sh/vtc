@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -16,11 +17,14 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/tmpslot"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const killGrace = 2 * time.Second
 
-// Executor implements port.Executor; Environ is the environment every step inherits, Shell the shell that runs each command.
+// Executor implements port.Executor; Environ is the environment every step inherits, with PWD and TMPDIR set to the
+// step's own, and Shell the shell that runs each command.
 type Executor struct {
 	Environ []string
 	Shell   string
@@ -46,7 +50,7 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 	env := e.env(inv)
 	for _, command := range inv.Step.Run {
 		fmt.Fprintf(log, "$ %s\n", command)
-		usage, code, runErr := e.run(ctx, inv.Dir, env, command, log)
+		usage, code, runErr := e.run(ctx, inv, env, command, log)
 		out.UserCPU += usage.user
 		out.SystemCPU += usage.sys
 		out.PeakRSSKiB = max(out.PeakRSSKiB, usage.rssKiB)
@@ -67,7 +71,10 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 			return out
 		}
 	}
-	if err := os.RemoveAll(inv.TmpDir); err != nil {
+	if inv.Shared {
+		return out
+	}
+	if err := tmpslot.RemoveAll(inv.TmpDir); err != nil {
 		fmt.Fprintf(log, "shinsoku: remove TMPDIR: %v\n", err)
 	}
 	return out
@@ -80,18 +87,21 @@ type rusage struct {
 	rssKiB    int64
 }
 
-func (e Executor) run(ctx context.Context, dir string, env []string, command string, log *os.File) (rusage, int, error) {
+func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, command string, log *os.File) (rusage, int, error) {
 	shell := e.Shell
 	if shell == "" {
 		shell = "/bin/sh"
 	}
 	cmd := exec.CommandContext(ctx, shell, "-c", command)
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, log, log
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = inv.Dir, env, log, log
+	if inv.Hold != nil {
+		cmd.ExtraFiles = []*os.File{inv.Hold}
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	dieWithGate(cmd.SysProcAttr)
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = killGrace
-	err := cmd.Run()
+	err := trace.Run(ctx, cmd)
 	if cmd.ProcessState == nil {
 		return rusage{}, schema.NoExit, fmt.Errorf("start %s: %w", shell, err)
 	}
@@ -112,6 +122,9 @@ func (e Executor) run(ctx context.Context, dir string, env []string, command str
 func (e Executor) env(inv port.Invocation) []string {
 	env := slices.Clone(e.Environ)
 	env = setEnv(env, "TMPDIR", inv.TmpDir)
+	if abs, err := filepath.Abs(inv.Dir); err == nil {
+		env = setEnv(env, "PWD", abs)
+	}
 	if inv.Results != "" {
 		env = setEnv(env, "SHINSOKU_RESULTS", inv.Results)
 	}

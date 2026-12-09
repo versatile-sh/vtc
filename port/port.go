@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"time"
 
 	"github.com/versatile-sh/shinsoku/schema"
@@ -23,7 +24,7 @@ type Clock func() time.Time
 const IsolateWorktree = "worktree"
 
 // Step is one unit of a gate, run through sh in Dir; Inputs and Select say what reaches it, Split shards it, SplitOf, Splitter and
-// Estimate mark a shard, Outputs (when OutputsSet) are the globs of the files it makes for others, and NoCache keeps it out of the cache.
+// Estimate mark a shard.
 type Step struct {
 	ID       string
 	Run      []string
@@ -39,10 +40,6 @@ type Step struct {
 	SplitOf  string
 	Splitter string
 	Estimate time.Duration
-
-	Outputs    []string
-	OutputsSet bool
-	NoCache    bool
 }
 
 // Select names the selector that maps changed files to the units of a step, with the selector's own options.
@@ -51,17 +48,22 @@ type Select struct {
 	Options map[string][]string
 }
 
-// SelectRequest is one step to select for, the project root and the changed files, relative to the root.
+// SelectRequest is one step, the project root, the changed files relative to it and the Base they changed since (empty when
+// unknown); Strict maps a file only to a unit whose own folder, testdata or embeds hold it, and answers All for any other.
 type SelectRequest struct {
 	Step    Step
 	Root    string
 	Changed []string
+	Strict  bool
+	Base    string
 }
 
-// Selection is what a selector answers: All, or the affected Units (none means unaffected), and Reason in words.
+// Selection is what a selector answers: All, or the affected Units (none means unaffected) and the Others the change
+// leaves out, and Reason in words.
 type Selection struct {
 	All    bool
 	Units  []string
+	Others []string
 	Reason string
 }
 
@@ -87,16 +89,20 @@ type Split struct {
 	Options map[string][]string
 }
 
-// SplitRequest is one split step to plan, with recorded unit times and the fallback shard count; Only, when set, limits it
-// to the units a selector named; for Check, Cut and Units hold the units its plan cut further and the universe it froze.
+// SplitRequest is one split step to plan: recorded times, learned overhead, the jobs as Fallback, the Previous Layout, OneMachine
+// when its shards would share this machine; Only and OnlyTests narrow it; for Check, Cut and Units hold its cut and universe.
 type SplitRequest struct {
-	Step     Step
-	Root     string
-	Times    map[string]time.Duration
-	Fallback int
-	Cut      []string
-	Only     []string
-	Units    Units
+	Overhead   time.Duration
+	Step       Step
+	Root       string
+	Times      map[string]time.Duration
+	Fallback   int
+	OneMachine bool
+	Cut        []string
+	Only       []string
+	OnlyTests  map[string][]string
+	Units      Units
+	Previous   [][]string
 }
 
 // Units is the universe of a split step, listed once when the step became ready: every unit, and the parts listed
@@ -113,8 +119,8 @@ type Shard struct {
 	Units    []string
 }
 
-// SplitPlan is the shards of a split step; Balanced is false when no recorded time guided it, Note says why, and
-// Cut and Units name the units cut further and the frozen universe, to hand back to Check; Whole marks the unsplit command.
+// SplitPlan is the shards of a split step; Balanced is false when no recorded time guided it, Note says why, Cut and Units go
+// back to Check, Whole marks the unsplit command, and Layout (each shard's units, tests included) goes to the next plan.
 type SplitPlan struct {
 	Shards   []Shard
 	Balanced bool
@@ -122,6 +128,7 @@ type SplitPlan struct {
 	Cut      []string
 	Units    Units
 	Whole    bool
+	Layout   [][]string
 }
 
 // TestResult is one test or package a shard ran and how it ended; Package is the package it belongs to, and Cached
@@ -156,21 +163,29 @@ type SourceOptions struct {
 	Independent []string
 }
 
-// Gate is a named list of steps in file order; a changed file matching Always reaches every step, Trust is the streak a selection
-// needs before it narrows (0 never), Cache turns the result cache on and Tools are commands whose output joins every cache key.
+// Gate is a named list of steps in file order; Always reaches every step, Trust is the streak a selection needs, and
+// IgnoreEnv and Tools shape the inputs digest.
 type Gate struct {
-	Name   string
-	Steps  []Step
-	Always []string
-	Trust  int
-	Cache  *CacheConfig
-	Tools  []string
+	Name      string
+	Steps     []Step
+	Always    []string
+	Trust     int
+	IgnoreEnv []string
+	Tools     []string
 }
 
-// Config is a whole configuration file, whatever its format: its gates in file order and the run view (UI) it asks for.
+// Config is a whole configuration file, whatever its format: its gates in file order, NoAffected (set by affected:
+// false, every run takes every package of its go test steps) and the run Budget the file sets.
 type Config struct {
-	Gates []Gate
-	UI    string
+	Gates      []Gate
+	NoAffected bool
+	Budget     Budget
+}
+
+// Budget is the CPU and memory budget of a configuration file as written ("8", "4G"): empty is not set, "0" is no limit.
+type Budget struct {
+	CPUs string
+	Mem  string
 }
 
 // ConfigFormat reads and writes one configuration file format into Config; File is the name it has at the project root.
@@ -187,12 +202,15 @@ type StepSource interface {
 }
 
 // Invocation is one step to execute, with the absolute paths it runs in and writes to; Results, when set, is $SHINSOKU_RESULTS.
+// Hold, when set, is a file every process of the step inherits; Shared marks a TmpDir other steps use now, left for the caller to remove.
 type Invocation struct {
 	Step    Step
 	Dir     string
 	Log     string
 	TmpDir  string
 	Results string
+	Hold    *os.File
+	Shared  bool
 }
 
 // Outcome is how one execution ended and what the kernel accounted for it.
@@ -230,25 +248,34 @@ type Comparison struct {
 	Notes []string
 }
 
-// SplitSummary is how one split step was sharded: shard count, slowest and fastest estimate, and balance.
+// SplitSummary is how one split step was sharded: shard count, slowest and fastest estimate, the ideal (every
+// estimate summed over the shard count) and balance.
 type SplitSummary struct {
 	ID       string
 	Splitter string
 	Shards   int
 	Max      time.Duration
 	Min      time.Duration
+	Ideal    time.Duration
 	Balanced bool
 	Note     string
 }
 
-// PlanView is what shinsoku run --dry shows: the waves of the expanded gate, how each split step was sharded and, with --affected and a cache,
-// the selection and the cache.
+// ShardView is one shard of an expanded split step as a plan shows it: its estimate and the units it runs.
+type ShardView struct {
+	ID       string
+	SplitOf  string
+	Estimate time.Duration
+	Units    []string
+}
+
+// PlanView is what shinsoku plan shows: the waves of the expanded gate, how each split step was sharded and, with --affected, the selection.
 type PlanView struct {
 	Gate      string
 	Waves     []Wave
 	Splits    []SplitSummary
+	Shards    []ShardView
 	Selection *schema.Selection
-	Cache     *schema.CachePlan
 }
 
 // Reporter renders a run, a plan and a comparison.

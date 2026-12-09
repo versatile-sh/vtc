@@ -239,16 +239,58 @@ func TestShadowRefusesRunsWhoseDirtyFlagDiffers(t *testing.T) {
 	}
 }
 
-func TestShadowAgreementOnCachedResultsIsUnproven(t *testing.T) {
-	yml := strings.Replace(selectProject, `flags: "-count=1"}`, `flags: ""}`, 1)
+func TestShadowAgreementOnACachedStepEarnsTrustBecauseTheFullRunIsFresh(t *testing.T) {
+	yml := strings.Replace(selectProject, `flags: "-count=1"`, `flags: ""`, 1)
 	yml = strings.Replace(yml, "run: go test -count=1 ./...", "run: go test ./...", 1)
 	env, _ := selectEnv(t, yml, []string{"docs/guide.md"}, nil)
 	r := cli(t, env, "shadow", "--since", "main", "--executor", "script")
-	if r.code != app.ExitFail || !strings.Contains(r.stdout, "UNPROVEN test") || !strings.Contains(r.stdout, "without -count=1, so go test may replay") || !strings.Contains(r.stdout, "AGREE  web") {
+	if r.code != app.ExitOK || !strings.Contains(r.stdout, "AGREE  test") || !strings.Contains(r.stdout, "AGREE  web") || strings.Contains(r.stdout, "UNPROVEN") {
+		t.Fatalf("shadow: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if st := standings(t, env); st["test"].Streak != 1 || st["web"].Streak != 1 {
+		t.Fatalf("an agreement with a fresh full run earns a streak: %+v", st)
+	}
+	entry := ledgerOf(t, env)[0]
+	data, err := os.ReadFile(filepath.Join(env.Dir, ".shinsoku", "runs", entry.FullRun, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var full schema.Report
+	if err := json.Unmarshal(data, &full); err != nil {
+		t.Fatal(err)
+	}
+	fresh := 0
+	for _, s := range full.Steps {
+		if s.ID != "test" && s.SplitOf != "test" {
+			continue
+		}
+		if !strings.Contains(strings.Join(s.Run, " "), "-count=1") {
+			t.Fatalf("the full run of %s must bypass go test's cache: %q", s.ID, s.Run)
+		}
+		fresh++
+	}
+	if fresh == 0 {
+		t.Fatalf("the full run has no test step: %+v", full.Steps)
+	}
+	selected, err := os.ReadFile(filepath.Join(env.Dir, ".shinsoku", "runs", entry.SelectedRun, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(selected), "-count=1") {
+		t.Fatalf("the selected side keeps the step as configured: %s", selected)
+	}
+}
+
+func TestShadowAgreementOnAWrapperStepItCannotMakeFreshIsUnproven(t *testing.T) {
+	yml := strings.Replace(selectProject, `flags: "-count=1"`, `flags: "", command: "gotestsum {packages} -- {flags}"`, 1)
+	yml = strings.Replace(yml, "run: go test -count=1 ./...", "run: gotestsum ./... --", 1)
+	env, _ := selectEnv(t, yml, []string{"docs/guide.md"}, nil)
+	r := cli(t, env, "shadow", "--since", "main", "--executor", "script")
+	if r.code != app.ExitFail || !strings.Contains(r.stdout, "UNPROVEN test") || !strings.Contains(r.stdout, "could not be made fresh") || !strings.Contains(r.stdout, "AGREE  web") {
 		t.Fatalf("shadow: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	if st := standings(t, env); st["test"].Streak != 0 || st["web"].Streak != 1 {
-		t.Fatalf("a cached agreement earns no streak: %+v", st)
+		t.Fatalf("an agreement of a step that may replay from go test's cache earns no streak: %+v", st)
 	}
 }
 

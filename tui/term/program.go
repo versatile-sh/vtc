@@ -16,6 +16,8 @@ import (
 	"github.com/versatile-sh/shinsoku/schema"
 )
 
+const settlePolls = 64
+
 // Console is the terminal the view takes over: raw mode with the function that restores it, and the size in cells.
 type Console interface {
 	Raw() (func() error, error)
@@ -37,6 +39,9 @@ type Config struct {
 	Steps   []tui.Planned
 	RunPath string
 	LogPath func(id string) string
+	Results func(id string) string
+	Units   func(id string) int
+	Jobs    int
 	Shown   func(path string) string
 }
 
@@ -49,6 +54,7 @@ type Program struct {
 	notes bytes.Buffer
 	open  []byte
 	hook  func(tui.Event)
+	final []string
 }
 
 // New returns a program for a run of the given steps.
@@ -58,6 +64,12 @@ func New(cfg Config) *Program {
 	}
 	if cfg.LogPath == nil {
 		cfg.LogPath = func(string) string { return "" }
+	}
+	if cfg.Results == nil {
+		cfg.Results = func(string) string { return "" }
+	}
+	if cfg.Units == nil {
+		cfg.Units = func(string) int { return 0 }
 	}
 	return &Program{cfg: cfg, wake: make(chan struct{}, 1)}
 }
@@ -94,9 +106,9 @@ func (p *Program) Finished(r schema.StepRun) {
 	p.push(tui.Finished{ID: r.ID, SplitOf: r.SplitOf, Log: log, Status: r.Status, Reason: r.Reason, Wall: time.Duration(r.WallMS) * time.Millisecond})
 }
 
-// Ended records the end of the run; a passed run closes the view, any other keeps it open until q.
-func (p *Program) Ended(status schema.Status, wall time.Duration) {
-	p.push(tui.Ended{Status: status, Wall: wall})
+// Ended records the end of the run with its CPU time and peak memory; a passed run closes the view, any other keeps it open until q.
+func (p *Program) Ended(status schema.Status, wall, cpu time.Duration, peakKiB int64) {
+	p.push(tui.Ended{Status: status, Wall: wall, CPU: cpu, PeakRSSKiB: peakKiB})
 }
 
 // Splitter wraps the run's splitter so the view learns the shards of each split step when it is planned.
@@ -112,11 +124,11 @@ type splitter struct {
 func (s splitter) Expand(ctx context.Context, step port.Step) ([]port.Step, error) {
 	shards, err := s.inner.Expand(ctx, step)
 	if err == nil {
-		ids := make([]string, len(shards))
+		planned := make([]tui.Shard, len(shards))
 		for i, sh := range shards {
-			ids[i] = sh.ID
+			planned[i] = tui.Shard{ID: sh.ID, Est: sh.Estimate, Pkgs: s.p.cfg.Units(sh.ID)}
 		}
-		s.p.push(tui.Expanded{ID: step.ID, Shards: ids})
+		s.p.push(tui.Expanded{ID: step.ID, Shards: planned})
 	}
 	return shards, err
 }
@@ -146,12 +158,19 @@ func (p *Program) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// Replay writes every line the run wrote through Write, for the normal screen once the view closed.
+// Replay writes every line the run wrote through Write and then the run summary, for the normal screen once the view closed.
 func (p *Program) Replay(w io.Writer) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	_, err := w.Write(p.notes.Bytes())
-	return err
+	if _, err := w.Write(p.notes.Bytes()); err != nil {
+		return err
+	}
+	for _, l := range p.final {
+		if _, err := io.WriteString(w, "summary  "+l+"\n"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Run takes over the terminal until the view closes or ctx ends, and always restores it, on a panic too.
@@ -171,10 +190,13 @@ func (p *Program) Run(ctx context.Context) (err error) {
 		return err
 	}
 	width, height := p.size()
-	st := tui.New(tui.Options{Start: p.cfg.Now(), Color: p.cfg.Color, Lines: p.cfg.Lines, RunPath: p.cfg.RunPath}, p.cfg.Steps)
+	st := tui.New(tui.Options{Start: p.cfg.Now(), Color: p.cfg.Color, Lines: p.cfg.Lines, RunPath: p.cfg.RunPath, Jobs: p.cfg.Jobs}, p.cfg.Steps)
 	st = tui.Update(st, tui.Resized{Width: width, Height: height})
-	follow := NewFollower()
+	follow, results := NewFollower(), NewStreamFollower()
+	streams := map[string]*tui.Stream{}
 	defer follow.Close()
+	defer results.Close()
+	defer func() { p.keepSummary(st) }()
 	render := NewRenderer(p.cfg.Out)
 	stop := make(chan struct{})
 	defer close(stop)
@@ -186,13 +208,39 @@ func (p *Program) Run(ctx context.Context) (err error) {
 		}
 		switch e := ev.(type) {
 		case tui.Started:
-			follow.Add(e.ID, p.cfg.LogPath(e.ID))
+			if path := p.cfg.Results(e.ID); path != "" && e.SplitOf != "" {
+				streams[e.ID] = tui.NewStream(e.ID)
+				results.Add(e.ID, path)
+			} else {
+				follow.Add(e.ID, p.cfg.LogPath(e.ID))
+			}
 		case tui.Finished:
-			if e.Log != "" {
+			if s, ok := streams[e.ID]; ok {
+				results.Finish(e.ID, p.cfg.Results(e.ID))
+				if !s.Seen() && e.Log != "" {
+					follow.Finish(e.ID, p.cfg.LogPath(e.ID))
+				}
+			} else if e.Log != "" {
 				follow.Finish(e.ID, p.cfg.LogPath(e.ID))
 			}
 		}
 		st = tui.Update(st, ev)
+	}
+	pump := func() bool {
+		more := false
+		for _, c := range follow.Poll() {
+			apply(tui.Output{ID: c.ID, Data: c.Data})
+			more = true
+		}
+		for _, c := range results.Poll() {
+			if s := streams[c.ID]; s != nil {
+				text, progress := s.Feed(c.Data)
+				apply(tui.Output{ID: c.ID, Data: text})
+				apply(progress)
+				more = true
+			}
+		}
+		return more
 	}
 	if err := render.Draw(tui.View(st, width, height), p.cfg.Now()); err != nil {
 		return err
@@ -212,9 +260,7 @@ func (p *Program) Run(ctx context.Context) (err error) {
 			render.Invalidate()
 			apply(tui.Resized{Width: width, Height: height})
 		case now := <-p.cfg.Tick:
-			for _, c := range follow.Poll() {
-				apply(tui.Output{ID: c.ID, Data: c.Data})
-			}
+			pump()
 			apply(tui.Tick{Now: now})
 		}
 		if st.Cancel() && !cancelled {
@@ -222,6 +268,11 @@ func (p *Program) Run(ctx context.Context) (err error) {
 			p.cfg.Cancel()
 		}
 		if st.Quit() {
+			for range settlePolls {
+				if !pump() {
+					break
+				}
+			}
 			return nil
 		}
 		if now := p.cfg.Now(); render.Due(now) {
@@ -230,6 +281,15 @@ func (p *Program) Run(ctx context.Context) (err error) {
 			}
 		}
 	}
+}
+
+func (p *Program) keepSummary(st tui.State) {
+	if !st.Ended() {
+		return
+	}
+	p.mu.Lock()
+	p.final = tui.Summary(st)
+	p.mu.Unlock()
 }
 
 func (p *Program) size() (int, int) {

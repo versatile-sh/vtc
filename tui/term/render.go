@@ -8,7 +8,7 @@ import (
 )
 
 // MaxFrameRate is how many times a second the screen is redrawn at most.
-const MaxFrameRate = 20
+const MaxFrameRate = 10
 
 const (
 	enter      = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[H\x1b[2J"

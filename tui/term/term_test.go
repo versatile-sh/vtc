@@ -102,7 +102,13 @@ func TestChoose(t *testing.T) {
 		ui     string
 		notice string
 	}{
-		{"default", Request{StdinTTY: true, StdoutTTY: true, Term: "xterm"}, UIStream, ""},
+		{"default on a terminal", Request{StdinTTY: true, StdoutTTY: true, Term: "xterm"}, UITUI, ""},
+		{"auto on a terminal", Request{UI: "auto", StdinTTY: true, StdoutTTY: true, Term: "xterm"}, UITUI, ""},
+		{"auto piped", Request{UI: "auto", StdinTTY: true, Term: "xterm"}, UIStream, ""},
+		{"auto in CI", Request{StdinTTY: true, StdoutTTY: true, Term: "xterm", CI: true}, UIStream, ""},
+		{"auto dumb", Request{StdinTTY: true, StdoutTTY: true, Term: "dumb"}, UIStream, ""},
+		{"auto json", Request{StdinTTY: true, StdoutTTY: true, Term: "xterm", JSON: true}, UIStream, ""},
+		{"default", Request{}, UIStream, ""},
 		{"stream", Request{UI: "stream"}, UIStream, ""},
 		{"tui", tty, UITUI, ""},
 		{"stdout piped", Request{UI: "tui", StdinTTY: true, Term: "xterm"}, UIStream, "stdin and stdout"},
@@ -112,6 +118,9 @@ func TestChoose(t *testing.T) {
 		{"CI", Request{UI: "tui", StdinTTY: true, StdoutTTY: true, Term: "xterm", CI: true}, UIStream, "CI is set"},
 		{"json", Request{UI: "tui", StdinTTY: true, StdoutTTY: true, Term: "xterm", JSON: true}, UIStream, "--json"},
 	} {
+		if !Available {
+			continue
+		}
 		ui, notice, err := Choose(c.req)
 		if err != nil || ui != c.ui || !strings.Contains(notice, c.notice) || (c.notice == "") != (notice == "") {
 			t.Fatalf("%s: %q %q %v", c.name, ui, notice, err)
@@ -281,7 +290,7 @@ func TestRunClosesOnAPassedRunAndRestores(t *testing.T) {
 	appendFile(t, filepath.Join(h.logDir, "lint.log"), "linting\n")
 	h.tick <- t0.Add(time.Second)
 	h.p.Finished(schema.StepRun{ID: "lint", Status: schema.StatusPassed, WallMS: 1000})
-	h.p.Ended(schema.StatusPassed, time.Second)
+	h.p.Ended(schema.StatusPassed, time.Second, 0, 0)
 	if err := h.wait(t); err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +357,7 @@ func TestQuitWhileRunningCancelsAndWaitsForTheEnd(t *testing.T) {
 	default:
 	}
 	h.p.Finished(schema.StepRun{ID: "lint", Status: schema.StatusCancelled, Reason: "cancelled; process group killed"})
-	h.p.Ended(schema.StatusCancelled, time.Second)
+	h.p.Ended(schema.StatusCancelled, time.Second, 0, 0)
 	if err := h.wait(t); err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +377,7 @@ func TestFailedRunStaysOpenUntilQ(t *testing.T) {
 	h.start(t.Context())
 	h.p.Started(port.Step{ID: "lint"})
 	h.p.Finished(schema.StepRun{ID: "lint", Status: schema.StatusFailed, Reason: "exit 1"})
-	h.p.Ended(schema.StatusFailed, time.Second)
+	h.p.Ended(schema.StatusFailed, time.Second, 0, 0)
 	<-ended
 	h.tick <- t0.Add(time.Second)
 	select {
@@ -406,7 +415,7 @@ func TestSplitterAndNotes(t *testing.T) {
 	}
 	fmt.Fprintf(h.p, "split    test  2 shards by gotest\npartial")
 	evs := h.p.drain()
-	if fmt.Sprint(evs) != fmt.Sprint([]tui.Event{tui.Expanded{ID: "test", Shards: []string{"test.1", "test.2"}}, tui.Note{Text: "split    test  2 shards by gotest"}}) {
+	if fmt.Sprint(evs) != fmt.Sprint([]tui.Event{tui.Expanded{ID: "test", Shards: []tui.Shard{{ID: "test.1", Est: time.Second}, {ID: "test.2"}}}, tui.Note{Text: "split    test  2 shards by gotest"}}) {
 		t.Fatalf("events %v", evs)
 	}
 	var replay bytes.Buffer
@@ -421,7 +430,7 @@ func (fakeSplitter) Expand(_ context.Context, s port.Step) ([]port.Step, error) 
 	if s.ID == "bad" {
 		return nil, errors.New("plan failed")
 	}
-	return []port.Step{{ID: s.ID + ".1", SplitOf: s.ID}, {ID: s.ID + ".2", SplitOf: s.ID}}, nil
+	return []port.Step{{ID: s.ID + ".1", SplitOf: s.ID, Estimate: time.Second}, {ID: s.ID + ".2", SplitOf: s.ID}}, nil
 }
 
 func (fakeSplitter) Check(context.Context, port.Step, []schema.StepRun) error {

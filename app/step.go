@@ -17,6 +17,9 @@ import (
 	"github.com/versatile-sh/shinsoku/core/shard"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/tmpslot"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const exitNotFound = 127
@@ -63,6 +66,7 @@ type stepRunner struct {
 	env       Env
 	executor  port.Executor
 	dir       port.RunDir
+	gate      string
 	collect   *collector
 	jobs      int
 	keepTmp   bool
@@ -75,15 +79,23 @@ type stepRunner struct {
 	splits    map[string]port.Step
 	prefix    string
 	only      map[string][]string
+	onlyTests map[string]map[string][]string
 	reuse     *reuse
 	reused    map[string]schema.StepRun
-	cache     *resultCache
+	slotBases map[string]bool
+	tmpMu     sync.Mutex
+	shared    map[string]*sharedTmp
+	scripted  map[string]bool
+	units     map[string]int
+	capture   map[string]bool
+	observe   func(id string, got port.ShardResults)
 }
 
 func newStepRunner(env Env, executor port.Executor, dir port.RunDir) *stepRunner {
 	return &stepRunner{
 		env: env, executor: executor, dir: dir, collect: newCollector(env), live: io.Discard, worktrees: map[string]string{},
-		groups: map[string]*splitGroup{}, wholes: map[string][]string{}, reused: map[string]schema.StepRun{},
+		groups: map[string]*splitGroup{}, wholes: map[string][]string{}, reused: map[string]schema.StepRun{}, slotBases: map[string]bool{},
+		shared: map[string]*sharedTmp{}, scripted: map[string]bool{}, units: map[string]int{},
 	}
 }
 
@@ -155,6 +167,12 @@ func (r *stepRunner) log(id string) string {
 	return filepath.Join(r.dir.Path, "steps", id+".log")
 }
 
+func (r *stepRunner) unitCount(id string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.units[id]
+}
+
 func (r *stepRunner) results(id string) string {
 	return filepath.Join(r.dir.Path, "steps", id+".json")
 }
@@ -172,8 +190,92 @@ func (r *stepRunner) scratch(root, kind, id string) string {
 	return filepath.Join(root, "shinsoku", kind, projectKey(r.env.Dir), r.dir.Name, id)
 }
 
-func (r *stepRunner) tmpDir(id string) string {
-	return r.scratch(r.env.temp(), "tmp", id)
+type stepTmp struct {
+	path string
+	slot *tmpslot.Slot
+	base string
+}
+
+type sharedTmp struct {
+	slot *tmpslot.Slot
+	refs int
+}
+
+func (t stepTmp) hold() *os.File {
+	if t.slot == nil {
+		return nil
+	}
+	return t.slot.Hold()
+}
+
+func (r *stepRunner) slotBase(root string, step port.Step) string {
+	return filepath.Join(root, "slots", projectKey(r.env.Dir), r.gate, logical(step.ID, step.SplitOf))
+}
+
+func (r *stepRunner) takeTmp(step port.Step, id string) (stepTmp, error) {
+	root, err := tmpslot.Root(r.env.temp())
+	if err != nil {
+		return stepTmp{}, err
+	}
+	if r.plainGoTest(step) {
+		if t, ok := r.takeShared(r.slotBase(root, step)); ok {
+			return t, nil
+		}
+	}
+	path := filepath.Join(root, "tmp", projectKey(r.env.Dir), r.dir.Name, id)
+	if err := tmpslot.RemoveAll(path); err != nil {
+		return stepTmp{}, err
+	}
+	return stepTmp{path: path}, os.MkdirAll(path, 0o700)
+}
+
+func (r *stepRunner) takeShared(base string) (stepTmp, bool) {
+	r.tmpMu.Lock()
+	defer r.tmpMu.Unlock()
+	if s, ok := r.shared[base]; ok {
+		s.refs++
+		return stepTmp{path: s.slot.Path, slot: s.slot, base: base}, true
+	}
+	slot, err := tmpslot.Acquire(base)
+	if err != nil {
+		return stepTmp{}, false
+	}
+	r.shared[base] = &sharedTmp{slot: slot, refs: 1}
+	r.mu.Lock()
+	r.slotBases[base] = true
+	r.mu.Unlock()
+	return stepTmp{path: slot.Path, slot: slot, base: base}, true
+}
+
+func (r *stepRunner) dropTmp(t stepTmp, remove bool) {
+	if t.base != "" {
+		r.tmpMu.Lock()
+		defer r.tmpMu.Unlock()
+		if s := r.shared[t.base]; s != nil {
+			if s.refs--; s.refs > 0 {
+				return
+			}
+			delete(r.shared, t.base)
+		}
+	}
+	if remove {
+		_ = tmpslot.RemoveAll(t.path)
+	}
+	if t.slot != nil {
+		_ = t.slot.Release()
+	}
+}
+
+const resultsRedirect = ` > "$SHINSOKU_RESULTS"`
+
+func plainGoTest(step port.Step) bool {
+	return len(step.Run) == 1 && gotest.Plain(step.Run[0], resultsRedirect)
+}
+
+func (r *stepRunner) plainGoTest(step port.Step) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.scripted[step.ID] || plainGoTest(step)
 }
 
 func (r *stepRunner) treePath(id string) string {
@@ -213,7 +315,19 @@ func (r *stepRunner) removeTree(ctx context.Context, tree string) error {
 }
 
 func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
-	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(step.ID), TmpDir: r.tmpDir(step.ID)}
+	ctx, sp := trace.Start(ctx, "step", step.ID)
+	out := r.runStep(ctx, step)
+	sp.Str("status", string(out.Status))
+	sp.Int("exit", int64(out.ExitCode))
+	sp.Int("user_ms", out.UserCPU.Milliseconds())
+	sp.Int("sys_ms", out.SystemCPU.Milliseconds())
+	sp.Int("child_rss_kib", out.PeakRSSKiB)
+	sp.End()
+	return out
+}
+
+func (r *stepRunner) runStep(ctx context.Context, step port.Step) port.Outcome {
+	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(step.ID)}
 	if step.Splitter != "" {
 		inv.Results = r.results(step.ID)
 	}
@@ -223,9 +337,6 @@ func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 	}
 	if prior, ok := r.reuse.find(step); ok {
 		return r.replay(step, prior, inv)
-	}
-	if out, ok := r.fromCache(ctx, step, inv); ok {
-		return out
 	}
 	if deadline, timeout, ok := r.deadline(step); ok {
 		defer r.stopped(step)
@@ -284,12 +395,19 @@ func (r *stepRunner) stopped(step port.Step) {
 }
 
 func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invocation, groupTimeout time.Duration) port.Outcome {
+	tmp, err := r.takeTmp(step, step.ID)
+	if err != nil {
+		reason := fmt.Sprintf("create TMPDIR: %v", err)
+		r.note(inv.Log, reason)
+		return port.Outcome{Status: schema.StatusFailed, ExitCode: schema.NoExit, Reason: reason}
+	}
+	inv.TmpDir, inv.Hold, inv.Shared = tmp.path, tmp.hold(), tmp.base != ""
 	var tree string
 	if step.Isolate == port.IsolateWorktree {
-		var err error
 		if tree, err = r.addTree(ctx, step.ID); err != nil {
 			reason := fmt.Sprintf("create worktree: %v", err)
 			r.note(inv.Log, reason)
+			r.dropTmp(tmp, true)
 			return port.Outcome{Status: schema.StatusFailed, ExitCode: schema.NoExit, Reason: reason}
 		}
 		inv.Dir = filepath.Join(r.inTree(tree), step.Dir)
@@ -309,17 +427,17 @@ func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invoc
 			r.keepResults(step, got, out.Status == schema.StatusPassed)
 		}
 	}
-	if !r.keepTmp {
-		_ = os.RemoveAll(inv.TmpDir)
-	}
+	r.dropTmp(tmp, !r.keepTmp)
 	if tree != "" {
 		r.release(context.WithoutCancel(ctx), step.ID, tree, out.Status, inv.Log)
 	}
-	r.toCache(ctx, step, inv, out)
 	return out
 }
 
 func (r *stepRunner) keepResults(step port.Step, got port.ShardResults, passed bool) {
+	if r.observe != nil {
+		r.observe(step.ID, got)
+	}
 	r.mu.Lock()
 	g, grouped := r.groups[step.SplitOf]
 	if grouped {
@@ -345,6 +463,14 @@ func (r *stepRunner) release(ctx context.Context, id, tree string, status schema
 }
 
 func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, error) {
+	ctx, planning := trace.Start(ctx, "split-plan", step.ID)
+	shards, err := r.expand(ctx, step)
+	planning.Int("shards", int64(len(shards)))
+	planning.End()
+	return shards, err
+}
+
+func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, error) {
 	sp, err := r.env.Registry.splitter(step.Split.By)
 	if err != nil {
 		return nil, err
@@ -361,10 +487,12 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		}
 		root = r.inTree(g.tree)
 	}
-	if g.req, err = r.env.request(step, r.jobs, r.only[step.ID], r.live); err != nil {
+	if g.req, err = r.env.request(step, r.jobs, r.only[step.ID], r.onlyTests[step.ID], r.live); err != nil {
 		r.drop(ctx, g)
 		return nil, err
 	}
+	trace.File(ctx, "read", r.env.times().Path(step.ID))
+	trace.File(ctx, "read", r.env.times().Path(step.ID))
 	g.req.Root = root
 	p, err := sp.Plan(ctx, g.req)
 	switch {
@@ -378,16 +506,22 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 		p, g.fallback = port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Note: "planning failed: " + err.Error()}, true
 	}
 	g.req.Cut, g.req.Units, g.fallback = p.Cut, p.Units, g.fallback || p.Whole
+	r.collect.planned(step.ID, g.req, p)
 	shards, sum := shard.Of(step, p)
 	g.timeout = step.Timeout
+	r.mu.Lock()
 	for i := range shards {
 		shards[i].Timeout = 0
+		r.units[shards[i].ID] = len(p.Shards[i].Units)
+	}
+	r.mu.Unlock()
+	if r.capture[step.ID] && !g.fallback && len(g.req.Only) == 0 && len(g.req.OnlyTests) == 0 {
+		r.captureReplay(step, p.Units.All, shards)
 	}
 	if err := r.scripts(shards); err != nil {
 		r.drop(ctx, g)
 		return nil, err
 	}
-	r.cache.shards(step, shards, p)
 	r.mu.Lock()
 	r.groups[step.ID] = g
 	r.mu.Unlock()
@@ -419,6 +553,11 @@ func (r *stepRunner) scripts(shards []port.Step) error {
 			if err := os.WriteFile(path, []byte(command+"\n"), 0o644); err != nil {
 				return err
 			}
+			if plainGoTest(shards[i]) {
+				r.mu.Lock()
+				r.scripted[shards[i].ID] = true
+				r.mu.Unlock()
+			}
 			shards[i].Run[j] = "sh '" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 		}
 	}
@@ -426,6 +565,8 @@ func (r *stepRunner) scripts(shards []port.Step) error {
 }
 
 func (r *stepRunner) Check(ctx context.Context, step port.Step, shards []schema.StepRun) error {
+	ctx, checking := trace.Start(ctx, "split-check", step.ID)
+	defer checking.End()
 	r.mu.Lock()
 	g := r.groups[step.ID]
 	r.mu.Unlock()
@@ -447,6 +588,7 @@ func (r *stepRunner) Check(ctx context.Context, step port.Step, shards []schema.
 		r.mu.Unlock()
 		if ok {
 			r.collect.record(port.Step{ID: s.ID, SplitOf: step.ID, Splitter: step.Split.By}, got)
+			r.collect.overhead(step.ID, s, got)
 		}
 	}
 	return nil
@@ -505,16 +647,24 @@ func (r *stepRunner) note(log, msg string) {
 	fmt.Fprintf(f, "shinsoku: %s\n", msg)
 }
 
-func (r *stepRunner) finish(steps []schema.StepRun) {
-	for _, kind := range []string{"tmp", "worktrees"} {
-		root := r.env.temp()
-		if kind == "worktrees" {
-			root = r.env.cache()
-		}
-		run := filepath.Dir(r.scratch(root, kind, "x"))
-		_ = os.Remove(run)
-		_ = os.Remove(filepath.Dir(run))
+func (r *stepRunner) pruneSlots() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for base := range r.slotBases {
+		tmpslot.Prune(base)
 	}
+}
+
+func (r *stepRunner) finish(steps []schema.StepRun) {
+	run := filepath.Dir(r.treePath("x"))
+	_ = os.Remove(run)
+	_ = os.Remove(filepath.Dir(run))
+	if root, err := tmpslot.Root(r.env.temp()); err == nil {
+		fresh := filepath.Join(root, "tmp", projectKey(r.env.Dir), r.dir.Name)
+		_ = os.Remove(fresh)
+		_ = os.Remove(filepath.Dir(fresh))
+	}
+	r.pruneSlots()
 	for i := range steps {
 		id := steps[i].ID
 		if _, err := os.Stat(r.log(id)); err == nil {

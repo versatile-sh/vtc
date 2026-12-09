@@ -12,12 +12,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 // Name is the name the splitter is registered under: split.by in shinsoku.yml.
@@ -26,9 +29,10 @@ const Name = "gotest"
 const resultsRedirect = ` > "$SHINSOKU_RESULTS"`
 
 const (
-	cutNote     = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
-	wrapperNote = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
-	emptyNote   = "no package listed, so it runs unsplit, as the serial run does"
+	cutNote        = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
+	wrapperNote    = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
+	emptyNote      = "no package listed, so it runs unsplit, as the serial run does"
+	oneMachineNote = "its %d shards would share this machine, %d at a time, each go test compiling the shared packages again; -p is that count times GOMAXPROCS, the packages the shards would run side by side"
 )
 
 const stderrLines = 10
@@ -36,9 +40,11 @@ const stderrLines = 10
 // Splitter implements port.Splitter over the go tool, which it runs through Runner.
 type Splitter struct {
 	Runner gotest.Runner
+	Self   string
 }
 
-// CLI runs a command with environ and returns its standard output; a failure carries the last lines of standard error.
+// CLI runs a command with environ and PWD set to its directory, and returns its standard output; a failure carries the
+// last lines of standard error.
 type CLI struct {
 	Environ []string
 }
@@ -47,9 +53,12 @@ type CLI struct {
 func (c CLI) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env = dir, c.Environ
+	if abs, err := filepath.Abs(dir); err == nil {
+		cmd.Env = append(slices.DeleteFunc(slices.Clone(c.Environ), func(kv string) bool { return strings.HasPrefix(kv, "PWD=") }), "PWD="+abs)
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := trace.Output(ctx, cmd)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, lastLines(stderr.String(), stderrLines))
 	}
@@ -79,12 +88,15 @@ type envRunner interface {
 }
 
 type options struct {
-	packages []string
-	flags    string
-	cutTests bool
-	template string
-	wrapper  bool
-	min      *time.Duration
+	packages      []string
+	flags         string
+	cutTests      bool
+	template      string
+	wrapper       bool
+	min           *time.Duration
+	overhead      time.Duration
+	reuse         bool
+	shardsLocally bool
 }
 
 // DefaultCommand is the command template of a split step without command: in its split options.
@@ -128,13 +140,29 @@ func parseOptions(step port.Step) (options, string, error) {
 				return options{}, "", invalid(step.ID, "has a min that is not a duration", "set min: 30s, the recorded total under which the step runs unsplit, or 0s to always split by target")
 			}
 			o.min = &d
+		case "overhead":
+			d, err := time.ParseDuration(strings.Join(vals, ""))
+			if len(vals) != 1 || err != nil || d <= 0 {
+				return options{}, "", invalid(step.ID, "has an overhead that is not a positive duration", "set overhead: 300ms, the cost of one more go test package invocation in a shard, or remove it")
+			}
+			o.overhead = d
+		case "binaries":
+			if len(vals) != 1 || (vals[0] != "reuse" && vals[0] != "link") {
+				return options{}, "", invalid(step.ID, "has binaries that is not reuse or link", "set binaries: reuse to keep each package's test binary between runs, or remove it")
+			}
+			o.reuse = vals[0] == "reuse"
+		case "local":
+			if len(vals) != 1 || (vals[0] != "one" && vals[0] != "shards") {
+				return options{}, "", invalid(step.ID, "has a local that is not one or shards", "set local: shards to keep the shards on one machine, or remove it")
+			}
+			o.shardsLocally = vals[0] == "shards"
 		case "command":
 			if len(vals) != 1 || !strings.Contains(vals[0], "{flags}") || !strings.Contains(vals[0], "{packages}") {
 				return options{}, "", invalid(step.ID, "has a command without both {flags} and {packages}", "write a template such as "+DefaultCommand+"; the command must accept -json, -run and -skip where {flags} stands")
 			}
 			o.template = strings.Join(strings.Fields(vals[0]), " ")
 		default:
-			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min and allow-cached")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries, local and allow-cached")
 		}
 	}
 	prefix, wrapper, err := checkTemplate(step.ID, templateFields(o.template), o.cutTests)
@@ -146,6 +174,9 @@ func parseOptions(step port.Step) (options, string, error) {
 		o.template, o.flags = DefaultCommand, strings.Join(slices.Concat(prefix, strings.Fields(o.flags)), " ")
 	}
 	o.wrapper = wrapper
+	if o.reuse && wrapper {
+		return options{}, "", invalid(step.ID, "has binaries: reuse with a wrapper command", "remove binaries: reuse, or run go test directly")
+	}
 	if err := checkFlags(step.ID, o); err != nil {
 		return options{}, "", err
 	}
@@ -176,6 +207,30 @@ func (Splitter) Replays(step port.Step) bool {
 	return err == nil && !countOne(o.flags)
 }
 
+// Fresh returns step with -count=1 added last to its flags and to its run, so go test bypasses its cache; a step it cannot
+// change safely (a wrapper command, flags it refuses) comes back as it was.
+func (Splitter) Fresh(step port.Step) port.Step {
+	o, _, err := parseOptions(step)
+	if err != nil || o.wrapper || countOne(o.flags) {
+		return step
+	}
+	opts := maps.Clone(step.Split.Options)
+	if opts == nil {
+		opts = map[string][]string{}
+	}
+	flags := strings.Fields(strings.Join(opts["flags"], " "))
+	opts["flags"] = []string{strings.Join(append(flags, "-count=1"), " ")}
+	template := DefaultCommand
+	if v := opts["command"]; len(v) == 1 {
+		template = strings.Join(strings.Fields(v[0]), " ")
+	}
+	split := *step.Split
+	split.Options = opts
+	step.Split = &split
+	step.Run = []string{command(template, opts["flags"][0], o.packages)}
+	return step
+}
+
 func command(template, flags string, packages []string) string {
 	quoted := make([]string, len(packages))
 	for i, p := range packages {
@@ -199,16 +254,16 @@ func whole(o options, packages []string) []string {
 	return []string{command(o.template, strings.TrimSpace("-json "+o.flags), packages) + resultsRedirect}
 }
 
-// Plan packs the listed packages, or only req.Only, into shards by recorded time; with none recorded it spreads them over Fallback shards.
-// Listing uses the build flags of flags (-tags, -race, -mod…), so it sees the files the shards compile.
+// Plan packs the listed packages, or only req.Only, into shards by recorded time, or into one go test, longest first, when shards
+// would share one machine (req.OneMachine), unless a cut package's shards all run at once; req.OnlyTests anchors -run per package.
 func (s Splitter) Plan(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
-	_, _, out, err := s.plan(ctx, req)
+	_, _, out, err := s.plan(ctx, req, true)
 	return out, err
 }
 
 // Verify plans like Plan, then lists every package and test again and fails unless each runs in exactly one shard.
 func (s Splitter) Verify(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
-	g, inner, out, err := s.plan(ctx, req)
+	g, inner, out, err := s.plan(ctx, req, false)
 	if err != nil {
 		return port.SplitPlan{}, err
 	}
@@ -254,7 +309,7 @@ func (s Splitter) goflags(ctx context.Context, req port.SplitRequest) (string, e
 }
 
 func overlay(flags, goflags string) string {
-	fields, _ := splitQuoted(goflags)
+	fields, _ := gotest.SplitQuoted(goflags)
 	path := lastValue(fields, "overlay")
 	if p := lastValue(strings.Fields(flags), "overlay"); p != "" {
 		path = p
@@ -288,7 +343,7 @@ func (s Splitter) gotest(flags string, env map[string]string) (*gotest.Go, error
 	return g, nil
 }
 
-func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, gotest.Plan, port.SplitPlan, error) {
+func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (*gotest.Go, gotest.Plan, port.SplitPlan, error) {
 	o, err := parse(req.Step)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, err
@@ -300,6 +355,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if o.wrapper {
 		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, patterns(o, req))}}, Note: wrapperNote, Whole: true}, nil
 	}
+	if o.reuse && s.Self != "" {
+		o.template = strings.Replace(o.template, "go test", quote(s.Self)+" go-test", 1)
+	}
 	g, err := s.gotest(o.flags, req.Step.Env)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, err
@@ -308,13 +366,49 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	opts := gotest.Options{CutTests: o.cutTests,
 		Dir: filepath.Join(req.Root, req.Step.Dir), Patterns: patterns(o, req), Times: unflatten(req.Times),
 		Target: req.Step.Split.Target, Count: req.Step.Split.Shards, Flags: strings.TrimSpace("-json " + o.flags),
-		Command: o.template + resultsRedirect,
+		Command: o.template + resultsRedirect, Overhead: o.overhead, Previous: req.Previous,
 	}
-	pkgs, err := g.ListPackages(ctx, opts.Dir, opts.Patterns)
+	if opts.Overhead == 0 {
+		opts.Overhead = req.Overhead
+	}
+	pkgs, err := packagesOf(ctx, g, opts.Dir, req.Only, opts.Patterns)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
-	opts.Listed = append([]string{}, pkgs...)
+	var inner gotest.Plan
+	var out port.SplitPlan
+	for _, gr := range testGroups(pkgs, req.OnlyTests) {
+		o2, opts2 := o, opts
+		opts2.Listed = append([]string(nil), gr.pkgs...)
+		if gr.pattern != "" {
+			o2.cutTests = false
+			o2.flags = strings.TrimSpace(o.flags + " -run " + quote(gr.pattern))
+			opts2.CutTests = false
+			opts2.Flags = strings.TrimSpace("-json " + o2.flags)
+			opts2.Command = o2.template + resultsRedirect
+		}
+		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2, local)
+		if err != nil {
+			return nil, gotest.Plan{}, port.SplitPlan{}, err
+		}
+		inner = mergeInner(inner, partInner)
+		out = mergePlans(out, partOut)
+	}
+	if len(req.OnlyTests) > 0 {
+		if out.Units.Parts == nil {
+			out.Units.Parts = map[string][]string{}
+		}
+		for _, pkg := range slices.Sorted(maps.Keys(req.OnlyTests)) {
+			if slices.Contains(out.Units.All, pkg) && !slices.Contains(out.Cut, pkg) {
+				out.Units.Parts[pkg] = append([]string(nil), req.OnlyTests[pkg]...)
+			}
+		}
+	}
+	return g, inner, out, nil
+}
+
+func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options, local bool) (gotest.Plan, port.SplitPlan, error) {
+	pkgs := opts.Listed
 	balanced, unknown := covered(pkgs, opts.Times)
 	note := ""
 	if !balanced {
@@ -325,10 +419,10 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	}
 	inner, err := g.Plan(ctx, opts)
 	if err != nil {
-		return nil, gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
+		return gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	if len(inner.Shards) == 0 {
-		return g, inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, o.packages)}}, Note: emptyNote, Whole: true}, nil
+		return inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, o.packages)}}, Note: emptyNote, Whole: true}, nil
 	}
 	measured := ""
 	if balanced && len(unknown) > 0 {
@@ -336,11 +430,17 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	}
 	if why := cannotPay(o, req, inner, pkgs, opts.Times, unknown, balanced); why != "" {
 		one, out := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, with go's own parallelism, because "+why, measured))
-		return g, one, out, nil
+		return one, out, nil
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
-	for _, sh := range inner.Shards {
-		out.Shards = append(out.Shards, port.Shard{Run: []string{sh.Command}, Estimate: sh.Cost, Units: units(sh)})
+	out.Shards, out.Layout = shards(inner), inner.Layout()
+	waves := req.Fallback > 0 && len(out.Shards) > req.Fallback
+	if local && req.OneMachine && !o.shardsLocally && len(out.Shards) > 1 && (len(inner.Cut) == 0 || waves) {
+		side := min(len(out.Shards), max(1, req.Fallback))
+		why := fmt.Sprintf(oneMachineNote, len(out.Shards), side)
+		o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s", side*runtime.GOMAXPROCS(0), o.flags))
+		one, whole := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, longest packages first, because "+why, measured))
+		return one, whole, nil
 	}
 	out.Note = appendNote(out.Note, measured)
 	for _, n := range inner.Notes {
@@ -352,26 +452,147 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (*gotest.Go, 
 	if len(inner.Cut) > 0 {
 		out.Note = appendNote(out.Note, cutNote)
 	}
-	return g, inner, out, nil
+	return inner, out, nil
+}
+
+type testGroup struct {
+	pattern string
+	pkgs    []string
+}
+
+func testGroups(pkgs []string, only map[string][]string) []testGroup {
+	if len(pkgs) == 0 || len(only) == 0 {
+		return []testGroup{{pkgs: append([]string(nil), pkgs...)}}
+	}
+	var order []string
+	by := map[string][]string{}
+	for _, p := range pkgs {
+		pattern := ""
+		if tests, ok := only[p]; ok {
+			pattern = "^$"
+			if len(tests) > 0 {
+				names := append([]string(nil), tests...)
+				slices.Sort(names)
+				pattern = gotest.RunPattern(names)
+			}
+		}
+		if _, seen := by[pattern]; !seen {
+			order = append(order, pattern)
+		}
+		by[pattern] = append(by[pattern], p)
+	}
+	out := make([]testGroup, len(order))
+	for i, pattern := range order {
+		out[i] = testGroup{pattern: pattern, pkgs: by[pattern]}
+	}
+	return out
+}
+
+func mergeInner(dst, src gotest.Plan) gotest.Plan {
+	if len(dst.Shards) == 0 && len(dst.Listing.Packages) == 0 && dst.Dir == "" {
+		dst = src
+		dst.Shards = append([]gotest.Shard(nil), src.Shards...)
+		dst.Listing.Packages = append([]string(nil), src.Listing.Packages...)
+		dst.Listing.Tests = maps.Clone(src.Listing.Tests)
+		dst.Cut = append([]string(nil), src.Cut...)
+		dst.Notes = append([]string(nil), src.Notes...)
+		dst.Unsplit = append([]gotest.Unsplit(nil), src.Unsplit...)
+		return dst
+	}
+	if dst.Dir == "" {
+		dst.Dir = src.Dir
+	}
+	dst.Shards = append(dst.Shards, src.Shards...)
+	dst.Listing.Packages = append(dst.Listing.Packages, src.Listing.Packages...)
+	if dst.Listing.Tests == nil {
+		dst.Listing.Tests = map[string][]string{}
+	}
+	for pkg, tests := range src.Listing.Tests {
+		dst.Listing.Tests[pkg] = tests
+	}
+	dst.Cut = append(dst.Cut, src.Cut...)
+	dst.Notes = append(dst.Notes, src.Notes...)
+	dst.Unsplit = append(dst.Unsplit, src.Unsplit...)
+	return dst
+}
+
+func mergePlans(dst, src port.SplitPlan) port.SplitPlan {
+	if len(dst.Shards) == 0 && len(dst.Units.All) == 0 && dst.Note == "" {
+		return src
+	}
+	dst.Shards = append(dst.Shards, src.Shards...)
+	dst.Balanced = dst.Balanced && src.Balanced
+	dst.Note = appendUnique(dst.Note, src.Note)
+	dst.Cut = append(dst.Cut, src.Cut...)
+	dst.Units.All = append(dst.Units.All, src.Units.All...)
+	if dst.Units.Parts == nil {
+		dst.Units.Parts = map[string][]string{}
+	}
+	for pkg, tests := range src.Units.Parts {
+		dst.Units.Parts[pkg] = tests
+	}
+	dst.Whole = dst.Whole && src.Whole
+	return dst
+}
+
+func appendUnique(note, add string) string {
+	if add == "" || note == add || strings.Contains(note, add) {
+		return note
+	}
+	return appendNote(note, add)
 }
 
 const minFactor = 2
 
+const explicitShardFloor = time.Second
+
 func cannotPay(o options, req port.SplitRequest, inner gotest.Plan, pkgs []string, times gotest.Times, unknown []string, balanced bool) string {
-	if len(inner.Shards) == 1 {
+	if len(inner.Shards) == 1 || inner.Bins == 1 {
 		return "the plan has one shard"
 	}
 	limit := minFactor * req.Step.Split.Target
-	if o.min != nil {
+	switch {
+	case req.Step.Split.Shards > 0 && (o.min != nil || o.overhead > 0):
+		return ""
+	case req.Step.Split.Shards > 0:
+		limit = time.Duration(req.Step.Split.Shards) * explicitShardFloor
+	case o.min != nil:
 		limit = *o.min
 	}
 	if total := recorded(pkgs, times); balanced && len(unknown) == 0 && total < limit {
 		return fmt.Sprintf("its recorded total %s is under the %s a split needs to pay (min)", total.Round(time.Millisecond), limit)
 	}
-	if o.min == nil && req.Step.Split.Target > 0 && len(inner.Cut) == 0 && req.Fallback > 0 && len(pkgs) <= req.Fallback {
+	if o.min == nil && req.Step.Split.Shards == 0 && req.Step.Split.Target > 0 && len(inner.Cut) == 0 && req.Fallback > 0 && len(pkgs) <= req.Fallback {
 		return fmt.Sprintf("%s, no more than the %d jobs, and go test already runs them side by side", plural(len(pkgs), "package"), req.Fallback)
 	}
 	return ""
+}
+
+func shards(inner gotest.Plan) []port.Shard {
+	if inner.Bins == 0 {
+		out := make([]port.Shard, 0, len(inner.Shards))
+		for _, sh := range inner.Shards {
+			out = append(out, port.Shard{Run: []string{sh.Command}, Estimate: sh.Cost, Units: units(sh)})
+		}
+		return out
+	}
+	out := make([]port.Shard, inner.Bins)
+	cmds := make([][]string, inner.Bins)
+	for _, sh := range inner.Shards {
+		cmds[sh.Bin] = append(cmds[sh.Bin], sh.Command)
+		out[sh.Bin].Estimate += sh.Cost
+		out[sh.Bin].Units = append(out[sh.Bin].Units, units(sh)...)
+	}
+	kept := out[:0]
+	for i := range out {
+		if len(cmds[i]) == 0 {
+			continue
+		}
+		out[i].Run = []string{gotest.Commands(cmds[i], resultsRedirect)}
+		out[i].Units = slices.Compact(slices.Sorted(slices.Values(out[i].Units)))
+		kept = append(kept, out[i])
+	}
+	return kept
 }
 
 func recorded(pkgs []string, times gotest.Times) time.Duration {
@@ -389,6 +610,7 @@ func recorded(pkgs []string, times gotest.Times) time.Duration {
 }
 
 func unsplit(o options, inner gotest.Plan, pkgs []string, times gotest.Times, note string) (gotest.Plan, port.SplitPlan) {
+	pkgs = gotest.LongestFirst(pkgs, times)
 	run := command(o.template, strings.TrimSpace("-json "+o.flags), pkgs) + resultsRedirect
 	cost := recorded(pkgs, times)
 	one := gotest.Plan{Dir: inner.Dir, Patterns: inner.Patterns, Listing: gotest.Listing{Packages: pkgs, Tests: map[string][]string{}},
@@ -411,6 +633,19 @@ func listed(names []string) string {
 		return strings.Join(names, ", ")
 	}
 	return fmt.Sprintf("%s and %d more", strings.Join(names[:shown], ", "), len(names)-shown)
+}
+
+func packagesOf(ctx context.Context, g *gotest.Go, dir string, only, patterns []string) ([]string, error) {
+	if len(only) == 0 {
+		return g.ListPackages(ctx, dir, patterns)
+	}
+	out := make([]string, 0, len(only))
+	for _, p := range only {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 func patterns(o options, req port.SplitRequest) []string {
@@ -439,7 +674,21 @@ type event struct {
 	ImportPath  string
 	Test        string
 	Output      string
+	Elapsed     json.RawMessage
 	FailedBuild string
+}
+
+func (e event) times() (gotest.Event, bool) {
+	out := gotest.Event{Action: e.Action, Package: e.Package, Test: e.Test, Output: e.Output, FailedBuild: e.FailedBuild}
+	if len(e.Elapsed) == 0 || string(e.Elapsed) == "null" {
+		return out, true
+	}
+	f, err := strconv.ParseFloat(string(e.Elapsed), 64)
+	if err != nil {
+		return gotest.Event{}, false
+	}
+	out.Elapsed = &f
+	return out, true
 }
 
 // Package results: the package passed, failed, failed to build, or had no test files.
@@ -464,7 +713,7 @@ func packageResult(e event) string {
 }
 
 // Check fails unless each package of req.Units, the listing frozen when the step became ready, ran in exactly one
-// shard, no shard ran another, and each listed top-level test of a package in req.Cut ran once.
+// shard, no shard ran another, and each listed test of a cut package, or of req.OnlyTests, ran once.
 func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.ShardResults) error {
 	if _, err := parse(req.Step); err != nil {
 		return err
@@ -483,7 +732,18 @@ func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.Shard
 			shards[i].Tests[t.Package] = append(shards[i].Tests[t.Package], name)
 		}
 	}
-	if err := gotest.CheckRan(gotest.Listing{Packages: req.Units.All, Tests: req.Units.Parts}, shards, req.Cut); err != nil {
+	listing := gotest.Listing{Packages: req.Units.All, Tests: maps.Clone(req.Units.Parts)}
+	if listing.Tests == nil {
+		listing.Tests = map[string][]string{}
+	}
+	for _, pkg := range slices.Sorted(maps.Keys(req.OnlyTests)) {
+		if !slices.Contains(listing.Packages, pkg) || slices.Contains(req.Cut, pkg) {
+			continue
+		}
+		listing.Tests[pkg] = append([]string(nil), req.OnlyTests[pkg]...)
+		listing.Narrowed = append(listing.Narrowed, pkg)
+	}
+	if err := gotest.CheckRan(listing, shards, req.Cut); err != nil {
 		return fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	return nil
@@ -495,15 +755,12 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 	if err != nil {
 		return port.ShardResults{}, fmt.Errorf("read test results: %w", err)
 	}
-	times, err := gotest.ReadTimes(bytes.NewReader(data))
-	if err != nil {
-		return port.ShardResults{}, err
-	}
-	out := port.ShardResults{Times: flatten(times)}
+	var out port.ShardResults
 	if log == nil {
 		log = io.Discard
 	}
 	text := bufio.NewWriter(log)
+	times := gotest.NewTimesReader()
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
 	cached := map[string]bool{}
@@ -511,13 +768,23 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 		line := sc.Bytes()
 		var e event
 		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &e) != nil {
-			_, _ = text.Write(append(slices.Clone(line), '\n'))
+			times.Line(line)
+			_, _ = text.Write(line)
+			_ = text.WriteByte('\n')
 			continue
+		}
+		if te, ok := e.times(); ok {
+			times.Event(te)
+		} else {
+			times.Line(line)
 		}
 		switch e.Action {
 		case "output", "build-output":
 			_, _ = text.WriteString(e.Output)
-			if f := strings.Fields(e.Output); e.Test == "" && len(f) == 3 && (f[0] == "ok" || f[0] == "FAIL") && f[2] == "(cached)" {
+			if e.Test != "" {
+				break
+			}
+			if f := strings.Fields(e.Output); len(f) == 3 && (f[0] == "ok" || f[0] == "FAIL") && f[2] == "(cached)" {
 				cached[f[1]] = true
 			}
 		case "pass", "fail", "skip":
@@ -536,6 +803,7 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 	if err := text.Flush(); err != nil {
 		return port.ShardResults{}, fmt.Errorf("write test log: %w", err)
 	}
+	out.Times = flatten(times.Times())
 	return out, nil
 }
 

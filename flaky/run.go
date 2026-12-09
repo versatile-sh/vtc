@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 type checker struct {
@@ -160,10 +162,20 @@ func judge(stdout []byte, err error) (outcome, string) {
 	if reason, ok := judgePanic(events, stdout); ok {
 		return outcomePanic, reason
 	}
-	if topResult(events) == "pass" {
+	if topResult(events) == "pass" && err == nil && packageResult(events) == "pass" {
 		return outcomePass, ""
 	}
 	return outcomeFail, ""
+}
+
+func packageResult(events []testEvent) string {
+	var result string
+	for _, e := range events {
+		if e.Test == "" && (e.Action == "pass" || e.Action == "fail" || e.Action == "skip") {
+			result = e.Action
+		}
+	}
+	return result
 }
 
 func judgeBuild(events []testEvent) (string, bool) {
@@ -320,7 +332,7 @@ func (commandRunner) Run(ctx context.Context, dir string, args []string, env []s
 	if len(env) > 0 {
 		cmd.Env = env
 	}
-	return cmd.CombinedOutput()
+	return trace.CombinedOutput(ctx, cmd)
 }
 
 func groupsOf(jobs []job) [][]job {

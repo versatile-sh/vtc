@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	iofs "io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -23,27 +25,22 @@ type Times struct {
 }
 
 type timesFile struct {
-	Schema   int              `json:"schema"`
-	Step     string           `json:"step"`
-	Splitter string           `json:"splitter"`
-	UnitsMS  map[string]int64 `json:"units_ms"`
+	Schema     int              `json:"schema"`
+	Step       string           `json:"step"`
+	Splitter   string           `json:"splitter"`
+	UnitsMS    map[string]int64 `json:"units_ms"`
+	OverheadMS []int64          `json:"overhead_ms,omitempty"`
+	Layout     [][]string       `json:"layout,omitempty"`
 }
+
+// KeepOverhead is how many of the latest per-package overhead samples a times file keeps.
+const KeepOverhead = 20
 
 // Load returns the recorded unit times of step, or none when nothing was recorded for its splitter.
 func (t Times) Load(step, splitter string) (map[string]time.Duration, error) {
-	data, err := os.ReadFile(t.path(step))
-	if errors.Is(err, iofs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read times of %s: %w", step, err)
-	}
-	var f timesFile
-	if err := json.Unmarshal(data, &f); err != nil {
-		return nil, fmt.Errorf("%w %s: %w (the next passing run writes it again)", ErrCorruptTimes, t.path(step), err)
-	}
-	if f.Splitter != splitter || f.Schema != TimesSchema {
-		return nil, nil
+	f, ok, err := t.read(step, splitter)
+	if err != nil || !ok {
+		return nil, err
 	}
 	out := make(map[string]time.Duration, len(f.UnitsMS))
 	for k, v := range f.UnitsMS {
@@ -52,15 +49,59 @@ func (t Times) Load(step, splitter string) (map[string]time.Duration, error) {
 	return out, nil
 }
 
-// Merge writes the units of fresh over those already recorded for step, through a unique temporary file, and returns the file path.
-func (t Times) Merge(step, splitter string, fresh map[string]time.Duration) (string, error) {
-	old, err := t.Load(step, splitter)
-	if err != nil {
-		old = nil
+// Overhead returns the nearest-rank p75 of the per-package overhead samples recorded for step; ok is false with none.
+func (t Times) Overhead(step, splitter string) (time.Duration, bool) {
+	f, ok, err := t.read(step, splitter)
+	if err != nil || !ok || len(f.OverheadMS) == 0 {
+		return 0, false
 	}
-	f := timesFile{Schema: TimesSchema, Step: step, Splitter: splitter, UnitsMS: make(map[string]int64, len(old)+len(fresh))}
-	for k, v := range old {
-		f.UnitsMS[k] = v.Milliseconds()
+	ms := slices.Sorted(slices.Values(f.OverheadMS))
+	return time.Duration(ms[(3*len(ms)+3)/4-1]) * time.Millisecond, true
+}
+
+// Layout returns the layout of the last plan recorded for step, nil when none.
+func (t Times) Layout(step, splitter string) [][]string {
+	f, ok, err := t.read(step, splitter)
+	if err != nil || !ok {
+		return nil
+	}
+	return f.Layout
+}
+
+func (t Times) read(step, splitter string) (timesFile, bool, error) {
+	var f timesFile
+	data, err := os.ReadFile(t.path(step))
+	if errors.Is(err, iofs.ErrNotExist) {
+		return f, false, nil
+	}
+	if err != nil {
+		return f, false, fmt.Errorf("read times of %s: %w", step, err)
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		return timesFile{}, false, fmt.Errorf("%w %s: %w (the next passing run writes it again)", ErrCorruptTimes, t.path(step), err)
+	}
+	if f.Splitter != splitter || f.Schema != TimesSchema {
+		return timesFile{}, false, nil
+	}
+	return f, true, nil
+}
+
+// Merge writes the units of fresh over those recorded for step, the plan layout unless nil, and appends the overhead
+// samples, keeping the latest KeepOverhead, through a unique temporary file, and returns the file path.
+func (t Times) Merge(step, splitter string, fresh map[string]time.Duration, layout [][]string, overhead ...time.Duration) (string, error) {
+	prev, _, _ := t.read(step, splitter)
+	f := timesFile{Schema: TimesSchema, Step: step, Splitter: splitter, UnitsMS: make(map[string]int64, len(prev.UnitsMS)+len(fresh))}
+	maps.Copy(f.UnitsMS, prev.UnitsMS)
+	f.OverheadMS = slices.Clone(prev.OverheadMS)
+	f.Layout = prev.Layout
+	if layout != nil {
+		f.Layout = layout
+	}
+	for _, d := range overhead {
+		f.OverheadMS = append(f.OverheadMS, d.Milliseconds())
+	}
+	if n := len(f.OverheadMS); n > KeepOverhead {
+		f.OverheadMS = f.OverheadMS[n-KeepOverhead:]
 	}
 	for k, v := range fresh {
 		f.UnitsMS[k] = v.Milliseconds()
@@ -87,6 +128,11 @@ func (t Times) Merge(step, splitter string, fresh map[string]time.Duration) (str
 		return "", fmt.Errorf("write times: %w", err)
 	}
 	return path, nil
+}
+
+// Path returns the file that holds the times of step.
+func (t Times) Path(step string) string {
+	return t.path(step)
 }
 
 func (t Times) path(step string) string {

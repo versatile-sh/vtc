@@ -1,0 +1,319 @@
+package ci
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/versatile-sh/shinsoku/flaky"
+	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/timing"
+)
+
+// Files a shard writes next to its record.
+const (
+	RecordFile = "record.json"
+	StreamFile = "test.json"
+	CoverFile  = "cover.out"
+	TimesFile  = "times.json"
+	LogFile    = "test.log"
+)
+
+// Result is how a package or a top-level test ended in a shard: pass, fail, skip or, for a package, build-failed.
+type Result struct {
+	Name   string `json:"name"`
+	Result string `json:"result"`
+}
+
+// Record is what one shard ran on one machine: the plan and identity it ran under, what the go test -json stream
+// says ran, the true verdict, and the flaky labels and opt-in when failures were rerun.
+type Record struct {
+	Schema    int                 `json:"schema"`
+	Plan      string              `json:"plan"`
+	Task      string              `json:"task"`
+	Shard     int                 `json:"shard"`
+	Of        int                 `json:"of"`
+	Identity  Identity            `json:"identity"`
+	Passed    bool                `json:"passed"`
+	ExitCodes []int               `json:"exit_codes"`
+	WallMS    int64               `json:"wall_ms"`
+	StreamSHA string              `json:"stream_sha256"`
+	Packages  []Result            `json:"packages"`
+	Tests     map[string][]Result `json:"tests"`
+	Failed    []string            `json:"failed,omitempty"`
+	Cover     bool                `json:"cover,omitempty"`
+	Flaky     *flaky.Report       `json:"flaky,omitempty"`
+	FlakyPass bool                `json:"flaky_pass,omitempty"`
+	Died      []string            `json:"died,omitempty"`
+	Lanes     []LaneRun           `json:"lanes,omitempty"`
+	Reran     map[string]string   `json:"reran,omitempty"`
+}
+
+// LaneRun is what one worker lane of a shard ran, by unit, and how long it took.
+type LaneRun struct {
+	Units  []string `json:"units"`
+	WallMS int64    `json:"wall_ms"`
+}
+
+// Ran returns what the record says ran, in the shape the completeness check reads.
+func (r Record) Ran() gotest.Ran {
+	out := gotest.Ran{Tests: map[string][]string{}}
+	for _, p := range r.Packages {
+		out.Packages = append(out.Packages, p.Name)
+	}
+	for pkg, tests := range r.Tests {
+		for _, t := range tests {
+			out.Tests[pkg] = append(out.Tests[pkg], t.Name)
+		}
+	}
+	return out
+}
+
+// FlakyOnly reports whether a flaky report has at least one item and every item is flaky or passes-alone.
+func FlakyOnly(rep *flaky.Report) bool {
+	if rep == nil || len(rep.Tests) == 0 {
+		return false
+	}
+	for _, it := range rep.Tests {
+		if it.Name == "" || (it.Label != flaky.LabelFlaky && it.Label != flaky.LabelPassesAlone) {
+			return false
+		}
+	}
+	return true
+}
+
+// StreamDigest is the digest of a shard's test.json that its record carries, so a truncated or swapped stream is caught.
+func StreamDigest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// ParseRecord reads a record file.
+func ParseRecord(data []byte) (Record, error) {
+	var r Record
+	if err := json.Unmarshal(data, &r); err != nil {
+		return Record{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if r.Schema != Schema {
+		return Record{}, fmt.Errorf("%w: record schema %d, this shinsoku reads %d", ErrInvalid, r.Schema, Schema)
+	}
+	return r, nil
+}
+
+// Bytes encodes the record as indented JSON.
+func (r Record) Bytes() ([]byte, error) {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+type event struct {
+	Action      string
+	Package     string
+	Test        string
+	Output      string
+	Elapsed     *float64
+	FailedBuild string
+}
+
+// Stream is what one shard's go test -json stream says: package and top-level test results and their times.
+type Stream struct {
+	Packages []Result
+	Tests    map[string][]Result
+	Failed   []string
+	Died     []string
+	times    map[string]time.Duration
+}
+
+// ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
+// A package reported by several processes is kept once, at its worst result, in the order first seen.
+func ReadStream(data []byte) (Stream, error) {
+	s := Stream{Tests: map[string][]Result{}, times: map[string]time.Duration{}}
+	running := map[string]map[string]bool{}
+	died := map[string]bool{}
+	pkgAt := map[string]int{}
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		var e event
+		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &e) != nil {
+			continue
+		}
+		top := e.Package != "" && e.Test != "" && !strings.Contains(e.Test, "/")
+		switch {
+		case e.Action == "output" && e.Package != "" && deathLine(e.Output):
+			died[e.Package] = true
+		case e.Action == "run" && top:
+			if running[e.Package] == nil {
+				running[e.Package] = map[string]bool{}
+			}
+			running[e.Package][e.Test] = true
+		case top && (e.Action == "pass" || e.Action == "fail" || e.Action == "skip"):
+			delete(running[e.Package], e.Test)
+		case e.Package != "" && e.Test == "" && e.Action != "output" && len(running[e.Package]) > 0:
+			died[e.Package] = true
+		}
+		if e.Action != "pass" && e.Action != "fail" && e.Action != "skip" {
+			continue
+		}
+		elapsed := time.Duration(0)
+		if e.Elapsed != nil {
+			elapsed = time.Duration(*e.Elapsed * float64(time.Second))
+		}
+		switch {
+		case e.Package == "":
+		case e.Test == "":
+			res := e.Action
+			if e.FailedBuild != "" {
+				res = "build-failed"
+			}
+			s.times[e.Package] += elapsed
+			if i, ok := pkgAt[e.Package]; ok {
+				prev := s.Packages[i].Result
+				if resultRank(res) > resultRank(prev) {
+					s.Packages[i].Result = res
+					if (prev == "pass" || prev == "skip") && res != "pass" && res != "skip" {
+						s.Failed = append(s.Failed, e.Package)
+					}
+				}
+			} else {
+				pkgAt[e.Package] = len(s.Packages)
+				s.Packages = append(s.Packages, Result{Name: e.Package, Result: res})
+				if res != "pass" && res != "skip" {
+					s.Failed = append(s.Failed, e.Package)
+				}
+			}
+		case !strings.Contains(e.Test, "/"):
+			s.Tests[e.Package] = append(s.Tests[e.Package], Result{Name: e.Test, Result: e.Action})
+			s.times[e.Package+" "+e.Test] += elapsed
+			if e.Action == "fail" {
+				s.Failed = append(s.Failed, e.Package+"."+e.Test)
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return Stream{}, fmt.Errorf("read test stream: %w", err)
+	}
+	s.Died = slices.Sorted(maps.Keys(died))
+	return s, nil
+}
+
+func deathLine(out string) bool {
+	for _, prefix := range []string{"panic: ", "fatal error: ", "signal: ", "SIGQUIT: "} {
+		if strings.HasPrefix(out, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func resultRank(res string) int {
+	switch res {
+	case "skip":
+		return 0
+	case "pass":
+		return 1
+	case "fail":
+		return 2
+	case "build-failed":
+		return 3
+	default:
+		return 0
+	}
+}
+
+// Timing returns the timing run of the units of shard i: a whole package by its package time, a test of a cut
+// package by its test time, and every top-level test of a whole package when the plan may cut by test.
+func (s Stream) Timing(p Plan, i int, at time.Time, tests bool) timing.Run {
+	pass := map[string]bool{}
+	for _, r := range s.Packages {
+		pass[r.Name] = r.Result == "pass" || r.Result == "skip"
+	}
+	for pkg, rs := range s.Tests {
+		for _, r := range rs {
+			pass[pkg+" "+r.Name] = r.Result != "fail"
+		}
+	}
+	run := timing.Run{At: at}
+	add := func(u string) {
+		d, ok := s.times[u]
+		if !ok {
+			return
+		}
+		run.Units = append(run.Units, timing.Result{Unit: u, Milliseconds: d.Milliseconds(), Pass: pass[u]})
+	}
+	for _, u := range p.Shards[i].Units {
+		add(u)
+		if pkg, _, isTest := strings.Cut(u, " "); !isTest && tests {
+			for _, t := range slices.Sorted(maps.Keys(testNames(s.Tests[pkg]))) {
+				add(pkg + " " + t)
+			}
+		}
+	}
+	return run
+}
+
+func testNames(rs []Result) map[string]bool {
+	out := map[string]bool{}
+	for _, r := range rs {
+		out[r.Name] = true
+	}
+	return out
+}
+
+// ShardTimes is the timing file of shard i: the times of its units, every unit of the plan marked seen at the plan's
+// generation, and one per-package overhead sample from the lanes, or from the shard's own wall when there are none.
+func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Duration, lanes []LaneRun) (timing.File, error) {
+	f := timing.File{Schema: timing.Schema, Step: p.Task, Splitter: Splitter, Plans: p.Generation}
+	run := s.Timing(p, i, at, tests)
+	run.Gen = p.Generation
+	if err := f.Record(run); err != nil {
+		return timing.File{}, err
+	}
+	seen := p.units()
+	for _, r := range run.Units {
+		seen = append(seen, r.Unit)
+	}
+	for _, u := range seen {
+		unit := f.Units[u]
+		unit.Seen = p.Generation
+		f.Units[u] = unit
+	}
+	var over time.Duration
+	var n int
+	if len(lanes) == 0 {
+		over, n = s.laneOverhead(p.Shards[i].Units, wall)
+	} else {
+		for _, lane := range lanes {
+			left, pkgs := s.laneOverhead(lane.Units, time.Duration(lane.WallMS)*time.Millisecond)
+			over += left
+			n += pkgs
+		}
+	}
+	if n > 0 {
+		per := over / time.Duration(n)
+		f.Overhead = []timing.Sample{{Milliseconds: per.Milliseconds(), At: at.UTC(), Pass: true, Gen: p.Generation}}
+	}
+	return f, nil
+}
+
+func (s Stream) laneOverhead(units []string, wall time.Duration) (time.Duration, int) {
+	var spent time.Duration
+	pkgs := map[string]bool{}
+	for _, u := range units {
+		spent += s.times[u]
+		pkg, _, _ := strings.Cut(u, " ")
+		pkgs[pkg] = true
+	}
+	return max(wall-spent, 0), len(pkgs)
+}

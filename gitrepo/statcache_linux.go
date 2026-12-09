@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-const racyWindow = 2 * time.Second
-
 type stamp struct {
 	format string
 	size   int64

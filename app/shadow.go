@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -71,7 +72,7 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	base := runSpec{inputs: g, order: ids(g), jobs: jobs, executor: executor}
 	selSpec := base
-	selSpec.gate, selSpec.only, selSpec.unaffected, selSpec.selection, selSpec.label = sel.gate, sel.only, sel.unaffected(), sel.selection, "shadow-selected"
+	selSpec.gate, selSpec.only, selSpec.onlyTests, selSpec.unaffected, selSpec.selection, selSpec.label = sel.gate, sel.only, sel.onlyTests, sel.unaffected(), sel.selection, "shadow-selected"
 	selRep, selDir, err := execute(ctx, env, selSpec, stdout, stderr)
 	if err != nil {
 		return err
@@ -84,7 +85,7 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return refused(stderr, err)
 	}
 	fullSpec := base
-	fullSpec.gate, fullSpec.label = g, "shadow-full"
+	fullSpec.gate, fullSpec.label = freshGate(env.Registry, g), "shadow-full"
 	if !*independent {
 		fullSpec.reuse = newReuse(selDir, selRep)
 	}
@@ -121,7 +122,7 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		}
 		steps = shadow.Confirm(steps, again)
 	}
-	steps = replayedProvesNothing(env.Registry, g, steps)
+	steps = unfreshProvesNothing(env.Registry, g, steps)
 	entry := schema.ShadowEntry{
 		Schema: schema.LedgerSchema, Time: env.Now().UTC(), Gate: g.Name, Base: sel.selection.Base, Since: since,
 		Changed: sel.selection.Changed, ChangedHash: sel.selection.ChangedHash, SelectedRun: selRep.Name, FullRun: fullRep.Name, Steps: steps,
@@ -139,13 +140,17 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	return nil
 }
 
+type freshener interface {
+	Fresh(step port.Step) port.Step
+}
+
 type replayer interface {
 	Replays(step port.Step) bool
 }
 
-const replayedReason = "its split runs go test without -count=1, so go test may replay results from its cache and an agreement proves nothing"
+const unfreshReason = "its full run could not be made fresh (-count=1), so go test may replay results from its cache and an agreement proves nothing"
 
-func replayedProvesNothing(reg Registry, g port.Gate, steps []schema.ShadowStep) []schema.ShadowStep {
+func unfreshProvesNothing(reg Registry, g port.Gate, steps []schema.ShadowStep) []schema.ShadowStep {
 	for i, s := range steps {
 		if s.Verdict != schema.VerdictAgree {
 			continue
@@ -154,11 +159,30 @@ func replayedProvesNothing(reg Registry, g port.Gate, steps []schema.ShadowStep)
 		if at < 0 || g.Steps[at].Split == nil {
 			continue
 		}
-		if r, ok := reg.Splitters[g.Steps[at].Split.By].(replayer); ok && r.Replays(g.Steps[at]) {
-			steps[i].Verdict, steps[i].Reason = schema.VerdictUnproven, replayedReason
+		r, ok := reg.Splitters[g.Steps[at].Split.By].(replayer)
+		if !ok {
+			continue
+		}
+		f, ok := reg.Splitters[g.Steps[at].Split.By].(freshener)
+		if !ok || r.Replays(f.Fresh(g.Steps[at])) {
+			steps[i].Verdict, steps[i].Reason = schema.VerdictUnproven, unfreshReason
 		}
 	}
 	return steps
+}
+
+func freshGate(reg Registry, g port.Gate) port.Gate {
+	out := g
+	out.Steps = slices.Clone(g.Steps)
+	for i, st := range out.Steps {
+		if st.Split == nil {
+			continue
+		}
+		if f, ok := reg.Splitters[st.Split.By].(freshener); ok {
+			out.Steps[i] = f.Fresh(st)
+		}
+	}
+	return out
 }
 
 func side(r schema.Report, dir port.RunDir, reg Registry) (shadow.Side, error) {
@@ -184,7 +208,7 @@ func sameInputs(a, b string) error {
 }
 
 func confirmRuns(ctx context.Context, env Env, base runSpec, g port.Gate, sel selected, ref schema.Report, selSide shadow.Side, disputed []string, stdout, stderr io.Writer) ([]schema.ShadowStep, error) {
-	fullGate, err := plan.Select(g, disputed)
+	fullGate, err := plan.Select(freshGate(env.Registry, g), disputed)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +247,7 @@ func confirmRuns(ctx context.Context, env Env, base runSpec, g port.Gate, sel se
 			return nil, err
 		}
 		selSpec := base
-		selSpec.gate, selSpec.order, selSpec.only, selSpec.label = selGate, ids(selGate), sel.only, "shadow-confirm-selected"
+		selSpec.gate, selSpec.order, selSpec.only, selSpec.onlyTests, selSpec.label = selGate, ids(selGate), sel.only, sel.onlyTests, "shadow-confirm-selected"
 		selRep, selDir, err := execute(ctx, env, selSpec, stdout, stderr)
 		if err != nil {
 			return nil, err
@@ -319,10 +343,11 @@ func names(list []string) string {
 }
 
 func shownPath(env Env, path string) string {
-	if rel, ok := strings.CutPrefix(path, env.Dir+"/"); ok {
-		return rel
+	rel, err := filepath.Rel(env.Dir, path)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return path
 	}
-	return path
+	return filepath.ToSlash(rel)
 }
 
 type standingJSON struct {
@@ -376,7 +401,7 @@ func shadowStatusCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(map[string]any{"gate": g.Name, "trust": g.Trust, "ledger": shownPath(env, ledger.Path), "steps": out})
+		return enc.Encode(shadowStatusDoc{Gate: g.Name, Trust: g.Trust, Ledger: shownPath(env, ledger.Path), Steps: out})
 	}
 	trust := "never trusted (no trust in the configuration)"
 	if g.Trust > 0 {

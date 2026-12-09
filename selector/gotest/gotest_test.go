@@ -3,6 +3,7 @@ package gotest_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ type recorder struct {
 }
 
 func (r *recorder) Run(_ context.Context, dir, name string, args ...string) ([]byte, error) {
-	r.dir, r.args = dir, append([]string{name}, args...)
+	r.dir, r.args = filepath.ToSlash(dir), append([]string{name}, args...)
 	return nil, errors.New("exit status 1")
 }
 
@@ -29,7 +30,7 @@ func TestSelectTakesItsOptionsFromTheGotestSplit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.All || r.dir != "/repo/svc" || !slices.Equal(r.args, []string{"go", "list", "-race", "-deps", "-test", "-json", "./x/..."}) {
+	if !got.All || r.dir != "/repo/svc" || !slices.Equal(r.args, []string{"go", "list", "-race", "-deps", "-test", gosplit.AffectedJSON, "./x/..."}) {
 		t.Fatalf("a listing error widens to all: %+v, ran %s %v", got, r.dir, r.args)
 	}
 }
@@ -40,7 +41,7 @@ func TestSelectOptionsOverrideAndUnknownOnesAreInvalid(t *testing.T) {
 	if _, err := (gotest.Selector{Runner: r}).Select(t.Context(), port.SelectRequest{Step: step, Root: "/repo", Changed: []string{"a/a.go"}}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(r.args, []string{"go", "list", "-tags=e2e", "-deps", "-test", "-json", "./a"}) {
+	if !slices.Equal(r.args, []string{"go", "list", "-tags=e2e", "-deps", "-test", gosplit.AffectedJSON, "./a"}) {
 		t.Fatalf("args %v", r.args)
 	}
 	step.Select.Options["shards"] = []string{"3"}
@@ -101,7 +102,7 @@ type listed struct {
 }
 
 func (l *listed) Run(_ context.Context, dir, name string, args ...string) ([]byte, error) {
-	l.calls = append(l.calls, append([]string{dir, name}, args...))
+	l.calls = append(l.calls, append([]string{filepath.ToSlash(dir), name}, args...))
 	if args[len(args)-1] == "./..." {
 		return []byte("m/svc/a\nm/svc/b\nm/svc/x/c\n"), nil
 	}

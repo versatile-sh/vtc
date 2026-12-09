@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -71,6 +72,9 @@ func TestFilesRefuseWhatLeavesTheProject(t *testing.T) {
 	if os.Getuid() == 0 {
 		return
 	}
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod cannot revoke the owner's read access on Windows")
+	}
 	if err := os.Chmod(filepath.Join(root, "in", "a.txt"), 0o000); err != nil {
 		t.Fatal(err)
 	}
@@ -130,10 +134,27 @@ func TestDefinitionChangesWithTheStepAndOnlyWithIt(t *testing.T) {
 	b := a
 	b.Timeout = 5
 	c := a
-	c.OutputsSet = true
+	c.Dir = "sub"
 	same := a
 	same.Run = []string{"go test ./..."}
 	if fingerprint.Definition(a) != fingerprint.Definition(same) || fingerprint.Definition(a) == fingerprint.Definition(b) || fingerprint.Definition(a) == fingerprint.Definition(c) {
 		t.Fatal("definition digests")
+	}
+}
+
+func TestGoNamesFilesOfARootReachedThroughASymlink(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	write(t, real, map[string]string{"go.mod": "module m\n", "go.sum": "", "a/a.go": "package a"})
+	pkgs := []gotest.Package{{ImportPath: "m/a", Dir: filepath.Join(real, "a"), Files: []string{"a.go"}, Module: &gotest.Module{Main: true}}}
+	files, _, err := fingerprint.Tree{Root: link}.Go("a", pkgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a/a.go", "go.mod", "go.sum"}; !slices.Equal(paths(files), want) {
+		t.Fatalf("files %v, want %v", paths(files), want)
 	}
 }

@@ -1,13 +1,16 @@
 package gotest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/doc"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,19 +19,45 @@ import (
 )
 
 type testFiles struct {
+	ImportPath   string
 	Dir          string
 	TestGoFiles  []string
 	XTestGoFiles []string
 }
 
-func (g *Go) declared(ctx context.Context, dir, pkg string) ([]string, error) {
-	out, err := g.run.Run(ctx, dir, "go", "list", "-json=Dir,TestGoFiles,XTestGoFiles", pkg)
-	if err != nil {
-		return nil, fmt.Errorf("go list the test files of %s: %w", pkg, err)
+func (g *Go) testFilesOf(ctx context.Context, dir string, pkgs []string) map[string]testFiles {
+	if len(pkgs) < 2 {
+		return nil
 	}
-	var files testFiles
-	if err := json.Unmarshal(out, &files); err != nil {
-		return nil, fmt.Errorf("go list the test files of %s: %w", pkg, err)
+	out, err := g.run.Run(ctx, dir, "go", append([]string{"list", "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles"}, pkgs...)...)
+	if err != nil {
+		return nil
+	}
+	known := make(map[string]testFiles, len(pkgs))
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for {
+		var f testFiles
+		err := dec.Decode(&f)
+		if errors.Is(err, io.EOF) {
+			return known
+		}
+		if err != nil {
+			return nil
+		}
+		known[f.ImportPath] = f
+	}
+}
+
+func (g *Go) declared(ctx context.Context, dir, pkg string, known map[string]testFiles) ([]string, error) {
+	files, ok := known[pkg]
+	if !ok {
+		out, err := g.run.Run(ctx, dir, "go", "list", "-json=Dir,TestGoFiles,XTestGoFiles", pkg)
+		if err != nil {
+			return nil, fmt.Errorf("go list the test files of %s: %w", pkg, err)
+		}
+		if err := json.Unmarshal(out, &files); err != nil {
+			return nil, fmt.Errorf("go list the test files of %s: %w", pkg, err)
+		}
 	}
 	replace, err := g.replaced(dir)
 	if err != nil {
@@ -39,7 +68,7 @@ func (g *Go) declared(ctx context.Context, dir, pkg string) ([]string, error) {
 	for _, name := range append(files.TestGoFiles, files.XTestGoFiles...) {
 		path := filepath.Join(files.Dir, name)
 		var src any
-		if to, ok := replace[path]; ok {
+		if to, ok := replace[canonical(path)]; ok {
 			if to == "" {
 				continue
 			}
@@ -95,9 +124,19 @@ func (g *Go) replaced(dir string) (map[string]string, error) {
 		if to != "" {
 			to = within(dir, to)
 		}
-		out[within(dir, from)] = to
+		out[canonical(within(dir, from))] = to
 	}
 	return out, nil
+}
+
+func canonical(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	if real, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		return filepath.Join(real, filepath.Base(path))
+	}
+	return path
 }
 
 func within(dir, path string) string {

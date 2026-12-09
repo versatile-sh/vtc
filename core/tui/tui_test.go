@@ -21,18 +21,23 @@ var t0 = time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 const longName = "integration:a-very-long-task-name-that-never-fits-in-the-list"
 
 func scenario(color bool) State {
-	st := New(Options{Start: t0, Color: color}, []Planned{
-		{ID: "lint"}, {ID: "vet"}, {ID: "test", Split: true}, {ID: longName}, {ID: "docs:日本語"}, {ID: "cache-hit"}, {ID: "deploy"},
+	st := New(Options{Start: t0, Color: color, Jobs: 2}, []Planned{
+		{ID: "lint", Est: 2 * time.Second}, {ID: "vet"}, {ID: "test", Split: true}, {ID: longName}, {ID: "docs:日本語"}, {ID: "cache-hit"}, {ID: "deploy"},
 	})
 	events := []Event{
 		Resized{Width: 80, Height: 24},
 		Started{ID: "lint", Log: ".shinsoku/runs/r1/steps/lint.log", At: t0},
 		Started{ID: "vet", Log: ".shinsoku/runs/r1/steps/vet.log", At: t0},
-		Expanded{ID: "test", Shards: []string{"test.1", "test.2", "test.3"}},
+		Expanded{ID: "test", Shards: []Shard{{ID: "test.1", Est: 10 * time.Second, Pkgs: 12}, {ID: "test.2", Est: 10 * time.Second, Pkgs: 10}, {ID: "test.3", Est: 8 * time.Second, Pkgs: 8}}},
 		Started{ID: "test.1", SplitOf: "test", Log: ".shinsoku/runs/r1/steps/test.1.log", At: t0.Add(time.Second)},
 		Started{ID: "test.2", SplitOf: "test", Log: ".shinsoku/runs/r1/steps/test.2.log", At: t0.Add(time.Second)},
 		Started{ID: longName, Log: ".shinsoku/runs/r1/steps/long.log", At: t0.Add(2 * time.Second)},
 		Started{ID: "docs:日本語", Log: ".shinsoku/runs/r1/steps/docs.log", At: t0.Add(2 * time.Second)},
+		Progress{ID: "test.1", PkgDone: 12, Passed: 118, Skipped: 4},
+		Progress{ID: "test.2", PkgDone: 4, Passed: 40, Failed: 2, Skipped: 1, Failures: []Failure{
+			{ID: "test.2", Package: "example.com/app/store", Test: "TestSave", Output: "=== RUN   TestSave\n    store_test.go:41: want 3 rows, got 2\n--- FAIL: TestSave (0.01s)\n"},
+			{ID: "test.2", Package: "example.com/app/store", Test: "TestLoad", Output: "=== RUN   TestLoad\n    store_test.go:77: \x1b[31mnil record\x1b[0m\n--- FAIL: TestLoad (0.00s)\n"},
+		}},
 		Output{ID: "lint", Data: []byte("\x1b[32mok\x1b[0m lint passed\n")},
 		Output{ID: "vet", Data: []byte("checking 12 packages\nprogress 10%\rprogress 50%\rprogress 100%\n")},
 		Output{ID: "vet", Data: []byte("\x1b[31m./app/app.go:12:2: unreachable code\x1b[0m\nwide 日本語テキスト output\n")},
@@ -106,9 +111,12 @@ func TestViewGolden(t *testing.T) {
 	}{
 		{"running-80x24", running, 80, 24},
 		{"running-120x40", running, 120, 40},
+		{"failure-80x24", press(running, Key{Code: KeyTab}, Key{Code: KeyDown}, Key{Code: KeyEnter}), 80, 24},
+		{"failure-120x40", press(running, Key{Code: KeyTab}), 120, 40},
 		{"running-40x10", running, 40, 10},
 		{"running-log-40x10", focused, 40, 10},
 		{"finished-80x24", done, 80, 24},
+		{"finished-120x40", done, 120, 40},
 		{"too-small-15x4", running, 15, 4},
 		{"too-small-10x3", running, 10, 3},
 		{"too-small-50x4", running, 50, 4},
@@ -123,8 +131,8 @@ var onlySGR = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 func TestViewLinesAreExactWidthWithOnlySGR(t *testing.T) {
 	t.Parallel()
 	for _, color := range []bool{false, true} {
-		for _, st := range []State{scenario(color), finished(scenario(color)), Update(scenario(color), KeyPressed{Key{Code: KeyEnter}})} {
-			for _, size := range [][2]int{{80, 24}, {120, 40}, {40, 10}, {59, 12}, {60, 12}, {20, 5}, {19, 5}, {1, 1}, {200, 3}} {
+		for _, st := range []State{scenario(color), finished(scenario(color)), Update(scenario(color), KeyPressed{Key{Code: KeyEnter}}), press(scenario(color), Key{Code: KeyTab}, Key{Code: KeyEnter}), press(scenario(color), Key{Code: KeyTab})} {
+			for _, size := range [][2]int{{80, 24}, {120, 40}, {40, 10}, {59, 12}, {60, 12}, {20, 5}, {19, 5}, {1, 1}, {200, 3}, {100, 7}, {30, 30}} {
 				lines := View(Update(st, Resized{Width: size[0], Height: size[1]}), size[0], size[1])
 				if len(lines) != size[1] {
 					t.Fatalf("%dx%d: %d lines", size[0], size[1], len(lines))
@@ -309,7 +317,7 @@ func TestFilterAndFailedOnly(t *testing.T) {
 		t.Fatalf("failed only after the run: %s", got)
 	}
 	st = press(st, runeKey('e'), runeKey('/'), runeKey('z'), runeKey('z'), Key{Code: KeyEnter})
-	if len(ids(st)) != 0 || !strings.Contains(View(st, 80, 24)[1], "no task matches") {
+	if len(ids(st)) != 0 || !strings.Contains(View(st, 80, 24)[2], "no task matches") {
 		t.Fatal("an empty filter result is not said")
 	}
 }
@@ -336,7 +344,7 @@ func TestSplitStepGroupsItsShards(t *testing.T) {
 		t.Fatalf("the check row counts as a shard: %d/%d", d, n)
 	}
 	cached := New(Options{Start: t0}, []Planned{{ID: "t", Split: true}})
-	cached = Update(cached, Expanded{ID: "t", Shards: []string{"t.1", "t.2"}})
+	cached = Update(cached, Expanded{ID: "t", Shards: []Shard{{ID: "t.1"}, {ID: "t.2"}}})
 	cached = Update(cached, Finished{ID: "t.1", SplitOf: "t", Status: StatusCached})
 	cached = Update(cached, Finished{ID: "t.2", SplitOf: "t", Status: StatusCached})
 	if cached.status(cached.Task("t")) != StatusCached {
@@ -357,7 +365,7 @@ func TestUnknownStatusRendersGenerically(t *testing.T) {
 			t.Fatal("width")
 		}
 	}
-	if !strings.Contains(Strip(View(st, 80, 24)[1]), "quarantined") {
+	if !strings.Contains(Strip(View(st, 80, 24)[2]), "quarantin") {
 		t.Fatal("the unknown status is not shown")
 	}
 }
@@ -416,21 +424,26 @@ func TestLogPaneScrollAndFollow(t *testing.T) {
 	}
 	st = press(st, Key{Code: KeyEnter})
 	body := func(st State) string {
-		_, pane, _ := strings.Cut(View(st, 80, 24)[3], "│")
-		return strings.TrimSpace(pane)
+		lines := View(st, 80, 24)
+		for i, l := range lines {
+			if strings.Contains(l, "full log: a.log") || strings.Contains(l, "earlier lines only") {
+				return strings.TrimSpace(lines[i+1])
+			}
+		}
+		return ""
 	}
-	if got := body(st); got != "line 130" {
+	if got := body(st); got != "line 133" {
 		t.Fatalf("following, the first line is %q", got)
 	}
-	if !strings.Contains(View(st, 80, 24)[2], "50 earlier lines only in the full log: a.log") {
-		t.Fatalf("the pane does not say where the full log is: %q", View(st, 80, 24)[2])
+	if !strings.Contains(strings.Join(View(st, 80, 24), "\n"), "50 earlier lines only in the full log: a.log") {
+		t.Fatal("the pane does not say where the full log is")
 	}
 	st = press(st, Key{Code: KeyPageUp})
-	if got := body(st); got != "line 111" {
+	if got := body(st); got != "line 117" {
 		t.Fatalf("after page up %q", got)
 	}
 	st = Update(st, Output{ID: "a", Data: []byte("line 150\n")})
-	if got := body(st); got != "line 111" {
+	if got := body(st); got != "line 117" {
 		t.Fatalf("scrolled back, new output moved the pane: %q", got)
 	}
 	st = press(st, Key{Code: KeyHome})
@@ -442,11 +455,11 @@ func TestLogPaneScrollAndFollow(t *testing.T) {
 		t.Fatalf("up past the top %q", got)
 	}
 	st = press(st, Key{Code: KeyEnd})
-	if got := body(st); got != "line 131" {
+	if got := body(st); got != "line 134" {
 		t.Fatalf("end %q", got)
 	}
 	st = press(st, runeKey('f'), runeKey('k'), runeKey('f'))
-	if got := body(st); got != "line 131" {
+	if got := body(st); got != "line 134" {
 		t.Fatalf("f resumes following: %q", got)
 	}
 	st = press(st, runeKey('o'))
@@ -476,9 +489,12 @@ func TestSelectionStaysOnScreen(t *testing.T) {
 	for range 25 {
 		st = press(st, Key{Code: KeyDown})
 	}
-	lines := View(st, 80, 10)
-	if !strings.Contains(lines[8], "> ") || !strings.Contains(lines[8], "step-25") {
-		t.Fatalf("selected row not visible: %q", lines[8])
+	found := false
+	for _, l := range View(st, 80, 10) {
+		found = found || strings.Contains(l, "> ") && strings.Contains(l, "step-25")
+	}
+	if !found {
+		t.Fatalf("selected row not visible: %q", View(st, 80, 10))
 	}
 	st = press(st, Key{Code: KeyEnd})
 	if st.Selected() != "step-29" {

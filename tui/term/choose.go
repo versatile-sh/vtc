@@ -2,8 +2,9 @@ package term
 
 import "fmt"
 
-// The interfaces a run can show: the stream of start and end lines, or the interactive view.
+// The interfaces a run can show: the stream of start and end lines, the interactive view, or auto, the view where it can run.
 const (
+	UIAuto   = "auto"
 	UIStream = "stream"
 	UITUI    = "tui"
 )
@@ -18,14 +19,18 @@ type Request struct {
 	JSON      bool
 }
 
-// Choose returns the interface to use and, when tui was asked for but cannot run, one notice line saying why.
+// Choose returns the interface to use and, when tui was asked for by name but cannot run, one notice line saying why;
+// auto takes tui where it can run and stream otherwise, without a notice.
 func Choose(r Request) (string, string, error) {
+	auto := false
 	switch r.UI {
-	case "", UIStream:
+	case UIStream:
 		return UIStream, "", nil
+	case "", UIAuto:
+		auto = true
 	case UITUI:
 	default:
-		return "", "", fmt.Errorf("--ui must be %s or %s, got %q", UITUI, UIStream, r.UI)
+		return "", "", fmt.Errorf("--ui must be %s, %s or %s, got %q", UIAuto, UITUI, UIStream, r.UI)
 	}
 	why := ""
 	switch {
@@ -41,6 +46,9 @@ func Choose(r Request) (string, string, error) {
 		why = "CI is set"
 	default:
 		return UITUI, "", nil
+	}
+	if auto {
+		return UIStream, "", nil
 	}
 	return UIStream, "shinsoku: --ui=tui unavailable (" + why + "), using --ui=stream", nil
 }

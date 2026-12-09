@@ -10,7 +10,11 @@ const (
 	DecisionFull       = "full"
 )
 
-// Selection is how a run chose its steps from the files changed since a revision, written into report.json.
+// LastPass is the Since of a selection measured, per task, from the tree of that task's last passing run on this machine.
+const LastPass = "last pass"
+
+// Selection is how a run chose its steps from the files changed since a revision, or since each task's LastPass,
+// written into report.json.
 type Selection struct {
 	Since       string          `json:"since"`
 	Base        string          `json:"base,omitempty"`
@@ -22,13 +26,58 @@ type Selection struct {
 	Steps       []StepSelection `json:"steps"`
 }
 
-// StepSelection is the decision for one step of the configuration and the rule that took it; Units are the units a narrowed step runs.
+// StepSelection is the decision for one step of the configuration and the rule that took it; Units are the units a
+// narrowed step runs and Unaffected the units it leaves out, which never count as passed.
 type StepSelection struct {
-	ID       string   `json:"id"`
-	Decision string   `json:"decision"`
-	Rule     string   `json:"rule"`
-	Units    []string `json:"units,omitempty"`
-	Streak   int      `json:"streak"`
+	ID         string   `json:"id"`
+	Decision   string   `json:"decision"`
+	Rule       string   `json:"rule"`
+	Units      []string `json:"units,omitempty"`
+	Unaffected []string `json:"unaffected,omitempty"`
+	Streak     int      `json:"streak"`
+}
+
+// PassSchema is the version of a task's last pass record.
+const PassSchema = 1
+
+// Pass is .shinsoku/passed/<gate>/<task>.json: the tree a task last passed on in full on this machine, as a digest per
+// file relative to the project root, and the Key of its definition, environment and toolchain then.
+type Pass struct {
+	Schema int               `json:"schema"`
+	Gate   string            `json:"gate"`
+	Step   string            `json:"step"`
+	Run    string            `json:"run"`
+	Tree   string            `json:"tree"`
+	Key    string            `json:"key"`
+	Files  map[string]string `json:"files"`
+	Replay *Replay           `json:"replay,omitempty"`
+}
+
+// Replay is what go test's cache keyed the pass on: the go version, cache and GOFLAGS, each go test call, and a stamp of every
+// build input outside the files of the pass, so an unchanged tree can prove go test would replay it.
+type Replay struct {
+	GoVersion string            `json:"go_version"`
+	GoCache   string            `json:"go_cache"`
+	GoFlags   []string          `json:"go_flags,omitempty"`
+	Calls     []ReplayCall      `json:"calls"`
+	Stamps    map[string]string `json:"stamps"`
+}
+
+// ReplayCall is one go test call of a pass: the test binary arguments, the TMPDIR and directory it runs with, and its packages.
+type ReplayCall struct {
+	Args     []string        `json:"args"`
+	Tmp      string          `json:"tmp"`
+	Dir      string          `json:"dir"`
+	Packages []ReplayPackage `json:"packages"`
+}
+
+// ReplayPackage is one package of a call: its directory, its module, GOPATH or GOROOT tree, and the action ID of its
+// test binary's link ("" without test files).
+type ReplayPackage struct {
+	Path   string `json:"path"`
+	Dir    string `json:"dir"`
+	Root   string `json:"root"`
+	LinkID string `json:"link_id,omitempty"`
 }
 
 // LedgerSchema is the version of a shadow ledger line.

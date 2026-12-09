@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,6 +21,7 @@ import (
 	textreport "github.com/versatile-sh/shinsoku/report/text"
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/shinsoku/trace"
 	"github.com/versatile-sh/shinsoku/tui/term"
 )
 
@@ -29,33 +31,24 @@ func (env Env) store() fs.Store {
 	return fs.Store{Root: filepath.Join(env.Dir, ".shinsoku", "runs")}
 }
 
+const (
+	runnerConfig        = "shinsoku.json"
+	runnerConfigMessage = runnerConfig + " is the configuration of the task runner (versatile-sh/shinsoku), which vtc does not read (fix: use shinsoku.yml)"
+)
+
 func loadConfig(env Env) (port.Config, error) {
-	var found []port.ConfigFormat
-	for _, f := range env.Registry.Formats {
-		if _, err := os.Stat(filepath.Join(env.Dir, f.File())); err == nil {
-			found = append(found, f)
-		}
+	if _, err := os.Stat(filepath.Join(env.Dir, runnerConfig)); err == nil {
+		return port.Config{}, codedUsage(codeRunnerConfig, runnerConfigMessage)
 	}
-	switch len(found) {
-	case 0:
-		return port.Config{}, fmt.Errorf("no %s in %s (fix: shinsoku init)", strings.Join(formatFiles(env), " or "), env.Dir)
-	case 1:
-	default:
-		return port.Config{}, badUsage(fmt.Sprintf("both %s and %s are in %s, and shinsoku reads one (fix: keep one of them)", found[0].File(), found[1].File(), env.Dir))
+	f := env.Registry.Formats[0]
+	data, err := os.ReadFile(filepath.Join(env.Dir, f.File()))
+	if errors.Is(err, os.ErrNotExist) {
+		return port.Config{}, coded(codeNoConfig, fmt.Errorf("no %s in %s (fix: shinsoku init)", f.File(), env.Dir))
 	}
-	data, err := os.ReadFile(filepath.Join(env.Dir, found[0].File()))
 	if err != nil {
 		return port.Config{}, err
 	}
-	return found[0].Parse(found[0].File(), data)
-}
-
-func formatFiles(env Env) []string {
-	out := make([]string, len(env.Registry.Formats))
-	for i, f := range env.Registry.Formats {
-		out[i] = f.File()
-	}
-	return out
+	return f.Parse(f.File(), data)
 }
 
 func pickGate(cfg port.Config, name string) (port.Gate, error) {
@@ -73,9 +66,9 @@ func pickGate(cfg port.Config, name string) (port.Gate, error) {
 		if i := slices.Index(names, defaultGate); i >= 0 {
 			return cfg.Gates[i], nil
 		}
-		return port.Gate{}, badUsage("several gates and none is called check: pass --gate with one of " + strings.Join(names, ", "))
+		return port.Gate{}, codedUsage(codeGate, "several gates and none is called check: pass --gate with one of "+strings.Join(names, ", "))
 	}
-	return port.Gate{}, badUsage(fmt.Sprintf("no gate %q in the configuration: use one of %s", name, strings.Join(names, ", ")))
+	return port.Gate{}, codedUsage(codeGate, fmt.Sprintf("no gate %q in the configuration: use one of %s", name, strings.Join(names, ", ")))
 }
 
 func oneOptional(positional []string, what string) (string, error) {
@@ -94,46 +87,61 @@ type runSpec struct {
 	inputs     port.Gate
 	order      []string
 	only       map[string][]string
+	onlyTests  map[string]map[string][]string
 	unaffected []schema.StepRun
 	selection  *schema.Selection
 	serial     bool
 	jobs       int
 	cpus       float64
 	memKiB     int64
-	failFast   bool
 	keepTmp    bool
 	label      string
 	asJSON     bool
 	allowDirty bool
 	executor   port.Executor
 	reuse      *reuse
-	logs       string
-	summarize  bool
-	cache      *cacheSpec
+	start      *gitState
 	ui         string
+	observe    func(id string, got port.ShardResults)
+	capture    map[string]bool
 }
 
 func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Writer) (schema.Report, port.RunDir, error) {
+	ctx, executing := trace.Start(ctx, "execute", spec.gate.Name)
+	defer executing.End()
 	live := &lockedWriter{w: liveOut(spec.asJSON, stdout, stderr)}
 	detail := io.Writer(live)
-	if spec.logs != "" && spec.logs != logsFull {
-		detail = io.Discard
-	}
 	g := spec.gate
 	inputs, starts := make(chan string, 1), make(chan gitState, 1)
-	go func() { inputs <- inputsHash(ctx, env, spec.inputs) }()
 	go func() {
-		git, ok := env.Registry.Repo.Head(ctx, env.Dir)
+		ictx, hashing := trace.Start(ctx, "inputs", "hash")
+		h := inputsHash(ictx, env, spec.inputs)
+		hashing.End()
+		inputs <- h
+	}()
+	go func() {
+		if spec.start != nil {
+			starts <- *spec.start
+			return
+		}
+		hctx, heading := trace.Start(ctx, "git", "head")
+		git, ok := env.Registry.Repo.Head(hctx, env.Dir)
+		heading.End()
 		starts <- gitState{git, ok}
 	}()
-	wholes, err := validateSplits(ctx, env, g)
+	vctx, validating := trace.Start(ctx, "validate", "splits")
+	wholes, err := validateSplits(vctx, env, g)
+	validating.End()
 	if err != nil {
 		return schema.Report{}, port.RunDir{}, err
 	}
 	if spec.serial {
 		g = shard.Whole(g, wholes)
 	}
-	if err := checkIsolation(ctx, env, g, spec.allowDirty); err != nil {
+	cctx, isolating := trace.Start(ctx, "isolation", "check")
+	err = checkIsolation(cctx, env, g, spec.allowDirty)
+	isolating.End()
+	if err != nil {
 		return schema.Report{}, port.RunDir{}, err
 	}
 	if err := ignoreStateDir(env.Dir); err != nil {
@@ -143,7 +151,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	if spec.serial {
 		mode, jobs = schema.ModeSerial, 1
 	}
-	report := schema.Report{Schema: schema.Version, Tool: "shinsoku", Version: Version, Gate: g.Name, Label: spec.label, Mode: mode, Jobs: jobs, FailFast: spec.failFast, HostCPUs: env.CPUs, Selection: spec.selection}
+	report := schema.Report{Schema: schema.Version, Tool: "shinsoku", Version: Version, Gate: g.Name, Label: spec.label, Mode: mode, Jobs: jobs, HostCPUs: env.CPUs, Selection: spec.selection}
 	start := <-starts
 	head := "nogit"
 	if start.ok {
@@ -160,61 +168,65 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	if err := store.Save(dir, report); err != nil {
 		return schema.Report{}, port.RunDir{}, err
 	}
+	trace.File(ctx, "write", filepath.Join(dir.Path, fs.ReportFile))
+	trace.File(ctx, "write", filepath.Join(dir.Path, fs.ReportFile))
 	shown := func(path string) string {
 		if rel, err := filepath.Rel(env.Dir, path); err == nil {
-			return rel
+			return filepath.ToSlash(rel)
 		}
-		return path
+		return filepath.ToSlash(path)
 	}
 	fmt.Fprintf(live, "%s: %d steps, %s, run %s\n", g.Name, len(g.Steps), modeText(mode, jobs), shown(dir.Path))
 	printSelection(detail, spec.selection)
+	feed := newRecordFeed(env, g)
 	if len(g.Steps) == 0 {
 		report.Start, report.Status, report.Steps = env.Now().UTC(), schema.StatusUnaffected, ordered(spec.order, spec.unaffected)
 	} else {
 		runner := newStepRunner(env, spec.executor, dir)
 		runner.jobs, runner.keepTmp, runner.live, runner.wholes, runner.prefix = jobs, spec.keepTmp, detail, wholes, projectPrefix(ctx, env)
-		runner.only, runner.reuse, runner.splits = spec.only, spec.reuse, splitSteps(spec.gate)
-		if spec.cache != nil {
-			if runner.cache, err = openCache(ctx, env, spec.cache, g, report, spec.serial, live); err != nil {
-				return schema.Report{}, port.RunDir{}, err
-			}
-		}
+		runner.only, runner.onlyTests, runner.reuse, runner.splits = spec.only, spec.onlyTests, spec.reuse, splitSteps(spec.gate)
+		runner.capture, runner.observe = spec.capture, feed.observe(spec.observe)
 		s := sched.Scheduler{
 			Now:      env.Now,
-			Observer: liveLines{inner: cacheObserver{inner: textreport.Live{W: live, Log: func(id string) string { return shown(runner.log(id)) }}, rc: runner.cache, w: live}, logs: spec.logs},
+			Observer: textreport.Live{W: live, Log: func(id string) string { return shown(runner.log(id)) }},
 			Run:      runner.run,
 			Split:    runner,
 		}
-		opts := sched.Options{Jobs: jobs, Serial: spec.serial, FailFast: spec.failFast, Budget: resourceBudget(env, g.Name, spec)}
+		opts := sched.Options{Jobs: jobs, Serial: spec.serial, Budget: resourceBudget(env, g.Name, spec)}
 		var res sched.Result
+		sctx, scheduling := trace.Start(ctx, "schedule", g.Name)
+		scheduling.Int("steps", int64(len(g.Steps)))
+		scheduling.Int("jobs", int64(jobs))
 		if spec.ui == term.UITUI {
-			res = runInTerminal(ctx, env, s, g, opts, live, liveOut(spec.asJSON, stdout, stderr), term.Config{Color: useColor(env), RunPath: shown(dir.Path), LogPath: runner.log, Shown: shown})
+			res = runInTerminal(sctx, env, s, g, opts, live, liveOut(spec.asJSON, stdout, stderr), term.Config{Color: useColor(env), RunPath: shown(dir.Path), LogPath: runner.log, Results: runner.results, Units: runner.unitCount, Shown: shown})
 		} else {
-			res = s.Execute(ctx, g, opts)
+			res = s.Execute(sctx, g, opts)
 		}
+		scheduling.End()
 		report.Start, report.WallMS, report.Status = res.Start.UTC(), res.Wall.Milliseconds(), res.Status
 		runner.finish(res.Steps)
 		if report.Git != nil {
-			end, _ := env.Registry.Repo.Head(ctx, env.Dir)
+			ectx, ending := trace.Start(ctx, "git", "end-head")
+			end, _ := env.Registry.Repo.Head(ectx, env.Dir)
+			ending.End()
 			report.Git.EndTree = endState(end)
 		}
-		runner.collect.save(detail, shown)
+		tctx, timing := trace.Start(ctx, "report", "times")
+		runner.collect.save(tctx, detail, shown)
+		timing.End()
 		report.Steps = res.Steps
 		if spec.order != nil {
 			report.Steps = ordered(spec.order, res.Steps, spec.unaffected)
 		}
-		if err := runner.cache.commit(ctx, &report); err != nil {
-			return schema.Report{}, port.RunDir{}, err
-		}
-		runner.cache.finish(report.Steps)
-		report.Status = cachedStatus(report.Status, report.Steps)
 	}
-	if err := store.Save(dir, report); err != nil {
+	_, writing := trace.Start(ctx, "report", "write")
+	err = store.Save(dir, report)
+	writing.End()
+	if err != nil {
 		return schema.Report{}, port.RunDir{}, err
 	}
-	if spec.summarize {
-		fmt.Fprintf(live, "summary  %s\n", shown(filepath.Join(dir.Path, fs.ReportFile)))
-	}
+	trace.File(ctx, "write", filepath.Join(dir.Path, fs.ReportFile))
+	feed.write(ctx, env, report, stderr)
 	if spec.asJSON {
 		if err := env.Registry.reporter(true).Run(stdout, dir, report); err != nil {
 			return schema.Report{}, port.RunDir{}, err
@@ -225,39 +237,18 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		fmt.Fprintf(live, "NOTHING AFFECTED: %s unaffected, none ran: shinsoku report %s\n", plural(len(report.Steps), "step"), dir.Name)
 		return report, dir, nil
 	}
-	if report.Status == schema.StatusCached {
-		fmt.Fprintf(live, "ALL CACHED: no step ran, every result was served from the cache%s: shinsoku report %s\n", countsText(report.Steps), dir.Name)
-		return report, dir, nil
-	}
 	counts := countsText(report.Steps)
 	fmt.Fprintf(live, "%s in %s%s: shinsoku report %s\n", strings.ToUpper(string(report.Status)), textDuration(report.WallMS), counts, dir.Name)
 	return report, dir, nil
-}
-
-type liveLines struct {
-	inner sched.Observer
-	logs  string
-}
-
-func (l liveLines) Started(s port.Step) {
-	if l.logs == "" || l.logs == logsFull {
-		l.inner.Started(s)
-	}
-}
-
-func (l liveLines) Finished(r schema.StepRun) {
-	switch {
-	case l.logs == logsNone:
-	case l.logs == logsErrorsOnly && (r.Status == schema.StatusPassed || r.Status == schema.StatusUnaffected):
-	default:
-		l.inner.Finished(r)
-	}
 }
 
 func reportCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	c, _ := findCommand("report")
 	fs := flagSet(c)
 	asJSON := fs.Bool("json", false, "")
+	asHTML := fs.Bool("html", false, "")
+	out := fs.String("out", "", "")
+	runs := fs.Int("runs", defaultRuns, "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
@@ -265,6 +256,12 @@ func reportCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
+	}
+	if *asHTML {
+		if len(positional) > 0 || *asJSON || *runs < 1 {
+			return badUsage("report --html takes no run, no --json and --runs of at least 1 (see shinsoku help report)")
+		}
+		return writeDashboard(env, *out, *runs, stdout)
 	}
 	ref, err := oneOptional(positional, "run")
 	if err != nil {
@@ -290,7 +287,7 @@ func reportCmd(env Env, args []string, stdout, stderr io.Writer) error {
 }
 
 func unfinished(name string) error {
-	return fmt.Errorf("run %s did not finish: it is still running, or shinsoku was stopped before it wrote the result", name)
+	return coded(codeUnfinished, fmt.Errorf("run %s did not finish: it is still running, or shinsoku was stopped before it wrote the result", name))
 }
 
 func compareCmd(env Env, args []string, stdout, stderr io.Writer) error {
@@ -313,8 +310,9 @@ func compareCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	if len(positional) < 2 && !*asJSON {
 		fmt.Fprintf(stdout, "comparing %s (%s) with %s (%s)\n", a.Name, a.Mode, b.Name, b.Mode)
 	}
-	a, notesA := forCompare(a)
-	b, notesB := forCompare(b)
+	if err := refuseCached(a, b); err != nil {
+		return err
+	}
 	var tests compare.Tests
 	if tests.A, err = resultsOf(a, dirA, env.Registry); err != nil {
 		return err
@@ -323,7 +321,6 @@ func compareCmd(env Env, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	cmpd := compare.RunsWith(a, b, tests, compare.Options{AllowDifferentTree: *allowTree})
-	cmpd.Notes = append(cmpd.Notes, append(notesA, notesB...)...)
 	if err := env.Registry.reporter(*asJSON).Compare(stdout, cmpd); err != nil {
 		return err
 	}
@@ -346,7 +343,7 @@ func comparedRuns(store fs.Store, refs []string) (schema.Report, port.RunDir, sc
 		}
 		b, dirB, err = store.LatestWhere(func(r schema.Report) bool { return r.Mode == schema.ModeParallel && r.Selection == nil })
 		if err != nil {
-			return a, dirA, b, dirB, fmt.Errorf("no full parallel run to compare (fix: shinsoku run): %w", err)
+			return a, dirA, b, dirB, fmt.Errorf("no full parallel run to compare (fix: shinsoku run --all): %w", err)
 		}
 	case 1:
 		if a, dirA, err = store.Load(refs[0]); err != nil {
@@ -409,8 +406,7 @@ func resourceBudget(env Env, gate string, spec runSpec) sched.Budget {
 	if spec.serial || (spec.cpus <= 0 && spec.memKiB <= 0) {
 		return sched.Budget{}
 	}
-	runs, _ := env.store().Reports(func(r schema.Report) bool { return r.Gate == gate })
-	known := resource.Estimates(runs)
+	known := resource.Estimates(gateRuns(env, gate))
 	return sched.Budget{CPUs: spec.cpus, MemKiB: spec.memKiB, Estimate: func(id string) (resource.Estimate, bool) {
 		e, ok := known[id]
 		return e, ok
@@ -427,4 +423,28 @@ func endState(end schema.Git) string {
 type gitState struct {
 	git schema.Git
 	ok  bool
+}
+
+const recordedCached schema.Status = "cached"
+
+func refuseCached(runs ...schema.Report) error {
+	for _, r := range runs {
+		if r.Status == recordedCached || slices.ContainsFunc(r.Steps, func(s schema.StepRun) bool { return s.Status == recordedCached }) {
+			return fmt.Errorf("run %s was recorded by a build with a result cache, which vtc does not have (fix: rerun it)", r.Name)
+		}
+	}
+	return nil
+}
+
+func countsText(steps []schema.StepRun) string {
+	unaffected := 0
+	for _, s := range steps {
+		if s.Status == schema.StatusUnaffected {
+			unaffected++
+		}
+	}
+	if unaffected == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (%d ran, %d unaffected)", len(steps)-unaffected, unaffected)
 }

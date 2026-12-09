@@ -1,10 +1,10 @@
-|shinsoku  12.3s  running 3  passed 2  f…|
+|shinsoku  12.3s  eta 8.0s  running 3  p…|
+|─ shards 5/9 done ──────────────────────|
+|    lint              passed        1.2s|
+|>   vet               failed        3.4s|
 |▌vet  failed 3.4s  exit 1               |
 |full log: .shinsoku/runs/r1/steps/vet.l…|
-|checking 12 packages                    |
 |progress 100%                           |
 |./app/app.go:12:2: unreachable code     |
 |wide 日本語テキスト output              |
-|                                        |
-|                                        |
 |up/down pgup/pgdn home/end scroll  f fo…|
