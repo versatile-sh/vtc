@@ -17,6 +17,7 @@ type jsonReport struct {
 		Version        string          `json:"version"`
 		Workers        int             `json:"workers"`
 		FullyParallel  bool            `json:"fullyParallel"`
+		MaxFailures    int             `json:"maxFailures"`
 		GlobalSetup    json.RawMessage `json:"globalSetup"`
 		GlobalTeardown json.RawMessage `json:"globalTeardown"`
 		Projects       []struct {
