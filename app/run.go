@@ -12,9 +12,11 @@ import (
 
 	"github.com/versatile-sh/shinsoku/core/plan"
 	"github.com/versatile-sh/shinsoku/core/resource"
+	"github.com/versatile-sh/shinsoku/core/shard"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/report/term"
 	"github.com/versatile-sh/shinsoku/schema"
+	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
 	"github.com/versatile-sh/shinsoku/trace"
 	uiterm "github.com/versatile-sh/shinsoku/tui/term"
 )
@@ -192,6 +194,9 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if err != nil {
 		return err
 	}
+	if slices.ContainsFunc(shard.Steps(scoped), func(s port.Step) bool { return s.Split.By == gotestsplit.Name }) {
+		env.build = readBuildMark(ctx, env)
+	}
 	nctx, selecting := trace.Start(ctx, "select", "narrow")
 	work, err := narrow(nctx, env, scoped, cfg, o)
 	selecting.End()
@@ -237,6 +242,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	rctx, recording := trace.Start(ctx, "record", "last-pass")
 	work.last.record(rctx, env, report, dir.Path, stderr)
 	recording.End()
+	env.build.record(report)
 	afterRun(ctx, env, report, seen, stderr)
 	if !report.Succeeded() {
 		return errFailed

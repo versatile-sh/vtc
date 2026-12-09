@@ -50,6 +50,8 @@ type Env struct {
 	Hints    bool
 	Profile  string
 	Trace    string
+
+	build buildMark
 }
 
 func (env Env) temp() string {
