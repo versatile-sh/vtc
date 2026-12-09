@@ -3,7 +3,9 @@ package resultcache_test
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -165,6 +167,30 @@ func TestPlaywrightMergeAddsStatsAndReadsBack(t *testing.T) {
 	}
 	if len(rep.Results) != 4 {
 		t.Fatalf("results %+v", rep.Results)
+	}
+}
+
+func TestJestFragmentsNameAReportOfRealPathsUnderALinkedRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	fa, _ := json.Marshal(map[string]any{"name": filepath.Join(real, "a.test.js"), "status": "passed", "message": "", "startTime": 1, "endTime": 5,
+		"assertionResults": []any{map[string]any{"fullName": "a1", "status": "passed", "duration": 2}}})
+	full, _ := json.Marshal(map[string]any{"numTotalTestSuites": 1, "success": true, "testResults": []json.RawMessage{fa}})
+	frags, err := resultcache.Fragments(resultcache.Jest, full, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := frags["a.test.js"]; !ok || len(frags) != 1 {
+		t.Fatalf("fragments of a real-path report under a linked root: %v", frags)
 	}
 }
 

@@ -1,0 +1,337 @@
+package jest
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/versatile-sh/shinsoku/core/cache"
+	"github.com/versatile-sh/shinsoku/fingerprint"
+	"github.com/versatile-sh/shinsoku/jsgraph"
+	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/resultcache"
+)
+
+// Listing is what the shinsoku sequencer sends from inside Jest: the tests, the resolved project configs, the global
+// bail setting, the Jest version and the Node version and architecture.
+type Listing struct {
+	Paths   []string          `json:"paths"`
+	Configs []json.RawMessage `json:"configs"`
+	Bail    int               `json:"bail"`
+	Version string            `json:"version"`
+	Node    string            `json:"node"`
+	Arch    string            `json:"arch"`
+}
+
+// Imports names the project files a test file reaches and whether every import of it resolved.
+type Imports func(test string) (files []string, complete bool)
+
+// Project is the part of one resolved Jest project config that keys results and resolves imports.
+type Project struct {
+	RootDir              string            `json:"rootDir"`
+	Roots                []string          `json:"roots"`
+	ModuleDirectories    []string          `json:"moduleDirectories"`
+	ModuleFileExtensions []string          `json:"moduleFileExtensions"`
+	ModuleNameMapper     []json.RawMessage `json:"moduleNameMapper"`
+	SetupFiles           []string          `json:"setupFiles"`
+	SetupFilesAfterEnv   []string          `json:"setupFilesAfterEnv"`
+	GlobalSetup          string            `json:"globalSetup"`
+	GlobalTeardown       string            `json:"globalTeardown"`
+	SnapshotResolver     string            `json:"snapshotResolver"`
+	raw                  json.RawMessage
+}
+
+var (
+	errOneProject = errors.New("the result cache needs exactly one Jest project")
+	toolConfigs   = []string{
+		"babel.config.js", "babel.config.cjs", "babel.config.mjs", "babel.config.json", "babel.config.cts", "babel.config.ts",
+		".babelrc", ".babelrc.js", ".babelrc.cjs", ".babelrc.mjs", ".babelrc.json", ".swcrc", "tsconfig.json",
+	}
+	lockFiles = []string{
+		"package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb",
+	}
+	factFlags = map[string]bool{
+		"--json": true, "--outputFile": true, "--shard": true, "--testSequencer": true, "--reporters": true,
+		"--maxWorkers": true, "-w": true,
+	}
+)
+
+// SoleProject decodes the one project config of a listing; several projects or a custom snapshotResolver are refused.
+func SoleProject(l Listing) (Project, error) {
+	if len(l.Configs) != 1 {
+		return Project{}, fmt.Errorf("%w, not %d", errOneProject, len(l.Configs))
+	}
+	var p Project
+	if err := json.Unmarshal(l.Configs[0], &p); err != nil {
+		return Project{}, fmt.Errorf("jest project config: %w", err)
+	}
+	if p.SnapshotResolver != "" {
+		return Project{}, errors.New("a custom snapshotResolver names snapshots the result cache cannot key")
+	}
+	p.raw = l.Configs[0]
+	return p, nil
+}
+
+// Graph is the jsgraph configuration of the project under root: its roots and module settings, with the setup files
+// as global inputs; AppRoots stays the whole root, since a test may read a module its imports do not reach.
+func (p Project) Graph(root, cacheDir string, now port.Clock) (jsgraph.Config, error) {
+	cfg := jsgraph.Config{
+		Extensions:        p.ModuleFileExtensions,
+		ModuleDirectories: p.ModuleDirectories,
+		CacheDir:          cacheDir,
+		Now:               now,
+	}
+	for _, r := range p.Roots {
+		rel, err := under(root, r)
+		if err != nil {
+			return jsgraph.Config{}, err
+		}
+		cfg.Roots = append(cfg.Roots, rel)
+	}
+	for _, f := range p.setup() {
+		rel, err := under(root, f)
+		if err != nil {
+			return jsgraph.Config{}, err
+		}
+		cfg.Global = append(cfg.Global, rel)
+	}
+	for _, raw := range p.ModuleNameMapper {
+		var pair []json.RawMessage
+		if err := json.Unmarshal(raw, &pair); err != nil || len(pair) != 2 {
+			return jsgraph.Config{}, fmt.Errorf("jest moduleNameMapper entry %s is not a pair", raw)
+		}
+		var m jsgraph.Mapping
+		if err := json.Unmarshal(pair[0], &m.Pattern); err != nil {
+			return jsgraph.Config{}, fmt.Errorf("jest moduleNameMapper pattern: %w", err)
+		}
+		var one string
+		if json.Unmarshal(pair[1], &one) == nil {
+			m.Targets = []string{one}
+		} else if err := json.Unmarshal(pair[1], &m.Targets); err != nil {
+			return jsgraph.Config{}, fmt.Errorf("jest moduleNameMapper target: %w", err)
+		}
+		cfg.ModuleNameMapper = append(cfg.ModuleNameMapper, m)
+	}
+	return cfg, nil
+}
+
+func (p Project) setup() []string {
+	out := slices.Concat(p.SetupFiles, p.SetupFilesAfterEnv)
+	for _, f := range []string{p.GlobalSetup, p.GlobalTeardown} {
+		if f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+var runEnv = []string{"SHINSOKU_RESULTS", "SHINSOKU_JEST_EXE", "SHINSOKU_JEST_REQUEST"}
+
+// UserEnv is environ without the variables shinsoku sets anew for every Jest process it starts (its request and result
+// paths, the jest-junit output), so two runs of one environment key alike.
+func UserEnv(environ []string) []string {
+	return slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return slices.ContainsFunc(runEnv, func(n string) bool { return strings.EqualFold(n, k) }) || strings.HasPrefix(k, "JEST_JUNIT_")
+	})
+}
+
+func under(root, p string) (string, error) {
+	return RelPath(root, p)
+}
+
+// RelPath names the absolute path p relative to root, matching either side through its symlinks (Jest reports real paths,
+// so /var/x and /private/var/x on macOS are one file); a path outside root is an error.
+func RelPath(root, p string) (string, error) {
+	dirs, err := roots(root)
+	if err != nil {
+		return "", err
+	}
+	cands := []string{filepath.Clean(p)}
+	if real, err := filepath.EvalSymlinks(p); err == nil && real != cands[0] {
+		cands = append(cands, real)
+	}
+	for _, c := range cands {
+		for _, d := range dirs {
+			if rel, err := filepath.Rel(d, c); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+				return filepath.ToSlash(rel), nil
+			}
+		}
+	}
+	return "", fmt.Errorf("jest path %s is outside the project %s", p, root)
+}
+
+// Facts are the run-wide result-cache inputs of a Jest run under root: versions, the config and every project file
+// it names or its setup files import, the lockfile, the allowlisted values of environ, the run-shaping arguments and bail.
+func Facts(root string, l Listing, p Project, imports Imports, args, environ []string) (resultcache.Facts, error) {
+	tree := fingerprint.Tree{Root: root}
+	config, err := configDigest(tree, p, imports)
+	if err != nil {
+		return resultcache.Facts{}, err
+	}
+	lock, err := present(tree, lockFiles)
+	if err != nil {
+		return resultcache.Facts{}, err
+	}
+	f := resultcache.Facts{
+		Tool:      resultcache.Jest,
+		Version:   l.Version,
+		Config:    config,
+		Env:       resultcache.EnvKey(environ),
+		Args:      FactArgs(args),
+		StopAfter: l.Bail,
+	}
+	if l.Node != "" && l.Arch != "" {
+		f.Runtime = l.Node + " " + l.Arch
+	}
+	if slices.ContainsFunc(lock, func(d cache.File) bool { return d.Path != "package.json" }) {
+		f.Lockfile = digestFiles(lock)
+	}
+	return f, nil
+}
+
+// FactArgs drops the arguments that only select tests or shape output (--json, --outputFile, --shard, reporters,
+// the sequencer, workers), keeping the ones that change what a test file does.
+func FactArgs(args []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		name, _, valued := strings.Cut(args[i], "=")
+		if !factFlags[name] {
+			out = append(out, args[i])
+			continue
+		}
+		if !valued && name != "--json" && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			i++
+		}
+	}
+	return out
+}
+
+func configDigest(tree fingerprint.Tree, p Project, imports Imports) (string, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(p.raw, &top); err != nil {
+		return "", fmt.Errorf("jest project config: %w", err)
+	}
+	delete(top, "id")
+	delete(top, "cacheDirectory")
+	canon, err := json.Marshal(top)
+	if err != nil {
+		return "", err
+	}
+	named := map[string]bool{}
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case string:
+			if rel, err := under(tree.Root, x); err == nil && filepath.IsAbs(x) && !vendored(rel) {
+				if info, err := os.Stat(x); err == nil && info.Mode().IsRegular() {
+					named[rel] = true
+				}
+			}
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case map[string]any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	var decoded any
+	if err := json.Unmarshal(canon, &decoded); err != nil {
+		return "", err
+	}
+	walk(decoded)
+	for _, f := range p.setup() {
+		rel, err := under(tree.Root, f)
+		if err != nil {
+			return "", err
+		}
+		files, complete := imports(rel)
+		if !complete {
+			return "", fmt.Errorf("the imports of setup file %s are not fully resolved", rel)
+		}
+		for _, f := range files {
+			named[f] = true
+		}
+	}
+	extra, err := present(tree, toolConfigs)
+	if err != nil {
+		return "", err
+	}
+	files := slices.Clone(extra)
+	for _, rel := range slices.Sorted(maps.Keys(named)) {
+		d, err := tree.File(rel)
+		if err != nil {
+			return "", err
+		}
+		files = append(files, d)
+	}
+	rooted := strings.ReplaceAll(string(canon), jsonString(tree.Root), "<rootDir>")
+	return cache.Digest([]byte(rooted + "\n" + digestFiles(files))), nil
+}
+
+func jsonString(s string) string {
+	raw, _ := json.Marshal(s)
+	return strings.Trim(string(raw), `"`)
+}
+
+func vendored(rel string) bool {
+	return slices.Contains(strings.Split(rel, "/"), "node_modules")
+}
+
+func present(tree fingerprint.Tree, names []string) ([]cache.File, error) {
+	var out []cache.File
+	for _, name := range names {
+		if _, err := os.Lstat(filepath.Join(tree.Root, name)); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		d, err := tree.File(path.Clean(name))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+func digestFiles(files []cache.File) string {
+	raw, _ := json.Marshal(files)
+	return cache.Digest(raw)
+}
+
+var fileReads = regexp.MustCompile(`(?:require\(\s*|from\s*|import\(\s*)['"](?:node:)?(?:fs|fs/promises|fs-extra|graceful-fs)['"]`)
+
+// FileReader reports, once per file, whether a source file under root imports a filesystem module, so a test that
+// reaches it may read data its imports do not name; an unreadable file counts as a reader.
+type FileReader struct {
+	Root string
+	seen map[string]bool
+}
+
+// Reads reports whether any of files imports fs, fs/promises, fs-extra or graceful-fs.
+func (r *FileReader) Reads(files ...string) bool {
+	if r.seen == nil {
+		r.seen = map[string]bool{}
+	}
+	for _, f := range files {
+		reads, ok := r.seen[f]
+		if !ok {
+			raw, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(f)))
+			reads = err != nil || fileReads.Match(raw)
+			r.seen[f] = reads
+		}
+		if reads {
+			return true
+		}
+	}
+	return false
+}
