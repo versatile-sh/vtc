@@ -1,0 +1,117 @@
+name: go tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  VTC_REF: main
+  TASK: test
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build vtc
+        run: |
+          git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc"
+          git -C "$RUNNER_TEMP/vtc" checkout -q "$VTC_REF"
+          (cd "$RUNNER_TEMP/vtc" && go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin/shinsoku
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: vtc-times-${{ env.TASK }}-${{ github.run_id }}
+          restore-keys: vtc-times-${{ env.TASK }}-
+      - run: '"$RUNNER_TEMP/bin/shinsoku" plan "$TASK" --shards 3'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan
+          path: .shinsoku/plan.json
+          include-hidden-files: true
+
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: .shinsoku
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku"
+      - run: '"$RUNNER_TEMP/bin/shinsoku" test --shard "$SHARD" --junit "$RUNNER_TEMP/shard.xml" --summary "$GITHUB_STEP_SUMMARY"'
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-${{ matrix.shard }}
+          path: .shinsoku/shards/${{ matrix.shard }}
+          include-hidden-files: true
+
+  check:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shinsoku
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: .shinsoku
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: shard-*
+          path: .shinsoku/shards
+      - run: chmod +x "$RUNNER_TEMP/bin/shinsoku"
+      - name: Check every planned package and test ran exactly once
+        run: '"$RUNNER_TEMP/bin/shinsoku" check .shinsoku/plan.json .shinsoku/shards/shard-* --junit "$RUNNER_TEMP/junit.xml" --summary "$GITHUB_STEP_SUMMARY"'
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: vtc-times-${{ env.TASK }}-${{ github.run_id }}
+          restore-keys: vtc-times-${{ env.TASK }}-
+      - if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/bin/shinsoku" times merge .shinsoku/times.json .shinsoku/shards/shard-* --task "$TASK"'
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .shinsoku/times.json
+          key: vtc-times-${{ env.TASK }}-${{ github.run_id }}
