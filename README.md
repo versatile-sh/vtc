@@ -198,7 +198,7 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `shinsoku jest run\|check\|times` | Shards a Jest suite by recorded time, on one machine (`--workers k`) or as one CI shard (`--shard i/n`), checks and merges ([Split steps](#split-steps)) |
 | `shinsoku explain <task\|package\|package.TestName\|code> [--affected] [--base <rev>] [--codes]` | Why a package or test runs, or is left out, in the next run: the step, the decision and its rule (the same selection `run` takes), the last pass of the step and the last result recorded. A task of the gate prints what it runs, its needs, inputs, split and selector, whether it runs whole, narrowed or not at all and why, and its last pass; `./name` always names a package. An error code such as `VTC-E010` prints its exit status, cause and fix; `--codes` lists them all |
 | `shinsoku flaky [--top <n>]` | Tests that failed and then passed on one tree across runs, and the tests a shard rerun labelled flaky or passes-alone |
-| `shinsoku profile [step...] [--top <n>] [--runs <n>] [--rerun <n>] [--out <dir>] [--last]` | Runs the gate (or, with `--last`, reads the last finished run) and writes `report.json` and `report.md`: where the time goes, what drifted from its history and what to fix first; see [Profiling for agents](#profiling-for-agents) |
+| `shinsoku profile [step...] [--top <n>] [--runs <n>] [--rerun <n>] [--out <dir>] [--last] [--prompt]` | Runs the gate (or, with `--last`, reads the last finished run) and writes `report.json` and `report.md`: where the time goes, what drifted from its history and what to fix first; see [Profiling for agents](#profiling-for-agents) |
 | `shinsoku doctor` | Go, `GOFLAGS`, `GOCACHE`, `TMPDIR`, the state folder, cgroup limits, CPUs, the configuration and git, each ok, warn or fail with a fix line; exit 1 when a check fails. It runs `go` in the project with its environment and writes nothing: a folder that does not exist yet is checked through its nearest parent |
 | `shinsoku history [-n <count>]` | The past runs and CI shard records, newest first: when, commit (`+` when the tree was dirty), mode, shards, wall, CPU, largest peak memory of a step, verdict (a CI shard accepted by `--flaky-pass` reads `passed by flaky-pass`, or `flaky-pass unchecked` when its plan is gone), tests run and failed tests; a package that failed with no failing test shows only in the verdict |
 | `shinsoku version` | The version, commit, build date, Go version and platform; set the commit and date with `-ldflags "-X github.com/versatile-sh/shinsoku/app.Commit=<sha> -X github.com/versatile-sh/shinsoku/app.Date=<UTC time>"`, or let a `go build` inside the repository stamp the commit, its dirty mark and its time (`committed`); the build date stays `unknown` without `-ldflags` |
@@ -275,6 +275,19 @@ finding  regression: m/a.TestBig took 12s against 4.2s over its last 3 runs
 `shinsoku profile` takes the flags and steps of `shinsoku run`, runs the gate once and writes two files to `--out` (default `.shinsoku/profile/<run>/`); `--last` writes them for the last finished run without running anything. `report.md` is short and lists the findings first, each with its evidence, its metrics, the time at stake and the class of fix; `report.json` holds the same facts for a program. `VTC_PROFILE=<dir> shinsoku run` writes the same two files to `<dir>` after any run; it is off by default and costs nothing when off, and steps never see the variable. Neither file holds a step's command or an environment value.
 
 Then it reruns the `--rerun` slowest Go packages (default 3, `0` for none) once each with `go test -count=1 -cpuprofile -memprofile`, and keeps in the same folder `<package>.cpu.pprof`, `<package>.mem.pprof` and `<package>.top.txt` (the `go tool pprof -top` text). Those reruns happen only in profile mode, never in a normal run. Code-level detectors read the profiles and the package's test files and add findings that name a `file:line`, the share of the time and the class of fix.
+
+`shinsoku profile --prompt` (with `--last` to skip the run) prints, on stdout and nothing else, a brief to paste to an AI agent: the run, the five findings with the most time at stake and their fix class, the slowest tests, and the paths of `report.md`, `report.json` and the profiles; the run lines go to stderr.
+
+```
+$ shinsoku profile --last --prompt
+Speed up the tests of this repository without changing what they check.
+shinsoku profiled run 20261201T100000Z-c3d4e5f-parallel of gate check (passed): wall 41.2s, CPU 2m3s, test time 1m20s, compared with 12 earlier runs.
+Full report: .shinsoku/profile/20261201T100000Z-c3d4e5f-parallel/report.md; machine-readable: .../report.json (schema 1).
+
+Findings, largest time at stake first:
+1. [slow-tests] m/a.TestBig, m/b.TestS1, m/b.TestS2: 3 slow tests take 55% of the test time (14.8s at stake). Fix: ...
+...
+```
 
 `shinsoku report --html [--out <dir>] [--runs <n>]` writes `report.html`, one self-contained page (inline style, script and data; no network, no external asset) built from the recent runs of the gate: wall time per run, the slowest tests and their trend, flaky tests with their flip rate, regressions, shard balance per run, the test cache hit rate and the findings, filtered by tool (Go, Playwright) and by package or name. Its data is the same as `report.json`. It also writes `summary.md`, the top findings as a Markdown table. In GitHub Actions:
 
