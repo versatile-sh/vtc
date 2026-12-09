@@ -12,17 +12,19 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 type execRunner struct {
 	env []string
 }
 
-// Exec runs npx on this machine, or for npx playwright the local node_modules/.bin/playwright directly, and returns its output.
-// Output is returned even when the program exits non-zero; any program name but npx is rejected.
+// Exec runs npx or node on this machine (npx playwright as the local node_modules/.bin/playwright) and returns its output.
+// Output is returned even when the program exits non-zero; any other program name is rejected.
 func Exec() Runner { return execRunner{} }
 
-// ExecEnv is Exec with environ as the environment of npx, instead of this process's.
+// ExecEnv is Exec with environ as the environment of the program, instead of this process's.
 func ExecEnv(environ []string) Runner { return execRunner{env: environ} }
 
 func (r execRunner) WithEnv(env map[string]string) Runner {
@@ -38,14 +40,19 @@ func (r execRunner) WithEnv(env map[string]string) Runner {
 }
 
 func (r execRunner) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-	if name != "npx" {
+	var cmd *exec.Cmd
+	switch name {
+	case "npx":
+		cmd = command(ctx, dir, r.env, args)
+	case "node":
+		cmd = program(ctx, name, r.env, args)
+	default:
 		return nil, fmt.Errorf("%w: %s", ErrInvalidInput, name)
 	}
-	cmd := command(ctx, dir, r.env, args)
 	cmd.Dir, cmd.Env = dir, r.env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := trace.Output(ctx, cmd)
 	if err != nil {
 		text := tail(stderr.String(), 10)
 		if text == "" {
@@ -65,11 +72,15 @@ func command(ctx context.Context, dir string, environ, args []string) *exec.Cmd 
 			return cmd
 		}
 	}
-	cmd := exec.CommandContext(ctx, "npx")
-	if path, ok := lookPath("npx", environ); ok {
+	return program(ctx, "npx", environ, args)
+}
+
+func program(ctx context.Context, name string, environ, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name)
+	if path, ok := lookPath(name, environ); ok {
 		cmd.Path, cmd.Err = path, nil
 	}
-	cmd.Args = append([]string{"npx"}, args...)
+	cmd.Args = append([]string{name}, args...)
 	return cmd
 }
 
@@ -130,7 +141,7 @@ func Execute(ctx context.Context, dir string, environ, argv []string, log io.Wri
 	}
 	cmd := command(ctx, dir, environ, argv[1:])
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, environ, log, log
-	err := cmd.Run()
+	err := trace.Run(ctx, cmd)
 	var ee *exec.ExitError
 	switch {
 	case err == nil:

@@ -20,6 +20,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 // Name is the name the splitter is registered under: split.by in shinsoku.yml.
@@ -28,10 +29,10 @@ const Name = "gotest"
 const resultsRedirect = ` > "$SHINSOKU_RESULTS"`
 
 const (
-	cutNote     = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
-	wrapperNote = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
-	emptyNote   = "no package listed, so it runs unsplit, as the serial run does"
-	wavesNote   = "its %d shards would run in waves of %d on this machine, each go test compiling the shared packages again; -p is the jobs times GOMAXPROCS, the packages the shards ran side by side"
+	cutNote        = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
+	wrapperNote    = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
+	emptyNote      = "no package listed, so it runs unsplit, as the serial run does"
+	oneMachineNote = "its %d shards would share this machine, %d at a time, each go test compiling the shared packages again; -p is that count times GOMAXPROCS, the packages the shards would run side by side"
 )
 
 const stderrLines = 10
@@ -42,7 +43,8 @@ type Splitter struct {
 	Self   string
 }
 
-// CLI runs a command with environ and returns its standard output; a failure carries the last lines of standard error.
+// CLI runs a command with environ and PWD set to its directory, and returns its standard output; a failure carries the
+// last lines of standard error.
 type CLI struct {
 	Environ []string
 }
@@ -51,9 +53,12 @@ type CLI struct {
 func (c CLI) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env = dir, c.Environ
+	if abs, err := filepath.Abs(dir); err == nil {
+		cmd.Env = append(slices.DeleteFunc(slices.Clone(c.Environ), func(kv string) bool { return strings.HasPrefix(kv, "PWD=") }), "PWD="+abs)
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := trace.Output(ctx, cmd)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, lastLines(stderr.String(), stderrLines))
 	}
@@ -249,8 +254,8 @@ func whole(o options, packages []string) []string {
 	return []string{command(o.template, strings.TrimSpace("-json "+o.flags), packages) + resultsRedirect}
 }
 
-// Plan packs the listed packages, or only req.Only, into shards by recorded time, or into one go test, longest first, when
-// more shards than the Fallback jobs would run in waves on this machine; req.OnlyTests adds an anchored -run per package.
+// Plan packs the listed packages, or only req.Only, into shards by recorded time, or into one go test, longest first, when shards
+// would share one machine (req.OneMachine), unless a cut package's shards all run at once; req.OnlyTests anchors -run per package.
 func (s Splitter) Plan(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
 	_, _, out, err := s.plan(ctx, req, true)
 	return out, err
@@ -338,7 +343,7 @@ func (s Splitter) gotest(flags string, env map[string]string) (*gotest.Go, error
 	return g, nil
 }
 
-func (s Splitter) plan(ctx context.Context, req port.SplitRequest, waves bool) (*gotest.Go, gotest.Plan, port.SplitPlan, error) {
+func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (*gotest.Go, gotest.Plan, port.SplitPlan, error) {
 	o, err := parse(req.Step)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, err
@@ -366,7 +371,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, waves bool) (
 	if opts.Overhead == 0 {
 		opts.Overhead = req.Overhead
 	}
-	pkgs, err := g.ListPackages(ctx, opts.Dir, opts.Patterns)
+	pkgs, err := packagesOf(ctx, g, opts.Dir, req.Only, opts.Patterns)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
@@ -382,7 +387,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, waves bool) (
 			opts2.Flags = strings.TrimSpace("-json " + o2.flags)
 			opts2.Command = o2.template + resultsRedirect
 		}
-		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2, waves)
+		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2, local)
 		if err != nil {
 			return nil, gotest.Plan{}, port.SplitPlan{}, err
 		}
@@ -402,7 +407,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, waves bool) (
 	return g, inner, out, nil
 }
 
-func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options, waves bool) (gotest.Plan, port.SplitPlan, error) {
+func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req port.SplitRequest, opts gotest.Options, local bool) (gotest.Plan, port.SplitPlan, error) {
 	pkgs := opts.Listed
 	balanced, unknown := covered(pkgs, opts.Times)
 	note := ""
@@ -429,9 +434,11 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
 	out.Shards, out.Layout = shards(inner), inner.Layout()
-	if waves && !o.shardsLocally && req.Fallback > 0 && len(out.Shards) > req.Fallback {
-		why := fmt.Sprintf(wavesNote, len(out.Shards), req.Fallback)
-		o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s", req.Fallback*runtime.GOMAXPROCS(0), o.flags))
+	waves := req.Fallback > 0 && len(out.Shards) > req.Fallback
+	if local && req.OneMachine && !o.shardsLocally && len(out.Shards) > 1 && (len(inner.Cut) == 0 || waves) {
+		side := min(len(out.Shards), max(1, req.Fallback))
+		why := fmt.Sprintf(oneMachineNote, len(out.Shards), side)
+		o.flags = strings.TrimSpace(fmt.Sprintf("-p=%d %s", side*runtime.GOMAXPROCS(0), o.flags))
 		one, whole := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, longest packages first, because "+why, measured))
 		return one, whole, nil
 	}
@@ -628,6 +635,19 @@ func listed(names []string) string {
 	return fmt.Sprintf("%s and %d more", strings.Join(names[:shown], ", "), len(names)-shown)
 }
 
+func packagesOf(ctx context.Context, g *gotest.Go, dir string, only, patterns []string) ([]string, error) {
+	if len(only) == 0 {
+		return g.ListPackages(ctx, dir, patterns)
+	}
+	out := make([]string, 0, len(only))
+	for _, p := range only {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 func patterns(o options, req port.SplitRequest) []string {
 	if len(req.Only) > 0 {
 		return req.Only
@@ -731,23 +751,24 @@ func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.Shard
 
 // Read parses a go test -json stream: unit times, the result of every test and subtest, and the stream as text in log.
 func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error) {
-	data, err := io.ReadAll(results)
-	if err != nil {
-		return port.ShardResults{}, fmt.Errorf("read test results: %w", err)
-	}
 	var out port.ShardResults
 	if log == nil {
 		log = io.Discard
 	}
 	text := bufio.NewWriter(log)
 	times := gotest.NewTimesReader()
-	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc := bufio.NewScanner(results)
 	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
 	cached := map[string]bool{}
+	events := newEventDecoder()
 	for sc.Scan() {
 		line := sc.Bytes()
 		var e event
-		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &e) != nil {
+		ok := len(line) > 0 && line[0] == '{'
+		if ok {
+			e, ok = events.parse(line)
+		}
+		if !ok {
 			times.Line(line)
 			_, _ = text.Write(line)
 			_ = text.WriteByte('\n')

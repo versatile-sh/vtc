@@ -14,7 +14,7 @@ import (
 	"github.com/versatile-sh/shinsoku/app"
 )
 
-const trustedProject = "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, shards: 2, overhead: 1ms}\n"
+const trustedProject = "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, local: shards, shards: 2, overhead: 1ms}\n"
 
 type trustedRepo struct {
 	dir string
@@ -24,8 +24,13 @@ type trustedRepo struct {
 
 func newTrustedRepo(t *testing.T) trustedRepo {
 	t.Helper()
+	return trustedRepoAt(t, asIs)
+}
+
+func trustedRepoAt(t *testing.T, place func(*testing.T, string) string) trustedRepo {
+	t.Helper()
 	log := spawnLog(t)
-	dir := goCacheRepo(t, trustedProject)
+	dir := place(t, goCacheRepo(t, trustedProject))
 	env := goCacheEnv(t, dir)
 	r := trustedRepo{dir: dir, env: env, log: log}
 	if got := cli(t, env, "run"); got.code != app.ExitOK {

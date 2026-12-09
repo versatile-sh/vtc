@@ -30,6 +30,7 @@ import (
 	"github.com/versatile-sh/shinsoku/split/gotest"
 	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
 	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const (
@@ -140,15 +141,22 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
-	t, err := ciTask(ctx, env, *gate, positional[0])
+	tctx, tasking := trace.Start(ctx, "config", "ci-task")
+	t, err := ciTask(tctx, env, *gate, positional[0])
+	tasking.End()
 	if err != nil {
 		return err
 	}
+	_, timing := trace.Start(ctx, "times", "load")
 	times, source, err := loadTimes(env, t.step.ID, *timesPath, stderr)
+	timing.End()
 	if err != nil {
 		return err
 	}
-	listed, err := listTestFiles(ctx, t)
+	trace.File(ctx, "read", env.path(cmp.Or(*timesPath, defaultTimesFile)))
+	lctx, listing := trace.Start(ctx, "golist", "test-files")
+	listed, err := listTestFiles(lctx, t)
+	listing.End()
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
@@ -163,7 +171,10 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		}
 		selection = why
 	}
+	_, scanning := trace.Start(ctx, "scan", "declared")
 	declared, err := ci.Scan(listed)
+	scanning.Int("packages", int64(len(listed)))
+	scanning.End()
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
@@ -171,20 +182,27 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	for i, p := range listed {
 		pkgs[i] = p.ImportPath
 	}
+	_, building := trace.Start(ctx, "plan", "build")
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
 		Packages: pkgs, Declared: declared, CutTests: t.cutTests, Times: times, Shards: *shards,
 		Overhead: t.overhead, Local: localOverhead(env, t.step.ID)})
+	building.End()
 	if err != nil {
 		return err
 	}
+	_, writing := trace.Start(ctx, "plan", "write")
 	data, err := plan.Bytes()
 	if err != nil {
+		writing.End()
 		return err
 	}
 	path := env.path(*out)
-	if err := writeFile(path, data); err != nil {
+	err = writeFile(path, data)
+	writing.End()
+	if err != nil {
 		return err
 	}
+	trace.File(ctx, "write", path)
 	units := 0
 	for _, s := range plan.Shards {
 		units += len(s.Units)
@@ -551,14 +569,19 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
+	_, reading := trace.Start(ctx, "plan", "read")
 	data, err := os.ReadFile(filepath.Clean(env.path(*planPath)))
 	if err != nil {
+		reading.End()
 		return err
 	}
+	trace.File(ctx, "read", env.path(*planPath))
 	plan, err := ci.ParsePlan(data)
+	reading.End()
 	if err != nil {
 		return err
 	}
+	trace.Note(ctx, "workers", int64(*workers))
 	invs, err := plan.Invocations(shard)
 	if err != nil {
 		return badUsage(err.Error())
@@ -567,7 +590,9 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return badUsage(err.Error())
 	}
-	t, err := ciTask(ctx, env, cmp.Or(*gate, plan.Gate), plan.Task)
+	tctx, tasking := trace.Start(ctx, "config", "ci-task")
+	t, err := ciTask(tctx, env, cmp.Or(*gate, plan.Gate), plan.Task)
+	tasking.End()
 	if err != nil {
 		return err
 	}
@@ -584,18 +609,26 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	rec := ci.Record{Schema: ci.Schema, Plan: ci.ID(data), Task: plan.Task, Shard: shard, Of: len(plan.Shards), Identity: t.identity, Cover: *withCover, FlakyPass: *flakyPass}
+	use := &shardUse{}
 	start := env.Now()
-	stream, parts, err := runShard(ctx, env, t, lanes, dir, shard, *withCover, &rec)
+	rctx, running := trace.Start(ctx, "shard", "run")
+	running.Int("lanes", int64(len(lanes)))
+	stream, parts, err := runShard(rctx, env, t, lanes, dir, shard, *withCover, &rec, use)
+	running.End()
 	if err != nil {
 		return err
 	}
 	wall := env.Now().Sub(start)
 	rec.WallMS = wall.Milliseconds()
+	_, merging := trace.Start(ctx, "report", "stream")
 	rec.StreamSHA = ci.StreamDigest(stream)
 	if err := writeFile(filepath.Join(dir, ci.StreamFile), stream); err != nil {
+		merging.End()
 		return err
 	}
+	trace.File(ctx, "write", filepath.Join(dir, ci.StreamFile))
 	parsed, err := ci.ReadStream(stream)
+	merging.End()
 	if err != nil {
 		return err
 	}
@@ -614,6 +647,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err := timing.Write(filepath.Join(dir, ci.TimesFile), times); err != nil {
 		return err
 	}
+	trace.File(ctx, "write", filepath.Join(dir, ci.TimesFile))
 	if !rec.Passed && *flakyN > 0 {
 		rep, err := flaky.Recheck(ctx, []io.Reader{bytes.NewReader(stream)}, flaky.Options{Root: t.dir, Flags: strings.Fields(t.flags), Repeats: *flakyN, Now: env.Now, Env: t.environ})
 		if err != nil {
@@ -634,6 +668,8 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err := writeAtomic(filepath.Join(dir, ci.RecordFile), encoded); err != nil {
 		return err
 	}
+	trace.File(ctx, "write", filepath.Join(dir, ci.RecordFile))
+	writeShardRecord(ctx, env, cmp.Or(*gate, plan.Gate), plan, rec, stream, start, use, stderr)
 	accepted, why := ci.Accepted(plan, rec)
 	verdict := "PASS"
 	switch {
@@ -709,7 +745,7 @@ func cleanRecord(dir string) error {
 	return nil
 }
 
-func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir string, shard int, withCover bool, rec *ci.Record) ([]byte, []string, error) {
+func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir string, shard int, withCover bool, rec *ci.Record, use *shardUse) ([]byte, []string, error) {
 	ex, ok := env.Registry.Executors["local"]
 	if !ok {
 		return nil, nil, errors.New("no local executor")
@@ -745,6 +781,9 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 	if len(steps) > 0 {
 		rec.ExitCodes = make([]int, len(steps))
 	}
+	if use != nil {
+		*use = *newShardUse(len(steps))
+	}
 	logs := make([]string, len(lanes))
 	units := make([][]string, len(lanes))
 	if len(lanes) > 0 {
@@ -770,6 +809,9 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 		wg.Add(1)
 		go func(li int, ks []int) {
 			defer wg.Done()
+			ctx, laning := trace.Start(ctx, "lane", t.step.ID)
+			laning.Int("lane", int64(li))
+			defer laning.End()
 			start := now()
 			defer func() {
 				rec.Lanes[li] = ci.LaneRun{Units: units[li], WallMS: now().Sub(start).Milliseconds()}
@@ -784,13 +826,17 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 					errs[li] = err
 					return
 				}
-				o := ex.Execute(ctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Shared: tmp.base != "", Results: results[k]})
+				sctx, stepping := trace.Start(ctx, "step", steps[k].ID)
+				o := ex.Execute(sctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Shared: tmp.base != "", Results: results[k]})
+				stepping.Int("exit", int64(o.ExitCode))
+				stepping.End()
 				runner.dropTmp(tmp, tmp.base != "" && o.Status == schema.StatusPassed)
 				code := o.ExitCode
 				if o.Status != schema.StatusPassed && code == 0 {
 					code = -1
 				}
 				rec.ExitCodes[k] = code
+				use.add(k, o)
 				if err := ctx.Err(); err != nil {
 					errs[li] = err
 					return
@@ -869,7 +915,7 @@ func rerunTestMains(ctx context.Context, env Env, t ciTarget, plan ci.Plan, invs
 	}
 	defer os.RemoveAll(tmp)
 	var scratch ci.Record
-	stream, _, err := runShard(ctx, env, t, []ci.Lane{{Invocations: again}}, tmp, shard, false, &scratch)
+	stream, _, err := runShard(ctx, env, t, []ci.Lane{{Invocations: again}}, tmp, shard, false, &scratch, nil)
 	if err != nil {
 		return nil, err
 	}

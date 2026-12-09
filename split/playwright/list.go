@@ -21,6 +21,7 @@ type Listing struct {
 	inputs        []string
 	outputs       []string
 	reach         reachConfig
+	stopAfter     int
 }
 
 // Digest returns a hash of the sorted test ids, to freeze a listing in a plan and detect a test added or moved since.
@@ -86,6 +87,7 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, e
 	}
 	l := Listing{Root: rep.Config.RootDir, Version: versionPattern.FindString(rep.Config.Version),
 		Workers: rep.Config.Workers, FullyParallel: rep.Config.FullyParallel, Tests: make([]Test, len(items))}
+	l.stopAfter = rep.Config.MaxFailures
 	l.reach = reachConfig{config: rep.Config.ConfigFile, setup: scripts(rep.Config.GlobalSetup, rep.Config.GlobalTeardown), needed: map[string]bool{}}
 	for _, p := range rep.Config.Projects {
 		l.inputs = append(l.inputs, p.TestDir)

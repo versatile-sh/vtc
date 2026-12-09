@@ -13,7 +13,7 @@ import (
 
 var lastPassModule = map[string]string{
 	"go.mod":            "module example.com/lp\n\ngo 1.21\n",
-	"shinsoku.yml":      "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, target: 50ms}\n",
+	"shinsoku.yml":      "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 50ms}\n",
 	".gitignore":        ".shinsoku/\n",
 	"lp.go":             "package lp\n",
 	"fixtures/data.txt": "ok\n",
@@ -83,7 +83,7 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 	git(t, dir, "switch", "-q", "-c", "leaf")
 	writeFiles(t, dir, map[string]string{"c/c.go": "package c\n\nfunc C() int { return 1 + 2 }\n"})
 	commitChange(t, dir, "change c")
-	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
+	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=-count=1", "GOWORK=off")
 	if sh := cli(t, env, "shadow", "--since", "main"); sh.code != app.ExitOK || !strings.Contains(sh.stdout, "AGREE  test  selection narrowed") {
 		t.Fatalf("shadow: %d\n%s%s", sh.code, sh.stdout, sh.stderr)
 	}
@@ -99,7 +99,7 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 
 	same := lastPassCLI(t, env)
 	if same.code != app.ExitOK || !slices.Equal(same.packages, all) || same.report.Selection != nil || !strings.Contains(same.out, "nothing changed since the last pass of test") {
-		t.Fatalf("nothing changed: every package goes to go test, whose cache decides what runs again: %d %v\n%s", same.code, same.packages, same.out)
+		t.Fatalf("nothing changed and GOFLAGS forbids a replay: every package goes to go test: %d %v\n%s", same.code, same.packages, same.out)
 	}
 
 	writeFiles(t, dir, map[string]string{"a/a.go": "package a\n\nfunc A() int { return 2 - 1 }\n"})
@@ -164,7 +164,7 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 }
 
 const (
-	shinsokuTrusted = "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    always: [local.conf]\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, target: 50ms, flags: \"-count=1\"}\n"
+	shinsokuTrusted = "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    always: [local.conf]\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 50ms, flags: \"-count=1\"}\n"
 	testV           = "package p\n\nimport \"testing\"\n\nfunc TestV(t *testing.T) {\n\tif V() != 1 {\n\t\tt.Fatal(V())\n\t}\n}\n"
 	testEmbedX      = "package p\n\nimport (\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestEmbed(t *testing.T) {\n\tif !strings.Contains(Src, \"X = 1\") {\n\t\tt.Fatal(Src)\n\t}\n}\n"
 )

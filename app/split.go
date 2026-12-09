@@ -17,6 +17,7 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 func (env Env) times() fs.Times {
@@ -33,7 +34,7 @@ func (env Env) request(step port.Step, jobs int, only []string, tests map[string
 		return port.SplitRequest{}, err
 	}
 	overhead, _ := env.times().Overhead(step.ID, step.Split.By)
-	req := port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, Only: only, OnlyTests: tests, Overhead: overhead}
+	req := port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, OneMachine: true, Only: only, OnlyTests: tests, Overhead: overhead}
 	if len(only) == 0 && len(tests) == 0 {
 		req.Previous = env.times().Layout(step.ID, step.Split.By)
 	}
@@ -230,7 +231,7 @@ func (c *collector) record(step port.Step, got port.ShardResults) {
 	}
 }
 
-func (c *collector) save(live io.Writer, shown func(string) string) {
+func (c *collector) save(ctx context.Context, live io.Writer, shown func(string) string) {
 	ids := make([]string, 0, len(c.times))
 	for id := range c.times {
 		ids = append(ids, id)
@@ -242,6 +243,8 @@ func (c *collector) save(live io.Writer, shown func(string) string) {
 			fmt.Fprintf(live, "shinsoku: record times of %s: %v\n", id, err)
 			continue
 		}
+		trace.File(ctx, "write", path)
+		trace.File(ctx, "write", path)
 		fmt.Fprintf(live, "times    %s  %d units recorded in %s\n", id, len(c.times[id]), shown(path))
 	}
 }

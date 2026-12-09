@@ -102,7 +102,11 @@ var commands = []command{
 		gateOption, cwdOption,
 	}},
 	{name: "report", args: "[run]", summary: "Print the last run, or the run named.", example: "shinsoku report --json", options: []option{
-		{[]string{"json"}, "", "print JSON"}, cwdOption,
+		{[]string{"json"}, "", "print JSON"},
+		{[]string{"html"}, "", "write report.html, one self-contained offline page of the run history (trends, slowest tests, flaky tests,\nregressions, shard balance, cache, findings), and summary.md, the top findings for a CI step summary"},
+		{[]string{"out"}, "<dir>", "with --html: the folder to write to (default .shinsoku/report)"},
+		{[]string{"runs"}, "<n>", "with --html: how many recent runs of the gate to show (default 20)"},
+		cwdOption,
 	}},
 	{name: "compare", args: "[runA [runB]]", summary: "SAME or DIFF per task between two runs of one tree; exit 1 on any DIFF.", example: "shinsoku compare",
 		about: "With no run named, compares the newest serial run with the newest full parallel run; with one,\ncompares it with the newest other run.",
@@ -124,7 +128,7 @@ var commands = []command{
 			cwdOption,
 		}},
 	ciPlanCommand, testCommand, timesCommand, checkCommand,
-	inputsCommand, historyCommand, flakyCommand, explainCommand, schemaCommand, doctorCommand, versionCommand,
+	inputsCommand, historyCommand, runsCommand, flakyCommand, explainCommand, schemaCommand, doctorCommand, versionCommand,
 	{name: "go-test", args: "<go test flags> <package...>", summary: "Run go test -json -count=1, reusing the test binaries of unchanged packages.", example: "shinsoku go-test ./app/...",
 		about: "The shards of a split step with binaries: reuse run through it. Each package's test binary is kept under the user\ncache and linked again only when its build changes; words it cannot pass to a test binary run through go test itself."},
 	playwrightCommand,
@@ -200,7 +204,8 @@ func usageText() string {
 	for _, c := range commands {
 		fmt.Fprintf(&b, "  %-8s %s\n", c.name, c.summary)
 	}
-	b.WriteString("\nshinsoku help <command> prints the flags and an example of a command; shinsoku --version prints the version.\n\n")
+	b.WriteString("\nshinsoku help <command> prints the flags and an example of a command; shinsoku --version prints the version.\n")
+	b.WriteString("shinsoku --trace <file> <command>, or VTC_TRACE=<file>, writes a trace of phases, child processes and state files (see the README).\n\n")
 	b.WriteString("exit status: 0 passed, nothing affected, SAME, verified or the selection agreed; 1 a step failed, DIFF,\na split drops or doubles work, or the selection missed, differed or is unproven; 2 usage or configuration error")
 	return b.String()
 }

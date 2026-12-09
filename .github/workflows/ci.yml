@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       e2e: ${{ steps.diff.outputs.e2e }}
+      portability: ${{ steps.diff.outputs.portability }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,7 +45,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
         run: |
-          e2e=true range=
+          e2e=true portability=false range=
           case "$EVENT" in
             pull_request) range="$BASE...$HEAD" ;;
             push) [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && range="$BEFORE..$AFTER" ;;
@@ -56,9 +57,17 @@ jobs:
                 go.mod|go.sum|mise.toml|shinsoku.yml|.github/workflows/ci.yml) e2e=true ;;
                 split/playwright/*|split/jest/*|split/partition/*|balance/*|timing/*) e2e=true ;;
               esac
+              case "$EVENT:$f" in
+                pull_request:go.mod|pull_request:.github/workflows/ci.yml) portability=true ;;
+                pull_request:*_unix.go|pull_request:*_unix_test.go|pull_request:*_windows.go|pull_request:*_windows_test.go) portability=true ;;
+                pull_request:*_darwin.go|pull_request:*_darwin_test.go|pull_request:*_other.go|pull_request:*_other_test.go) portability=true ;;
+                pull_request:app/*.go|pull_request:prebuilt/*.go|pull_request:resultcache/*.go|pull_request:exec/*.go|pull_request:tmpslot/*.go) portability=true ;;
+                pull_request:split/gotest/*.go|pull_request:splitter/gotest/*.go|pull_request:gitrepo/*.go|pull_request:fingerprint/*.go) portability=true ;;
+              esac
             done <<< "$files"
           fi
           echo "e2e=$e2e" | tee -a "$GITHUB_OUTPUT"
+          echo "portability=$portability" | tee -a "$GITHUB_OUTPUT"
 
   check:
     runs-on: ubuntu-latest
@@ -162,7 +171,7 @@ jobs:
           retention-days: 3
 
   race-plan:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'race') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || contains(github.event.pull_request.labels.*.name, 'race') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -288,7 +297,8 @@ jobs:
           key: shinsoku-times-race-${{ github.run_id }}-${{ github.run_attempt }}
 
   portability:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'portability') }}
+    needs: changes
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'portability') || needs.changes.outputs.portability == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:

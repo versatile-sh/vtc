@@ -5,33 +5,36 @@ import (
 	"encoding/json"
 	"maps"
 	"strings"
+	"time"
 
 	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
 	"github.com/versatile-sh/shinsoku/split/gotest"
 	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
 )
 
-type goEnvCLI struct {
+type goCLI struct {
 	cli   gotestsplit.CLI
 	cache string
+	now   func() time.Time
+	stamp func(string) (string, time.Time, bool)
 }
 
-func (c goEnvCLI) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+func (c goCLI) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	if out, ok := c.answer(ctx, dir, name, args); ok {
 		return out, nil
 	}
-	return c.cli.Run(ctx, dir, name, args...)
+	return c.list(ctx, dir, name, args)
 }
 
-func (c goEnvCLI) WithEnv(env map[string]string) gotest.Runner {
+func (c goCLI) WithEnv(env map[string]string) gotest.Runner {
 	inner := c.cli.WithEnv(env)
 	if cli, ok := inner.(gotestsplit.CLI); ok {
-		return goEnvCLI{cli: cli, cache: c.cache}
+		return goCLI{cli: cli, cache: c.cache, now: c.now, stamp: c.stamp}
 	}
 	return inner
 }
 
-func (c goEnvCLI) answer(ctx context.Context, dir, name string, args []string) ([]byte, bool) {
+func (c goCLI) answer(ctx context.Context, dir, name string, args []string) ([]byte, bool) {
 	if name != "go" || len(args) < 2 || args[0] != "env" {
 		return nil, false
 	}
@@ -79,10 +82,10 @@ func (c goEnvCLI) answer(ctx context.Context, dir, name string, args []string) (
 	return append(data, '\n'), true
 }
 
-func (r Registry) withGoEnvCache(dir string) Registry {
+func (r Registry) withGoCLI(dir string) Registry {
 	wrap := func(run gotest.Runner) gotest.Runner {
 		if c, ok := run.(gotestsplit.CLI); ok {
-			return goEnvCLI{cli: c, cache: dir}
+			return goCLI{cli: c, cache: dir}
 		}
 		return run
 	}

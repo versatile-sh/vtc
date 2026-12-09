@@ -10,6 +10,7 @@ import (
 	"time"
 
 	jsonreport "github.com/versatile-sh/shinsoku/report/json"
+	"github.com/versatile-sh/shinsoku/runrec"
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/split/ci"
 )
@@ -72,12 +73,15 @@ func documents() []document {
 		{"shinsoku.shardplan", 1, "plan <task> --shards n --json", shardPlanDoc{}},
 		{"shinsoku.ci.plan", ci.Schema, "the plan file plan <task> --shards n writes (default " + defaultPlanFile + ")", ci.Plan{}},
 		{"shinsoku.ci.record", ci.Schema, "the " + ci.RecordFile + " test --shard i writes in its record folder", ci.Record{}},
+		{runrec.Name, runrec.Version, "the " + runrec.File + " every run and test --shard writes under .shinsoku/runs/<run>/", runrec.Record{}},
 		{"shinsoku.explain", 1, "explain <package|package.TestName> --json", explained{}},
 		{"shinsoku.explain.task", 1, "explain <task> --json", explainedTask{}},
 		{"shinsoku.explain.code", 1, "explain <code> --json", errorClass{}},
 		{"shinsoku.explain.codes", 1, "explain --codes --json", codesDoc{}},
 		{"shinsoku.shadow.status", 1, "shadow status --json", shadowStatusDoc{}},
 		{"shinsoku.history", 1, "history --json", historyDoc{}},
+		{"shinsoku.runs", 1, "runs --json", runsDoc{}},
+		{"shinsoku.runs.trends", 1, "runs trends --json", trendsDoc{}},
 		{"shinsoku.times", 1, "times --json", timesDoc{}},
 		{"shinsoku.flaky", 1, "flaky --json", flakyDoc{}},
 		{"shinsoku.doctor", 1, "doctor --json", doctorDoc{}},

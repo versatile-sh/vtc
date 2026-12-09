@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 // Request is one go test invocation: the directory it runs in, the words after go test, the process environment, the
@@ -130,19 +132,28 @@ func Run(ctx context.Context, r Request) int {
 	if !ok || r.Cache == "" || r.Now == nil {
 		return goTest(ctx, r)
 	}
-	pkgs, err := list(ctx, r, p)
+	lctx, listing := trace.Start(ctx, "golist", "go-test")
+	pkgs, err := list(lctx, r, p)
+	listing.End()
 	if err != nil {
 		return goTest(ctx, r)
 	}
-	bins, err := build(ctx, r, p, pkgs)
+	bctx, building := trace.Start(ctx, "build", "test-binaries")
+	bins, err := build(bctx, r, p, pkgs)
+	building.Int("packages", int64(len(pkgs)))
+	building.End()
 	if err != nil {
 		return goTest(ctx, r)
 	}
-	tool, err := testJSON(ctx, r)
+	jctx, locating := trace.Start(ctx, "test2json", "locate")
+	tool, err := testJSON(jctx, r)
+	locating.End()
 	if err != nil {
 		return goTest(ctx, r)
 	}
-	return runAll(ctx, r, p, pkgs, bins, tool)
+	rctx, running := trace.Start(ctx, "run", "test-binaries")
+	defer running.End()
+	return runAll(rctx, r, p, pkgs, bins, tool)
 }
 
 func command(ctx context.Context, r Request, dir, name string, args ...string) *exec.Cmd {
@@ -158,7 +169,7 @@ func command(ctx context.Context, r Request, dir, name string, args ...string) *
 func goTest(ctx context.Context, r Request) int {
 	c := command(ctx, r, r.Dir, "go", slices.Concat([]string{"test"}, r.Args)...)
 	c.Stdout, c.Stderr = r.Stdout, r.Stderr
-	return exitOf(c.Run())
+	return exitOf(trace.Run(ctx, c))
 }
 
 func exitOf(err error) int {
@@ -175,7 +186,7 @@ func exitOf(err error) int {
 func list(ctx context.Context, r Request, p plan) ([]pkg, error) {
 	const format = `{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{if or .TestGoFiles .XTestGoFiles}}t{{end}}{{"\t"}}{{if or .Error .DepsErrors}}e{{end}}`
 	c := command(ctx, r, r.Dir, "go", slices.Concat([]string{"list", "-e", "-f", format}, p.list, p.packages)...)
-	out, err := c.Output()
+	out, err := trace.Output(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +274,7 @@ func build(ctx context.Context, r Request, p plan, pkgs []pkg) (map[string]strin
 		c.Env = append(c.Env, "GOTMPDIR="+work)
 		var errs bytes.Buffer
 		c.Stdout, c.Stderr = io.Discard, &errs
-		if err := c.Run(); err != nil {
+		if err := trace.Run(ctx, c); err != nil {
 			return nil, fmt.Errorf("go test -c: %w: %s", err, errs.String())
 		}
 		for _, pk := range group {
@@ -319,7 +330,7 @@ func groups(pkgs []pkg) [][]pkg {
 }
 
 func testJSON(ctx context.Context, r Request) (string, error) {
-	out, err := command(ctx, r, r.Dir, "go", "tool", "-n", "test2json").Output()
+	out, err := trace.Output(ctx, command(ctx, r, r.Dir, "go", "tool", "-n", "test2json"))
 	if err != nil {
 		return "", err
 	}
@@ -388,7 +399,7 @@ func runOne(ctx context.Context, r Request, p plan, pk pkg, bin, tool string, w 
 	var out bytes.Buffer
 	c.Stdout, c.Stderr = &out, &out
 	start := r.Now()
-	code := exitOf(c.Run())
+	code := exitOf(trace.Run(ctx, c))
 	end := r.Now()
 	summarize(w, out.Bytes(), pk.path, code, end.Sub(start), end)
 	return code
