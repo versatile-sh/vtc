@@ -219,6 +219,8 @@ func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Wri
 		err = explainCmd(ctx, env, args[1:], stdout)
 	case "schema":
 		err = schemaCmd(args[1:], stdout)
+	case "config":
+		err = configCmd(env, args[1:], stdout)
 	case "--version", "-v":
 		fmt.Fprintln(stdout, "shinsoku", Version)
 	case "help", "-h", "--help":

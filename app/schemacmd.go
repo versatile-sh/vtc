@@ -69,6 +69,7 @@ func documents() []document {
 		{"shinsoku.compare", 1, "compare --json", reports["compare"]},
 		{"shinsoku.ls", 1, "ls --json", lsDoc{}},
 		{"shinsoku.check", 1, "check --json", checkDoc{}},
+		{"shinsoku.config.check", 1, "config check --json; on a problem it is on stdout and exit 2 with the error line on stderr", configCheckDoc{}},
 		{"shinsoku.verify", 1, "verify --json", verifyDoc{}},
 		{"shinsoku.inputs", 1, "inputs --json", inputsDoc{}},
 		{"shinsoku.shardplan", 1, "plan <task> --shards n --json", shardPlanDoc{}},

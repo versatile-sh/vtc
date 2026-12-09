@@ -183,6 +183,22 @@ func TestGateEnvIsUnderEachStepEnv(t *testing.T) {
 	}
 }
 
+func TestProblemsSplitsEveryLoaderMessage(t *testing.T) {
+	_, err := yamlfile.Parse("shinsoku.yml", []byte("version: 1\ngates:\n  check:\n    stepz: []\n    steps:\n      - id: a\n        run: x\n        need: [b]\n"))
+	got := yamlfile.Problems("shinsoku.yml", err)
+	if len(got) != 2 || got[0].Line != 4 || got[0].Key != "stepz" || got[1].Line != 8 || got[1].Key != "need" || got[1].Fix == "" || got[1].File != "shinsoku.yml" {
+		t.Fatalf("%+v", got)
+	}
+	_, err = yamlfile.Parse("shinsoku.yml", []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        needs: [b]\n"))
+	got = yamlfile.Problems("shinsoku.yml", err)
+	if len(got) != 1 || got[0].Line != 0 || got[0].Key != "gates.check.steps.a" || !strings.Contains(got[0].Fix, "use one of") {
+		t.Fatalf("%+v", got)
+	}
+	if yamlfile.Problems("shinsoku.yml", nil) != nil {
+		t.Fatal("a nil error has no problems")
+	}
+}
+
 func TestFailureFirstKeyRoundTrips(t *testing.T) {
 	const yml = "version: 1\nfailure-first: false\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n"
 	cfg, err := yamlfile.Parse("shinsoku.yml", []byte(yml))

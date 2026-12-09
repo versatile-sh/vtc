@@ -17,7 +17,7 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 ## Rules for a reliable caller
 
 - Pass `--json` to every command that prints a result. Human output is for people: its wording may change, JSON keys do not.
-- Read stdout only on exit status 0 or 1. On status 2 stdout is empty and stderr holds the error.
+- Read stdout only on exit status 0 or 1. On status 2 stdout is empty and stderr holds the error (the one exception is `config check --json`, below).
 - With `--json`, an error is one compact JSON line on stderr (below), and always its last line; earlier stderr lines, such as the live lines of `run --json`, are for people.
 - Never parse colours: they appear only on a terminal and never when `NO_COLOR` is set.
 
@@ -27,6 +27,7 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 |---|---|
 | `run --json` | The run report at the end: status, wall and CPU time, one entry per step with its status, exit code and log; `order` is `failure-first` when the run started its ready steps by history, `first_failure` is `{id, at_ms}` of the first step or shard that failed |
 | `plan --json` | The waves, the shards with their units and estimates, and the selection with `--affected` |
+| `config check --json` | `shinsoku.config.check`: `ok`, the gate and step counts and every problem with `file`, `line`, `key`, `message` and `fix`. Unlike other commands, on a problem it prints the document on stdout and exits 2 with the error line on stderr, so read both |
 | `ls --json` | `{"gate", "tasks"}`: each task's commands, folder, needs, split and selector; `--packages` adds its Go packages |
 | `report [run] --json` | A recorded run, the same document as `run --json` |
 | `compare [a [b]] --json` | `SAME` or `DIFF` per step, with the reason |
