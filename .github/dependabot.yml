@@ -22,6 +22,11 @@ updates:
     directories:
       - "/split/jest/testdata/project"
       - "/split/playwright/testdata/project"
+      - "/examples/jest"
+      - "/examples/playwright"
+      - "/examples/monorepo/packages/shared"
+      - "/examples/monorepo/apps/web"
+      - "/examples/monorepo/apps/admin"
     schedule:
       interval: weekly
     cooldown:

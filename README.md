@@ -123,6 +123,10 @@ SAME: 3 steps agree between 20261207T233428Z-b547e63-serial-reference and 202612
 
 `init` chains the commands of a mise step in file order, as mise runs them, so the first parallel run is the same chain. Release the chain for commands that do not depend on each other with `--independent`, and give one step per command with `--expand` ([From mise](#from-mise)). A step that fails prints one line with its log path, and `shinsoku report` prints the slowest steps and the end of each failing log. Run `shinsoku` where the project's tools are on `PATH`, or as `mise exec -- shinsoku run`.
 
+<a id="examples"></a>
+
+**Examples.** [`examples/`](examples/) holds small projects whose tests only wait a known time, each with a table of its durations, the distribution to expect over 3 shards and the commands to copy: [Go](examples/go/) (5 packages, a slow `TestMain`), [Jest](examples/jest/) (test names with special characters), [Playwright](examples/playwright/) (a serial group, no browser), a [monorepo](examples/monorepo/) of two apps and a shared package (only the apps a change reaches), and [workflows](examples/workflows/) to copy for a GitHub Actions matrix. The `examples` workflow runs each one serially, on one machine and as a matrix, and fails unless the split run matches the serial one.
+
 <a id="usage"></a>
 
 <picture>
