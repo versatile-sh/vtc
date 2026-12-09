@@ -165,8 +165,8 @@ type piece struct {
 	cost               time.Duration
 }
 
-// Build packs the listing into Count shards by recorded time, with an overhead per file and per shard, keeping each serial group on one shard.
-// It is pure: the same input gives the same plan.
+// Build packs the listing into Count shards by recorded time and overhead, keeping each serial group on one shard.
+// At the auto level it also tries a test-level split and keeps it when its slowest shard is cheaper. It is pure: the same input gives the same plan.
 func Build(in Input) (Plan, error) {
 	level, err := levelOf(in.Level)
 	if err != nil {
@@ -203,16 +203,42 @@ func Build(in Input) (Plan, error) {
 	if err := p.chooseMode(in); err != nil {
 		return Plan{}, err
 	}
-	p.Shards = make([]Shard, in.Count)
-	for i := range p.Shards {
-		p.Shards[i] = Shard{Index: i + 1, Count: in.Count}
-	}
 	if p.Mode == ModeShard || len(p.Tests) == 0 {
+		p.Shards = emptyShards(in.Count)
 		if len(p.Tests) == 0 {
 			p.Notes = append(p.Notes, "the suite lists no test, so every shard runs nothing")
 		}
 		return p, nil
 	}
+	best, err := p.layout(in, level, costs)
+	if err != nil || level != LevelAuto || in.Workers > 1 {
+		return best, err
+	}
+	fine, err := p.layout(in, LevelTest, costs)
+	if err == nil && fine.slowest() < best.slowest() {
+		return fine, nil
+	}
+	return best, nil
+}
+
+func emptyShards(n int) []Shard {
+	shards := make([]Shard, n)
+	for i := range shards {
+		shards[i] = Shard{Index: i + 1, Count: n}
+	}
+	return shards
+}
+
+func (p Plan) slowest() time.Duration {
+	var m time.Duration
+	for _, s := range p.Shards {
+		m = max(m, s.Cost)
+	}
+	return m
+}
+
+func (p Plan) layout(in Input, level string, costs map[string]time.Duration) (Plan, error) {
+	p.Shards = emptyShards(in.Count)
 	shared, free := splitShared(p.Tests, in.Shared)
 	if in.Workers > 1 && level == LevelAuto {
 		level = LevelTest

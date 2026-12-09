@@ -1,0 +1,11 @@
+version: 1
+gates:
+  check:
+    steps:
+      - id: test
+        run: go test -count=1 ./...
+        split:
+          by: gotest
+          shards: 3
+          tests: true
+          flags: "-count=1"

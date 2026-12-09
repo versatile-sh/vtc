@@ -23,6 +23,7 @@ import (
 	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
 	playwrightsplit "github.com/versatile-sh/shinsoku/splitter/playwright"
 	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/shinsoku/vxengine"
 )
 
 // Registry holds the adapters by name: a new step source, executor, splitter, selector, reporter or configuration format is one entry here.
@@ -45,7 +46,7 @@ func DefaultRegistry(environ []string) Registry {
 		Sources:   map[string]port.StepSource{"mise": mise.Source{}},
 		Executors: map[string]port.Executor{"local": local.Executor{Environ: environ}},
 		Splitters: map[string]port.Splitter{
-			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self()},
+			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self(), Vxtest: func() bool { return vxengine.Selected(environ) }},
 			playwrightsplit.Name: playwrightsplit.Splitter{Runner: playwright.ExecEnv(environ)},
 		},
 		Selectors: map[string]port.Selector{
