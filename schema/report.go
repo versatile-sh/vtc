@@ -47,22 +47,33 @@ const Unhashable = "unhashable: "
 // Report is report.json: one shinsoku run and every step it scheduled; Status is empty while the run has not finished.
 // Inputs hashes the go toolchain, the go env keys that change results and the env of every step.
 type Report struct {
-	Schema    int        `json:"schema"`
-	Tool      string     `json:"tool"`
-	Version   string     `json:"version"`
-	Name      string     `json:"name"`
-	Gate      string     `json:"gate"`
-	Label     string     `json:"label,omitempty"`
-	Git       *Git       `json:"git"`
-	Inputs    string     `json:"inputs,omitempty"`
-	Mode      Mode       `json:"mode"`
-	Jobs      int        `json:"jobs"`
-	HostCPUs  int        `json:"host_cpus"`
-	Start     time.Time  `json:"start"`
-	WallMS    int64      `json:"wall_ms"`
-	Status    Status     `json:"status,omitempty"`
-	Selection *Selection `json:"selection,omitempty"`
-	Steps     []StepRun  `json:"steps"`
+	Schema       int        `json:"schema"`
+	Tool         string     `json:"tool"`
+	Version      string     `json:"version"`
+	Name         string     `json:"name"`
+	Gate         string     `json:"gate"`
+	Label        string     `json:"label,omitempty"`
+	Git          *Git       `json:"git"`
+	Inputs       string     `json:"inputs,omitempty"`
+	Mode         Mode       `json:"mode"`
+	Jobs         int        `json:"jobs"`
+	HostCPUs     int        `json:"host_cpus"`
+	Start        time.Time  `json:"start"`
+	WallMS       int64      `json:"wall_ms"`
+	Status       Status     `json:"status,omitempty"`
+	Selection    *Selection `json:"selection,omitempty"`
+	Order        string     `json:"order,omitempty"`
+	FirstFailure *Failure   `json:"first_failure,omitempty"`
+	Steps        []StepRun  `json:"steps"`
+}
+
+// OrderFailureFirst is the Report.Order of a run that started its ready steps by what failed in the recent records.
+const OrderFailureFirst = "failure-first"
+
+// Failure is the first step or shard that failed in a run: its id and how long after the run started it ended.
+type Failure struct {
+	ID   string `json:"id"`
+	AtMS int64  `json:"at_ms"`
 }
 
 // StepRun is the record of one step: what ran, how it ended and what the kernel accounted for it.

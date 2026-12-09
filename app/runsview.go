@@ -214,6 +214,9 @@ func renderRecord(w io.Writer, p term.Palette, r runrec.Record) {
 	fmt.Fprintf(w, "%s  %s %s, %s, %s on %s\n", r.ID, r.Kind, cmp.Or(r.Task, r.Gate), verdictPaint(p, r.Status), ref, cmp.Or(r.Git.Branch, "-"))
 	fmt.Fprintf(w, "wall %s, cpu %s, max rss %s, cache %d of %d packages (%s saved, est.)\n", term.Dur(r.WallMS), cpuCell(r.CPUMS), term.MB(r.PeakRSSKiB),
 		r.Cache.Hits, r.Cache.Units, term.Dur(r.Cache.SavedMS))
+	if f := r.FirstFailure; f != nil {
+		fmt.Fprintf(w, "time to first failure %s (%s), order %s\n", term.Dur(f.AtMS), f.ID, cmp.Or(r.Order, "plan"))
+	}
 	rows := make([][]string, len(r.Steps))
 	for i, s := range r.Steps {
 		rows[i] = []string{s.ID, s.Status, term.Dur(s.WallMS), cpuCell(s.CPUMS), term.MB(s.PeakRSSKiB)}

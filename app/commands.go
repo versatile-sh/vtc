@@ -104,6 +104,8 @@ type runSpec struct {
 	ui         string
 	observe    func(id string, got port.ShardResults)
 	capture    map[string]bool
+
+	failureFirst bool
 }
 
 func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Writer) (schema.Report, port.RunDir, error) {
@@ -193,6 +195,11 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 			Split:    runner,
 		}
 		opts := sched.Options{Jobs: jobs, Serial: spec.serial, Budget: resourceBudget(env, g.Name, spec)}
+		if spec.failureFirst {
+			if rank, ok := failureFirst(env, g.Name); ok {
+				opts.Rank, report.Order = rank, schema.OrderFailureFirst
+			}
+		}
 		var res sched.Result
 		sctx, scheduling := trace.Start(ctx, "schedule", g.Name)
 		scheduling.Int("steps", int64(len(g.Steps)))
@@ -203,7 +210,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 			res = s.Execute(sctx, g, opts)
 		}
 		scheduling.End()
-		report.Start, report.WallMS, report.Status = res.Start.UTC(), res.Wall.Milliseconds(), res.Status
+		report.Start, report.WallMS, report.Status, report.FirstFailure = res.Start.UTC(), res.Wall.Milliseconds(), res.Status, res.FirstFailure
 		runner.finish(res.Steps)
 		if report.Git != nil {
 			ectx, ending := trace.Start(ctx, "git", "end-head")
@@ -238,7 +245,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		return report, dir, nil
 	}
 	counts := countsText(report.Steps)
-	fmt.Fprintf(live, "%s in %s%s: shinsoku report %s\n", strings.ToUpper(string(report.Status)), textDuration(report.WallMS), counts, dir.Name)
+	fmt.Fprintf(live, "%s in %s%s%s: shinsoku report %s\n", strings.ToUpper(string(report.Status)), textDuration(report.WallMS), counts, firstFailureSuffix(report.FirstFailure), dir.Name)
 	return report, dir, nil
 }
 

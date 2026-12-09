@@ -49,7 +49,8 @@ type flakyDoc struct {
 }
 
 type timesDoc struct {
-	Times []timeRow `json:"times"`
+	Times         []timeRow         `json:"times"`
+	FirstFailures []firstFailureRow `json:"first_failures"`
 }
 
 type document struct {
