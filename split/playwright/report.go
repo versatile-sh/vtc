@@ -12,14 +12,18 @@ import (
 
 type jsonReport struct {
 	Config struct {
-		RootDir       string `json:"rootDir"`
-		ConfigFile    string `json:"configFile"`
-		Version       string `json:"version"`
-		Workers       int    `json:"workers"`
-		FullyParallel bool   `json:"fullyParallel"`
-		Projects      []struct {
-			OutputDir string `json:"outputDir"`
-			TestDir   string `json:"testDir"`
+		RootDir        string          `json:"rootDir"`
+		ConfigFile     string          `json:"configFile"`
+		Version        string          `json:"version"`
+		Workers        int             `json:"workers"`
+		FullyParallel  bool            `json:"fullyParallel"`
+		GlobalSetup    json.RawMessage `json:"globalSetup"`
+		GlobalTeardown json.RawMessage `json:"globalTeardown"`
+		Projects       []struct {
+			Name         string   `json:"name"`
+			OutputDir    string   `json:"outputDir"`
+			TestDir      string   `json:"testDir"`
+			Dependencies []string `json:"dependencies"`
 		} `json:"projects"`
 	} `json:"config"`
 	Suites []jsonSuite `json:"suites"`

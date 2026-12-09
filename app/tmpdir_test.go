@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,6 +110,53 @@ func TestAGoTestStepGetsTheSameEmptyTMPDIRInEveryRun(t *testing.T) {
 	}
 	if !strings.HasPrefix(lines[0], env.Temp) || strings.HasPrefix(lines[0], dir) {
 		t.Fatalf("TMPDIR %q must live under the system temp %s, outside the project", lines[0], env.Temp)
+	}
+}
+
+const tmpReaderTest = `package %s
+
+import (
+	"os"
+	"testing"
+)
+
+func TestRead(t *testing.T) {
+	f, err := os.OpenFile(os.Getenv("RECORD"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("%s " + os.Getenv("TMPDIR") + "\n"); err != nil {
+		t.Fatal(err)
+	}
+}
+`
+
+func TestAPackageThatMovesToAnotherShardKeepsItsTMPDIRAndReplaysFromGoCache(t *testing.T) {
+	needGo(t)
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2}\n"
+	dir := tmpModule(t, map[string]string{
+		"shinsoku.yml": yml,
+		"a/a.go":       "package a\n", "a/a_test.go": fmt.Sprintf(tmpReaderTest, "a", "a"),
+		"b/b.go": "package b\n", "b/b_test.go": fmt.Sprintf(tmpReaderTest, "b", "b"),
+	})
+	record := filepath.Join(t.TempDir(), "record.txt")
+	env := withEnv(newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off", "GOCACHE="+t.TempDir()), "RECORD="+record)
+	first := cli(t, env, "run", "--jobs", "2")
+	if first.code != 0 || !strings.Contains(first.stdout, "test#02") {
+		t.Fatalf("first run must pass split in two shards: %s%s", first.stdout, first.stderr)
+	}
+	second := cli(t, env, "run", "--jobs", "2")
+	if second.code != 0 || strings.Contains(second.stdout, "test#02") {
+		t.Fatalf("second run must pass as one go test of both packages: %s%s", second.stdout, second.stderr)
+	}
+	data, _ := os.ReadFile(record)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("records %q: each package must run once and replay from go's test cache after moving shard", lines)
+	}
+	if a, b := strings.Fields(lines[0]), strings.Fields(lines[1]); len(a) != 2 || len(b) != 2 || a[1] != b[1] {
+		t.Fatalf("records %q: the shards of one step must share one TMPDIR", lines)
 	}
 }
 

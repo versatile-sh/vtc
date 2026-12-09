@@ -17,6 +17,7 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 func (env Env) times() fs.Times {
@@ -230,7 +231,7 @@ func (c *collector) record(step port.Step, got port.ShardResults) {
 	}
 }
 
-func (c *collector) save(live io.Writer, shown func(string) string) {
+func (c *collector) save(ctx context.Context, live io.Writer, shown func(string) string) {
 	ids := make([]string, 0, len(c.times))
 	for id := range c.times {
 		ids = append(ids, id)
@@ -242,6 +243,8 @@ func (c *collector) save(live io.Writer, shown func(string) string) {
 			fmt.Fprintf(live, "shinsoku: record times of %s: %v\n", id, err)
 			continue
 		}
+		trace.File(ctx, "write", path)
+		trace.File(ctx, "write", path)
 		fmt.Fprintf(live, "times    %s  %d units recorded in %s\n", id, len(c.times[id]), shown(path))
 	}
 }
@@ -301,6 +304,7 @@ func verifyCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	name := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
 	prove := fs.String("prove", "", "")
+	asJSON := fs.Bool("json", false, "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
 		return err
@@ -327,13 +331,16 @@ func verifyCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	steps := shard.Steps(g)
+	if *asJSON {
+		return verifyJSON(ctx, env, g.Name, steps, jobs, stdout)
+	}
 	if len(steps) == 0 {
 		fmt.Fprintf(stdout, "gate %s has no split step; nothing to verify\n", g.Name)
 		return nil
 	}
 	failed := 0
 	for _, s := range steps {
-		if err := verifyStep(ctx, env, s, jobs, stdout); err != nil {
+		if _, err := verifyStep(ctx, env, s, jobs, stdout); err != nil {
 			failed++
 			fmt.Fprintf(stdout, "FAIL  %s: %v\n", s.ID, err)
 		}
@@ -346,27 +353,27 @@ func verifyCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	return nil
 }
 
-func verifyStep(ctx context.Context, env Env, s port.Step, jobs int, stdout io.Writer) error {
+func verifyStep(ctx context.Context, env Env, s port.Step, jobs int, stdout io.Writer) (int, error) {
 	sp, err := env.Registry.splitter(s.Split.By)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if _, err := sp.Whole(s); err != nil {
-		return err
+		return 0, err
 	}
 	req, err := env.request(s, jobs, nil, nil, stdout)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	p, err := sp.Verify(ctx, req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	fmt.Fprintf(stdout, "ok    %s: %s by %s cover every unit exactly once\n", s.ID, plural(len(p.Shards), "shard"), s.Split.By)
 	if len(s.Needs) > 0 {
 		fmt.Fprintf(stdout, "      %s: %s\n", s.ID, estimateNote)
 	}
-	return nil
+	return len(p.Shards), nil
 }
 
 func plural(n int, noun string) string {

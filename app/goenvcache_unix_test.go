@@ -48,14 +48,14 @@ func main() {
 }
 `
 
-func buildFakeGo(t *testing.T, out string) {
+func buildGoSource(t *testing.T, out, source string) {
 	t.Helper()
 	real, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatalf("building the fake go needs the go tool on PATH: %v", err)
 	}
 	src := filepath.Join(t.TempDir(), "main.go")
-	if err := os.WriteFile(src, []byte(fakeGoSource), 0o644); err != nil {
+	if err := os.WriteFile(src, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), real, "build", "-o", out, src)
@@ -68,13 +68,18 @@ func buildFakeGo(t *testing.T, out string) {
 
 func fakeToolchain(t *testing.T, version, counter string) string {
 	t.Helper()
+	return fakeToolchainOf(t, version, counter, fakeGoSource)
+}
+
+func fakeToolchainOf(t *testing.T, version, counter, source string) string {
+	t.Helper()
 	root := t.TempDir()
 	for _, d := range []string{filepath.Join(root, "bin"), filepath.Join(root, "src", "runtime"), filepath.Join(root, "pkg", "tool")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	buildFakeGo(t, filepath.Join(root, "bin", "go"))
+	buildGoSource(t, filepath.Join(root, "bin", "go"), source)
 	if err := os.WriteFile(filepath.Join(root, "VERSION"), []byte(version+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -216,5 +221,32 @@ func TestARepositoryBinGoNextToItsVersionFileIsAskedAgain(t *testing.T) {
 	}
 	if got := goEnvVersion(t, env); got != "go1.27.4" {
 		t.Fatalf("the repository's bin/go now runs go1.27.4 but the go env answer says %s: a stale pass", got)
+	}
+}
+
+func TestAStepPATHRunsTheGoItsCachedAnswerIsKeyedOn(t *testing.T) {
+	counter := filepath.Join(t.TempDir(), "runs")
+	process := fakeToolchain(t, "go1.27.3", counter)
+	step := fakeToolchain(t, "go1.27.4", counter)
+	env := shimEnv(t, filepath.Join(process, "bin"))
+	extra := map[string]string{"PATH": filepath.Join(step, "bin") + string(os.PathListSeparator) + "/usr/bin" + string(os.PathListSeparator) + "/bin"}
+	for i := range 2 {
+		out, err := goEnvOutput(t.Context(), env, extra)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v map[string]string
+		if err := json.Unmarshal(out, &v); err != nil {
+			t.Fatalf("%v: %q", err, out)
+		}
+		if v["GOVERSION"] != "go1.27.4" {
+			t.Fatalf("call %d: the step PATH runs go1.27.4 but go env answered %s, the go of the process PATH, under the step's key", i+1, v["GOVERSION"])
+		}
+	}
+	if got := goEnvVersion(t, env); got != "go1.27.3" {
+		t.Fatalf("without the step env the process PATH runs go1.27.3, go env answered %s", got)
+	}
+	if n := runsOf(t, counter); n != 2 {
+		t.Fatalf("go ran %d times; one run per toolchain, the repeat from the cache", n)
 	}
 }

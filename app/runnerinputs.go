@@ -26,6 +26,7 @@ import (
 	"github.com/versatile-sh/shinsoku/golist"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const inputsSchema = "vtc-inputs 1"
@@ -42,6 +43,7 @@ var inputsCommand = command{
 		{[]string{"hash"}, "", "print one sha256 digest of the files, the variables' values and the versions instead"},
 		{[]string{"plan"}, "<file>", "a CI shard plan: read the units of --shard from it instead of the task's packages"},
 		{[]string{"shard"}, "<i>", "the shard of --plan, from 0"},
+		{[]string{"json"}, "", "print the files and variables as JSON; with --hash, the digest too"},
 		gateOption,
 		cwdOption,
 	},
@@ -73,6 +75,7 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	asHash := fs.Bool("hash", false, "")
 	planFile := fs.String("plan", "", "")
 	shardText := fs.String("shard", "", "")
+	asJSON := fs.Bool("json", false, "")
 	name := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(inputsCommand, fs, args)
@@ -89,13 +92,18 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if *asHash && *format != "list" {
 		return badUsage("--hash prints one digest and takes no --format")
 	}
+	if *asJSON && *format != "list" {
+		return badUsage("--json prints the list as JSON and takes no --format")
+	}
 	if (*planFile == "") != (*shardText == "") {
 		return badUsage("--plan and --shard go together: the plan file and the shard index in it")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
+	_, loading := trace.Start(ctx, "config", "load")
 	cfg, err := loadConfig(env)
+	loading.End()
 	if err != nil {
 		return err
 	}
@@ -115,20 +123,30 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	i := slices.IndexFunc(g.Steps, func(s port.Step) bool { return s.ID == task })
 	if i < 0 {
-		return badUsage(fmt.Sprintf("no task %q in gate %s (see shinsoku ls)", task, g.Name))
+		return codedUsage(codeUnknownTarget, fmt.Sprintf("no task %q in gate %s (see shinsoku ls)", task, g.Name))
 	}
-	set, err := collectInputs(ctx, env, g, g.Steps[i], units)
+	cctx, collecting := trace.Start(ctx, "inputs", "collect")
+	set, err := collectInputs(cctx, env, g, g.Steps[i], units)
+	collecting.End()
 	if err != nil {
 		return err
 	}
 	set.shard = shardDigest
 	if *asHash {
-		digest, err := set.digest(ctx, env, g, g.Steps[i])
+		dctx, digesting := trace.Start(ctx, "inputs", "digest")
+		digest, err := set.digest(dctx, env, g, g.Steps[i])
+		digesting.End()
 		if err != nil {
 			return err
 		}
+		if *asJSON {
+			return printJSON(stdout, newInputsDoc(task, set, digest))
+		}
 		fmt.Fprintln(stdout, digest)
 		return nil
+	}
+	if *asJSON {
+		return printJSON(stdout, newInputsDoc(task, set, ""))
 	}
 	switch *format {
 	case "turbo":

@@ -68,7 +68,7 @@ func lsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(map[string]any{"gate": g.Name, "tasks": tasks})
+		return enc.Encode(lsDoc{Gate: g.Name, Tasks: tasks})
 	}
 	width := 0
 	for _, t := range tasks {

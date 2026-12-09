@@ -84,7 +84,7 @@ func TestAKilledRunsSurvivingProcessNeverWritesIntoTheNextRunsTMPDIR(t *testing.
 	}
 	_ = first.Wait()
 	r := cli(t, withEnv(env, "SECOND=1"), "run")
-	locks, _ := filepath.Glob(filepath.Join(env.Temp, "shinsoku-*", "slots", "*", "check", "test#01", "0.lock"))
+	locks, _ := filepath.Glob(filepath.Join(env.Temp, "shinsoku-*", "slots", "*", "check", "test", "0.lock"))
 	for _, l := range locks {
 		waitFree(t, l)
 	}

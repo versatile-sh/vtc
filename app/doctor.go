@@ -14,6 +14,7 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/report/term"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const (
@@ -53,7 +54,7 @@ func (env Env) probes() Probes {
 		p.GoVersion = func(ctx context.Context) (string, error) {
 			cmd := exec.CommandContext(ctx, "go", "version")
 			cmd.Dir, cmd.Env = env.Dir, env.Environ
-			out, err := cmd.Output()
+			out, err := trace.Output(ctx, cmd)
 			return strings.TrimSpace(string(out)), err
 		}
 	}
@@ -61,7 +62,7 @@ func (env Env) probes() Probes {
 		p.GoEnv = func(ctx context.Context, key string) (string, error) {
 			cmd := exec.CommandContext(ctx, "go", "env", "-json")
 			cmd.Dir, cmd.Env = env.Dir, env.Environ
-			out, err := cmd.Output()
+			out, err := trace.Output(ctx, cmd)
 			if err != nil {
 				return "", err
 			}
@@ -102,7 +103,7 @@ func doctorCmd(ctx context.Context, env Env, args []string, stdout io.Writer) er
 		failed = failed || ch.Status == "fail"
 	}
 	if *asJSON {
-		if err := printJSON(stdout, map[string]any{"ok": !failed, "checks": checks}); err != nil {
+		if err := printJSON(stdout, doctorDoc{OK: !failed, Checks: checks}); err != nil {
 			return err
 		}
 	} else {

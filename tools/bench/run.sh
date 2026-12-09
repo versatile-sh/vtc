@@ -72,30 +72,34 @@ single_cached() {
 }
 
 trusted_setup() {
-  local fixture=$1 src dst file
-  src=$D/$fixture dst=$D/$fixture-trusted
+  local fixture=$1 bin=$2 tag=$3 src dst file
+  src=$D/$fixture dst=$D/$fixture-trusted-$tag
   rm -rf "$dst"; cp -a "$src" "$dst"; cd "$dst" || return 1
   printf 'version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test ./...\n        select: gotest\n        split:\n          by: gotest\n          shards: 4\n          tests: true\n' > shinsoku.yml
   git add shinsoku.yml
   git -c user.email=bench@example.invalid -c user.name=bench commit -qm trusted
   go test ./... >/dev/null 2>&1
   reset; rm -rf .shinsoku/passed .shinsoku/shadow
-  "$VTC" run >/dev/null 2>&1
+  "$bin" run >/dev/null 2>&1
   file=$(git ls-files '*.go' | grep -v _test | head -n 1)
   printf '\nvar _ = 1\n' >> "$file"
-  "$VTC" shadow --base HEAD >/dev/null 2>&1
+  "$bin" shadow --base HEAD >/dev/null 2>&1
   git checkout -q -- "$file"
-  "$VTC" run >/dev/null 2>&1
-  if "$VTC" run 2>&1 | grep -q 'nothing changed since the last pass'; then TRUSTED[$fixture]=1; else echo "trust not earned on $fixture" >&2; fi
+  "$bin" run >/dev/null 2>&1
+  if "$bin" run 2>&1 | grep -E 'NOTHING AFFECTED|nothing changed since the last pass' | sed "s/^/$fixture ($tag): /" >&2; [ "${PIPESTATUS[1]}" = 0 ]; then TRUSTED[$fixture-$tag]=1; else echo "trust not earned on $fixture ($tag)" >&2; fi
   cd "$D/$fixture" || return 1
 }
 
 trusted_cached() {
   local rep=$1 fixture=$2
-  [ "${TRUSTED[$fixture]:-}" = 1 ] || return 0
-  cd "$D/$fixture-trusted" || return 1
+  [ "${TRUSTED[$fixture-pr]:-}" = 1 ] || return 0
+  cd "$D/$fixture-trusted-pr" || return 1
   report "$fixture" "single machine, nothing changed, trusted" "go test" "$rep" "$(timed go test ./...)"
   report "$fixture" "single machine, nothing changed, trusted" "vtc trusted" "$rep" "$(timed "$VTC" run)"
+  if [ "${TRUSTED[$fixture-main]:-}" = 1 ]; then
+    cd "$D/$fixture-trusted-main" || return 1
+    report "$fixture" "single machine, nothing changed, trusted" "main trusted" "$rep" "$(timed "$BASE" run)"
+  fi
   cd "$D/$fixture" || return 1
 }
 
@@ -132,7 +136,8 @@ warm_shards() {
 declare -A TRUSTED
 for fixture in echo cobra synth; do
   (cd "$D/$fixture" && go test -count=1 ./... >/dev/null 2>&1)
-  trusted_setup "$fixture"
+  trusted_setup "$fixture" "$VTC" pr
+  if [ -n "$BASE" ]; then trusted_setup "$fixture" "$BASE" main; fi
 done
 
 for rep in $(seq 1 "$N"); do

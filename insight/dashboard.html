@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test report</title>
+<style>
+:root { --bg: #fbfbfa; --fg: #1d1f21; --muted: #5d6166; --line: #dcdde0; --accent: #2457c5; --bad: #b3261e; --good: #1d7a3a; --card: #ffffff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #15171a; --fg: #e8e9eb; --muted: #a2a7ad; --line: #2f3338; --accent: #7aa2f7; --bad: #f2867f; --good: #6fcf8f; --card: #1c1f23; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header, main { max-width: 1180px; margin: 0 auto; padding: 16px 20px; }
+h1 { font-size: 20px; margin: 8px 0 4px; }
+h2 { font-size: 16px; margin: 28px 0 8px; }
+.muted { color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 16px 0 0; }
+label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+select, input { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-width: 200px; }
+table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; }
+td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+.chart { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+svg { display: block; width: 100%; }
+.bad { color: var(--bad); }
+.empty { padding: 10px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+<h1>Test report</h1>
+<p class="muted" id="sub"></p>
+<div class="stats" id="stats"></div>
+<div class="filters">
+<label>Tool <select id="tool"><option value="">All</option><option value="go">Go</option><option value="playwright">Playwright</option><option value="other">Other</option></select></label>
+<label>Package or name contains <input id="pkg" type="search" placeholder="m/a or TestName"></label>
+</div>
+</header>
+<main>
+<h2>Suite wall time per run</h2>
+<div class="chart" id="trend"></div>
+<h2>Findings</h2>
+<div id="findings"></div>
+<h2>Slowest tests</h2>
+<div id="tests"></div>
+<h2>Flaky tests</h2>
+<div id="flaky"></div>
+<h2>Regressions</h2>
+<div id="regressions"></div>
+<h2>Shard balance per run</h2>
+<div id="shards"></div>
+<h2>Test cache hit rate per run</h2>
+<div class="chart" id="cache"></div>
+</main>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+(function () {
+  var d = JSON.parse(document.getElementById("data").textContent);
+  var r = d.report;
+  var byName = {};
+  d.tests.forEach(function (t) { byName[t.name] = t; });
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+  function dur(ms) { if (ms < 0) return "-"; if (ms >= 60000) return Math.round(ms / 1000) + "s"; if (ms >= 1000) return (ms / 1000).toFixed(2) + "s"; return ms + "ms"; }
+  function pct(x) { return Math.round(x * 100) + "%"; }
+  function svgEl(tag, attrs) { var e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
+  function line(values, w, h, label) {
+    var s = svgEl("svg", { viewBox: "0 0 " + w + " " + h, role: "img", "aria-label": label, preserveAspectRatio: "none", height: h });
+    var pts = values.map(function (v, i) { return [i, v]; }).filter(function (p) { return p[1] >= 0; });
+    if (pts.length === 0) return s;
+    var max = Math.max.apply(null, pts.map(function (p) { return p[1]; })) || 1;
+    var step = values.length > 1 ? (w - 8) / (values.length - 1) : 0;
+    var path = pts.map(function (p) { return (4 + p[0] * step).toFixed(1) + "," + (h - 4 - (p[1] / max) * (h - 8)).toFixed(1); }).join(" ");
+    s.appendChild(svgEl("polyline", { points: path, fill: "none", stroke: "var(--accent)", "stroke-width": 2, "vector-effect": "non-scaling-stroke" }));
+    var title = svgEl("title", {}); title.textContent = label; s.appendChild(title);
+    return s;
+  }
+  function table(heads, rows, numeric) {
+    if (rows.length === 0) return el("p", "None.", "empty");
+    var t = el("table"), tr = el("tr");
+    heads.forEach(function (h) { tr.appendChild(el("th", h)); });
+    var thead = el("thead"); thead.appendChild(tr); t.appendChild(thead);
+    var body = el("tbody");
+    rows.forEach(function (row) {
+      var r = el("tr");
+      row.forEach(function (c, i) {
+        var td = el("td", undefined, numeric && numeric[i] ? "n" : "");
+        if (c instanceof Node) td.appendChild(c); else td.textContent = c;
+        r.appendChild(td);
+      });
+      body.appendChild(r);
+    });
+    t.appendChild(body);
+    return t;
+  }
+  function keep(name) {
+    var tool = document.getElementById("tool").value, q = document.getElementById("pkg").value.trim();
+    var t = byName[name];
+    if (tool && (!t || t.tool !== tool)) return false;
+    return !q || name.indexOf(q) >= 0;
+  }
+  function fill(id, node) { var box = document.getElementById(id); box.textContent = ""; box.appendChild(node); }
+  document.getElementById("sub").textContent = d.runs.length ? "Gate " + r.run.gate + ", " + d.runs.length + " runs, last " + r.run.name + " (" + r.run.status + ")" : "No finished run recorded.";
+  [["Last wall", dur(r.run.wall_ms)], ["Test time", dur(r.run.test_ms)], ["CPU", dur(r.run.cpu_ms)], ["Cache hits", pct(r.cache.hit_rate)], ["Findings", String(r.findings.length)], ["Flaky", String(r.flaky.length)]].forEach(function (s) {
+    var c = el("div", undefined, "stat"); c.appendChild(el("span", s[0], "muted")); c.appendChild(el("b", s[1])); document.getElementById("stats").appendChild(c);
+  });
+  fill("trend", line(d.runs.map(function (p) { return p.wall_ms; }), 1000, 140, "Wall time of the last " + d.runs.length + " runs"));
+  fill("cache", line(d.runs.map(function (p) { return Math.round(p.hit_rate * 100); }), 1000, 90, "Test cache hit rate of the last " + d.runs.length + " runs"));
+  fill("shards", table(["run", "step", "shards", "slowest", "max", "mean", "imbalance"], [].concat.apply([], d.runs.map(function (p) {
+    return (p.shards || []).map(function (s) { return [p.name, s.step, String(s.shards), s.slowest, dur(s.max_ms), dur(s.mean_ms), s.imbalance.toFixed(2)]; });
+  })).reverse(), [false, false, true, false, true, true, true]));
+  function render() {
+    fill("findings", table(["kind", "subject", "evidence", "at stake", "fix class"], r.findings.filter(function (f) {
+      return f.subject.split(", ").some(keep) || (!byName[f.subject] && keep(f.subject));
+    }).map(function (f) { return [f.kind, el("code", f.subject), f.detail, dur(f.impact_ms), f.fix]; }), [false, false, false, true, false]));
+    var tests = d.tests.filter(function (t) { return keep(t.name); }).sort(function (a, b) { return b.ms[b.ms.length - 1] - a.ms[a.ms.length - 1]; }).slice(0, 25);
+    fill("tests", table(["test", "tool", "last", "trend"], tests.map(function (t) { return [el("code", t.name), t.tool, dur(t.ms[t.ms.length - 1]), line(t.ms, 160, 28, "Time of " + t.name + " per run")]; }), [false, false, true, false]));
+    var flips = d.tests.filter(function (t) { return t.flip_rate > 0 && keep(t.name); }).map(function (t) { return [el("code", t.name), t.failed + " of " + t.runs, pct(t.flip_rate)]; });
+    r.flaky.forEach(function (f) { if (!byName[f.name] && keep(f.name)) flips.push([el("code", f.name), f.failed + " of " + f.runs, f.source]); });
+    fill("flaky", table(["test", "failed", "flip rate or source"], flips, [false, true, true]));
+    fill("regressions", table(["test", "last", "p75 before", "spread", "runs"], r.regressions.filter(function (g) { return keep(g.name); }).map(function (g) {
+      return [el("code", g.name), dur(g.ms), dur(g.p75_ms), g.spread.toFixed(2), String(g.samples)];
+    }), [false, true, true, true, true]));
+  }
+  document.getElementById("tool").addEventListener("change", render);
+  document.getElementById("pkg").addEventListener("input", render);
+  render();
+})();
+</script>
+</body>
+</html>

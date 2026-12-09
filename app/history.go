@@ -72,7 +72,7 @@ func historyCmd(env Env, args []string, stdout io.Writer) error {
 		return err
 	}
 	if *asJSON {
-		return printJSON(stdout, map[string]any{"history": entries})
+		return printJSON(stdout, historyDoc{History: entries})
 	}
 	if len(entries) == 0 {
 		fmt.Fprintln(stdout, "no runs recorded (fix: shinsoku run)")

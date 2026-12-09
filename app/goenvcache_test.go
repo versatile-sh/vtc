@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func goEnvFixture(t *testing.T) (Env, string) {
@@ -73,6 +74,9 @@ func TestTheGoEnvAnswerIsAskedAgainWhenAnyKeyChanges(t *testing.T) {
 			return keyOf(withEnv("PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+filepath.Join(root, "proj")), nil)
 		}, false},
 		{"a step env value", func() string { return keyOf(env, map[string]string{"GOOS": "plan9"}) }, false},
+		{"XDG_CACHE_HOME, the base of the default GOCACHE", func() string { return keyOf(withEnv("XDG_CACHE_HOME=/elsewhere"), nil) }, false},
+		{"a step env XDG_CACHE_HOME", func() string { return keyOf(env, map[string]string{"XDG_CACHE_HOME": "/elsewhere"}) }, false},
+		{"LocalAppData, the base of the default GOCACHE on Windows", func() string { return keyOf(withEnv("LocalAppData=/elsewhere"), nil) }, false},
 		{"an unrelated variable", func() string { return keyOf(withEnv("OTHER=2"), nil) }, true},
 		{"the go binary stat", func() string {
 			touch(filepath.Join(root, "bin", exe("go")), "\x7fELF new\n")
@@ -113,6 +117,46 @@ func TestTheGoEnvAnswerIsAskedAgainWhenAnyKeyChanges(t *testing.T) {
 			}
 			base = keyOf(env, nil)
 		})
+	}
+}
+
+func TestTheGoEnvKeyOfAFreshCheckoutWithTheSameFilesStaysTheSame(t *testing.T) {
+	env, root := goEnvFixture(t)
+	config := userGoEnv(map[string]string{"HOME": root, "AppData": root})
+	files := []string{filepath.Join(root, "go.mod"), filepath.Join(env.Dir, "go.work"), filepath.Join(root, "go.env"), config}
+	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if err := os.WriteFile(f, []byte("go 1.22\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := keyOf(env, nil)
+	later := time.Now().Add(time.Hour)
+	for _, f := range files {
+		if err := os.WriteFile(f, []byte("go 1.22\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, later, later); err != nil {
+			t.Fatal(err)
+		}
+		if got := keyOf(env, nil); got != base {
+			t.Fatalf("%s rewritten with the same bytes and a new mtime changed the key: a fresh checkout would miss", f)
+		}
+	}
+	for _, f := range files {
+		if err := os.WriteFile(f, []byte("go 1.23\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, later, later); err != nil {
+			t.Fatal(err)
+		}
+		got := keyOf(env, nil)
+		if got == base {
+			t.Fatalf("%s with new bytes and the same mtime left the key unchanged: a stale answer would be served", f)
+		}
+		base = got
 	}
 }
 

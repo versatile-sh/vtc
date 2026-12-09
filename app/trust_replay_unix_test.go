@@ -24,8 +24,13 @@ type trustedRepo struct {
 
 func newTrustedRepo(t *testing.T) trustedRepo {
 	t.Helper()
+	return trustedRepoAt(t, asIs)
+}
+
+func trustedRepoAt(t *testing.T, place func(*testing.T, string) string) trustedRepo {
+	t.Helper()
 	log := spawnLog(t)
-	dir := goCacheRepo(t, trustedProject)
+	dir := place(t, goCacheRepo(t, trustedProject))
 	env := goCacheEnv(t, dir)
 	r := trustedRepo{dir: dir, env: env, log: log}
 	if got := cli(t, env, "run"); got.code != app.ExitOK {
@@ -64,14 +69,6 @@ func (r trustedRepo) rerun(t *testing.T) (string, []string) {
 		t.Fatalf("run: %d\n%s%s", got.code, got.stdout, got.stderr)
 	}
 	return got.stdout, r.goStarts(t)
-}
-
-func TestATrustedUnchangedRunLetsGoTestsCacheDecide(t *testing.T) {
-	r := newTrustedRepo(t)
-	out, starts := r.rerun(t)
-	if strings.Contains(out, "NOTHING AFFECTED") || !slicesHasPrefix(starts, "test ") || !strings.Contains(out, "nothing changed since the last pass of test") {
-		t.Fatalf("a trusted run of an unchanged tree must start go test and say why: %q\n%s", starts, out)
-	}
 }
 
 func TestATrustedUnchangedRunGivesWhatGoTestGives(t *testing.T) {

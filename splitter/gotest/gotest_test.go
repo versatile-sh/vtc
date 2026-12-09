@@ -892,6 +892,7 @@ func TestASplitThatCannotPayRunsAsOneCheckedUnsplitGoTest(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			s := step(c.split)
+			s.Split.Options["local"] = []string{"shards"}
 			if c.min != "" {
 				s.Split.Options["min"] = []string{c.min}
 			}

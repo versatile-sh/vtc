@@ -74,8 +74,8 @@ func splitTimes(t *testing.T, dir string) {
 
 func TestStepEnvReachesTheListingAndTheRemainderRunsWhatNobodyListed(t *testing.T) {
 	for name, yml := range map[string]string{
-		"step env": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        env: {GOFLAGS: \"-tags=integration\"}\n        split: {by: gotest, target: 6s, min: 0s, flags: \"-count=1\", tests: true}\n",
-		"gate env": "version: 1\ngates:\n  check:\n    env: {GOFLAGS: \"-tags=integration\"}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 6s, min: 0s, flags: \"-count=1\", tests: true}\n",
+		"step env": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        env: {GOFLAGS: \"-tags=integration\"}\n        split: {by: gotest, target: 6s, min: 0s, flags: \"-count=1\", tests: true, local: shards}\n",
+		"gate env": "version: 1\ngates:\n  check:\n    env: {GOFLAGS: \"-tags=integration\"}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 6s, min: 0s, flags: \"-count=1\", tests: true, local: shards}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, env := goModule(t, map[string]string{"p/p_test.go": twoTests, "p/tag_test.go": tagged, "q/q_test.go": "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {}\n", "shinsoku.yml": yml})
@@ -173,7 +173,7 @@ func TestKeptWorktreesAndStepTempDirsLiveOutsideTheProject(t *testing.T) {
 	if broken.Worktree == "" || strings.HasPrefix(broken.Worktree, dir) {
 		t.Fatalf("kept worktree %q must be outside the project %s", broken.Worktree, dir)
 	}
-	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: tmp\n        run: 'case \"$TMPDIR\" in \"$PWD\"*) exit 9;; esac; test -d \"$TMPDIR\" && touch \"$TMPDIR/x\" && echo \"$TMPDIR\" > \"$PWD/tmpdir.txt\" && false'\n      - id: own\n        run: test \"$TMPDIR\" = /custom\n        env: {TMPDIR: /custom}\n"
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: tmp\n        run: 'case \"$TMPDIR\" in \"$PWD\"*) exit 9;; esac; test -d \"$TMPDIR\" && touch \"$TMPDIR/x\" && (cd \"$TMPDIR\" && { pwd -W 2>/dev/null || pwd; }) > \"$PWD/tmpdir.txt\" && false'\n      - id: own\n        run: test \"$TMPDIR\" = /custom\n        env: {TMPDIR: /custom}\n"
 	plain := t.TempDir()
 	writeTree(t, plain, map[string]string{"shinsoku.yml": yml})
 	r := cli(t, newEnv(t, plain), "run")
