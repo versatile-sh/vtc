@@ -21,7 +21,7 @@ func TestASplitShardRecordsItsPerPackageOverheadForTheNextPlan(t *testing.T) {
 	cached := ran
 	cached.Packages = []port.TestResult{{Name: "m/a", Package: "m/a", Cached: true}}
 	c.overhead("test", schema.StepRun{ID: "test#03", WallMS: 1000}, cached)
-	c.save(io.Discard, func(s string) string { return s })
+	c.save(t.Context(), io.Discard, func(s string) string { return s })
 	got, ok := env.times().Overhead("test", "gotest")
 	if !ok || got != 300*time.Millisecond {
 		t.Fatalf("overhead %s %v, want 300ms: (1s wall - 400ms of tests) / 2 packages, replayed shards and cached packages left out", got, ok)

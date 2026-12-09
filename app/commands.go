@@ -21,6 +21,7 @@ import (
 	textreport "github.com/versatile-sh/shinsoku/report/text"
 	"github.com/versatile-sh/shinsoku/schema"
 	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/shinsoku/trace"
 	"github.com/versatile-sh/shinsoku/tui/term"
 )
 
@@ -106,27 +107,41 @@ type runSpec struct {
 }
 
 func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Writer) (schema.Report, port.RunDir, error) {
+	ctx, executing := trace.Start(ctx, "execute", spec.gate.Name)
+	defer executing.End()
 	live := &lockedWriter{w: liveOut(spec.asJSON, stdout, stderr)}
 	detail := io.Writer(live)
 	g := spec.gate
 	inputs, starts := make(chan string, 1), make(chan gitState, 1)
-	go func() { inputs <- inputsHash(ctx, env, spec.inputs) }()
+	go func() {
+		ictx, hashing := trace.Start(ctx, "inputs", "hash")
+		h := inputsHash(ictx, env, spec.inputs)
+		hashing.End()
+		inputs <- h
+	}()
 	go func() {
 		if spec.start != nil {
 			starts <- *spec.start
 			return
 		}
-		git, ok := env.Registry.Repo.Head(ctx, env.Dir)
+		hctx, heading := trace.Start(ctx, "git", "head")
+		git, ok := env.Registry.Repo.Head(hctx, env.Dir)
+		heading.End()
 		starts <- gitState{git, ok}
 	}()
-	wholes, err := validateSplits(ctx, env, g)
+	vctx, validating := trace.Start(ctx, "validate", "splits")
+	wholes, err := validateSplits(vctx, env, g)
+	validating.End()
 	if err != nil {
 		return schema.Report{}, port.RunDir{}, err
 	}
 	if spec.serial {
 		g = shard.Whole(g, wholes)
 	}
-	if err := checkIsolation(ctx, env, g, spec.allowDirty); err != nil {
+	cctx, isolating := trace.Start(ctx, "isolation", "check")
+	err = checkIsolation(cctx, env, g, spec.allowDirty)
+	isolating.End()
+	if err != nil {
 		return schema.Report{}, port.RunDir{}, err
 	}
 	if err := ignoreStateDir(env.Dir); err != nil {
@@ -153,6 +168,8 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	if err := store.Save(dir, report); err != nil {
 		return schema.Report{}, port.RunDir{}, err
 	}
+	trace.File(ctx, "write", filepath.Join(dir.Path, fs.ReportFile))
+	trace.File(ctx, "write", filepath.Join(dir.Path, fs.ReportFile))
 	shown := func(path string) string {
 		if rel, err := filepath.Rel(env.Dir, path); err == nil {
 			return filepath.ToSlash(rel)
@@ -177,26 +194,38 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		}
 		opts := sched.Options{Jobs: jobs, Serial: spec.serial, Budget: resourceBudget(env, g.Name, spec)}
 		var res sched.Result
+		sctx, scheduling := trace.Start(ctx, "schedule", g.Name)
+		scheduling.Int("steps", int64(len(g.Steps)))
+		scheduling.Int("jobs", int64(jobs))
 		if spec.ui == term.UITUI {
-			res = runInTerminal(ctx, env, s, g, opts, live, liveOut(spec.asJSON, stdout, stderr), term.Config{Color: useColor(env), RunPath: shown(dir.Path), LogPath: runner.log, Results: runner.results, Units: runner.unitCount, Shown: shown})
+			res = runInTerminal(sctx, env, s, g, opts, live, liveOut(spec.asJSON, stdout, stderr), term.Config{Color: useColor(env), RunPath: shown(dir.Path), LogPath: runner.log, Results: runner.results, Units: runner.unitCount, Shown: shown})
 		} else {
-			res = s.Execute(ctx, g, opts)
+			res = s.Execute(sctx, g, opts)
 		}
+		scheduling.End()
 		report.Start, report.WallMS, report.Status = res.Start.UTC(), res.Wall.Milliseconds(), res.Status
 		runner.finish(res.Steps)
 		if report.Git != nil {
-			end, _ := env.Registry.Repo.Head(ctx, env.Dir)
+			ectx, ending := trace.Start(ctx, "git", "end-head")
+			end, _ := env.Registry.Repo.Head(ectx, env.Dir)
+			ending.End()
 			report.Git.EndTree = endState(end)
 		}
-		runner.collect.save(detail, shown)
+		tctx, timing := trace.Start(ctx, "report", "times")
+		runner.collect.save(tctx, detail, shown)
+		timing.End()
 		report.Steps = res.Steps
 		if spec.order != nil {
 			report.Steps = ordered(spec.order, res.Steps, spec.unaffected)
 		}
 	}
-	if err := store.Save(dir, report); err != nil {
+	_, writing := trace.Start(ctx, "report", "write")
+	err = store.Save(dir, report)
+	writing.End()
+	if err != nil {
 		return schema.Report{}, port.RunDir{}, err
 	}
+	trace.File(ctx, "write", filepath.Join(dir.Path, fs.ReportFile))
 	feed.write(env, report, stderr)
 	if spec.asJSON {
 		if err := env.Registry.reporter(true).Run(stdout, dir, report); err != nil {
@@ -217,6 +246,9 @@ func reportCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	c, _ := findCommand("report")
 	fs := flagSet(c)
 	asJSON := fs.Bool("json", false, "")
+	asHTML := fs.Bool("html", false, "")
+	out := fs.String("out", "", "")
+	runs := fs.Int("runs", defaultRuns, "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
@@ -224,6 +256,12 @@ func reportCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
+	}
+	if *asHTML {
+		if len(positional) > 0 || *asJSON || *runs < 1 {
+			return badUsage("report --html takes no run, no --json and --runs of at least 1 (see shinsoku help report)")
+		}
+		return writeDashboard(env, *out, *runs, stdout)
 	}
 	ref, err := oneOptional(positional, "run")
 	if err != nil {

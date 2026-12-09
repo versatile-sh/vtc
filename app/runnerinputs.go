@@ -26,6 +26,7 @@ import (
 	"github.com/versatile-sh/shinsoku/golist"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 const inputsSchema = "vtc-inputs 1"
@@ -100,7 +101,9 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
+	_, loading := trace.Start(ctx, "config", "load")
 	cfg, err := loadConfig(env)
+	loading.End()
 	if err != nil {
 		return err
 	}
@@ -122,13 +125,17 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if i < 0 {
 		return codedUsage(codeUnknownTarget, fmt.Sprintf("no task %q in gate %s (see shinsoku ls)", task, g.Name))
 	}
-	set, err := collectInputs(ctx, env, g, g.Steps[i], units)
+	cctx, collecting := trace.Start(ctx, "inputs", "collect")
+	set, err := collectInputs(cctx, env, g, g.Steps[i], units)
+	collecting.End()
 	if err != nil {
 		return err
 	}
 	set.shard = shardDigest
 	if *asHash {
-		digest, err := set.digest(ctx, env, g, g.Steps[i])
+		dctx, digesting := trace.Start(ctx, "inputs", "digest")
+		digest, err := set.digest(dctx, env, g, g.Steps[i])
+		digesting.End()
 		if err != nil {
 			return err
 		}

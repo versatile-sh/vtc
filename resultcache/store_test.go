@@ -143,13 +143,7 @@ func TestStoreLeavesNoTemporaryFileAndKeepsEntriesPrivate(t *testing.T) {
 	if len(entries) != 1 || strings.HasSuffix(entries[0].Name(), ".tmp") {
 		t.Fatalf("entries %v", entries)
 	}
-	info, err := entries[0].Info()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("entry mode %v", info.Mode())
-	}
+	assertPrivate(t, filepath.Join(dir, keyA[:2], entries[0].Name()))
 }
 
 func TestPruneRemovesTheLeastRecentlyUsedFirst(t *testing.T) {

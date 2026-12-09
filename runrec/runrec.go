@@ -53,6 +53,8 @@ type Record struct {
 	Shard      *ShardOf  `json:"shard,omitempty"`
 	Git        Git       `json:"git"`
 	Mode       string    `json:"mode,omitempty"`
+	OS         string    `json:"os"`
+	Arch       string    `json:"arch"`
 	HostCPUs   int       `json:"host_cpus"`
 	Start      time.Time `json:"start"`
 	End        time.Time `json:"end"`
@@ -96,7 +98,7 @@ type Step struct {
 	ReusedFrom    string `json:"reused_from,omitempty"`
 }
 
-// Unit is one package or top-level test: its outcome, time, whether the test cache replayed it and the time that saved.
+// Unit is one package or top-level test: its outcome, time, whether the test cache replayed it and the estimated time that saved.
 type Unit struct {
 	Name    string `json:"name"`
 	Package string `json:"package,omitempty"`
@@ -104,18 +106,18 @@ type Unit struct {
 	Outcome string `json:"outcome"`
 	MS      int64  `json:"ms"`
 	Cached  bool   `json:"cached,omitempty"`
-	SavedMS int64  `json:"saved_ms,omitempty"`
+	SavedMS int64  `json:"saved_ms_est,omitempty"`
 	Retries int    `json:"retries,omitempty"`
 	Flaky   string `json:"flaky,omitempty"`
 }
 
-// Cache counts the packages the go test cache replayed; SavedMS sums their recorded times before this run.
+// Cache counts the packages the go test cache replayed; SavedMS estimates the time saved from their times recorded before this run.
 type Cache struct {
 	Units      int     `json:"units"`
 	Hits       int     `json:"hits"`
 	Misses     int     `json:"misses"`
 	HitRate    float64 `json:"hit_rate"`
-	SavedMS    int64   `json:"saved_ms"`
+	SavedMS    int64   `json:"saved_ms_est"`
 	Unaffected int     `json:"unaffected_steps"`
 }
 
@@ -149,6 +151,8 @@ type Input struct {
 	Branch  string
 	Commit  string
 	Flaky   *flaky.Report
+	OS      string
+	Arch    string
 }
 
 // Build turns a finished run into its record; it copies no command, reason, log path or environment value.
@@ -156,7 +160,7 @@ func Build(in Input) Record {
 	rep := in.Report
 	r := Record{
 		Schema: Schema, ID: in.ID, Kind: in.Kind, Tool: rep.Tool, Version: rep.Version, Gate: rep.Gate, Task: in.Task, Shard: in.Shard,
-		Mode: string(rep.Mode), HostCPUs: rep.HostCPUs, Start: rep.Start.UTC(), WallMS: rep.WallMS, Status: string(rep.Status),
+		OS: in.OS, Arch: in.Arch, Mode: string(rep.Mode), HostCPUs: rep.HostCPUs, Start: rep.Start.UTC(), WallMS: rep.WallMS, Status: string(rep.Status),
 		Steps: []Step{}, Packages: []Unit{}, Tests: []Unit{}, Flaky: []Flaky{}, Hints: []Hint{},
 	}
 	r.End = r.Start.Add(time.Duration(rep.WallMS) * time.Millisecond)
@@ -260,18 +264,20 @@ func Write(root string, rec Record, keep int) (string, error) {
 	}
 	path := filepath.Join(dir, File)
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
-		return "", fmt.Errorf("write run record: %w", err)
+	err := os.WriteFile(tmp, buf.Bytes(), 0o600)
+	if err == nil {
+		err = os.Rename(tmp, path)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err != nil {
+		_ = os.Remove(tmp)
 		return "", fmt.Errorf("write run record: %w", err)
 	}
 	Prune(root, keep)
 	return path, nil
 }
 
-// Prune removes the run records of root beyond the newest keep, by folder name (they start with the UTC start time),
-// and each folder left empty; it removes no report.json, log or other file, and ignores every error.
+// Prune removes the run records of root beyond the newest keep, by folder name (they start with the UTC start time), with any
+// temporary copy left beside them and each folder left empty; it removes no report.json, log or other file, and ignores errors.
 func Prune(root string, keep int) {
 	names := List(root)
 	if keep < 1 || len(names) <= keep {
@@ -279,6 +285,7 @@ func Prune(root string, keep int) {
 	}
 	for _, name := range names[:len(names)-keep] {
 		dir := filepath.Join(root, name)
+		_ = os.Remove(filepath.Join(dir, File+".tmp"))
 		if os.Remove(filepath.Join(dir, File)) == nil {
 			_ = os.Remove(dir)
 		}

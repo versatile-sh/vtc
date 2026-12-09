@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,7 +84,7 @@ func (f *recordFeed) write(env Env, report schema.Report, stderr io.Writer) {
 		return
 	}
 	f.mu.Lock()
-	rec := runrec.Build(runrec.Input{ID: report.Name, Kind: runrec.KindRun, Report: report, Results: f.results, Before: f.before, Branch: env.branch()})
+	rec := runrec.Build(runrec.Input{ID: report.Name, Kind: runrec.KindRun, Report: report, Results: f.results, Before: f.before, Branch: env.branch(), OS: runtime.GOOS, Arch: runtime.GOARCH})
 	f.mu.Unlock()
 	if _, err := runrec.Write(env.store().Root, rec, env.recordsKeep()); err != nil {
 		fmt.Fprintf(stderr, "shinsoku: warning: %v\n", err)
@@ -153,7 +154,7 @@ func writeShardRecord(env Env, gate string, plan ci.Plan, rec ci.Record, stream 
 	}
 	name := runName(start, cmp.Or(shortRef(rec.Identity.Commit), "nocommit"), schema.Mode(fmt.Sprintf("shard%d", rec.Shard)), rec.Task)
 	r := runrec.Build(runrec.Input{ID: name, Kind: runrec.KindShard, Task: rec.Task, Shard: &runrec.ShardOf{Index: rec.Shard, Of: rec.Of}, Report: report,
-		Results: results, Before: before, Branch: env.branch(), Flaky: rec.Flaky})
+		Results: results, Before: before, Branch: env.branch(), Flaky: rec.Flaky, OS: runtime.GOOS, Arch: runtime.GOARCH})
 	if _, err := runrec.Write(env.store().Root, r, keep); err != nil {
 		fmt.Fprintf(stderr, "shinsoku: warning: %v\n", err)
 	}
