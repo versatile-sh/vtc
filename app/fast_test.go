@@ -102,3 +102,24 @@ func TestACutPackageUnderAnOverlayIsListedAsTheOverlayGivesIt(t *testing.T) {
 		t.Fatalf("compare: %d\n%s%s", cmp.code, cmp.stdout, cmp.stderr)
 	}
 }
+
+func TestTheOneMachineRunRaisesPOnlyWhileTheBuildCacheIsCold(t *testing.T) {
+	_, env := cachedModule(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, shards: 2, min: 0s, flags: \"-count=1\"}\n")
+	cold := cli(t, env, "run", "--jobs", "4", "--json")
+	warm := cli(t, env, "run", "--jobs", "4", "--json")
+	if cold.code != app.ExitOK || warm.code != app.ExitOK {
+		t.Fatalf("cold %d, warm %d\n%s%s%s%s", cold.code, warm.code, cold.stdout, cold.stderr, warm.stdout, warm.stderr)
+	}
+	for name, c := range map[string]struct {
+		res  result
+		want bool
+	}{"cold": {cold, true}, "warm": {warm, false}} {
+		steps := runReport(t, c.res).Steps
+		if len(steps) != 1 || len(steps[0].Run) != 1 {
+			t.Fatalf("%s: steps %+v, want the step run as one go test", name, steps)
+		}
+		if got := strings.Contains(steps[0].Run[0], " -p="); got != c.want {
+			t.Fatalf("%s build cache: -p in %q = %v, want %v", name, steps[0].Run[0], got, c.want)
+		}
+	}
+}

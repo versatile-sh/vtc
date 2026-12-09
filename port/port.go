@@ -90,19 +90,20 @@ type Split struct {
 }
 
 // SplitRequest is one split step to plan: recorded times, learned overhead, the jobs as Fallback, the Previous Layout, OneMachine
-// when its shards would share this machine; Only and OnlyTests narrow it; for Check, Cut and Units hold its cut and universe.
+// when its shards would share this machine, CacheEntries the entries of the go build cache before the run; Only and OnlyTests narrow it; for Check, Cut and Units hold its cut and universe.
 type SplitRequest struct {
-	Overhead   time.Duration
-	Step       Step
-	Root       string
-	Times      map[string]time.Duration
-	Fallback   int
-	OneMachine bool
-	Cut        []string
-	Only       []string
-	OnlyTests  map[string][]string
-	Units      Units
-	Previous   [][]string
+	Overhead     time.Duration
+	Step         Step
+	Root         string
+	Times        map[string]time.Duration
+	Fallback     int
+	OneMachine   bool
+	CacheEntries int
+	Cut          []string
+	Only         []string
+	OnlyTests    map[string][]string
+	Units        Units
+	Previous     [][]string
 }
 
 // Units is the universe of a split step, listed once when the step became ready: every unit, and the parts listed

@@ -45,16 +45,20 @@ func wavesRequest(jobs int) port.SplitRequest {
 	return port.SplitRequest{Step: step(port.Split{Shards: 4}), Root: "/repo", Times: times, Fallback: jobs, OneMachine: true}
 }
 
+const warmEntries = 1000
+
 func TestShardsOnOneMachineRunAsOneGoTestLongestFirst(t *testing.T) {
-	for jobs, side := range map[int]int{2: 2, 4: 4, 8: 4} {
+	for _, jobs := range []int{2, 4, 8} {
 		r := &spawns{fakeRunner: runner()}
-		p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), wavesRequest(jobs))
+		req := wavesRequest(jobs)
+		req.CacheEntries = warmEntries
+		p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), req)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []string{fmt.Sprintf(`go test -json -p=%d -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`, side*runtime.GOMAXPROCS(0))}
+		want := []string{`go test -json -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`}
 		if got := commands(p); !slices.Equal(got, want) {
-			t.Fatalf("jobs %d: commands =\n%s\nwant one go test running min(shards, jobs) x GOMAXPROCS packages at once, longest first, m/e at the median:\n%s", jobs, strings.Join(got, "\n"), strings.Join(want, "\n"))
+			t.Fatalf("jobs %d: commands =\n%s\nwant one go test with go own default -p (no -p flag), longest first, m/e at the median:\n%s", jobs, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 		if n := r.count("go test "); n != 0 {
 			t.Fatalf("jobs %d: %d go test spawns while planning, want 0: %q", jobs, n, r.got)
@@ -62,14 +66,29 @@ func TestShardsOnOneMachineRunAsOneGoTestLongestFirst(t *testing.T) {
 	}
 }
 
+func TestShardsOnOneMachineWithAColdBuildCacheRunWithPerShardParallelism(t *testing.T) {
+	for _, entries := range []int{0, 19} {
+		req := wavesRequest(4)
+		req.CacheEntries = entries
+		p, err := gotest.Splitter{Runner: runner()}.Plan(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{fmt.Sprintf(`go test -json -p=%d -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`, 4*runtime.GOMAXPROCS(0))}
+		if got := commands(p); !slices.Equal(got, want) {
+			t.Fatalf("%d cache entries: commands =\n%s\nwant one go test running shards x GOMAXPROCS packages at once:\n%s", entries, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
 func TestTwoPackagesInTwoShardsOnOneMachineRunAsOneGoTest(t *testing.T) {
 	r := fakeRunner{"/repo/sub|go list -race ./...": "m/a\nm/b\n"}
-	req := port.SplitRequest{Step: step(port.Split{Shards: 4}), Root: "/repo", Fallback: 2, OneMachine: true}
+	req := port.SplitRequest{Step: step(port.Split{Shards: 4}), Root: "/repo", Fallback: 2, OneMachine: true, CacheEntries: warmEntries}
 	p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{fmt.Sprintf(`go test -json -p=%d -race -count=1 -timeout 75m m/a m/b > "$SHINSOKU_RESULTS"`, 2*runtime.GOMAXPROCS(0))}
+	want := []string{`go test -json -race -count=1 -timeout 75m m/a m/b > "$SHINSOKU_RESULTS"`}
 	if got := commands(p); !slices.Equal(got, want) {
 		t.Fatalf("commands =\n%s\nwant one go test: two shards of one package each would compile the shared closure twice\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
