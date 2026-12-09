@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 // Info returns the JSON of `mise tasks info <task> --json` run in root.
@@ -31,7 +32,7 @@ func CLI(ctx context.Context, root, task string) ([]byte, error) {
 	cmd.Dir = root
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := trace.Output(ctx, cmd)
 	if err != nil {
 		msg := strings.TrimSpace(strings.SplitN(stderr.String(), "\n", 2)[0])
 		if strings.Contains(msg, "not found") {

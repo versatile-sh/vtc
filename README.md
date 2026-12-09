@@ -191,7 +191,7 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `shinsoku shadow [--base <rev>]` | Runs the selection and the full gate on the same tree, compares them step by step, package by package and test by test, and appends one line to `.shinsoku/shadow/ledger.jsonl`. `--base` defaults to the default branch (`origin/HEAD`, then `main`, then `master`); `--since` is an alias. `--independent-full` reruns every step instead of reusing identical ones; `--confirm=false` skips the rerun of a disagreement |
 | `shinsoku shadow status` | Per step: agreements in a row since the last miss, whether that reaches `trust`, agreements, misses, flaky disagreements and the time the selection saved |
 | `shinsoku verify` | Checks, without running a step, that every split step runs each unit exactly once; exit 1 when a unit is dropped or doubled |
-| `shinsoku report [run]` | Prints the last run, or the named one |
+| `shinsoku report [run]` | Prints the last run, or the named one; `--html [--out <dir>] [--runs <n>]` writes an offline HTML page of the run history and `summary.md` instead (see [Profiling for agents](#profiling-for-agents)) |
 | `shinsoku compare [runA] [runB]` | `SAME` or `DIFF` per step; a split step is one row, compared package by package and test by test. With no run named, it compares the newest serial run with the newest parallel run that selected nothing; with one, that run with the newest other run. `--allow-different-tree` accepts runs of different trees and says so in the output ([Proving a parallel gate](#proving-a-parallel-gate)) |
 | `shinsoku inputs <step> [--format list\|turbo\|shinsoku] [--hash] [--plan <file> --shard <i>]` | Prints what a step reads, repo-relative and sorted ([Under a task runner](#usage)): for a `go test` step, every file of the project packages its tests build (the Go files of every dependency, embeds, `testdata`, every file in a package folder and in its subfolders that hold no other package, except files git ignores), `go.mod`, `go.sum`, the configuration and the files its `inputs` select, then the variables that change the result as `$NAME`; for another step, the files its `inputs` select. `--format turbo` prints the `inputs` and `env` of a `turbo.json` task, `--format shinsoku` the `go` and `inputs` keys of a task runner step. `--hash` prints one digest of the files, the values of those variables, the Go version and the vtc version. With `--plan` and `--shard`, it prints what that shard of a [CI sharding](#ci-sharding) plan reads |
 | `shinsoku playwright plan\|test\|check\|times` | The CI flow of a split Playwright step ([Split steps](#split-steps)) |
@@ -287,6 +287,21 @@ Full report: .shinsoku/profile/20261201T100000Z-c3d4e5f-parallel/report.md; mach
 Findings, largest time at stake first:
 1. [slow-tests] m/a.TestBig, m/b.TestS1, m/b.TestS2: 3 slow tests take 55% of the test time (14.8s at stake). Fix: ...
 ...
+```
+
+`shinsoku report --html [--out <dir>] [--runs <n>]` writes `report.html`, one self-contained page (inline style, script and data; no network, no external asset) built from the recent runs of the gate: wall time per run, the slowest tests and their trend, flaky tests with their flip rate, regressions, shard balance per run, the test cache hit rate and the findings, filtered by tool (Go, Playwright) and by package or name. Its data is the same as `report.json`. It also writes `summary.md`, the top findings as a Markdown table. In GitHub Actions:
+
+```yaml
+- name: Test report
+  if: always()
+  run: |
+    shinsoku report --html --out test-report
+    cat test-report/summary.md >> "$GITHUB_STEP_SUMMARY"
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: test-report
+    path: test-report/
 ```
 
 A run of at least 10s also prints one hint line on stderr when its own results show a bottleneck, for example `shinsoku hint: 3 slow tests take 55% of the test time; run "shinsoku profile --last" for details`. It reads no history, never changes stdout or the exit status, and `VTC_HINTS=0` turns it off.
@@ -1020,6 +1035,38 @@ Each step:
 A split step also writes `.shinsoku/times/<step id>.json`: `{ "schema": 1, "step", "splitter", "units_ms": { unit: milliseconds }, "overhead_ms", "layout" }`, for `gotest` one entry per package (`example.com/m/pkg`) and per top-level test (`example.com/m/pkg TestName`); `layout` lists the units of each shard of the last measured plan.
 
 The values of a step's `env` are not copied into `report.json`. Commands are recorded as written, including the `export` prefixes `shinsoku init --from mise` generates for nested steps.
+
+<a id="run-record"></a>
+
+**The run record, `run.json`.** Every `run` (so `profile` and `shadow` too) writes `run.json` beside its `report.json`, and every `test --shard i` writes one in its own folder, `.shinsoku/runs/<UTC time>-<short commit>-shard<i>-<task>/`. It is the document a dashboard reads: one per run, versioned `shinsoku.run/1` (`shinsoku schema run` prints its shape), with no command, failure reason, log path or environment value, so it can leave the machine. A project keeps the newest 200 records; `VTC_RUN_RECORDS=<n>` changes the cap and `VTC_RUN_RECORDS=0` writes none. Pruning removes only older `run.json` files, and a shard folder it empties; it never removes a `report.json` or a log. A record that cannot be written prints one warning on stderr and changes nothing else.
+
+| Key | Holds |
+|---|---|
+| `schema`, `id`, `kind` | `shinsoku.run/1`, the folder name, `run` or `shard` |
+| `gate`, `task`, `shard` | The gate; for a CI shard, its task and `{index, of}` |
+| `git` | `commit` (short for a local run, full for a shard), `branch` (from `GITHUB_HEAD_REF`, `GITHUB_REF_NAME`, `CI_COMMIT_REF_NAME`, `BUILDKITE_BRANCH`, `CIRCLE_BRANCH` or `BRANCH_NAME`, else the branch `HEAD` names, read without starting git on Linux), `tree`, `dirty` |
+| `os`, `arch` | The platform of the shinsoku that wrote the record |
+| `start`, `end`, `wall_ms`, `cpu_ms`, `peak_rss_kib`, `status`, `mode`, `host_cpus` | The run's totals: CPU summed over steps, memory the largest peak of a step |
+| `steps` | Each step or shard: `id`, `split_of`, `status`, `exit_code`, `start_offset_ms`, `wall_ms`, `cpu_ms`, `peak_rss_kib`, `estimate_ms`, `reused_from` |
+| `packages`, `tests` | Each Go package and top-level test (or Playwright and Jest unit) the split steps ran, slowest first: `name`, `package`, `step`, `outcome`, `ms`, `cached` (replayed from the go test cache), `saved_ms_est` (an estimate, as below), and for a test a shard reran, `retries` and its `flaky` label. Subtests are left out |
+| `cache` | `units`, `hits`, `misses` and `hit_rate` of the go test cache, `saved_ms_est` (an estimate, never a measurement: the recorded times, before this run, of the units it replayed), `unaffected_steps` |
+| `flaky` | The tests a shard reran alone with `--flaky`: `name`, `package`, `label`, and the reruns that `passed` and `failed` |
+| `hints` | The findings of [Profiling for agents](#profiling-for-agents) on the run's own results, without history: `kind`, `subject`, `impact_ms`, `detail` |
+
+<a id="trace"></a>
+
+**Trace.** `shinsoku --trace <file> <command> ...`, or `VTC_TRACE=<file>` in the environment, records where one command spends its time. It is off by default and costs nothing when off: no file, and no allocation on the path of a step. The flag goes before the command; it wins over the variable. vtc removes `VTC_TRACE` from the environment it passes on, so no step, input hash or last-pass key sees it, and a child `shinsoku` (`go-test`, `learn-impact`) is recorded as a spawn of its parent, not traced itself. The file is opened for appending, so the commands of one CI job (`plan`, `test`, `inputs`) can share it; every line carries its `pid`. At the end the command prints three lines on standard error: the totals, the five longest spans by wall and by CPU, and the spawns per command (count, wall, CPU).
+
+Each line is one JSON object with `"v": 1` and a `kind`. Times are microseconds from the start of the process (`start_us`, `end_us`, `wall_us`), on a monotonic clock. `parent` is the `id` of the enclosing span, `0` for the command itself.
+
+| `kind` | Fields |
+|---|---|
+| `span` | `id`, `parent`, `phase`, `name`, times, `cpu_us` and `child_cpu_us` (the change in the process's own CPU and in the CPU of the children it reaped while the span was open), `rss_kib` (the process's peak resident memory so far), `attrs` |
+| `spawn` | `id`, `parent`, `cmd` (the program, or `sh -c <program>` and `cmd /c <program>` for a script step: the first word after the `NAME=value` assignments or `set` statements, read with the quoting of that shell, and `sh -c` or `cmd /c` alone when that word is not a plain name), `args` (the arguments with secrets hidden, cut at 160 bytes: a script is written as its size; `NAME=value` and `key.name=value` values, header values after `-H`/`--header`, `user:password` after `-u`/`--user`, request bodies after `-d`/`--data*`/`--json`/`--form`, an attached `-p` password, values of flags named like a token, password, pass, key or secret, URL user info and URL query parameters named like those become `[redacted]`), times, `user_us`, `sys_us`, `cpu_us` and `rss_kib` of that child from `wait4`, `exit` (`-1` when it never started or was killed), `error` when it could not start, `detached` when vtc does not wait for it |
+| `file` | `parent`, `op` (`read` or `write`), `path`, `bytes` (its size after the operation, `-1` when missing), `at_us` |
+| `run` | The last line of a process: `pid`, `ppid`, `command`, `goos`, `start_unix_ms`, `wall_us`, `cpu_us`, `child_cpu_us`, `rss_kib`, `child_rss_kib` (the largest reaped child), `attrs` with `gomaxprocs`, `numcpu` and, by command, `jobs`, `host_cpus` or `workers` |
+
+The phases: `config` (reading `shinsoku.yml`, the CI task), `validate` (split steps), `select` (`narrow`, `filter`, `last-pass-snapshot`, `since-last-pass`, `affected`), `git` (`head`, `end-head`, `default-base`), `goenv` (`go env -json`, `attrs.cache` is `hit` or `miss`), `inputs` (`hash`, `collect`, `digest`), `isolation`, `execute`, `schedule`, `split-plan` (planning one split step, which runs `go list`), `step` (one step or shard; `attrs` has `status`, `exit` and its CPU and peak memory), `split-check`, `report` (`times`, `write`, `stream`), `record` (the last-pass record); for `plan --shards`: `times`, `golist`, `scan`, `plan` (`build`, `write`, `read`); for `test --shard`: `shard`, `lane` (one worker; `attrs.lane`) and `step`; for `go-test`: `golist`, `build`, `test2json`, `run`. Span CPU and memory are process-wide: spans that run at the same time (the input hash and the git head, the lanes of a shard) share them, so read a spawn's own numbers for what one child cost. `go test` compiles and runs in one child, so its build time is inside the `step` spawn. New phases and fields may be added within `"v": 1`; a renamed or removed field raises `v`.
 
 <a id="proving-a-parallel-gate"></a>
 

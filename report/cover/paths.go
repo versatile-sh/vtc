@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/versatile-sh/shinsoku/trace"
 )
 
 // MergePaths reads text profiles and coverage directories and merges them.
@@ -69,7 +71,7 @@ func readDir(ctx context.Context, dir string) (Profile, error) {
 	var msg bytes.Buffer
 	cmd.Stdout = &msg
 	cmd.Stderr = &msg
-	if err := cmd.Run(); err != nil {
+	if err := trace.Run(ctx, cmd); err != nil {
 		if text := strings.TrimSpace(msg.String()); text != "" {
 			return Profile{}, fmt.Errorf("go tool covdata textfmt: %w: %s", err, text)
 		}

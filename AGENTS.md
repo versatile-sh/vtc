@@ -51,6 +51,7 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 | `.shinsoku/runs/<run>/report.json` | `shinsoku.report`, the same as `run --json` without `dir` |
 | `.shinsoku/plan.json` | `shinsoku.ci.plan`, written by `plan <task> --shards n` |
 | `<record dir>/record.json` | `shinsoku.ci.record`, written by `test --shard i` |
+| `.shinsoku/runs/<run>/run.json` | `shinsoku.run`, one per `run` and per `test --shard i`: outcomes, times, CPU, memory, cache, flaky labels and hints, with no command or environment value; `VTC_RUN_RECORDS=<n>` caps how many are kept (default 200, `0` writes none) |
 
 `test --shard`, `times merge`, `init`, `jest` and `playwright` print progress, not a document: read the files they write.
 

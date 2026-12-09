@@ -16,7 +16,7 @@ func TestGoEnvQueriesAreAnsweredFromOneGoEnvJSON(t *testing.T) {
 	counter := filepath.Join(t.TempDir(), "runs")
 	root := fakeToolchain(t, "go1.27.3", counter)
 	env := shimEnv(t, filepath.Join(root, "bin"))
-	cli := goEnvCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache}
+	cli := goCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache}
 	cases := []struct {
 		args []string
 		want string
@@ -37,7 +37,7 @@ func TestGoEnvQueriesAreAnsweredFromOneGoEnvJSON(t *testing.T) {
 	if n := runsOf(t, counter); n != 1 {
 		t.Fatalf("three go env queries started go %d times, want once to fill the cache", n)
 	}
-	with, ok := cli.WithEnv(map[string]string{"GOFLAGS": "-mod=mod"}).(goEnvCLI)
+	with, ok := cli.WithEnv(map[string]string{"GOFLAGS": "-mod=mod"}).(goCLI)
 	if !ok {
 		t.Fatal("WithEnv dropped the go env answers")
 	}
@@ -53,7 +53,7 @@ func TestGoEnvQueriesGoCannotAnswerFromTheCacheStillRunGo(t *testing.T) {
 	counter := filepath.Join(t.TempDir(), "runs")
 	root := fakeToolchain(t, "go1.27.3", counter)
 	env := shimEnv(t, filepath.Join(root, "bin"))
-	cli := goEnvCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache}
+	cli := goCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache}
 	for _, args := range [][]string{{"env", "GOVERSION"}, {"env", "GOGCCFLAGS"}, {"env", "NOT_A_GO_VAR"}, {"env", "-changed", "GOVERSION"}, {"env", "-json"}} {
 		if _, err := cli.Run(t.Context(), env.Dir, "go", args...); err != nil {
 			t.Fatalf("go %v: %v", args, err)
@@ -73,7 +73,7 @@ func TestAnUncacheableToolchainAsksGoEnvAsItWasAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := shimEnv(t, shims)
-	cli := goEnvCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache}
+	cli := goCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache}
 	for _, ctx := range []context.Context{t.Context(), withGoEnvMemo(t.Context())} {
 		if _, ok := cli.answer(ctx, env.Dir, "go", []string{"env", "GOVERSION"}); ok {
 			t.Fatal("a shim toolchain cannot be cached, so go env GOVERSION must run as asked, never as a full go env -json")
@@ -88,7 +88,7 @@ func TestAGoEnvConfigWrittenDuringTheRunIsSeenByTheNextQuery(t *testing.T) {
 	counter := filepath.Join(t.TempDir(), "runs")
 	root := fakeToolchain(t, "go1.27.3", counter)
 	env := shimEnv(t, filepath.Join(root, "bin"))
-	cli := goEnvCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache}
+	cli := goCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache}
 	ctx := withGoEnvMemo(t.Context())
 	if _, err := goEnvOutput(ctx, env, nil); err != nil {
 		t.Fatal(err)
@@ -111,22 +111,22 @@ func TestAGoEnvConfigWrittenDuringTheRunIsSeenByTheNextQuery(t *testing.T) {
 
 func TestTheDefaultRegistryAnswersGoEnvFromTheCache(t *testing.T) {
 	base := DefaultRegistry(nil)
-	r := base.withGoEnvCache(t.TempDir())
-	if _, ok := r.Commands.(goEnvCLI); !ok {
+	r := base.withGoCLI(t.TempDir())
+	if _, ok := r.Commands.(goCLI); !ok {
 		t.Fatalf("Commands is %T", r.Commands)
 	}
-	if s := r.Splitters[gotestsplit.Name].(gotestsplit.Splitter); !isGoEnvCLI(s.Runner) {
+	if s := r.Splitters[gotestsplit.Name].(gotestsplit.Splitter); !isGoCLI(s.Runner) {
 		t.Fatalf("the gotest splitter runs %T", s.Runner)
 	}
-	if s := r.Selectors[gotestselect.Name].(gotestselect.Selector); !isGoEnvCLI(s.Runner) {
+	if s := r.Selectors[gotestselect.Name].(gotestselect.Selector); !isGoCLI(s.Runner) {
 		t.Fatalf("the gotest selector runs %T", s.Runner)
 	}
-	if s := base.Splitters[gotestsplit.Name].(gotestsplit.Splitter); isGoEnvCLI(s.Runner) {
+	if s := base.Splitters[gotestsplit.Name].(gotestsplit.Splitter); isGoCLI(s.Runner) {
 		t.Fatal("wrapping changed the splitters of the registry it was given")
 	}
 }
 
-func isGoEnvCLI(r any) bool {
-	_, ok := r.(goEnvCLI)
+func isGoCLI(r any) bool {
+	_, ok := r.(goCLI)
 	return ok
 }
