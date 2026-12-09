@@ -178,25 +178,6 @@ func TestWorldChangesWithEveryFileNoSpecKeyCovers(t *testing.T) {
 	}
 }
 
-func TestEnvNamesKeepEveryVariableButTheVolatileOnesAndOutputPaths(t *testing.T) {
-	got := playwright.EnvNames([]string{
-		"CI=true", "HOME=/home/x", "FOO=1", "API_URL=http://x", "PLAYWRIGHT_BROWSERS_PATH=/b", "PLAYWRIGHT_JSON_OUTPUT_FILE=/r.json",
-		"PW_TEST_X=1", "PWD=/w", "SHLVL=2", "_=/usr/bin/env", "GITHUB_RUN_ID=9", "GITHUB_SHA=abc", "RUNNER_TRACKING_ID=x", "HOSTNAME=h",
-	})
-	want := []string{"API_URL", "CI", "FOO", "HOME", "PLAYWRIGHT_BROWSERS_PATH", "PW_TEST_X"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("EnvNames = %v, want %v", got, want)
-	}
-}
-
-func TestEnvKeyHoldsADigestOfEachValueNeverTheValue(t *testing.T) {
-	a := playwright.EnvKey([]string{"FOO=secret", "SHLVL=1"})
-	b := playwright.EnvKey([]string{"FOO=other", "SHLVL=2"})
-	if len(a) != 1 || a["FOO"] == "" || a["FOO"] == "secret" || a["FOO"] == b["FOO"] {
-		t.Fatalf("EnvKey = %v and %v: want FOO only, by a digest that differs with its value", a, b)
-	}
-}
-
 func TestCacheRootsAreRelativeToTheStepDirectory(t *testing.T) {
 	root, err := filepath.Abs(string(filepath.Separator) + "repo")
 	if err != nil {

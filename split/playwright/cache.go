@@ -188,8 +188,9 @@ func browsersDir(dir, core string, environ []string, goos string) string {
 	get := func(k string) string {
 		v := ""
 		for _, kv := range environ {
-			if after, ok := strings.CutPrefix(kv, k+"="); ok {
-				v = after
+			name, value, ok := strings.Cut(kv, "=")
+			if ok && (name == k || goos == "windows" && strings.EqualFold(name, k)) {
+				v = value
 			}
 		}
 		return v
@@ -298,50 +299,6 @@ func World(dir string, roots CacheRoots, skip, keyed []string) (string, error) {
 }
 
 const stateDirName = ".shinsoku"
-
-// VolatileEnv names the variables that change from run to run without changing a result: the shell's own, terminal
-// and session ids, the host name and CI build numbers. Every variable outside it and VolatilePrefixes joins the key.
-var VolatileEnv = []string{
-	"PWD", "OLDPWD", "SHLVL", "_", "TERM_SESSION_ID", "WINDOWID", "TMUX", "TMUX_PANE", "STY", "SSH_AUTH_SOCK",
-	"SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "XDG_SESSION_ID", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
-	"HOSTNAME", "COLUMNS", "LINES", "INVOCATION_ID", "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "WT_SESSION", "VTE_VERSION",
-	"BUILD_ID", "BUILD_NUMBER", "BUILD_URL", "JOB_URL", "EXECUTOR_NUMBER",
-}
-
-// VolatilePrefixes are the CI families whose variables carry run, job and commit metadata, never a test input.
-var VolatilePrefixes = []string{"GITHUB_", "RUNNER_", "ACTIONS_", "CI_", "BUILDKITE_", "CIRCLE_", "KONSOLE_"}
-
-// EnvNames are the variables of environ that join the key: every one but VolatileEnv, VolatilePrefixes and Playwright's
-// output paths. Their values only ever reach a digest.
-func EnvNames(environ []string) []string {
-	var out []string
-	for _, kv := range environ {
-		k, _, ok := strings.Cut(kv, "=")
-		if !ok || k == "" || slices.Contains(out, k) || slices.Contains(VolatileEnv, k) || strings.Contains(k, "_OUTPUT_") {
-			continue
-		}
-		if slices.ContainsFunc(VolatilePrefixes, func(p string) bool { return strings.HasPrefix(k, p) }) {
-			continue
-		}
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
-}
-
-// EnvKey maps each variable of environ that EnvNames keeps to a digest of its value, so no value is held in a key's facts.
-func EnvKey(environ []string) map[string]string {
-	names := EnvNames(environ)
-	out := make(map[string]string, len(names))
-	for _, kv := range environ {
-		k, v, ok := strings.Cut(kv, "=")
-		if _, found := slices.BinarySearch(names, k); ok && found {
-			sum := sha256.Sum256([]byte(v))
-			out[k] = hex.EncodeToString(sum[:])
-		}
-	}
-	return out
-}
 
 // Files are the test files of the plan, relative to the report's rootDir, sorted.
 func (p Plan) Files() []string {

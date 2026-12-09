@@ -1,9 +1,11 @@
 package resultcache_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/versatile-sh/shinsoku/resultcache"
@@ -243,15 +245,43 @@ func TestSnapshotsBesideTheFileChangeTheKey(t *testing.T) {
 	}
 }
 
-func TestAllowedEnvPicksTheAllowlistAndExtras(t *testing.T) {
-	got := resultcache.AllowedEnv([]string{"CI=true", "HOME=/h", "API_URL=x", "TZ=UTC", "SECRET=s"}, "API_URL")
-	want := map[string]string{"CI": "true", "TZ": "UTC", "API_URL": "x"}
-	if len(got) != len(want) {
-		t.Fatalf("got %v", got)
+func TestEnvNamesKeepEveryVariableButTheVolatileOnesAndOutputPaths(t *testing.T) {
+	got := resultcache.EnvNames([]string{
+		"CI=true", "HOME=/home/x", "FOO=1", "API_URL=http://x", "PLAYWRIGHT_BROWSERS_PATH=/b", "PLAYWRIGHT_JSON_OUTPUT_FILE=/r.json",
+		"JEST_JUNIT_OUTPUT_DIR=/j", "PW_TEST_X=1", "PWD=/w", "SHLVL=2", "_=/usr/bin/env", "GITHUB_RUN_ID=9", "GITHUB_SHA=abc",
+		"RUNNER_TRACKING_ID=x", "HOSTNAME=h",
+	})
+	want := []string{"API_URL", "CI", "FOO", "HOME", "PLAYWRIGHT_BROWSERS_PATH", "PW_TEST_X"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("EnvNames = %v, want %v", got, want)
 	}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("%s = %q, want %q", k, got[k], v)
-		}
+}
+
+func TestEnvKeyKeepsRunShapingValuesAndDigestsEveryOtherValue(t *testing.T) {
+	a := resultcache.EnvKey([]string{"CI=true", "FOO=secret", "SHLVL=1"})
+	b := resultcache.EnvKey([]string{"CI=true", "FOO=other", "SHLVL=2"})
+	if len(a) != 2 || a["CI"] != "true" || a["FOO"] == "" || a["FOO"] == "secret" || a["FOO"] == b["FOO"] {
+		t.Fatalf("EnvKey = %v and %v: want CI as it is and FOO by a digest that differs with its value", a, b)
+	}
+	if reason := resultcache.Bypass(resultcache.Facts{Tool: resultcache.Jest, Env: a}); reason != "" {
+		t.Fatalf("a CI run keyed by EnvKey bypasses the cache: %s", reason)
+	}
+}
+
+func TestAJestKeyMissesWhenAVariableATestMayReadChanges(t *testing.T) {
+	facts := func(environ ...string) resultcache.Facts {
+		return resultcache.Facts{Tool: resultcache.Jest, Version: "30.0.0", Runtime: "v24.0.0 x64", Env: resultcache.EnvKey(environ), Args: []string{"--ci"}}
+	}
+	same := func(a, b resultcache.Facts) bool {
+		x, _ := json.Marshal(a)
+		y, _ := json.Marshal(b)
+		return string(x) == string(y)
+	}
+	base := facts("CI=true", "API_URL=http://a", "GITHUB_RUN_ID=1", "SHLVL=1")
+	if !same(base, facts("CI=true", "API_URL=http://a", "GITHUB_RUN_ID=2", "SHLVL=3")) {
+		t.Fatal("only volatile variables changed and the facts differ")
+	}
+	if same(base, facts("CI=true", "API_URL=http://b", "GITHUB_RUN_ID=1", "SHLVL=1")) {
+		t.Fatal("API_URL, which a test may read, changed and the facts did not")
 	}
 }

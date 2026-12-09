@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -292,7 +293,7 @@ func Prune(root string, keep int) {
 	}
 }
 
-// List returns the folder names under root that hold a run record, oldest first.
+// List returns the run names under root whose folder holds a run record, oldest first.
 func List(root string) []string {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -300,7 +301,7 @@ func List(root string) []string {
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || !ValidName(e.Name()) {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(root, e.Name(), File)); err == nil {
@@ -311,11 +312,21 @@ func List(root string) []string {
 	return out
 }
 
+var namePattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9-]*$`)
+
+// ValidName reports whether name has the shape of a run folder shinsoku writes, a UTC time and lowercase words: never a path.
+func ValidName(name string) bool {
+	return namePattern.MatchString(name)
+}
+
 // ErrNotFound is returned by Load when no record has the name asked for.
 var ErrNotFound = errors.New("no run record")
 
-// Load reads the record kept in the folder name under root.
+// Load reads the record of the run name under root, refusing any name that is not a run name.
 func Load(root, name string) (Record, error) {
+	if !ValidName(name) {
+		return Record{}, fmt.Errorf("%w: %q is not a run name", ErrNotFound, name)
+	}
 	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, name, File)))
 	if errors.Is(err, iofs.ErrNotExist) {
 		return Record{}, fmt.Errorf("%w %q in %s", ErrNotFound, name, root)
