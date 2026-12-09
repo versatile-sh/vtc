@@ -84,7 +84,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
@@ -96,7 +96,7 @@ jobs:
             lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
       - id: vxlint
         run: echo "rev=$(sed -n 's/^VXLINT_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/vtc/vxlint
           key: vxlint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ steps.vxlint.outputs.rev }}
@@ -150,7 +150,7 @@ jobs:
       - uses: ./action/deps-cache
         with:
           modules: "false"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .shinsoku/times
           key: shinsoku-local-times-${{ runner.os }}-pr-${{ github.run_id }}-${{ github.run_attempt }}
@@ -159,7 +159,7 @@ jobs:
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
       - id: vxtest
         run: echo "rev=$(sed -n 's/^VXTEST_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/vtc/vxtest
           key: vxtest-${{ runner.os }}-${{ steps.vxtest.outputs.rev }}
