@@ -751,23 +751,24 @@ func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.Shard
 
 // Read parses a go test -json stream: unit times, the result of every test and subtest, and the stream as text in log.
 func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error) {
-	data, err := io.ReadAll(results)
-	if err != nil {
-		return port.ShardResults{}, fmt.Errorf("read test results: %w", err)
-	}
 	var out port.ShardResults
 	if log == nil {
 		log = io.Discard
 	}
 	text := bufio.NewWriter(log)
 	times := gotest.NewTimesReader()
-	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc := bufio.NewScanner(results)
 	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
 	cached := map[string]bool{}
+	events := newEventDecoder()
 	for sc.Scan() {
 		line := sc.Bytes()
 		var e event
-		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &e) != nil {
+		ok := len(line) > 0 && line[0] == '{'
+		if ok {
+			e, ok = events.parse(line)
+		}
+		if !ok {
 			times.Line(line)
 			_, _ = text.Write(line)
 			_ = text.WriteByte('\n')

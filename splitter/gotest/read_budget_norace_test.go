@@ -10,7 +10,7 @@ import (
 	"github.com/versatile-sh/shinsoku/splitter/gotest"
 )
 
-func TestReadDecodesEachResultLineOnceWithinAnAllocationBudget(t *testing.T) {
+func TestReadDecodesResultLinesWithinAnAllocationBudget(t *testing.T) {
 	data := resultStream(10, 200)
 	lines := bytes.Count(data, []byte("\n"))
 	allocs := testing.AllocsPerRun(5, func() {
@@ -19,7 +19,7 @@ func TestReadDecodesEachResultLineOnceWithinAnAllocationBudget(t *testing.T) {
 			t.Fatalf("read %d tests and %d times, err %v", len(got.Tests), len(got.Times), err)
 		}
 	})
-	if perLine := allocs / float64(lines); perLine > 5 {
-		t.Fatalf("Read made %.0f allocations for %d lines, %.2f a line; the budget is 5 a line (one decode per line)", allocs, lines, perLine)
+	if perLine := allocs / float64(lines); perLine > 3 {
+		t.Fatalf("Read made %.0f allocations for %d lines, %.2f a line; the budget is 3 a line (no reflection, names interned)", allocs, lines, perLine)
 	}
 }
