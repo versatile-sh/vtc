@@ -16,6 +16,7 @@ type goCLI struct {
 	cli   gotestsplit.CLI
 	cache string
 	now   func() time.Time
+	stamp func(string) (string, time.Time, bool)
 }
 
 func (c goCLI) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
@@ -28,7 +29,7 @@ func (c goCLI) Run(ctx context.Context, dir, name string, args ...string) ([]byt
 func (c goCLI) WithEnv(env map[string]string) gotest.Runner {
 	inner := c.cli.WithEnv(env)
 	if cli, ok := inner.(gotestsplit.CLI); ok {
-		return goCLI{cli: cli, cache: c.cache, now: c.now}
+		return goCLI{cli: cli, cache: c.cache, now: c.now, stamp: c.stamp}
 	}
 	return inner
 }
