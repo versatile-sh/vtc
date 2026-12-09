@@ -194,6 +194,7 @@ type stepTmp struct {
 	path string
 	slot *tmpslot.Slot
 	base string
+	key  string
 }
 
 type sharedTmp struct {
@@ -209,7 +210,11 @@ func (t stepTmp) hold() *os.File {
 }
 
 func (r *stepRunner) slotBase(root string, step port.Step) string {
-	return filepath.Join(root, "slots", projectKey(r.env.Dir), r.gate, logical(step.ID, step.SplitOf))
+	return filepath.Join(root, "slots", projectKey(r.env.Dir), r.gate)
+}
+
+func sharedKey(base string, step port.Step) string {
+	return base + "\x00" + logical(step.ID, step.SplitOf)
 }
 
 func (r *stepRunner) takeTmp(step port.Step, id string) (stepTmp, error) {
@@ -218,7 +223,8 @@ func (r *stepRunner) takeTmp(step port.Step, id string) (stepTmp, error) {
 		return stepTmp{}, err
 	}
 	if r.plainGoTest(step) {
-		if t, ok := r.takeShared(r.slotBase(root, step)); ok {
+		base := r.slotBase(root, step)
+		if t, ok := r.takeShared(base, sharedKey(base, step)); ok {
 			return t, nil
 		}
 	}
@@ -229,33 +235,33 @@ func (r *stepRunner) takeTmp(step port.Step, id string) (stepTmp, error) {
 	return stepTmp{path: path}, os.MkdirAll(path, 0o700)
 }
 
-func (r *stepRunner) takeShared(base string) (stepTmp, bool) {
+func (r *stepRunner) takeShared(base, key string) (stepTmp, bool) {
 	r.tmpMu.Lock()
 	defer r.tmpMu.Unlock()
-	if s, ok := r.shared[base]; ok {
+	if s, ok := r.shared[key]; ok {
 		s.refs++
-		return stepTmp{path: s.slot.Path, slot: s.slot, base: base}, true
+		return stepTmp{path: s.slot.Path, slot: s.slot, base: base, key: key}, true
 	}
 	slot, err := tmpslot.Acquire(base)
 	if err != nil {
 		return stepTmp{}, false
 	}
-	r.shared[base] = &sharedTmp{slot: slot, refs: 1}
+	r.shared[key] = &sharedTmp{slot: slot, refs: 1}
 	r.mu.Lock()
 	r.slotBases[base] = true
 	r.mu.Unlock()
-	return stepTmp{path: slot.Path, slot: slot, base: base}, true
+	return stepTmp{path: slot.Path, slot: slot, base: base, key: key}, true
 }
 
 func (r *stepRunner) dropTmp(t stepTmp, remove bool) {
 	if t.base != "" {
 		r.tmpMu.Lock()
 		defer r.tmpMu.Unlock()
-		if s := r.shared[t.base]; s != nil {
+		if s := r.shared[t.key]; s != nil {
 			if s.refs--; s.refs > 0 {
 				return
 			}
-			delete(r.shared, t.base)
+			delete(r.shared, t.key)
 		}
 	}
 	if remove {

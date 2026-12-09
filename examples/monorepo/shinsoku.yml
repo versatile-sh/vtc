@@ -1,0 +1,19 @@
+version: 1
+gates:
+  check:
+    steps:
+      - id: shared
+        dir: packages/shared
+        run: npx jest
+        inputs: ["packages/shared/**"]
+      - id: web
+        dir: apps/web
+        run: npx jest
+        inputs: ["apps/web/**", "packages/shared/**"]
+      - id: admin
+        dir: apps/admin
+        run: npx playwright test
+        inputs: ["apps/admin/**", "packages/shared/**"]
+        split:
+          by: playwright
+          shards: 2

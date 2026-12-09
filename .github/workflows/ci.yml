@@ -136,6 +136,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      SHINSOKU_SKIP_VXTEST_CUTOFF: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,6 +157,20 @@ jobs:
           restore-keys: shinsoku-local-times-${{ runner.os }}-pr-
       - name: Build vtc from this commit
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - id: vxtest
+        run: echo "rev=$(sed -n 's/^VXTEST_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/vtc/vxtest
+          key: vxtest-${{ runner.os }}-${{ steps.vxtest.outputs.rev }}
+      - name: Build the pinned vxtest for the engine parity test
+        env:
+          VXTEST_REV: ${{ steps.vxtest.outputs.rev }}
+        run: |
+          set -euo pipefail
+          bin="$(tools/vxtest.sh)"
+          test -x "$bin"
+          echo "SHINSOKU_VXTEST_PARITY=$bin" >> "$GITHUB_ENV"
       - name: The tests the change reaches, or every test on a full run or when the change is unknown, by vtc
         env:
           EVENT: ${{ github.event_name }}
@@ -243,6 +259,8 @@ jobs:
     needs: race-plan
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      SHINSOKU_SKIP_VXTEST_PARITY: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -335,6 +353,8 @@ jobs:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'portability') || needs.changes.outputs.portability == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      SHINSOKU_SKIP_VXTEST_PARITY: "1"
     strategy:
       fail-fast: false
       matrix:
