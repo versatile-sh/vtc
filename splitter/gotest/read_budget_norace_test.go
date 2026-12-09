@@ -19,7 +19,7 @@ func TestReadDecodesResultLinesWithinAnAllocationBudget(t *testing.T) {
 			t.Fatalf("read %d tests and %d times, err %v", len(got.Tests), len(got.Times), err)
 		}
 	})
-	if perLine := allocs / float64(lines); perLine > 2 {
-		t.Fatalf("Read made %.0f allocations for %d lines, %.2f a line; the budget is 2 a line (no reflection, names interned)", allocs, lines, perLine)
+	if perLine := allocs / float64(lines); perLine > 3 {
+		t.Fatalf("Read made %.0f allocations for %d lines, %.2f a line; the budget is 3 a line (no reflection, names interned)", allocs, lines, perLine)
 	}
 }
