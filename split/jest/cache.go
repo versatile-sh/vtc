@@ -132,6 +132,17 @@ func (p Project) setup() []string {
 	return out
 }
 
+var runEnv = []string{"SHINSOKU_RESULTS", "SHINSOKU_JEST_EXE", "SHINSOKU_JEST_REQUEST"}
+
+// UserEnv is environ without the variables shinsoku sets anew for every Jest process it starts (its request and result
+// paths, the jest-junit output), so two runs of one environment key alike.
+func UserEnv(environ []string) []string {
+	return slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return slices.ContainsFunc(runEnv, func(n string) bool { return strings.EqualFold(n, k) }) || strings.HasPrefix(k, "JEST_JUNIT_")
+	})
+}
+
 func under(root, p string) (string, error) {
 	return RelPath(root, p)
 }

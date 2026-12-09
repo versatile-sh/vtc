@@ -2,6 +2,7 @@ package jest_test
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/versatile-sh/shinsoku/resultcache"
 	"github.com/versatile-sh/shinsoku/split/jest"
 )
 
@@ -125,6 +127,21 @@ func TestRelPathMatchesAProjectReachedThroughASymlink(t *testing.T) {
 	}
 	if _, err := jest.RelPath(link, filepath.Dir(real)); err == nil {
 		t.Fatal("a path above the project was named inside it")
+	}
+}
+
+func TestUserEnvKeysTwoJestProcessesOfOneEnvironmentAlike(t *testing.T) {
+	first := []string{"PATH=/bin", "NODE_ENV=test", "TMPDIR=/tmp/jest-1", "SHINSOKU_JEST_REQUEST=/tmp/a/request.json", "SHINSOKU_JEST_EXE=/x", "JEST_JUNIT_OUTPUT_DIR=/o"}
+	second := []string{"PATH=/bin", "NODE_ENV=test", "TMPDIR=/tmp/jest-2", "SHINSOKU_JEST_REQUEST=/tmp/b/request.json", "SHINSOKU_JEST_EXE=/x", "SHINSOKU_RESULTS=/r"}
+	if got := jest.UserEnv(first); !slices.Equal(got, []string{"PATH=/bin", "NODE_ENV=test", "TMPDIR=/tmp/jest-1"}) {
+		t.Fatalf("UserEnv = %q", got)
+	}
+	a, b := resultcache.EnvKey(jest.UserEnv(first)), resultcache.EnvKey(jest.UserEnv(second))
+	if len(a) != 2 || !maps.Equal(a, b) {
+		t.Fatalf("two runs of one environment key differently: %v %v", a, b)
+	}
+	if c := resultcache.EnvKey(jest.UserEnv(append(slices.Clone(first), "NODE_OPTIONS=--x"))); maps.Equal(a, c) {
+		t.Fatal("a user variable did not change the key")
 	}
 }
 

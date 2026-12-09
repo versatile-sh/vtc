@@ -57,12 +57,12 @@ type Facts struct {
 }
 
 // VolatileEnv names the variables that change from run to run without changing a result: the shell's own, terminal
-// and session ids, the host name and CI build numbers. Every variable outside it and VolatilePrefixes joins a key.
+// and session ids, the host name, the temp folders and CI build numbers. Every other one outside VolatilePrefixes joins a key.
 var VolatileEnv = []string{
 	"PWD", "OLDPWD", "SHLVL", "_", "TERM_SESSION_ID", "WINDOWID", "TMUX", "TMUX_PANE", "STY", "SSH_AUTH_SOCK",
 	"SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "XDG_SESSION_ID", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
 	"HOSTNAME", "COLUMNS", "LINES", "INVOCATION_ID", "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "WT_SESSION", "VTE_VERSION",
-	"BUILD_ID", "BUILD_NUMBER", "BUILD_URL", "JOB_URL", "EXECUTOR_NUMBER",
+	"BUILD_ID", "BUILD_NUMBER", "BUILD_URL", "JOB_URL", "EXECUTOR_NUMBER", "TMPDIR", "TMP", "TEMP",
 }
 
 // VolatilePrefixes are the CI families whose variables carry run, job and commit metadata, never a test input.
