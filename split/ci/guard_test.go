@@ -561,3 +561,46 @@ func TestBuildCutsOnlyWhenTheGainIsWorthAnotherColdBuild(t *testing.T) {
 		t.Fatalf("cut %v, predicted %d ms: 20s of tests beside a 10s build must be cut", p.Cut, p.PredictedMS)
 	}
 }
+
+func TestBuildNeverCutsTheSmallCorporaWhereAColdBuildDominates(t *testing.T) {
+	shape := func(overhead int64, pkgs map[string]int, perTest map[string]int64, extra map[string]int64) (ci.Input, []string) {
+		ms := map[string]int64{}
+		d := map[string]ci.Declared{}
+		var names []string
+		for pkg, n := range pkgs {
+			var tests []string
+			var sum int64
+			for j := range n {
+				name := fmt.Sprintf("Test%03d", j)
+				tests = append(tests, name)
+				ms[pkg+" "+name] = perTest[pkg]
+				sum += perTest[pkg]
+			}
+			ms[pkg] = sum + extra[pkg]
+			d[pkg] = ci.Declared{Tests: tests}
+			names = append(names, pkg)
+		}
+		tf := times(t, ms)
+		tf.Overhead = []timing.Sample{{Milliseconds: overhead, At: time.Unix(1, 0).UTC(), Pass: true}}
+		return ci.Input{Task: "test", Identity: identity, Packages: names, Declared: d, Times: tf, Shards: 4, CutTests: true}, names
+	}
+	cases := map[string]struct {
+		overhead int64
+		pkgs     map[string]int
+		perTest  map[string]int64
+		extra    map[string]int64
+	}{
+		"cobra": {4300, map[string]int{"m/cobra": 270, "m/cobra/doc": 2}, map[string]int64{"m/cobra": 4, "m/cobra/doc": 2}, nil},
+		"echo":  {5400, map[string]int{"m/echo": 40, "m/echo/middleware": 260, "m/echo/echotest": 3}, map[string]int64{"m/echo": 17, "m/echo/middleware": 5, "m/echo/echotest": 2}, nil},
+	}
+	for name, c := range cases {
+		in, _ := shape(c.overhead, c.pkgs, c.perTest, c.extra)
+		p, err := ci.Build(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Cut) != 0 {
+			t.Fatalf("%s: cut %v, predicted %d ms: a build of %d ms dominates every package, so each stays whole", name, p.Cut, p.PredictedMS, c.overhead)
+		}
+	}
+}
