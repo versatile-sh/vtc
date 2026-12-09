@@ -26,7 +26,7 @@ const THEMES = {
     cat: { input: "#0a6a7e", plan: "#506b05", run: "#955700", store: "#6a45d3", proof: "#bf2e4b", out: "#505968" },
   },
 };
-const CAT_LABEL = { input: "Input", plan: "Plan", run: "Run", store: "Store", proof: "Proof", out: "Output" };
+const CAT_LABEL = { input: "Input", plan: "Plan", run: "Run", store: "Store", proof: "Proof", out: "Output", ...(spec.catLabels ?? {}) };
 
 const lum = (hex) => {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
@@ -76,13 +76,15 @@ L.x0 = (L.W - (cols * L.nodeW + (cols - 1) * L.colGap)) / 2;
 L.pitch = L.groupTop + L.nodeH + L.groupBot + L.rowGap;
 const gapHalf = (L.pitch - L.nodeH) / 2;
 
+const segHitsRectEarly = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const nodes = new Map();
 for (const n of spec.nodes) {
   if (nodes.has(n.id)) throw new Error(`duplicate node ${n.id}`);
   const [c, rw] = n.at;
-  nodes.set(n.id, { ...n, x: L.x0 + c * (L.nodeW + L.colGap), y: L.top + rw * L.pitch + L.groupTop, w: L.nodeW, h: L.nodeH });
+  const span = n.span ?? 1;
+  nodes.set(n.id, { ...n, x: L.x0 + c * (L.nodeW + L.colGap), y: L.top + rw * L.pitch + L.groupTop, w: span * L.nodeW + (span - 1) * L.colGap, h: L.nodeH });
 }
-for (const a of nodes.values()) for (const b of nodes.values()) if (a !== b && a.at[0] === b.at[0] && a.at[1] === b.at[1]) throw new Error(`nodes ${a.id} and ${b.id} share a cell`);
+for (const a of nodes.values()) for (const b of nodes.values()) if (a !== b && segHitsRectEarly(a, b)) throw new Error(`nodes ${a.id} and ${b.id} overlap`);
 
 const port = (n, side, d = 0) => {
   if (side === "right") return { x: n.x + n.w, y: n.y + n.h / 2 + d, dir: [1, 0] };
