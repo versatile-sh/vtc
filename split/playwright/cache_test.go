@@ -1,10 +1,12 @@
 package playwright_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,7 +166,16 @@ func TestEnvNamesAddPlaywrightVariablesButNotOutputPaths(t *testing.T) {
 }
 
 func TestCacheRootsAreRelativeToTheStepDirectory(t *testing.T) {
-	got := playwright.CacheRootsOf("/repo", serialListing(t))
+	root, err := filepath.Abs(string(filepath.Separator) + "repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := strings.ReplaceAll(fixture(t, "list-serial.json"), `"/repo/`, `"`+filepath.ToSlash(root)+`/`)
+	l, err := newTests(t, list, "Version 1.56.1\n").List(context.Background(), "/repo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := playwright.CacheRootsOf(root, l)
 	want := &playwright.CacheRoots{Root: "tests", TestDirs: []string{"tests"}, Global: []string{"playwright.config.ts"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("CacheRootsOf = %+v, want %+v", got, want)
