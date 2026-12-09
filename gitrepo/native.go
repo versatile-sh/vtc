@@ -2,6 +2,8 @@ package gitrepo
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +17,14 @@ import (
 )
 
 const racyWindow = 2 * time.Second
+
+func hashesFile(cache, top string) string {
+	if cache == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(top))
+	return filepath.Join(cache, hex.EncodeToString(sum[:16]))
+}
 
 var errFallback = errors.New("git is needed")
 
@@ -40,7 +50,7 @@ type location struct {
 	top, gitDir, common, prefix string
 }
 
-func native(dir string, now time.Time, env environ) (snapshot, error) {
+func native(dir string, now time.Time, env environ, cache string) (snapshot, error) {
 	if !statSupported {
 		return snapshot{}, fallback("this system's file stat is not read here")
 	}
@@ -91,6 +101,8 @@ func native(dir string, now time.Time, env environ) (snapshot, error) {
 	if err != nil {
 		return snapshot{}, err
 	}
+	hashes := hashesFile(cache, loc.top)
+	loadHashes(hashes, loc.top)
 	sc := scanner{loc: loc, f: f, ix: ix, indexTime: indexInfo.ModTime(), now: now, cfg: cfg, env: env}
 	st, err := sc.scan()
 	if err != nil {
@@ -100,6 +112,7 @@ func native(dir string, now time.Time, env environ) (snapshot, error) {
 	for i, e := range ix.entries {
 		paths[i] = e.path
 	}
+	saveHashes(hashes, loc.top, paths)
 	return snapshot{head: short, native: &nativeState{top: loc.top, prefix: loc.prefix, f: f, list: st, paths: paths, known: sc.known}}, nil
 }
 
@@ -358,6 +371,17 @@ func (sc *scanner) compareIndex() error {
 			sc.known[e.path] = known{at: at, sha: e.sha, info: fi}
 			continue
 		}
+		if sha, ok := remembered(filepath.Join(sc.loc.top, e.path), at); ok && mode == e.mode {
+			if !bytes.Equal(sha, e.sha) {
+				sc.list.dirty = true
+				if e.mode != 0o120000 {
+					sc.changed = append(sc.changed, e.path)
+				}
+				continue
+			}
+			sc.known[e.path] = known{at: at, sha: sha, info: fi}
+			continue
+		}
 		jobs = append(jobs, job{e, at})
 	}
 	results := make([]struct {
@@ -404,6 +428,7 @@ func (sc *scanner) compareIndex() error {
 		}
 		if at, _ := stampOf(sc.f.name, fi); at == j.at && !sc.racy(time.Unix(0, at.ctime), sc.now) && !sc.racy(time.Unix(0, at.mtime), sc.now) {
 			sc.known[j.e.path] = known{at: j.at, sha: r.sha}
+			remember(filepath.Join(sc.loc.top, j.e.path), j.at, r.sha, sc.now)
 		}
 	}
 	return nil

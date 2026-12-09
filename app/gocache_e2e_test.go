@@ -143,7 +143,7 @@ func TestAnUnchangedGoTestStepReplaysFromGosTestCache(t *testing.T) {
 }
 
 func TestAnUnchangedSplitGoTestStepReplaysEveryShardFromGosTestCache(t *testing.T) {
-	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2, tests: true, overhead: 1ms}\n"
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, local: shards, shards: 2, tests: true, overhead: 1ms}\n"
 	dir := goCacheRepo(t, yml)
 	seedTimes(t, dir)
 	env := goCacheEnv(t, dir)
@@ -161,7 +161,7 @@ func TestAnUnchangedSplitGoTestStepReplaysEveryShardFromGosTestCache(t *testing.
 }
 
 func TestASplitStepKeepsItsShardsWhenTimesMoveWithinNoise(t *testing.T) {
-	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2, tests: true, overhead: 1ms}\n"
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, local: shards, shards: 2, tests: true, overhead: 1ms}\n"
 	dir := goCacheRepo(t, yml)
 	seedTimes(t, dir)
 	env := goCacheEnv(t, dir)
@@ -201,7 +201,7 @@ func TestASplitStepKeepsItsShardsWhenTimesMoveWithinNoise(t *testing.T) {
 }
 
 func TestACIShardRunTwiceReplaysFromGosTestCache(t *testing.T) {
-	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, target: 1m}\n")
+	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, local: shards, target: 1m}\n")
 	env := goCacheEnv(t, dir)
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "1")
 	shard := func() map[string]bool {

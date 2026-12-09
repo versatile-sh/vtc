@@ -20,65 +20,84 @@ import (
 const listSettled = 2 * time.Second
 
 func (c goCLI) list(ctx context.Context, dir, name string, args []string) ([]byte, error) {
-	key, stamps, ok := c.listKey(ctx, dir, name, args)
+	key, stamps, racy, ok := c.listKey(ctx, dir, name, args)
 	if !ok {
 		return c.cli.Run(ctx, dir, name, args...)
 	}
 	file := filepath.Join(c.cache, "shinsoku", "golist", key)
 	if data, err := os.ReadFile(filepath.Clean(file)); err == nil {
-		if head, out, found := bytes.Cut(data, []byte("\n")); found && string(head) == stamps {
+		if out, hit := cachedList(data, stamps); hit {
 			return out, nil
 		}
 	}
 	out, err := c.cli.Run(ctx, dir, name, args...)
-	if err == nil && stamps != "" {
-		writeListCache(file, stamps, out)
+	if err == nil {
+		writeListCache(file, stamps, racy, out)
 	}
 	return out, err
 }
 
-func (c goCLI) listKey(ctx context.Context, dir, name string, args []string) (key, stamps string, ok bool) {
+func cachedList(data []byte, stamps string) ([]byte, bool) {
+	head, rest, found := bytes.Cut(data, []byte("\n"))
+	if !found || string(head) != stamps {
+		return nil, false
+	}
+	line, out, found := bytes.Cut(rest, []byte("\n"))
+	var racy [][2]string
+	if !found || json.Unmarshal(line, &racy) != nil {
+		return nil, false
+	}
+	for _, r := range racy {
+		if contentOf(r[0]) != r[1] {
+			return nil, false
+		}
+	}
+	return out, true
+}
+
+func (c goCLI) listKey(ctx context.Context, dir, name string, args []string) (key, stamps string, racy [][2]string, ok bool) {
 	if !gocache.Supported || name != "go" || len(args) < 2 || args[0] != "list" || !plainListArgs(args[1:]) {
-		return "", "", false
+		return "", "", nil, false
 	}
 	env := Env{Dir: dir, Environ: c.cli.Environ, Cache: c.cache}
 	envKey, cacheable := goEnvKey(env, nil)
 	if !cacheable {
-		return "", "", false
+		return "", "", nil, false
 	}
 	out, err := goEnvOutput(context.WithValue(ctx, goEnvMemoKey{}, (*goEnvMemo)(nil)), env, nil)
 	var vars map[string]string
 	if err != nil || json.Unmarshal(out, &vars) != nil {
-		return "", "", false
+		return "", "", nil, false
 	}
 	if w := vars["GOWORK"]; (w != "" && w != "off") || vars["GOMOD"] == "" || vars["GOMOD"] == os.DevNull || !plainListArgs(strings.Fields(vars["GOFLAGS"])) || strings.ContainsAny(vars["GOFLAGS"], `'"`) {
-		return "", "", false
+		return "", "", nil, false
 	}
 	sum := sha256.New()
 	fmt.Fprintf(sum, "env %s\ndir %q\nargs %q\n", envKey, dir, args)
 	key = hex.EncodeToString(sum.Sum(nil))
 	if localReplace(vars["GOMOD"]) {
-		return "", "", false
+		return "", "", nil, false
 	}
 	root := filepath.Dir(vars["GOMOD"])
 	files := []string{vars["GOMOD"], filepath.Join(root, "go.sum"), filepath.Join(root, "vendor", "modules.txt"), vars["GOMODCACHE"]}
 	walked, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return "", "", false
-	}
-	lines, latest, ok := stampTree(walked, append(files, dir))
-	if !ok {
-		return "", "", false
+		return "", "", nil, false
 	}
 	now := time.Now
 	if c.now != nil {
 		now = c.now
 	}
-	digest := sha256.Sum256([]byte(lines))
-	if !latest.Before(now().Add(-listSettled)) {
-		return key, "", true
+	stamp := gocache.Stamp
+	if c.stamp != nil {
+		stamp = c.stamp
 	}
-	return key, hex.EncodeToString(digest[:]), true
+	lines, racy, ok := stampTree(walked, append(files, dir), stamp, now().Add(-listSettled))
+	if !ok {
+		return "", "", nil, false
+	}
+	digest := sha256.Sum256([]byte(lines))
+	return key, hex.EncodeToString(digest[:]), racy, true
 }
 
 func plainListArgs(words []string) bool {
@@ -126,23 +145,23 @@ func relativePattern(p string) bool {
 	return !slices.Contains(strings.Split(filepath.ToSlash(base), "/"), "..") && !strings.Contains(base, "...")
 }
 
-func stampTree(dir string, files []string) (string, time.Time, bool) {
+func stampTree(dir string, files []string, stamp func(string) (string, time.Time, bool), since time.Time) (string, [][2]string, bool) {
 	var b strings.Builder
-	var latest time.Time
+	var racy [][2]string
 	add := func(path string) bool {
-		stamp, changed, ok := gocache.Stamp(path)
+		st, changed, ok := stamp(path)
 		if !ok {
 			return false
 		}
-		if changed.After(latest) {
-			latest = changed
+		if !changed.Before(since) {
+			racy = append(racy, [2]string{path, contentOf(path)})
 		}
-		fmt.Fprintf(&b, "%q %s\n", path, stamp)
+		fmt.Fprintf(&b, "%q %s\n", path, st)
 		return true
 	}
 	for _, f := range files {
 		if f != "" && !add(f) {
-			return "", time.Time{}, false
+			return "", nil, false
 		}
 	}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -169,9 +188,25 @@ func stampTree(dir string, files []string) (string, time.Time, bool) {
 		return nil
 	})
 	if err != nil {
-		return "", time.Time{}, false
+		return "", nil, false
 	}
-	return b.String(), latest, true
+	return b.String(), racy, true
+}
+
+func contentOf(path string) string {
+	sum := sha256.New()
+	if entries, err := os.ReadDir(path); err == nil {
+		for _, e := range entries {
+			fmt.Fprintf(sum, "%q %o\n", e.Name(), uint32(e.Type()))
+		}
+		return "dir " + hex.EncodeToString(sum.Sum(nil))
+	}
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return "absent"
+	}
+	sum.Write(data)
+	return "file " + hex.EncodeToString(sum.Sum(nil))
 }
 
 func embeds(path string) bool {
@@ -183,15 +218,16 @@ func skippedByGo(name string) bool {
 	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata"
 }
 
-func writeListCache(file, stamps string, out []byte) {
-	if os.MkdirAll(filepath.Dir(file), 0o750) != nil {
+func writeListCache(file, stamps string, racy [][2]string, out []byte) {
+	line, err := json.Marshal(racy)
+	if err != nil || os.MkdirAll(filepath.Dir(file), 0o750) != nil {
 		return
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(file), "tmp-*")
 	if err != nil {
 		return
 	}
-	_, werr := tmp.Write(append([]byte(stamps+"\n"), out...))
+	_, werr := tmp.Write(slices.Concat([]byte(stamps+"\n"), line, []byte("\n"), out))
 	if tmp.Close() != nil || werr != nil || os.Rename(tmp.Name(), file) != nil {
 		_ = os.Remove(tmp.Name())
 	}

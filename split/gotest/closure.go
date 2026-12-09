@@ -37,6 +37,9 @@ type Package struct {
 	Deps       []string
 }
 
+// ClosureJSON is the -json flag of Closure's go list -deps -test: only the fields it decodes, so go skips its staleness build.
+const ClosureJSON = AffectedJSON + ",Root,CgoPkgConfig,Module,IgnoredGoFiles,IgnoredOtherFiles"
+
 type closurePackage struct {
 	listedPackage
 	Root              string
@@ -65,9 +68,9 @@ type Closure struct {
 	byPath   map[string]int
 }
 
-// Closure lists patterns in dir with go list -deps -test -json; any listing error is returned, never a partial closure.
+// Closure lists patterns in dir with go list -deps -test and ClosureJSON; any listing error is returned, never a partial closure.
 func (g *Go) Closure(ctx context.Context, dir string, patterns []string) (Closure, error) {
-	out, err := g.run.Run(ctx, dir, "go", append([]string{"list", "-deps", "-test", "-json"}, orAll(patterns)...)...)
+	out, err := g.run.Run(ctx, dir, "go", append([]string{"list", "-deps", "-test", ClosureJSON}, orAll(patterns)...)...)
 	if err != nil {
 		return Closure{}, fmt.Errorf("go list -deps -test: %w", err)
 	}

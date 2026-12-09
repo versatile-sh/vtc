@@ -30,7 +30,7 @@ func TestSelectTakesItsOptionsFromTheGotestSplit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.All || r.dir != "/repo/svc" || !slices.Equal(r.args, []string{"go", "list", "-race", "-deps", "-test", "-json", "./x/..."}) {
+	if !got.All || r.dir != "/repo/svc" || !slices.Equal(r.args, []string{"go", "list", "-race", "-deps", "-test", gosplit.AffectedJSON, "./x/..."}) {
 		t.Fatalf("a listing error widens to all: %+v, ran %s %v", got, r.dir, r.args)
 	}
 }
@@ -41,7 +41,7 @@ func TestSelectOptionsOverrideAndUnknownOnesAreInvalid(t *testing.T) {
 	if _, err := (gotest.Selector{Runner: r}).Select(t.Context(), port.SelectRequest{Step: step, Root: "/repo", Changed: []string{"a/a.go"}}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(r.args, []string{"go", "list", "-tags=e2e", "-deps", "-test", "-json", "./a"}) {
+	if !slices.Equal(r.args, []string{"go", "list", "-tags=e2e", "-deps", "-test", gosplit.AffectedJSON, "./a"}) {
 		t.Fatalf("args %v", r.args)
 	}
 	step.Select.Options["shards"] = []string{"3"}

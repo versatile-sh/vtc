@@ -25,7 +25,7 @@ gates:
     steps:
       - id: test
         run: go test -count=1 -covermode=set ./...
-        split: {by: gotest, target: 1m, flags: "-count=1 -covermode=set"}
+        split: {by: gotest, local: shards, target: 1m, flags: "-count=1 -covermode=set"}
 `
 
 func skewTest(pkg, body string) string {
@@ -361,7 +361,7 @@ gates:
     steps:
       - id: test
         run: go test -count=1 ./...
-        split: {by: gotest, target: 1m, flags: "-count=1"}
+        split: {by: gotest, local: shards, target: 1m, flags: "-count=1"}
 `
 
 var flakyFiles = map[string]string{
