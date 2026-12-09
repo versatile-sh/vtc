@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"slices"
@@ -101,15 +102,36 @@ func timesViewCmd(env Env, args []string, stdout io.Writer) error {
 		return strings.Compare(a.Name, b.Name)
 	})
 	rows = rows[:min(len(rows), *top)]
+	failures := firstFailureRows(runs)
 	if *asJSON {
-		return printJSON(stdout, timesDoc{Times: rows})
+		return printJSON(stdout, timesDoc{Times: rows, FirstFailures: failures})
 	}
 	if len(rows) == 0 {
 		fmt.Fprintln(stdout, "no times recorded (fix: shinsoku run a split step)")
-		return nil
+	} else {
+		renderTimes(stdout, term.PaletteFor(stdout, env.Environ), rows, *steps)
 	}
-	renderTimes(stdout, term.PaletteFor(stdout, env.Environ), rows, *steps)
+	for _, f := range failures {
+		fmt.Fprintf(stdout, "time to first failure %s in %s, run %s, order %s\n", term.Dur(f.AtMS), f.Step, f.Run, f.Order)
+	}
 	return nil
+}
+
+type firstFailureRow struct {
+	Run   string `json:"run"`
+	Step  string `json:"step"`
+	AtMS  int64  `json:"at_ms"`
+	Order string `json:"order"`
+}
+
+func firstFailureRows(runs []pastRun) []firstFailureRow {
+	rows := []firstFailureRow{}
+	for i := len(runs) - 1; i >= 0; i-- {
+		if f := runs[i].report.FirstFailure; f != nil {
+			rows = append(rows, firstFailureRow{Run: runs[i].report.Name, Step: f.ID, AtMS: f.AtMS, Order: cmp.Or(runs[i].report.Order, "plan")})
+		}
+	}
+	return rows
 }
 
 func unitRows(env Env, runs []pastRun, filter string, onlyPkgs, onlyTests bool) []timeRow {

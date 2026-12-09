@@ -43,6 +43,7 @@ var runCommand = command{
 		{[]string{"cpus"}, "<n>", "CPU budget in cores, 0 for none (default the machine's CPUs or its cgroup quota, or budget.cpus in shinsoku.yml): a step starts when the cores it used in its last five passed runs fit what the running ones leave; a step with no record counts as 1 core; a step whose estimate is above the budget (an unknown one with --cpus below 1 included) runs alone"},
 		{[]string{"mem"}, "<size>", "memory budget such as 512M or 2G, 0 for none (default the memory available when the run starts, or budget.mem in shinsoku.yml): a step starts when its recorded peak memory fits what the running ones leave; a step with no record counts as no memory"},
 		serialOption,
+		{[]string{"failure-first"}, "[=false]", "start the ready steps and shards that failed in the recent run records first (default true, or failure-first: false in shinsoku.yml): only the order changes, never what runs, and --serial keeps plan order"},
 		gateOption,
 		{[]string{"label"}, "<text>", "text added to the run folder name"},
 		{[]string{"allow-dirty"}, "", "run isolate: worktree steps on HEAD even when the tree has uncommitted changes"},

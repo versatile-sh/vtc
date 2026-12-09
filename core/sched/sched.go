@@ -2,6 +2,7 @@
 package sched
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -13,12 +14,14 @@ import (
 	"github.com/versatile-sh/shinsoku/schema"
 )
 
-// Options says how many steps may run at once and what a failure does.
+// Options says how many steps may run at once and what a failure does. A non-nil Rank picks which ready step starts first,
+// a higher rank before a lower one and equal ranks in plan order; it never makes a step ready, skips one or changes what runs.
 type Options struct {
 	Jobs     int
 	Serial   bool
 	FailFast bool
 	Budget   Budget
+	Rank     func(port.Step) int
 }
 
 // Budget limits what the running steps may cost together: CPUs cores and MemKiB of peak memory; zero means no limit.
@@ -49,12 +52,13 @@ type Splitter interface {
 	Check(ctx context.Context, s port.Step, shards []schema.StepRun) error
 }
 
-// Result is a finished run: its start, wall time, overall status and one record per step in gate order.
+// Result is a finished run: its start, wall time, overall status, one record per step in gate order and the first failure.
 type Result struct {
-	Start  time.Time
-	Wall   time.Duration
-	Status schema.Status
-	Steps  []schema.StepRun
+	Start        time.Time
+	Wall         time.Duration
+	Status       schema.Status
+	Steps        []schema.StepRun
+	FirstFailure *schema.Failure
 }
 
 // Scheduler runs gates with an injected runner and clock; with Split set, a step with a split is planned when it becomes ready.
@@ -110,6 +114,9 @@ type state struct {
 	bypass   map[string]int
 	used     resource.Estimate
 	cost     map[string]resource.Estimate
+	rank     func(port.Step) int
+	ranks    map[string]int
+	first    *schema.Failure
 }
 
 // Execute runs every step of g; a failure skips its dependents, and with FailFast or a cancelled ctx it stops the rest.
@@ -120,7 +127,10 @@ func (s Scheduler) Execute(ctx context.Context, g port.Gate, opt Options) Result
 		order = plan.Order(g)
 		jobs = 1
 	}
-	st := &state{order: slices.Clone(order), records: make([]*schema.StepRun, len(order)), started: make([]bool, len(order)), groups: map[string]*group{}, locks: map[string]bool{}, start: s.Now(), since: map[string]int{}, bypass: map[string]int{}, cost: map[string]resource.Estimate{}}
+	st := &state{order: slices.Clone(order), records: make([]*schema.StepRun, len(order)), started: make([]bool, len(order)), groups: map[string]*group{}, locks: map[string]bool{}, start: s.Now(), since: map[string]int{}, bypass: map[string]int{}, cost: map[string]resource.Estimate{}, rank: opt.Rank, ranks: map[string]int{}}
+	if opt.Serial {
+		st.rank = nil
+	}
 	for _, step := range g.Steps {
 		st.listing = append(st.listing, step.ID)
 	}
@@ -164,7 +174,10 @@ func (s Scheduler) Execute(ctx context.Context, g port.Gate, opt Options) Result
 }
 
 func (s Scheduler) startInOrder(ctx context.Context, st *state, jobs int, stopping bool, done chan<- finished) {
-	for i := 0; i < len(st.order) && st.running < jobs && !stopping; i++ {
+	for _, i := range st.sequence() {
+		if st.running >= jobs || stopping {
+			return
+		}
 		step := st.order[i]
 		if st.started[i] || st.records[i] != nil || !st.ready(step) || st.locked(step) {
 			continue
@@ -195,6 +208,7 @@ func (s Scheduler) admit(ctx context.Context, st *state, b Budget, jobs int, don
 		}
 		cands = append(cands, i)
 	}
+	st.sortByRank(cands)
 	for _, i := range cands {
 		step := st.order[i]
 		if st.running >= jobs {
@@ -230,6 +244,43 @@ func (s Scheduler) admit(ctx context.Context, st *state, b Budget, jobs int, don
 			s.Observer.Started(step)
 		}
 		go s.launch(ctx, step, done)
+	}
+}
+
+func (st *state) rankOf(step port.Step) int {
+	if st.rank == nil {
+		return 0
+	}
+	r, ok := st.ranks[step.ID]
+	if !ok {
+		r = st.rank(step)
+		st.ranks[step.ID] = r
+	}
+	return r
+}
+
+func (st *state) sortByRank(idx []int) {
+	if st.rank != nil {
+		slices.SortStableFunc(idx, func(a, b int) int { return cmp.Compare(st.rankOf(st.order[b]), st.rankOf(st.order[a])) })
+	}
+}
+
+func (st *state) sequence() []int {
+	idx := make([]int, len(st.order))
+	for i := range idx {
+		idx[i] = i
+	}
+	st.sortByRank(idx)
+	return idx
+}
+
+func (st *state) noteFailure(id string, status schema.Status, at time.Time) {
+	if status != schema.StatusFailed && status != schema.StatusTimedOut {
+		return
+	}
+	ms := at.Sub(st.start).Milliseconds()
+	if st.first == nil || ms < st.first.AtMS {
+		st.first = &schema.Failure{ID: id, AtMS: ms}
 	}
 }
 
@@ -293,6 +344,7 @@ func (s Scheduler) finish(st *state, f finished, stopping bool) bool {
 		}
 		st.records[i] = &rec
 		s.observe(rec)
+		st.noteFailure(rec.ID, rec.Status, f.end)
 		return rec.Status != schema.StatusPassed && !stopping
 	case jobCheck:
 		rec := base(step)
@@ -304,6 +356,7 @@ func (s Scheduler) finish(st *state, f finished, stopping bool) bool {
 			fail.Status, fail.Reason = schema.StatusFailed, "completeness check failed: "+f.err.Error()
 			st.groups[f.id].failure = &fail
 			s.observe(fail)
+			st.noteFailure(fail.ID, fail.Status, f.end)
 		}
 		st.records[i] = &rec
 		return f.err != nil
@@ -311,6 +364,7 @@ func (s Scheduler) finish(st *state, f finished, stopping bool) bool {
 		rec := record(step, f, st.start)
 		st.records[i] = &rec
 		s.observe(rec)
+		st.noteFailure(rec.ID, rec.Status, f.end)
 		return rec.Status != schema.StatusPassed
 	}
 }
@@ -420,7 +474,7 @@ func (s Scheduler) settle(st *state, stopping bool) {
 
 func (s Scheduler) result(st *state, interrupted bool) Result {
 	end := s.Now()
-	res := Result{Start: st.start, Wall: end.Sub(st.start), Status: schema.StatusPassed}
+	res := Result{Start: st.start, Wall: end.Sub(st.start), Status: schema.StatusPassed, FirstFailure: st.first}
 	for _, r := range st.records {
 		if r.Status != schema.StatusPassed {
 			res.Status = schema.StatusFailed

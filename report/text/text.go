@@ -101,6 +101,9 @@ func (t Reporter) Run(w io.Writer, dir port.RunDir, r schema.Report) error {
 		ratio = fmt.Sprintf(" (%.1fx)", float64(sum)/float64(r.WallMS))
 	}
 	fmt.Fprintf(w, "\ntotal wall %s, sum of step walls %s%s\n", ms(r.WallMS), ms(sum), ratio)
+	if f := r.FirstFailure; f != nil {
+		fmt.Fprintf(w, "time to first failure %s (%s)\n", ms(f.AtMS), f.ID)
+	}
 	return nil
 }
 

@@ -182,3 +182,23 @@ func TestGateEnvIsUnderEachStepEnv(t *testing.T) {
 		t.Fatalf("env %v %v", s[0].Env, s[1].Env)
 	}
 }
+
+func TestFailureFirstKeyRoundTrips(t *testing.T) {
+	const yml = "version: 1\nfailure-first: false\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n"
+	cfg, err := yamlfile.Parse("shinsoku.yml", []byte(yml))
+	if err != nil || !cfg.NoFailureFirst {
+		t.Fatalf("%v %+v", err, cfg)
+	}
+	data, err := yamlfile.Encode(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := yamlfile.Parse("shinsoku.yml", data)
+	if err != nil || !again.NoFailureFirst {
+		t.Fatalf("round trip: %v\n%s", err, data)
+	}
+	on, err := yamlfile.Parse("shinsoku.yml", []byte("version: 1\nfailure-first: true\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n"))
+	if err != nil || on.NoFailureFirst {
+		t.Fatalf("failure-first: true: %v %+v", err, on)
+	}
+}
