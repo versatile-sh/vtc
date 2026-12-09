@@ -372,3 +372,43 @@ func elementInner(raw string) string {
 	}
 	return raw[open+1 : end]
 }
+
+// TrimJUnit drops from the jest-junit document of a cut group the skipped test cases it does not own, which jest-junit
+// lists for every name the group's pattern filtered out; the result is a merged document with recomputed totals.
+func TrimJUnit(raw []byte, owns func(name string) bool) ([]byte, error) {
+	suites, err := decodeSuites(raw)
+	if err != nil {
+		return nil, err
+	}
+	var b strings.Builder
+	b.WriteString("<testsuites>")
+	for _, s := range suites {
+		b.WriteString("<testsuite")
+		for _, a := range s.Attrs {
+			fmt.Fprintf(&b, " %s=\"", a.Name.Local)
+			if err := xml.EscapeText(&b, []byte(a.Value)); err != nil {
+				return nil, err
+			}
+			b.WriteByte('"')
+		}
+		b.WriteString(">")
+		for _, c := range s.Cases {
+			if c.Skipped != nil && !owns(strings.TrimSpace(attr(c.Attrs, "name"))) {
+				continue
+			}
+			x, err := caseXML(c)
+			if err != nil {
+				return nil, err
+			}
+			b.WriteString(x)
+		}
+		extras, err := extraElements(s.Inner)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString(strings.Join(extras, ""))
+		b.WriteString("</testsuite>")
+	}
+	b.WriteString("</testsuites>")
+	return MergeJUnit([]byte(b.String()))
+}
