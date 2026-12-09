@@ -563,39 +563,42 @@ func TestBuildCutsOnlyWhenTheGainIsWorthAnotherColdBuild(t *testing.T) {
 }
 
 func TestBuildNeverCutsTheSmallCorporaWhereAColdBuildDominates(t *testing.T) {
-	shape := func(overhead int64, pkgs map[string]int, perTest map[string]int64, extra map[string]int64) (ci.Input, []string) {
-		ms := map[string]int64{}
-		d := map[string]ci.Declared{}
-		var names []string
-		for pkg, n := range pkgs {
-			var tests []string
-			var sum int64
-			for j := range n {
-				name := fmt.Sprintf("Test%03d", j)
-				tests = append(tests, name)
-				ms[pkg+" "+name] = perTest[pkg]
-				sum += perTest[pkg]
-			}
-			ms[pkg] = sum + extra[pkg]
-			d[pkg] = ci.Declared{Tests: tests}
-			names = append(names, pkg)
-		}
-		tf := times(t, ms)
-		tf.Overhead = []timing.Sample{{Milliseconds: overhead, At: time.Unix(1, 0).UTC(), Pass: true}}
-		return ci.Input{Task: "test", Identity: identity, Packages: names, Declared: d, Times: tf, Shards: 4, CutTests: true}, names
+	type pkg struct {
+		heavy []int64
+		light int
 	}
 	cases := map[string]struct {
 		overhead int64
-		pkgs     map[string]int
-		perTest  map[string]int64
-		extra    map[string]int64
+		pkgs     map[string]pkg
 	}{
-		"cobra": {4300, map[string]int{"m/cobra": 270, "m/cobra/doc": 2}, map[string]int64{"m/cobra": 4, "m/cobra/doc": 2}, nil},
-		"echo":  {5400, map[string]int{"m/echo": 40, "m/echo/middleware": 260, "m/echo/echotest": 3}, map[string]int64{"m/echo": 17, "m/echo/middleware": 5, "m/echo/echotest": 2}, nil},
+		"cobra": {4300, map[string]pkg{"m/cobra": {[]int64{850, 200}, 70}, "m/cobra/doc": {[]int64{5}, 1}}},
+		"echo":  {5400, map[string]pkg{"m/echo": {[]int64{400, 150}, 38}, "m/echo/middleware": {[]int64{850, 100, 60}, 259}, "m/echo/echotest": {[]int64{5}, 2}}},
 	}
 	for name, c := range cases {
-		in, _ := shape(c.overhead, c.pkgs, c.perTest, c.extra)
-		p, err := ci.Build(in)
+		ms := map[string]int64{}
+		d := map[string]ci.Declared{}
+		var names []string
+		for path, k := range c.pkgs {
+			var tests []string
+			var sum int64
+			add := func(test string, v int64) {
+				tests = append(tests, test)
+				ms[path+" "+test] = v
+				sum += v
+			}
+			for j, v := range k.heavy {
+				add(fmt.Sprintf("TestHeavy%d", j), v)
+			}
+			for j := range k.light {
+				add(fmt.Sprintf("TestLight%03d", j), 1)
+			}
+			ms[path] = sum
+			d[path] = ci.Declared{Tests: tests}
+			names = append(names, path)
+		}
+		tf := times(t, ms)
+		tf.Overhead = []timing.Sample{{Milliseconds: c.overhead, At: time.Unix(1, 0).UTC(), Pass: true}}
+		p, err := ci.Build(ci.Input{Task: "test", Identity: identity, Packages: names, Declared: d, Times: tf, Shards: 4, CutTests: true})
 		if err != nil {
 			t.Fatal(err)
 		}
