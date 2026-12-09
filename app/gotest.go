@@ -8,16 +8,44 @@ import (
 	"path/filepath"
 
 	"github.com/versatile-sh/shinsoku/gobin"
+	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/shinsoku/vxengine"
 )
 
 func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
+	engine, reuse := false, true
+	if len(args) > 0 && args[0] == gotestsplit.EngineWord {
+		engine, reuse, args = true, false, args[1:]
+		if len(args) > 0 && args[0] == gotestsplit.ReuseWord {
+			reuse, args = true, args[1:]
+		}
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "shinsoku: go-test needs the words of a go test command\n(see shinsoku --help)")
 		return ExitUsage
 	}
-	cache := ""
+	root := ""
 	if dir, err := os.UserCacheDir(); err == nil {
-		cache = filepath.Join(dir, "shinsoku", "testbin")
+		root = filepath.Join(dir, "shinsoku")
 	}
-	return gobin.Run(ctx, gobin.Request{Dir: env.Dir, Args: args, Environ: env.Environ, Now: env.Now, Stdout: stdout, Stderr: stderr, Cache: cache})
+	goRoute := func() int {
+		cache := ""
+		if reuse {
+			cache = subdir(root, "testbin")
+		}
+		return gobin.Run(ctx, gobin.Request{Dir: env.Dir, Args: args, Environ: env.Environ, Now: env.Now, Stdout: stdout, Stderr: stderr, Cache: cache})
+	}
+	if !engine {
+		return goRoute()
+	}
+	r := vxengine.Request{Binary: vxengine.Find(env.Environ), Dir: env.Dir, Args: args, Environ: env.Environ, Stdout: stdout, Stderr: stderr,
+		Cache: subdir(root, "vxtest")}
+	return vxengine.Run(ctx, r, goRoute)
+}
+
+func subdir(root, name string) string {
+	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, name)
 }

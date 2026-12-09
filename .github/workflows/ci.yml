@@ -119,6 +119,16 @@ jobs:
           restore-keys: shinsoku-local-times-${{ runner.os }}-pr-
       - name: Build vtc from this commit
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - id: vxtest
+        run: echo "rev=$(sed -n 's/^VXTEST_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/vtc/vxtest
+          key: vxtest-${{ runner.os }}-${{ steps.vxtest.outputs.rev }}
+      - name: Build the pinned vxtest for the engine parity test
+        env:
+          VXTEST_REV: ${{ steps.vxtest.outputs.rev }}
+        run: echo "SHINSOKU_VXTEST_PARITY=$(tools/vxtest.sh)" >> "$GITHUB_ENV"
       - name: The tests the change reaches, or every test on a full run or when the change is unknown, by vtc
         env:
           EVENT: ${{ github.event_name }}
