@@ -1,0 +1,43 @@
+//go:build !windows
+
+package app
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/shinsoku/vxengine"
+)
+
+func TestGoTestRunsTheEngineWordsThroughVxtestWithoutTheSelectorWords(t *testing.T) {
+	dir := t.TempDir()
+	bin, args := filepath.Join(dir, "vxtest"), filepath.Join(dir, "args")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + args + "'\nprintf 'events\\n'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	for _, lead := range [][]string{{gotestsplit.EngineWord}, {gotestsplit.EngineWord, gotestsplit.ReuseWord}} {
+		var out bytes.Buffer
+		env := Env{Now: time.Now, Dir: t.TempDir(), Environ: []string{vxengine.Override + "=" + bin}}
+		words := slices.Concat(lead, []string{"-json", "-count=1", "m/a"})
+		if code := goTestCmd(t.Context(), env, words, &out, &out); code != 0 || out.String() != "events\n" {
+			t.Fatalf("%q: exit %d, output %q, want vxtest's", lead, code, out.String())
+		}
+		raw, err := os.ReadFile(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Fields(string(raw))
+		if len(got) < 5 || got[3] != "-cache" || !strings.HasSuffix(got[4], filepath.Join("shinsoku", "vxtest")) ||
+			slices.Contains(got, gotestsplit.EngineWord) || slices.Contains(got, gotestsplit.ReuseWord) {
+			t.Fatalf("%q: vxtest got %q, want its cache under the user cache and no selector word", lead, got)
+		}
+	}
+}
