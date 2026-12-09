@@ -51,7 +51,7 @@ type Env struct {
 	Profile  string
 	Trace    string
 
-	cacheEntries int
+	build buildMark
 }
 
 func (env Env) temp() string {

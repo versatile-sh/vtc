@@ -45,13 +45,11 @@ func wavesRequest(jobs int) port.SplitRequest {
 	return port.SplitRequest{Step: step(port.Split{Shards: 4}), Root: "/repo", Times: times, Fallback: jobs, OneMachine: true}
 }
 
-const warmEntries = 1000
-
 func TestShardsOnOneMachineRunAsOneGoTestLongestFirst(t *testing.T) {
 	for _, jobs := range []int{2, 4, 8} {
 		r := &spawns{fakeRunner: runner()}
 		req := wavesRequest(jobs)
-		req.CacheEntries = warmEntries
+		req.WarmBuild = true
 		p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), req)
 		if err != nil {
 			t.Fatal(err)
@@ -67,23 +65,19 @@ func TestShardsOnOneMachineRunAsOneGoTestLongestFirst(t *testing.T) {
 }
 
 func TestShardsOnOneMachineWithAColdBuildCacheRunWithPerShardParallelism(t *testing.T) {
-	for _, entries := range []int{0, 19} {
-		req := wavesRequest(4)
-		req.CacheEntries = entries
-		p, err := gotest.Splitter{Runner: runner()}.Plan(t.Context(), req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := []string{fmt.Sprintf(`go test -json -p=%d -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`, 4*runtime.GOMAXPROCS(0))}
-		if got := commands(p); !slices.Equal(got, want) {
-			t.Fatalf("%d cache entries: commands =\n%s\nwant one go test running shards x GOMAXPROCS packages at once:\n%s", entries, strings.Join(got, "\n"), strings.Join(want, "\n"))
-		}
+	p, err := gotest.Splitter{Runner: runner()}.Plan(t.Context(), wavesRequest(4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{fmt.Sprintf(`go test -json -p=%d -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`, 4*runtime.GOMAXPROCS(0))}
+	if got := commands(p); !slices.Equal(got, want) {
+		t.Fatalf("commands =\n%s\nwant one go test running shards x GOMAXPROCS packages at once:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
 func TestTwoPackagesInTwoShardsOnOneMachineRunAsOneGoTest(t *testing.T) {
 	r := fakeRunner{"/repo/sub|go list -race ./...": "m/a\nm/b\n"}
-	req := port.SplitRequest{Step: step(port.Split{Shards: 4}), Root: "/repo", Fallback: 2, OneMachine: true, CacheEntries: warmEntries}
+	req := port.SplitRequest{Step: step(port.Split{Shards: 4}), Root: "/repo", Fallback: 2, OneMachine: true, WarmBuild: true}
 	p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)

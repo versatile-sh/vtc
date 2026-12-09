@@ -34,7 +34,7 @@ func (env Env) request(step port.Step, jobs int, only []string, tests map[string
 		return port.SplitRequest{}, err
 	}
 	overhead, _ := env.times().Overhead(step.ID, step.Split.By)
-	req := port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, OneMachine: true, CacheEntries: env.cacheEntries, Only: only, OnlyTests: tests, Overhead: overhead}
+	req := port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, OneMachine: true, WarmBuild: env.build.warm, Only: only, OnlyTests: tests, Overhead: overhead}
 	if len(only) == 0 && len(tests) == 0 {
 		req.Previous = env.times().Layout(step.ID, step.Split.By)
 	}
@@ -405,17 +405,4 @@ func checkIsolation(ctx context.Context, env Env, g port.Gate, allowDirty bool) 
 		return fmt.Errorf("isolate: worktree on %s checks out HEAD, but the tree has uncommitted changes those steps would not see (fix: commit or stash them, or pass --allow-dirty to run HEAD anyway)", strings.Join(ids, ", "))
 	}
 	return nil
-}
-
-func goCacheDir(environ []string) string {
-	for _, kv := range slices.Backward(environ) {
-		if v, ok := strings.CutPrefix(kv, "GOCACHE="); ok {
-			return v
-		}
-	}
-	base, err := os.UserCacheDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(base, "go-build")
 }
