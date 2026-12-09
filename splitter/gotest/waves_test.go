@@ -3,6 +3,7 @@ package gotest_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -120,5 +121,30 @@ func TestShardsNotOnOneMachineStaySplitAndVerifyStillProvesTheSplit(t *testing.T
 	v, err := gotest.Splitter{Runner: runner()}.Verify(t.Context(), wavesRequest(2))
 	if err != nil || len(v.Shards) != 4 {
 		t.Fatalf("verify %+v err %v, want the 4-shard split proven, not the one-machine run", v, err)
+	}
+}
+
+func TestACutPackageKeepsItsShardsWhenTheyAllRunAtOnceOnOneMachine(t *testing.T) {
+	dir := countModule(t)
+	environ := append(os.Environ(), "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
+	s := port.Step{ID: "test", Run: []string{"go test -count=1 ./..."}, Split: &port.Split{By: gotest.Name, Shards: 3,
+		Options: map[string][]string{"flags": {"-count=1"}, "tests": {"true"}, "min": {"1h"}}}}
+	times := map[string]time.Duration{"example.com/k/big": 7 * time.Second, "example.com/k/s1": time.Second, "example.com/k/s2": time.Second, "example.com/k/late": time.Second}
+	for _, name := range []string{"A", "B", "C", "D", "E", "F", "Fails"} {
+		times["example.com/k/big Test"+name] = time.Second
+	}
+	plan := func(jobs int) port.SplitPlan {
+		t.Helper()
+		p, err := gotest.Splitter{Runner: gotest.CLI{Environ: environ}}.Plan(t.Context(), port.SplitRequest{Step: s, Root: dir, Times: times, Fallback: jobs, OneMachine: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := plan(4); len(p.Shards) != 3 || len(p.Cut) != 1 || strings.Contains(p.Note, "share this machine") {
+		t.Fatalf("%d shards, cut %v, note %q: 3 shards that all run at once keep the cut package's tests side by side", len(p.Shards), p.Cut, p.Note)
+	}
+	if p := plan(2); len(p.Shards) != 1 || !strings.Contains(p.Note, "share this machine, 2 at a time") {
+		t.Fatalf("%d shards, note %q: shards that would run in waves still run as one go test, cut or not", len(p.Shards), p.Note)
 	}
 }

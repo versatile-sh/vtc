@@ -37,7 +37,7 @@ gates:
         needs: [build]
         inputs: ["**/*.go"]
         select: gotest
-        split: {by: gotest, local: shards, target: 2m, flags: "-count=1"}
+        split: {by: gotest, target: 2m, flags: "-count=1", local: shards}
 `
 
 type fakeRepo struct {
