@@ -597,7 +597,8 @@ type Invocation struct {
 	P        int
 }
 
-// Invocations returns the go test commands that run shard i: its whole packages in one, then one per cut package.
+// Invocations returns the go test commands that run shard i: its whole packages in one, longest estimate first so go
+// builds and starts them first, then one per cut package.
 func (p Plan) Invocations(i int) ([]Invocation, error) {
 	if i < 0 || i >= len(p.Shards) {
 		return nil, fmt.Errorf("%w: shard %d, the plan has shards 0 to %d", ErrInvalid, i, len(p.Shards)-1)
@@ -614,6 +615,7 @@ func (p Plan) Invocations(i int) ([]Invocation, error) {
 	}
 	var out []Invocation
 	if len(whole) > 0 {
+		slices.SortStableFunc(whole, func(a, b string) int { return cmp.Compare(p.EstimatesMS[b], p.EstimatesMS[a]) })
 		out = append(out, Invocation{Packages: whole})
 	}
 	for _, pkg := range slices.Sorted(maps.Keys(tests)) {
