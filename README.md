@@ -1053,6 +1053,22 @@ The values of a step's `env` are not copied into `report.json`. Commands are rec
 | `flaky` | The tests a shard reran alone with `--flaky`: `name`, `package`, `label`, and the reruns that `passed` and `failed` |
 | `hints` | The findings of [Profiling for agents](#profiling-for-agents) on the run's own results, without history: `kind`, `subject`, `impact_ms`, `detail` |
 
+<a id="opentelemetry"></a>
+
+**OpenTelemetry.** With `OTEL_EXPORTER_OTLP_ENDPOINT` set, every `run` and `test --shard` also sends its run record to an OpenTelemetry collector as OTLP/HTTP JSON (`<endpoint>/v1/traces` and `<endpoint>/v1/metrics`), built with the Go standard library: no SDK, no new dependency. It is off by default and costs one variable lookup when off.
+
+| Variable | Effect |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's base URL, for example `http://localhost:4318`; turns the export on |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | One signal's full URL, used as given; setting only one sends only that signal |
+| `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | `key=value,key=value`, URL-decoded, sent on every request (for example `Authorization=Bearer%20<token>`); never printed |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | Milliseconds per request, default 10000 |
+| `OTEL_SERVICE_NAME` | `service.name`, default `vtc` |
+| `OTEL_SDK_DISABLED=true` | Turns the export off |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/json` and `http/protobuf` both send JSON, which an OTLP/HTTP receiver accepts by its content type; `grpc` is not supported and turns the export off with one warning |
+
+Spans: one for the run or shard (`shinsoku run <gate>`, `shinsoku shard <task>`), one per step or shard under it at its real start and wall time, and one per top-level test under its step. A test has no start time of its own: its span starts with its step's and lasts its recorded time, marked `shinsoku.test.timing=duration`. Failed spans carry the error status. Metrics, gauges at the end of the run: `shinsoku.run.duration`, `.cpu`, `.peak_rss`, `.tests`, `.tests.failed`, `.tests.flaky`; `shinsoku.cache.hits`, `.misses`, `.saved`, `.hit_rate`; `shinsoku.step.duration`, `.cpu`, `.peak_rss` per step; `shinsoku.test.duration` per test. Requests carry at most 1000 spans or points each. The attributes are fields of the run record only, so no command or environment value leaves the machine. An export that fails, times out or is refused prints one warning line on stderr naming the signal and the HTTP status or network error, never the endpoint or a header, and changes neither stdout nor the exit status.
+
 <a id="trace"></a>
 
 **Trace.** `shinsoku --trace <file> <command> ...`, or `VTC_TRACE=<file>` in the environment, records where one command spends its time. It is off by default and costs nothing when off: no file, and no allocation on the path of a step. The flag goes before the command; it wins over the variable. vtc removes `VTC_TRACE` from the environment it passes on, so no step, input hash or last-pass key sees it, and a child `shinsoku` (`go-test`, `learn-impact`) is recorded as a spawn of its parent, not traced itself. The file is opened for appending, so the commands of one CI job (`plan`, `test`, `inputs`) can share it; every line carries its `pid`. At the end the command prints three lines on standard error: the totals, the five longest spans by wall and by CPU, and the spawns per command (count, wall, CPU).
