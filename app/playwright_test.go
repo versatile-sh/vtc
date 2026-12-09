@@ -146,6 +146,11 @@ func fakeNpx(args []string) int {
 	for _, f := range order {
 		doc.Suites = append(doc.Suites, files[f])
 	}
+	if flag := os.Getenv("FAKE_NO_REPORT"); flag != "" {
+		if _, err := os.Stat(flag); err == nil {
+			return 0
+		}
+	}
 	out, _ := json.Marshal(doc)
 	if err := os.WriteFile(os.Getenv("PLAYWRIGHT_JSON_OUTPUT_FILE"), out, 0o644); err != nil {
 		return 2
