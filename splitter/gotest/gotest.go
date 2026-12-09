@@ -371,7 +371,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, waves bool) (
 	if opts.Overhead == 0 {
 		opts.Overhead = req.Overhead
 	}
-	pkgs, err := g.ListPackages(ctx, opts.Dir, opts.Patterns)
+	pkgs, err := packagesOf(ctx, g, opts.Dir, req.Only, opts.Patterns)
 	if err != nil {
 		return nil, gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
@@ -631,6 +631,19 @@ func listed(names []string) string {
 		return strings.Join(names, ", ")
 	}
 	return fmt.Sprintf("%s and %d more", strings.Join(names[:shown], ", "), len(names)-shown)
+}
+
+func packagesOf(ctx context.Context, g *gotest.Go, dir string, only, patterns []string) ([]string, error) {
+	if len(only) == 0 {
+		return g.ListPackages(ctx, dir, patterns)
+	}
+	out := make([]string, 0, len(only))
+	for _, p := range only {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 func patterns(o options, req port.SplitRequest) []string {
