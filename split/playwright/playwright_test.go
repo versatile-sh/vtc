@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -647,5 +648,34 @@ func TestListingDigestChangesWhenATestIsAdded(t *testing.T) {
 	slices.Reverse(rev.Tests)
 	if rev.Digest() != before {
 		t.Fatal("digest depends on order")
+	}
+}
+
+func TestBuildSplitsFilesWhenWholeFilesLeaveTheSlowestShardAboveTheEvenShare(t *testing.T) {
+	files := map[string][]int{"extra.spec.ts": {120, 90, 90}, "long.spec.ts": {60, 50, 70}, "medium.spec.ts": {30, 45, 25, 20}, "short.spec.ts": {10, 15, 20, 15}}
+	var l playwright.Listing
+	times := playwright.Times{}
+	for file, secs := range files {
+		for i, s := range secs {
+			id, err := playwright.ID("chromium", file, i+1, "t"+strconv.Itoa(i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			l.Tests = append(l.Tests, playwright.Test{ID: id, Project: "chromium", File: file, Line: i + 1, Title: "t" + strconv.Itoa(i)})
+			times[id] = time.Duration(s) * time.Second
+		}
+	}
+	in := buildInput(l, times, 3)
+	in.Overhead = playwright.DefaultOverhead
+	p, err := playwright.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var slowest time.Duration
+	for _, s := range p.Shards {
+		slowest = max(slowest, s.Cost)
+	}
+	if limit := 230 * time.Second; slowest > limit {
+		t.Fatalf("slowest shard %s above %s", slowest, limit)
 	}
 }
