@@ -1,0 +1,132 @@
+//go:build !windows
+
+package vxengine_test
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/vxengine"
+)
+
+const shim = `#!/bin/sh
+printf '%s\n' "$@" > "$FAKE_ARGS"
+printf '%s' "$FAKE_OUT"
+printf '%s' "$FAKE_ERR" >&2
+exit "$FAKE_CODE"
+`
+
+type fake struct {
+	bin, args string
+}
+
+func newFake(t *testing.T) fake {
+	t.Helper()
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "vxtest")
+	if err := os.WriteFile(bin, []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return fake{bin: bin, args: filepath.Join(dir, "args")}
+}
+
+type ran struct {
+	code      int
+	stdout    string
+	stderr    string
+	fellBack  bool
+	engineRan bool
+	args      []string
+}
+
+func (f fake) run(t *testing.T, words []string, code, out, errOut string) ran {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	got := ran{}
+	r := vxengine.Request{Binary: f.bin, Dir: t.TempDir(), Args: words, Stdout: &stdout, Stderr: &stderr, Cache: "/c",
+		Environ: []string{"PATH=" + os.Getenv("PATH"), "FAKE_ARGS=" + f.args, "FAKE_CODE=" + code, "FAKE_OUT=" + out, "FAKE_ERR=" + errOut}}
+	got.code = vxengine.Run(t.Context(), r, func() int {
+		got.fellBack = true
+		stdout.WriteString("go test output\n")
+		return 7
+	})
+	got.stdout, got.stderr = stdout.String(), stderr.String()
+	raw, err := os.ReadFile(f.args)
+	switch {
+	case err == nil:
+		got.engineRan, got.args = true, strings.Fields(string(raw))
+	case !errors.Is(err, os.ErrNotExist):
+		t.Fatal(err)
+	}
+	return got
+}
+
+var shardWords = []string{"-json", "-count=1", "m/a", "m/b"}
+
+func TestTheEnginePassesTheOutputAndExitCodeOfVxtestThroughUnchanged(t *testing.T) {
+	f := newFake(t)
+	events := "{\"Action\":\"start\",\"Package\":\"m/a\"}\n{\"Action\":\"fail\",\"Package\":\"m/a\"}\n"
+	got := f.run(t, shardWords, "1", events, "warning\n")
+	want := []string{"-all", "-no-config", "-remote=", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
+	if got.fellBack || got.code != 1 || got.stdout != events || got.stderr != "warning\n" || !slices.Equal(got.args, want) {
+		t.Fatalf("got %+v, want vxtest's exit 1, its stdout and stderr byte for byte and the args %q", got, want)
+	}
+}
+
+func TestASetupFailureOfVxtestRunsTheFallbackAndDropsItsStderr(t *testing.T) {
+	got := newFake(t).run(t, shardWords, "2", "", "vxtest: no module\n")
+	if !got.fellBack || got.code != 7 || got.stdout != "go test output\n" || got.stderr != "" {
+		t.Fatalf("got %+v, want the fallback's output and exit code only", got)
+	}
+}
+
+func TestAnExitTwoAfterEventsIsTheResult(t *testing.T) {
+	got := newFake(t).run(t, shardWords, "2", "{\"Action\":\"start\"}\n", "")
+	if got.fellBack || got.code != 2 {
+		t.Fatalf("got %+v: once vxtest wrote an event its exit code stands", got)
+	}
+}
+
+func TestAnUnsupportedWordRunsTheFallbackWithoutStartingVxtest(t *testing.T) {
+	got := newFake(t).run(t, []string{"-json", "-count=1", "-cover", "m/a"}, "0", "", "")
+	if !got.fellBack || got.engineRan || got.code != 7 {
+		t.Fatalf("got %+v, want go test and no vxtest", got)
+	}
+}
+
+func TestAMissingBinaryRunsTheFallback(t *testing.T) {
+	var out bytes.Buffer
+	called := false
+	r := vxengine.Request{Binary: filepath.Join(t.TempDir(), "vxtest"), Dir: t.TempDir(), Args: shardWords, Stdout: &out, Stderr: &out, Cache: "/c"}
+	if code := vxengine.Run(t.Context(), r, func() int { called = true; return 0 }); !called || code != 0 || out.Len() != 0 {
+		t.Fatalf("code %d, fallback %v, output %q: a vanished vxtest must run go test", code, called, out.String())
+	}
+}
+
+func TestFindTakesTheOverrideThenPath(t *testing.T) {
+	f := newFake(t)
+	path := "PATH=" + t.TempDir() + string(os.PathListSeparator) + filepath.Dir(f.bin)
+	t.Setenv("PATH", t.TempDir())
+	if got := vxengine.Find([]string{path}); got != f.bin {
+		t.Fatalf("Find = %q, want vxtest on the environ's PATH %q", got, f.bin)
+	}
+	if got := vxengine.Find([]string{path, vxengine.Override + "=off"}); got != "" {
+		t.Fatalf("Find = %q with %s=off, want none", got, vxengine.Override)
+	}
+	other := newFake(t)
+	if got := vxengine.Find([]string{vxengine.Override + "=" + other.bin}); got != other.bin {
+		t.Fatalf("Find = %q, want the override %q", got, other.bin)
+	}
+	t.Setenv("PATH", filepath.Dir(f.bin))
+	if got := vxengine.Find([]string{"PATH=" + t.TempDir()}); got != "" {
+		t.Fatalf("Find = %q with no vxtest on the environ's PATH, want none", got)
+	}
+	if got := vxengine.Find([]string{vxengine.Override + "=" + filepath.Join(t.TempDir(), "vxtest")}); got != "" {
+		t.Fatalf("Find = %q for an override that names no file, want none", got)
+	}
+}

@@ -1,0 +1,187 @@
+// Package vxengine runs the words of a go test command through an external vxtest binary when every word and the
+// environment allow it; anything else, and a vxtest setup failure, runs the fallback, so the result stays go test's.
+package vxengine
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/versatile-sh/shinsoku/gobin"
+)
+
+// Override is the environment variable naming the vxtest binary to run instead of vxtest on PATH; off runs none.
+const Override = "SHINSOKU_VXTEST"
+
+// Request is one go test invocation, the vxtest binary to run it with and the absolute directory of vxtest's caches.
+type Request struct {
+	Binary  string
+	Dir     string
+	Args    []string
+	Environ []string
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Cache   string
+}
+
+const waitDelay = 5 * time.Second
+
+var bareFlags = []string{"json", "short", "race"}
+
+var valueFlags = []string{"count", "p", "timeout", "run", "skip", "parallel", "cpu", "shuffle", "tags", "vet"}
+
+// Find returns the absolute path of the vxtest binary environ selects, Override's or vxtest on environ's PATH, or "" when
+// there is none, Override is off or the system is Windows.
+func Find(environ []string) string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	switch name := lookup(environ, Override); {
+	case name == "off":
+		return ""
+	case name != "":
+		return executable(name)
+	}
+	for _, dir := range filepath.SplitList(lookup(environ, "PATH")) {
+		if dir == "" {
+			continue
+		}
+		if path := executable(filepath.Join(dir, "vxtest")); path != "" {
+			return path
+		}
+	}
+	return ""
+}
+
+func executable(path string) string {
+	found, err := exec.LookPath(path)
+	if err != nil {
+		return ""
+	}
+	abs, err := filepath.Abs(found)
+	if err != nil {
+		return ""
+	}
+	return abs
+}
+
+// Run runs r through vxtest and returns its exit code; fallback runs instead when vxtest cannot run r as go test would.
+func Run(ctx context.Context, r Request, fallback func() int) int {
+	args, ok := Args(r)
+	if !ok {
+		return fallback()
+	}
+	out := &watched{w: r.Stdout}
+	var errs bytes.Buffer
+	err := command(ctx, r, args, out, &errs).Run()
+	var exit *exec.ExitError
+	if err != nil && !out.wrote && ctx.Err() == nil && (!errors.As(err, &exit) || exit.ExitCode() == 2) {
+		return fallback()
+	}
+	_, _ = r.Stderr.Write(errs.Bytes())
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &exit) && exit.ExitCode() > 0:
+		return exit.ExitCode()
+	}
+	return 1
+}
+
+func command(ctx context.Context, r Request, args []string, stdout, stderr io.Writer) *exec.Cmd {
+	c := gobin.Command(ctx, r.Dir, r.Environ, r.Binary, args...)
+	c.Stdout, c.Stderr = stdout, stderr
+	c.Cancel = func() error { return c.Process.Signal(syscall.SIGTERM) }
+	c.WaitDelay = waitDelay
+	return c
+}
+
+type watched struct {
+	w     io.Writer
+	wrote bool
+}
+
+func (w *watched) Write(b []byte) (int, error) {
+	w.wrote = w.wrote || len(b) > 0
+	return w.w.Write(b)
+}
+
+// Args returns the vxtest command line of r, or false when the binary, a word, the environment or the cache keeps r off
+// vxtest.
+func Args(r Request) ([]string, bool) {
+	if r.Binary == "" || r.Cache == "" || lookup(r.Environ, "GOFLAGS") != "" {
+		return nil, false
+	}
+	flags, pkgs, ok := split(r.Args)
+	if !ok {
+		return nil, false
+	}
+	own := []string{"-all", "-no-config", "-remote=", "-cache", r.Cache}
+	return slices.Concat(own, pkgs, []string{"--"}, flags), true
+}
+
+func split(words []string) ([]string, []string, bool) {
+	json := false
+	for i := 0; i < len(words); i++ {
+		w := words[i]
+		if !strings.HasPrefix(w, "-") {
+			pkgs := words[i:]
+			if !json || slices.ContainsFunc(pkgs, func(p string) bool { return strings.HasPrefix(p, "-") }) {
+				return nil, nil, false
+			}
+			return words[:i], pkgs, true
+		}
+		name, value, has := strings.Cut(strings.TrimLeft(w, "-"), "=")
+		switch {
+		case slices.Contains(bareFlags, name):
+			if has {
+				return nil, nil, false
+			}
+			json = json || name == "json"
+		case slices.Contains(valueFlags, name):
+			if !has {
+				if i+1 >= len(words) {
+					return nil, nil, false
+				}
+				i++
+				value = words[i]
+			}
+			if !valid(name, value) {
+				return nil, nil, false
+			}
+		default:
+			return nil, nil, false
+		}
+	}
+	return nil, nil, false
+}
+
+func valid(name, value string) bool {
+	switch name {
+	case "count":
+		return value == "1"
+	case "p":
+		n, err := strconv.Atoi(value)
+		return err == nil && n > 0
+	}
+	return true
+}
+
+func lookup(environ []string, key string) string {
+	v := ""
+	for _, kv := range environ {
+		if k, val, ok := strings.Cut(kv, "="); ok && k == key {
+			v = val
+		}
+	}
+	return v
+}
