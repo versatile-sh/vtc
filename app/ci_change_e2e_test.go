@@ -18,9 +18,9 @@ import (
 const changeShards = 2
 
 func changeProject(tests bool) string {
-	split := `{by: gotest, target: 1m, flags: "-count=1"}`
+	split := `{by: gotest, local: shards, target: 1m, flags: "-count=1"}`
 	if tests {
-		split = `{by: gotest, target: 1m, tests: true, flags: "-count=1"}`
+		split = `{by: gotest, local: shards, target: 1m, tests: true, flags: "-count=1"}`
 	}
 	return "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: " + split + "\n"
 }
