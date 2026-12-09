@@ -444,14 +444,14 @@ func TestBuildTakesThePinnedOverheadThenTheShardRecordsThenLocalRunsThenTheDefau
 }
 
 func TestBuildRunsACutPackageInNoMoreShardsThanItsTestsNeed(t *testing.T) {
-	ms := map[string]int64{"m/root": 1000, "m/small": 50, "m/cut TestSlow": 1500}
-	names := []string{"TestSlow"}
-	for j := range 120 {
+	ms := map[string]int64{"m/root": 1000, "m/small": 50, "m/cut TestSlowA": 1500, "m/cut TestSlowB": 1500}
+	names := []string{"TestSlowA", "TestSlowB"}
+	for j := range 118 {
 		name := fmt.Sprintf("TestFast%03d", j)
 		names = append(names, name)
 		ms["m/cut "+name] = 1
 	}
-	ms["m/cut"] = 1620
+	ms["m/cut"] = 3118
 	tf := times(t, ms)
 	tf.Overhead = []timing.Sample{{Milliseconds: 600, At: time.Unix(1, 0).UTC(), Pass: true}}
 	d := map[string]ci.Declared{"m/root": {Tests: []string{"TestRoot"}}, "m/small": {Tests: []string{"TestSmall"}}, "m/cut": {Tests: names}}
@@ -460,8 +460,8 @@ func TestBuildRunsACutPackageInNoMoreShardsThanItsTestsNeed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(p.Cut, []string{"m/cut"}) || p.PredictedMS >= 2220 {
-			t.Fatalf("k=%d: cut %v predicts %dms, want m/cut cut below the 2220ms of the whole package", k, p.Cut, p.PredictedMS)
+		if !slices.Equal(p.Cut, []string{"m/cut"}) || p.PredictedMS >= 3718 {
+			t.Fatalf("k=%d: cut %v predicts %dms, want m/cut cut below the 3718ms of the whole package", k, p.Cut, p.PredictedMS)
 		}
 		invocations := 0
 		for i := range p.Shards {
