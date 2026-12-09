@@ -73,6 +73,7 @@ func TestReportSchemaKeysAreStable(t *testing.T) {
 		"flaky", "flaky.failed", "flaky.name", "flaky.runs", "flaky.source",
 		"history_runs",
 		"packages", "packages.ms", "packages.name", "packages.setup_ms", "packages.share", "packages.step", "packages.test_ms", "packages.tests",
+		"profiles",
 		"regressions", "regressions.ms", "regressions.name", "regressions.p75_ms", "regressions.samples", "regressions.spread",
 		"run", "run.cpu_ms", "run.gate", "run.name", "run.peak_rss_kib", "run.start", "run.status",
 		"run.steps", "run.steps.cpu_ms", "run.steps.id", "run.steps.peak_rss_kib", "run.steps.share", "run.steps.split_of", "run.steps.status", "run.steps.wall_ms",
@@ -180,7 +181,7 @@ func TestAnalyzeWithoutResultsStillReports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"packages":[]`, `"tests":[]`, `"shards":[]`, `"flaky":[]`, `"regressions":[]`, `"findings":[]`, `"steps":[]`} {
+	for _, key := range []string{`"packages":[]`, `"tests":[]`, `"shards":[]`, `"flaky":[]`, `"regressions":[]`, `"findings":[]`, `"steps":[]`, `"profiles":[]`} {
 		if !bytes.Contains(data, []byte(key)) {
 			t.Fatalf("an empty report must list %s, not null:\n%s", key, data)
 		}

@@ -83,7 +83,7 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 	git(t, dir, "switch", "-q", "-c", "leaf")
 	writeFiles(t, dir, map[string]string{"c/c.go": "package c\n\nfunc C() int { return 1 + 2 }\n"})
 	commitChange(t, dir, "change c")
-	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
+	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=-count=1", "GOWORK=off")
 	if sh := cli(t, env, "shadow", "--since", "main"); sh.code != app.ExitOK || !strings.Contains(sh.stdout, "AGREE  test  selection narrowed") {
 		t.Fatalf("shadow: %d\n%s%s", sh.code, sh.stdout, sh.stderr)
 	}
@@ -99,7 +99,7 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 
 	same := lastPassCLI(t, env)
 	if same.code != app.ExitOK || !slices.Equal(same.packages, all) || same.report.Selection != nil || !strings.Contains(same.out, "nothing changed since the last pass of test") {
-		t.Fatalf("nothing changed: every package goes to go test, whose cache decides what runs again: %d %v\n%s", same.code, same.packages, same.out)
+		t.Fatalf("nothing changed and GOFLAGS forbids a replay: every package goes to go test: %d %v\n%s", same.code, same.packages, same.out)
 	}
 
 	writeFiles(t, dir, map[string]string{"a/a.go": "package a\n\nfunc A() int { return 2 - 1 }\n"})
