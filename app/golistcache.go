@@ -176,7 +176,7 @@ func stampTree(dir string, files []string) (string, time.Time, bool) {
 
 func embeds(path string) bool {
 	data, err := os.ReadFile(filepath.Clean(path))
-	return err != nil || bytes.Contains(data, []byte("//go:embed"))
+	return err != nil || bytes.Contains(data, []byte(`"embed"`)) && bytes.Contains(data, []byte("//go:embed"))
 }
 
 func skippedByGo(name string) bool {
