@@ -54,6 +54,9 @@ func TestEveryRunWritesARunRecordWithoutCommandsOrEnvironment(t *testing.T) {
 		if err := json.Unmarshal(data, &rec); err != nil {
 			t.Fatal(err)
 		}
+		if rec.OS != runtime.GOOS || rec.Arch != runtime.GOARCH {
+			t.Fatalf("platform %s/%s", rec.OS, rec.Arch)
+		}
 		if rec.Schema != runrec.Schema || rec.ID != name || rec.Kind != runrec.KindRun || rec.Status != "failed" || len(rec.Steps) != 2 || rec.End.Before(rec.Start) {
 			t.Fatalf("record %+v", rec)
 		}

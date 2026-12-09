@@ -36,3 +36,34 @@ func TestBranchReadsHEADWithoutGit(t *testing.T) {
 		t.Errorf("outside a repository: %q", got)
 	}
 }
+
+func TestBranchReadsTheHEADOfALinkedWorktree(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("HEAD is read in process on Linux only")
+	}
+	root := t.TempDir()
+	main, linked := filepath.Join(root, "main"), filepath.Join(root, "linked")
+	admin := filepath.Join(main, ".git", "worktrees", "linked")
+	for _, sub := range []string{filepath.Join(main, ".git", "objects"), filepath.Join(main, ".git", "refs"), admin, linked} {
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{
+		filepath.Join(main, ".git", "HEAD"): "ref: refs/heads/main\n",
+		filepath.Join(admin, "HEAD"):        "ref: refs/heads/feat/316-runs\n",
+		filepath.Join(admin, "commondir"):   "../..\n",
+		filepath.Join(linked, ".git"):       "gitdir: " + admin + "\n",
+	}
+	for path, text := range files {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := gitrepo.Branch(linked); got != "feat/316-runs" {
+		t.Fatalf("linked worktree: branch %q, want its own HEAD's", got)
+	}
+	if got := gitrepo.Branch(main); got != "main" {
+		t.Fatalf("main worktree: branch %q", got)
+	}
+}

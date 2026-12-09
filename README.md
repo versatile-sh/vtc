@@ -1045,10 +1045,11 @@ The values of a step's `env` are not copied into `report.json`. Commands are rec
 | `schema`, `id`, `kind` | `shinsoku.run/1`, the folder name, `run` or `shard` |
 | `gate`, `task`, `shard` | The gate; for a CI shard, its task and `{index, of}` |
 | `git` | `commit` (short for a local run, full for a shard), `branch` (from `GITHUB_HEAD_REF`, `GITHUB_REF_NAME`, `CI_COMMIT_REF_NAME`, `BUILDKITE_BRANCH`, `CIRCLE_BRANCH` or `BRANCH_NAME`, else the branch `HEAD` names, read without starting git on Linux), `tree`, `dirty` |
+| `os`, `arch` | The platform of the shinsoku that wrote the record |
 | `start`, `end`, `wall_ms`, `cpu_ms`, `peak_rss_kib`, `status`, `mode`, `host_cpus` | The run's totals: CPU summed over steps, memory the largest peak of a step |
 | `steps` | Each step or shard: `id`, `split_of`, `status`, `exit_code`, `start_offset_ms`, `wall_ms`, `cpu_ms`, `peak_rss_kib`, `estimate_ms`, `reused_from` |
-| `packages`, `tests` | Each Go package and top-level test (or Playwright and Jest unit) the split steps ran, slowest first: `name`, `package`, `step`, `outcome`, `ms`, `cached` (replayed from the go test cache), `saved_ms`, and for a test a shard reran, `retries` and its `flaky` label. Subtests are left out |
-| `cache` | `units`, `hits`, `misses` and `hit_rate` of the go test cache, `saved_ms` (an estimate: the recorded times, before this run, of the units it replayed), `unaffected_steps` |
+| `packages`, `tests` | Each Go package and top-level test (or Playwright and Jest unit) the split steps ran, slowest first: `name`, `package`, `step`, `outcome`, `ms`, `cached` (replayed from the go test cache), `saved_ms_est` (an estimate, as below), and for a test a shard reran, `retries` and its `flaky` label. Subtests are left out |
+| `cache` | `units`, `hits`, `misses` and `hit_rate` of the go test cache, `saved_ms_est` (an estimate, never a measurement: the recorded times, before this run, of the units it replayed), `unaffected_steps` |
 | `flaky` | The tests a shard reran alone with `--flaky`: `name`, `package`, `label`, and the reruns that `passed` and `failed` |
 | `hints` | The findings of [Profiling for agents](#profiling-for-agents) on the run's own results, without history: `kind`, `subject`, `impact_ms`, `detail` |
 

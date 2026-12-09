@@ -317,6 +317,8 @@ shinsoku.run/1  the run.json every run and test --shard writes under .shinsoku/r
   .git.tree? string
   .git.dirty bool
   .mode? string
+  .os string
+  .arch string
   .host_cpus int
   .start time
   .end time
@@ -344,7 +346,7 @@ shinsoku.run/1  the run.json every run and test --shard writes under .shinsoku/r
   .packages[].outcome string
   .packages[].ms int
   .packages[].cached? bool
-  .packages[].saved_ms? int
+  .packages[].saved_ms_est? int
   .packages[].retries? int
   .packages[].flaky? string
   .tests array
@@ -355,7 +357,7 @@ shinsoku.run/1  the run.json every run and test --shard writes under .shinsoku/r
   .tests[].outcome string
   .tests[].ms int
   .tests[].cached? bool
-  .tests[].saved_ms? int
+  .tests[].saved_ms_est? int
   .tests[].retries? int
   .tests[].flaky? string
   .cache object
@@ -363,7 +365,7 @@ shinsoku.run/1  the run.json every run and test --shard writes under .shinsoku/r
   .cache.hits int
   .cache.misses int
   .cache.hit_rate number
-  .cache.saved_ms int
+  .cache.saved_ms_est int
   .cache.unaffected_steps int
   .flaky array
   .flaky[] object
