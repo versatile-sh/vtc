@@ -17,7 +17,7 @@ gates:
     steps:
       - id: test
         run: go test -count=1 ./...
-        split: {by: gotest, target: 2m, flags: "-count=1"}
+        split: {by: gotest, local: shards, target: 2m, flags: "-count=1"}
 `
 
 const tmpRecorderTest = `package rec
@@ -134,7 +134,7 @@ func TestRead(t *testing.T) {
 
 func TestAPackageThatMovesToAnotherShardKeepsItsTMPDIRAndReplaysFromGoCache(t *testing.T) {
 	needGo(t)
-	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2}\n"
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2, local: shards}\n"
 	dir := tmpModule(t, map[string]string{
 		"shinsoku.yml": yml,
 		"a/a.go":       "package a\n", "a/a_test.go": fmt.Sprintf(tmpReaderTest, "a", "a"),

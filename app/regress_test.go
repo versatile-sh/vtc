@@ -52,7 +52,7 @@ func TestSplitStepIsPlannedAfterItsNeedsSoGeneratedTestsRun(t *testing.T) {
 	gen := `mkdir -p r && printf 'package r\n\nimport "testing"\n\nfunc TestGen(t *testing.T) { t.Fatal("generated code broken") }\n' > r/r_test.go`
 	_, env := goModule(t, map[string]string{
 		"a/a_test.go":  passing,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: gen\n        run: " + quoteYAML(gen) + "\n      - id: test\n        run: go test -count=1 ./...\n        needs: [gen]\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: gen\n        run: " + quoteYAML(gen) + "\n      - id: test\n        run: go test -count=1 ./...\n        needs: [gen]\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
 	})
 	if r := exitOf(t, env, "run", "--jobs", "2"); r.code != app.ExitFail || !strings.Contains(r.stdout, "FAIL     test#") {
 		t.Fatalf("parallel: exit %d, want 1 like the serial run: the shards must see the package gen made\n%s%s", r.code, r.stdout, r.stderr)
@@ -74,8 +74,8 @@ func splitTimes(t *testing.T, dir string) {
 
 func TestStepEnvReachesTheListingAndTheRemainderRunsWhatNobodyListed(t *testing.T) {
 	for name, yml := range map[string]string{
-		"step env": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        env: {GOFLAGS: \"-tags=integration\"}\n        split: {by: gotest, target: 6s, min: 0s, flags: \"-count=1\", tests: true, local: shards}\n",
-		"gate env": "version: 1\ngates:\n  check:\n    env: {GOFLAGS: \"-tags=integration\"}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, target: 6s, min: 0s, flags: \"-count=1\", tests: true, local: shards}\n",
+		"step env": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        env: {GOFLAGS: \"-tags=integration\"}\n        split: {by: gotest, local: shards, target: 6s, min: 0s, flags: \"-count=1\", tests: true}\n",
+		"gate env": "version: 1\ngates:\n  check:\n    env: {GOFLAGS: \"-tags=integration\"}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, target: 6s, min: 0s, flags: \"-count=1\", tests: true}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, env := goModule(t, map[string]string{"p/p_test.go": twoTests, "p/tag_test.go": tagged, "q/q_test.go": "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {}\n", "shinsoku.yml": yml})
@@ -106,7 +106,7 @@ func TestIsolatedSplitWithAllowDirtyPlansTheTreeItRuns(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
 		"a/a_test.go":  passing,
 		".gitignore":   ".shinsoku/\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        isolate: worktree\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        isolate: worktree\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
 	})
 	git(t, dir, "init", "-q")
 	git(t, dir, "add", ".")
@@ -154,7 +154,7 @@ func TestCompareRefusesRunsOfDifferentTrees(t *testing.T) {
 
 func TestCompareRefusesASplitRunWithAnotherUnsplitCommand(t *testing.T) {
 	gateWith := func(flags string) string {
-		return "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + flags + " ./...\n        split: {by: gotest, shards: 2, flags: \"" + flags + "\"}\n"
+		return "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + flags + " ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"" + flags + "\"}\n"
 	}
 	dir, env := goModule(t, map[string]string{"a/a_test.go": passing, "shinsoku.yml": gateWith("-count=1 -short")})
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
@@ -215,7 +215,7 @@ func TestSplitRefusesFlagsItCannotHonour(t *testing.T) {
 		"-count=1 -skip=X":     "the flag -skip=X",
 	} {
 		t.Run(want, func(t *testing.T) {
-			_, env := goModule(t, map[string]string{"a/a_test.go": passing, "shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + flags + " ./...\n        split: {by: gotest, shards: 2, flags: \"" + flags + "\"}\n"})
+			_, env := goModule(t, map[string]string{"a/a_test.go": passing, "shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + flags + " ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"" + flags + "\"}\n"})
 			if r := cli(t, env, "run"); r.code != app.ExitUsage || !strings.Contains(r.stderr, want) {
 				t.Fatalf("run: %d, want a configuration error naming %q\n%s%s", r.code, want, r.stdout, r.stderr)
 			}
@@ -226,7 +226,7 @@ func TestSplitRefusesFlagsItCannotHonour(t *testing.T) {
 func TestCachedResultsNeverOverwriteARecordedTime(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
 		"s/s_test.go":  "package s\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(300 * time.Millisecond) }\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 1, allow-cached: true}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, local: shards, shards: 1, allow-cached: true}\n",
 	})
 	for range 2 {
 		if r := cli(t, env, "run", "--serial"); r.code != app.ExitOK {
@@ -251,7 +251,7 @@ func TestCachedResultsNeverOverwriteARecordedTime(t *testing.T) {
 func TestTimesComeOnlyFromPassingStepsAndACorruptFileIsAWarning(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
 		"a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { t.Fatal(\"no\") }\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, shards: 1, flags: \"-count=1\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 1, flags: \"-count=1\"}\n",
 	})
 	if r := cli(t, env, "run", "--serial"); r.code != app.ExitFail {
 		t.Fatalf("run: %d", r.code)
@@ -283,7 +283,7 @@ func TestWrapperCommandTemplateSplitsAndComparesSame(t *testing.T) {
 		".bin/vxtest":  wrapper,
 		"a/a_test.go":  passing,
 		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --all ./... -- -count=1\n        split: {by: gotest, shards: 2, flags: \"-count=1\", command: \".bin/vxtest --all {packages} -- {flags}\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --all ./... -- -count=1\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \".bin/vxtest --all {packages} -- {flags}\"}\n",
 	})
 	commitAll(t, env.Dir, ".shinsoku/\n")
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
@@ -294,7 +294,7 @@ func TestWrapperCommandTemplateSplitsAndComparesSame(t *testing.T) {
 	if cmp := cli(t, env, "compare", serial.Name, parallel.Name); cmp.code != app.ExitOK || !strings.Contains(cmp.stdout, "2 tests agree") {
 		t.Fatalf("compare: %d\n%s", cmp.code, cmp.stdout)
 	}
-	bad := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1\", command: \".bin/vxtest {packages}\"}\n"
+	bad := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \".bin/vxtest {packages}\"}\n"
 	writeTree(t, env.Dir, map[string]string{"shinsoku.yml": bad})
 	if r := cli(t, env, "run"); r.code != app.ExitUsage || !strings.Contains(r.stderr, "without both {flags} and {packages}") {
 		t.Fatalf("template without {flags}: %d %s", r.code, r.stderr)

@@ -17,7 +17,7 @@ import (
 	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
 )
 
-const oneSplitStep = "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n"
+const oneSplitStep = "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n"
 
 func serialThenParallel(t *testing.T, env app.Env) (serial, parallel runJSON, cmp result) {
 	t.Helper()
@@ -69,7 +69,7 @@ func TestQuotedGOFLAGSAreRefusedBeforeAnythingRuns(t *testing.T) {
 func TestASplitStepInADirectoryMadeByANeedRuns(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
 		"a/a_test.go":  passing,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: gen\n        run: mkdir -p gen && cp -r a gen/ && printf 'module example.com/gen\\n\\ngo 1.21\\n' > gen/go.mod\n      - id: test\n        needs: [gen]\n        dir: gen\n        run: go test -count=1 ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: gen\n        run: mkdir -p gen && cp -r a gen/ && printf 'module example.com/gen\\n\\ngo 1.21\\n' > gen/go.mod\n      - id: test\n        needs: [gen]\n        dir: gen\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
 	})
 	commitAll(t, dir, ".shinsoku/\ngen/\n")
 	serial, parallel, cmp := serialThenParallel(t, env)
@@ -106,7 +106,7 @@ func fixedEnv(t *testing.T, dir, yml string, shards ...string) app.Env {
 
 func TestTheTimeoutOfASplitStepBindsAllItsShardsTogether(t *testing.T) {
 	shard := `sleep 1 && : > "$SHINSOKU_RESULTS"`
-	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        timeout: 1500ms\n        split: {by: gotest, shards: 3, flags: \"-count=1\"}\n      - id: after\n        needs: [test]\n        run: \"true\"\n"
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        timeout: 1500ms\n        split: {by: gotest, local: shards, shards: 3, flags: \"-count=1\"}\n      - id: after\n        needs: [test]\n        run: \"true\"\n"
 	env := fixedEnv(t, t.TempDir(), yml, shard, shard, shard)
 	rep := runReport(t, cli(t, env, "run", "--jobs", "1", "--json"))
 	got := map[string]schema.StepRun{}
@@ -326,7 +326,7 @@ func TestAWrapperThatNarrowsRunsUnsplitInBothModes(t *testing.T) {
 		"a/a_test.go":  passing,
 		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
 		"c/c_test.go":  "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --only-first ./... -- -count=1\n        split: {by: gotest, shards: 2, flags: \"-count=1\", command: \".bin/vxtest --only-first {packages} -- {flags}\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --only-first ./... -- -count=1\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \".bin/vxtest --only-first {packages} -- {flags}\"}\n",
 	})
 	commitAll(t, env.Dir, ".shinsoku/\n")
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
@@ -353,7 +353,7 @@ func TestTheTimeoutOfASplitStepHoldsWhenFilterNarrowsIt(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
 		"a/a_test.go":  passing,
 		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        timeout: 1500ms\n        split: {by: gotest, shards: 3, flags: \"-count=1\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        timeout: 1500ms\n        split: {by: gotest, local: shards, shards: 3, flags: \"-count=1\"}\n",
 	})
 	commitAll(t, dir, ".shinsoku/\n")
 	env.Registry.Splitters[gotestsplit.Name] = fixedSplitter{gotestsplit.Splitter{Runner: listRunner{}}, []string{shard, shard, shard}}
@@ -370,7 +370,7 @@ func TestTheTimeoutOfASplitStepHoldsWhenFilterNarrowsIt(t *testing.T) {
 func TestARefusedSplitFlagFailsFilterAndPackageListingBeforeAnyListing(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
 		"a/a_test.go":  passing,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 -newflag ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1 -newflag\"}\n",
+		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 -newflag ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1 -newflag\"}\n",
 	})
 	commitAll(t, dir, ".shinsoku/\n")
 	for _, args := range [][]string{{"run", "--filter", "./a"}, {"plan", "--filter", "./a"}, {"ls", "--packages"}} {

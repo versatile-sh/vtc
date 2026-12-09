@@ -106,7 +106,7 @@ func terminalEnv(env app.Env, slave *os.File) app.Env {
 const brokenTest = "package b\n\nimport \"testing\"\n\nfunc TestBroken(t *testing.T) { t.Fatal(\"broken on purpose\") }\n"
 
 func splitProjectFile() string {
-	return "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1\"}\n"
+	return "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n"
 }
 
 func TestInteractiveRunShowsTheFailureAndKeepsTheExitCode(t *testing.T) {

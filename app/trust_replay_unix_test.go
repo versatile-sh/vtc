@@ -14,7 +14,7 @@ import (
 	"github.com/versatile-sh/shinsoku/app"
 )
 
-const trustedProject = "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, shards: 2, overhead: 1ms}\n"
+const trustedProject = "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, local: shards, shards: 2, overhead: 1ms}\n"
 
 type trustedRepo struct {
 	dir string

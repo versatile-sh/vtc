@@ -26,11 +26,12 @@ import (
 	"github.com/versatile-sh/shinsoku/trace"
 )
 
-// Repo implements port.Repo with the git found on PATH; with Now set, a hash made by one call spares the next call
-// from re-reading files whose stat is unchanged and that were not modified within 2 seconds of that call.
+// Repo implements port.Repo with the git found on PATH; with Now set, a hash made by one call spares later calls, and
+// later runs when Cache names a folder, from re-reading files whose stat is unchanged and not modified within 2 s of it.
 type Repo struct {
 	Now     port.Clock
 	Environ []string
+	Cache   string
 }
 
 type snapshot struct {
@@ -70,7 +71,7 @@ func (r Repo) inProcess(dir string) (snapshot, error) {
 	if r.Now == nil || r.Environ == nil {
 		return snapshot{}, fallback("no clock or environment")
 	}
-	return native(dir, r.Now(), r.Environ)
+	return native(dir, r.Now(), r.Environ, r.Cache)
 }
 
 func (r Repo) headNative(ctx context.Context, dir string, snap snapshot) (schema.Git, bool) {
