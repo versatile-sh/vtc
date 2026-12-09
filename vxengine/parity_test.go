@@ -21,10 +21,14 @@ const parityBinary = "SHINSOKU_VXTEST_PARITY"
 func vxtestBinary(t *testing.T) string {
 	t.Helper()
 	bin := os.Getenv(parityBinary)
-	if bin == "" {
-		t.Skip(parityBinary + " names no vxtest binary; the test job of CI sets it")
+	if bin != "" {
+		return bin
 	}
-	return bin
+	if os.Getenv("SHINSOKU_SKIP_VXTEST_PARITY") != "" {
+		t.Skip("SHINSOKU_SKIP_VXTEST_PARITY is set")
+	}
+	t.Fatal(parityBinary + " names no vxtest binary: set it to the path tools/vxtest.sh prints, or set SHINSOKU_SKIP_VXTEST_PARITY=1")
+	return ""
 }
 
 func module(t *testing.T, files map[string]string) string {

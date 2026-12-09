@@ -16,6 +16,9 @@ on:
 permissions:
   contents: read
 
+env:
+  SHINSOKU_SKIP_VXTEST_PARITY: "1"
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
