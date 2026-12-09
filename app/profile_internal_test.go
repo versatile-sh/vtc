@@ -102,11 +102,11 @@ func TestWriteProfileReadsTheLastRunAndHoldsNoSecret(t *testing.T) {
 }
 
 func TestParseProfileKeepsRunFlagsForTheRun(t *testing.T) {
-	o, rest, err := parseProfile([]string{"--top", "3", "--runs=7", "--rerun", "0", "--affected", "--out", "p", "unit", "--last=false", "--cwd", "sub"})
+	o, rest, err := parseProfile([]string{"--top", "3", "--runs=7", "--rerun", "0", "--affected", "--out", "p", "unit", "--last=false", "--prompt", "--cwd", "sub"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.top != 3 || o.runs != 7 || o.rerun != 0 || o.out != "p" || o.last || o.cwd != "sub" || strings.Join(rest, " ") != "--affected unit" {
+	if !o.prompt || o.top != 3 || o.runs != 7 || o.rerun != 0 || o.out != "p" || o.last || o.cwd != "sub" || strings.Join(rest, " ") != "--affected unit" {
 		t.Fatalf("parseProfile = %+v %q", o, rest)
 	}
 	if !wantsJSON([]string{"unit", "--json"}) || wantsJSON([]string{"--json=false"}) || wantsJSON([]string{"json"}) {

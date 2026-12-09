@@ -33,6 +33,7 @@ var profileOwn = []option{
 	{[]string{"out"}, "<dir>", "where to write report.json and report.md (default .shinsoku/profile/<run>)"},
 	{[]string{"rerun"}, "<n>", "rerun the n slowest Go packages once each with CPU and memory profiles, 0 for none (default " + strconv.Itoa(defaultRerun) + ")"},
 	{[]string{"last"}, "", "profile the last finished run instead of running the gate"},
+	{[]string{"prompt"}, "", "print a compact brief for an AI agent on stdout (the top findings and the paths of the report and profiles); the run lines go to stderr"},
 	cwdOption,
 }
 
@@ -54,6 +55,7 @@ type profileOptions struct {
 	rerun     int
 	out       string
 	last      bool
+	prompt    bool
 	cwd       string
 }
 
@@ -72,7 +74,11 @@ func profileCmd(ctx context.Context, env Env, args []string, stdout, stderr io.W
 		}
 	} else {
 		env.Hints, env.Profile = false, ""
-		ran = runOrPlan(ctx, env, runCommand, rest, stdout, stderr)
+		runOut := stdout
+		if o.prompt {
+			runOut = stderr
+		}
+		ran = runOrPlan(ctx, env, runCommand, rest, runOut, stderr)
 		if ran != nil && !errors.Is(ran, errFailed) {
 			return ran
 		}
@@ -80,6 +86,12 @@ func profileCmd(ctx context.Context, env Env, args []string, stdout, stderr io.W
 	dir, r, err := writeProfile(ctx, env, o.out, o.top, o.runs, o.rerun)
 	if err != nil {
 		return err
+	}
+	if o.prompt {
+		if err := insight.WritePrompt(stdout, r, filepath.ToSlash(dir), profileFiles(env, dir)); err != nil {
+			return err
+		}
+		return ran
 	}
 	lines := stdout
 	if wantsJSON(rest) {
@@ -107,6 +119,9 @@ func parseProfile(args []string) (profileOptions, []string, error) {
 			return o, nil, helpError{profileCommand}
 		case "last":
 			o.last = !hasValue || value == "true"
+			continue
+		case "prompt":
+			o.prompt = !hasValue || value == "true"
 			continue
 		case "top", "runs", "rerun", "out", "cwd":
 		default:
@@ -141,6 +156,21 @@ func parseProfile(args []string) (profileOptions, []string, error) {
 		}
 	}
 	return o, rest, nil
+}
+
+func profileFiles(env Env, dir string) []string {
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(env.Dir, dir)
+	}
+	var out []string
+	for _, pattern := range []string{"*.pprof", "*.top.txt"} {
+		found, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, f := range found {
+			out = append(out, filepath.Base(f))
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func writeProfile(ctx context.Context, env Env, out string, top, runs, rerun int) (string, insight.Report, error) {

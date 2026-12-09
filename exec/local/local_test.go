@@ -50,6 +50,22 @@ func TestCommandsRunInOrderWithEnvAndTmpdir(t *testing.T) {
 	}
 }
 
+func TestAStepReachedThroughASymlinkSeesThatPathAsItsWorkingDirectory(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "a", Run: []string{`echo "pwd=$(pwd)"`}})
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(inv.Dir, link); err != nil {
+		t.Fatal(err)
+	}
+	inv.Dir = link
+	out := local.Executor{Environ: os.Environ()}.Execute(t.Context(), inv)
+	if out.Status != schema.StatusPassed {
+		t.Fatalf("outcome %+v", out)
+	}
+	if log := readLog(t, inv); !strings.Contains(log, "pwd="+link+"\n") {
+		t.Fatalf("the step's shell resolved the symlink, so go keys its cache on another path than vtc's:\n%s", log)
+	}
+}
+
 func TestFirstFailureStopsTheStep(t *testing.T) {
 	inv := invocation(t, port.Step{ID: "a", Run: []string{"echo one", "exit 3", "echo never"}})
 	out := local.Executor{Environ: os.Environ()}.Execute(t.Context(), inv)

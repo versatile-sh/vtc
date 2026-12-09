@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -22,7 +23,8 @@ import (
 
 const killGrace = 2 * time.Second
 
-// Executor implements port.Executor; Environ is the environment every step inherits, Shell the shell that runs each command.
+// Executor implements port.Executor; Environ is the environment every step inherits, with PWD and TMPDIR set to the
+// step's own, and Shell the shell that runs each command.
 type Executor struct {
 	Environ []string
 	Shell   string
@@ -120,6 +122,9 @@ func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, co
 func (e Executor) env(inv port.Invocation) []string {
 	env := slices.Clone(e.Environ)
 	env = setEnv(env, "TMPDIR", inv.TmpDir)
+	if abs, err := filepath.Abs(inv.Dir); err == nil {
+		env = setEnv(env, "PWD", abs)
+	}
 	if inv.Results != "" {
 		env = setEnv(env, "SHINSOKU_RESULTS", inv.Results)
 	}
