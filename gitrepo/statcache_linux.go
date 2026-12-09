@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -98,7 +99,7 @@ func loadHashes(file, top string) {
 		mode, e6 := strconv.ParseUint(f[7], 10, 32)
 		since, e7 := strconv.ParseInt(f[8], 10, 64)
 		sha, e8 := hex.DecodeString(f[9])
-		if errors.Join(e1, e2, e3, e4, e5, e6, e7, e8) != nil {
+		if format, known := formats[f[1]]; errors.Join(e1, e2, e3, e4, e5, e6, e7, e8) != nil || !known || len(sha) != format.size {
 			continue
 		}
 		path := filepath.Join(top, filepath.FromSlash(f[0]))
@@ -109,7 +110,7 @@ func loadHashes(file, top string) {
 	}
 }
 
-func saveHashes(file, top string, paths []string) {
+func saveHashes(file, top string, paths []string, now time.Time) {
 	hashed.Lock()
 	if file == "" || !hashed.added {
 		hashed.Unlock()
@@ -137,5 +138,45 @@ func saveHashes(file, top string, paths []string) {
 	_, werr := tmp.Write(b.Bytes())
 	if tmp.Close() != nil || werr != nil || os.Rename(tmp.Name(), file) != nil {
 		_ = os.Remove(tmp.Name())
+	}
+	pruneHashes(filepath.Dir(file), now)
+}
+
+const (
+	keptHashFiles = 64
+	hashFileAge   = 30 * 24 * time.Hour
+	tmpHashAge    = time.Hour
+)
+
+func pruneHashes(dir string, now time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type aged struct {
+		path string
+		at   time.Time
+	}
+	var kept []aged
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		path, at := filepath.Join(dir, e.Name()), info.ModTime()
+		switch {
+		case strings.HasPrefix(e.Name(), "tmp-"):
+			if now.Sub(at) > tmpHashAge {
+				_ = os.Remove(path)
+			}
+		case now.Sub(at) > hashFileAge:
+			_ = os.Remove(path)
+		default:
+			kept = append(kept, aged{path, at})
+		}
+	}
+	slices.SortFunc(kept, func(a, b aged) int { return b.at.Compare(a.at) })
+	for _, k := range kept[min(len(kept), keptHashFiles):] {
+		_ = os.Remove(k.path)
 	}
 }

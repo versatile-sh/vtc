@@ -112,7 +112,7 @@ func native(dir string, now time.Time, env environ, cache string) (snapshot, err
 	for i, e := range ix.entries {
 		paths[i] = e.path
 	}
-	saveHashes(hashes, loc.top, paths)
+	saveHashes(hashes, loc.top, paths, now)
 	return snapshot{head: short, native: &nativeState{top: loc.top, prefix: loc.prefix, f: f, list: st, paths: paths, known: sc.known}}, nil
 }
 

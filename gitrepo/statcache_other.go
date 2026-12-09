@@ -17,4 +17,4 @@ func remember(string, stamp, []byte, time.Time) {}
 
 func loadHashes(string, string) {}
 
-func saveHashes(string, string, []string) {}
+func saveHashes(string, string, []string, time.Time) {}
