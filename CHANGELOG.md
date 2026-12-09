@@ -88,6 +88,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The `go list -deps -test` behind `select: gotest`, `--affected`, `run changed` and the go closure asks go only for the fields vtc reads (`-json=ImportPath,Name,Dir,…`), so go skips the staleness build it runs for a plain `-json`, which hashes every package of the closure before printing; the selection and the closure are the same.
 - A `gotest` split narrowed by a selection or `--filter` plans the packages the selection already listed, with the same flags and env, instead of asking `go list` for them again: one cmd/go package load less on every `--affected` or last-pass run (on echo, changed-warm, a `go list` of the 2 reached packages that took 78 ms under strace).
 - Planning or verifying a `gotest` split that cuts packages by test lists the test files of every heavy package with one `go list` instead of one per package (`shinsoku plan` on echo with two heavy packages: 3 go processes to 2, about 139 ms to 95 ms); when that listing fails, each package is listed on its own as before. Plans are unchanged.
 - Reading a shard's `go test -json` results decodes each line once instead of three times: 65% less wall and 67% fewer allocations on a real echo shard (39 ms to 13 ms), with times, test results and log text unchanged.

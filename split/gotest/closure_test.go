@@ -16,7 +16,7 @@ func TestClosureForUnitsHoldsTheirTestVariantsAndDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := g.Closure(t.Context(), "/r", nil)
-	if err != nil || !slices.Equal(r.args, []string{"go", "list", "-deps", "-test", "-json", "./..."}) {
+	if err != nil || !slices.Equal(r.args, []string{"go", "list", "-deps", "-test", gotest.ClosureJSON, "./..."}) {
 		t.Fatalf("%v %v", r.args, err)
 	}
 	var got []string
