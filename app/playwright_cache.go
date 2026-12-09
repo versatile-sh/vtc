@@ -94,7 +94,7 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 	}
 	keyer, err := resultcache.NewKeyer(t.dir, resultcache.Facts{
 		Tool: resultcache.Playwright, Version: file.Version, Config: world, Lockfile: lockfile, Runtime: runtime,
-		Browsers: browsers, Env: playwright.EnvKey(t.environ), Args: file.Plan.Args,
+		Browsers: browsers, Env: resultcache.EnvKey(t.environ), Args: file.Plan.Args,
 		StopAfter: file.Cache.StopAfter,
 	})
 	if err != nil {
