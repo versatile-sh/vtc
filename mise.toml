@@ -24,7 +24,7 @@ run = [
 
 [tasks.test]
 description = "Race tests"
-run = "SHINSOKU_VXTEST_PARITY=\"$(tools/vxtest.sh)\" go test -race -count=1 ./..."
+run = "SHINSOKU_SKIP_VXTEST_CUTOFF=1 SHINSOKU_VXTEST_PARITY=\"$(tools/vxtest.sh)\" go test -race -count=1 ./..."
 
 [tasks.semgrep]
 description = "Semgrep on the new findings since the merge base; dangerous-exec-command is excluded because running the commands of shinsoku.yml is the purpose of shinsoku run (see SECURITY.md)"

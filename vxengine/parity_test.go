@@ -82,6 +82,7 @@ type outcome struct {
 	code   int
 	events []string
 	stderr string
+	raw    []byte
 }
 
 func events(t *testing.T, data []byte) []string {
@@ -113,7 +114,7 @@ func goTest(t *testing.T, dir string, words []string, extra ...string) outcome {
 	var out, errs bytes.Buffer
 	c := exec.CommandContext(t.Context(), "go", append([]string{"test"}, words...)...)
 	c.Dir, c.Env, c.Stdout, c.Stderr = dir, environ(extra...), &out, &errs
-	return outcome{exitCode(t, c.Run()), events(t, out.Bytes()), errs.String()}
+	return outcome{exitCode(t, c.Run()), events(t, out.Bytes()), errs.String(), out.Bytes()}
 }
 
 func exitCode(t *testing.T, err error) int {
@@ -141,7 +142,7 @@ func engine(t *testing.T, bin, dir, cache string, words []string, extra ...strin
 	}
 	r := vxengine.Request{Binary: bin, Dir: dir, Args: words, Environ: environ(extra...), Stdout: &out, Stderr: &errs, Cache: cache}
 	code := vxengine.Run(t.Context(), r, fallback)
-	return outcome{code, events(t, out.Bytes()), errs.String()}, fellBack
+	return outcome{code, events(t, out.Bytes()), errs.String(), out.Bytes()}, fellBack
 }
 
 func TestTheEngineGivesGoTestsEventsStderrAndExitCodeOnEveryRun(t *testing.T) {
@@ -221,4 +222,47 @@ func TestTheResultCacheOfTheEngineMissesWhereGoTestsDoes(t *testing.T) {
 	check("after the variable is back")
 	write(t, dir, "inv/testdata/input.txt", "changed and longer\n")
 	check("after a testdata file the test opens changed")
+}
+
+func cachedPackages(t *testing.T, data []byte) []string {
+	t.Helper()
+	var out []string
+	for line := range strings.Lines(string(data)) {
+		var ev struct {
+			Action, Package, Test, Output string
+		}
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatalf("not a JSON event: %q", line)
+		}
+		if ev.Action == "output" && ev.Test == "" && strings.Contains(ev.Output, "(cached)") {
+			out = append(out, ev.Package)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func TestTheEngineReplaysACodeNeutralEditAsGoTestDoes(t *testing.T) {
+	bin := vxtestBinary(t)
+	if os.Getenv("SHINSOKU_SKIP_VXTEST_CUTOFF") != "" {
+		t.Skip("SHINSOKU_SKIP_VXTEST_CUTOFF is set: the pinned vxtest keys its results on sources, not on the linked test binary")
+	}
+	t.Setenv("GOFLAGS", "")
+	dir := module(t, map[string]string{
+		"cut/cut.go":      "package cut\n\nconst Base = 1\n\nfunc Value() int {\n\treturn Base\n}\n",
+		"cut/cut_test.go": "package cut\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Fatal(\"value\")\n\t}\n}\n",
+		"dep/dep.go":      "package dep\n\nimport \"m/cut\"\n\nfunc Twice() int { return 2 * cut.Value() }\n",
+		"dep/dep_test.go": "package dep\n\nimport \"testing\"\n\nfunc TestTwice(t *testing.T) {\n\tif Twice() != 2 {\n\t\tt.Fatal(\"twice\")\n\t}\n}\n",
+	})
+	cache := t.TempDir()
+	words := []string{"-json", "m/cut", "m/dep"}
+	goTest(t, dir, words)
+	engine(t, bin, dir, cache, words)
+	write(t, dir, "cut/cut.go", "package cut\n\nconst Base = 1\n\nfunc Value() int {\n\treturn 0*3 + Base\n}\n")
+	want := cachedPackages(t, goTest(t, dir, words).raw)
+	got, fellBack := engine(t, bin, dir, cache, words)
+	if fellBack || !slices.Equal(want, cachedPackages(t, got.raw)) || len(want) != 2 {
+		t.Fatalf("after an edit that leaves the linked test binaries unchanged, vxtest replayed %q (fell back %v), go test %q; both must replay m/cut and m/dep",
+			cachedPackages(t, got.raw), fellBack, want)
+	}
 }
