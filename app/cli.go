@@ -88,6 +88,7 @@ var commands = []command{
 		cwdOption,
 	}},
 	runCommand,
+	profileCommand,
 	{name: "ls", summary: "List the steps: their needs, how they split and select, and their command.", example: "shinsoku ls --packages", options: []option{
 		{[]string{"packages"}, "", "also list the Go packages each step covers"},
 		gateOption,
@@ -97,6 +98,7 @@ var commands = []command{
 	{name: "verify", summary: "Check, without running a task, that every split step runs each unit exactly once.", example: "shinsoku verify", options: []option{
 		{[]string{"concurrency", "jobs"}, "<n|N%>", "shard count used when no time is recorded"},
 		{[]string{"prove"}, "<task>", "prove the split of a wrapper command against its unsplit run: not implemented yet, refused"},
+		{[]string{"json"}, "", "print the verdict of each split step as JSON"},
 		gateOption, cwdOption,
 	}},
 	{name: "report", args: "[run]", summary: "Print the last run, or the run named.", example: "shinsoku report --json", options: []option{
@@ -122,7 +124,7 @@ var commands = []command{
 			cwdOption,
 		}},
 	ciPlanCommand, testCommand, timesCommand, checkCommand,
-	inputsCommand, historyCommand, flakyCommand, explainCommand, doctorCommand, versionCommand,
+	inputsCommand, historyCommand, flakyCommand, explainCommand, schemaCommand, doctorCommand, versionCommand,
 	{name: "go-test", args: "<go test flags> <package...>", summary: "Run go test -json -count=1, reusing the test binaries of unchanged packages.", example: "shinsoku go-test ./app/...",
 		about: "The shards of a split step with binaries: reuse run through it. Each package's test binary is kept under the user\ncache and linked again only when its build changes; words it cannot pass to a test binary run through go test itself."},
 	playwrightCommand,
@@ -216,7 +218,7 @@ func parseArgs(c command, fs *flag.FlagSet, args []string) ([]string, error) {
 	case errors.Is(err, flag.ErrHelp):
 		return nil, helpError{c}
 	case err != nil:
-		return nil, badUsage(fmt.Sprintf("%v (see shinsoku %s --help)", err, c.name))
+		return nil, codedUsage(codeBadFlag, fmt.Sprintf("%v (see shinsoku %s --help)", err, c.name))
 	}
 	return positional, nil
 }

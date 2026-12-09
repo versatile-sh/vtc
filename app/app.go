@@ -28,8 +28,8 @@ const (
 	ExitUsage = 2
 )
 
-// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache are the folders for step temporaries and kept worktrees,
-// Build and Probes replace what the binary reads of itself and of the machine; Terminal is what --ui=tui takes over; Exe is this binary, for callbacks.
+// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache hold step temporaries and kept worktrees, Build and Probes
+// replace what it reads of itself and the machine, Terminal is the --ui=tui input, Exe this binary, Hints the run hint and Profile its report folder.
 type Env struct {
 	Now      port.Clock
 	Dir      string
@@ -43,6 +43,8 @@ type Env struct {
 	Probes   *Probes
 	Terminal *os.File
 	Exe      string
+	Hints    bool
+	Profile  string
 }
 
 func (env Env) temp() string {
@@ -71,7 +73,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "shinsoku:", err)
 		return ExitUsage
 	}
-	env := Env{Now: time.Now, Dir: dir, Environ: os.Environ(), CPUs: runtime.NumCPU()}
+	profile, environ := takeEnv(os.Environ(), profileVar)
+	hints, _ := lookupEnv(environ, hintsVar)
+	env := Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: runtime.NumCPU(), Hints: hints != "0", Profile: profile}
 	if exe, err := os.Executable(); err == nil {
 		env.Exe = exe
 	}
@@ -98,6 +102,9 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 	if args[0] == "go-test" {
 		return goTestCmd(ctx, env, args[1:], stdout, stderr)
 	}
+	if args[0] == goTestBuiltCmd {
+		return goTestBuilt(ctx, env, args[1:], stdout, stderr)
+	}
 	if args[0] == "learn-impact" {
 		if err := learnCmd(ctx, env, args[1:], stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, "shinsoku:", err)
@@ -111,6 +118,8 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		err = initCmd(ctx, env, args[1:], stdout, stderr)
 	case "run":
 		err = runCmd(ctx, env, args[1:], stdout, stderr)
+	case "profile":
+		err = profileCmd(ctx, env, args[1:], stdout, stderr)
 	case "plan":
 		if hasFlag(args[1:], "shards") {
 			err = ciPlanCmd(ctx, env, args[1:], stdout, stderr)
@@ -153,19 +162,21 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		err = flakyCmd(env, args[1:], stdout)
 	case "explain":
 		err = explainCmd(ctx, env, args[1:], stdout)
+	case "schema":
+		err = schemaCmd(args[1:], stdout)
 	case "--version", "-v":
 		fmt.Fprintln(stdout, "shinsoku", Version)
 	case "help", "-h", "--help":
 		err = helpCmd(args[1:], stdout)
 	default:
-		err = badUsage(fmt.Sprintf("unknown command %q", args[0]))
+		err = codedUsage(codeUnknownCommand, fmt.Sprintf("unknown command %q", args[0]))
 	}
 	var h helpError
 	if errors.As(err, &h) {
 		fmt.Fprint(stdout, h.Error())
 		return ExitOK
 	}
-	return exitCode(err, stderr)
+	return exitCode(err, stderr, wantsJSON(args))
 }
 
 func helpCmd(args []string, stdout io.Writer) error {
@@ -175,7 +186,7 @@ func helpCmd(args []string, stdout io.Writer) error {
 	}
 	c, ok := findCommand(args[0])
 	if !ok {
-		return badUsage(fmt.Sprintf("unknown command %q", args[0]))
+		return codedUsage(codeUnknownCommand, fmt.Sprintf("unknown command %q", args[0]))
 	}
 	return helpError{c}
 }
@@ -188,7 +199,7 @@ func (e usageError) Error() string { return e.msg }
 
 func badUsage(msg string) error { return usageError{msg} }
 
-func exitCode(err error, stderr io.Writer) int {
+func exitCode(err error, stderr io.Writer, asJSON bool) int {
 	var u usageError
 	switch {
 	case err == nil:
@@ -197,13 +208,14 @@ func exitCode(err error, stderr io.Writer) int {
 		return ExitFail
 	case errors.Is(err, flag.ErrHelp):
 		return ExitUsage
+	case asJSON:
+		writeErrorJSON(stderr, err)
 	case errors.As(err, &u):
 		fmt.Fprintf(stderr, "shinsoku: %s\n(see shinsoku --help)\n", u.msg)
-		return ExitUsage
 	default:
 		fmt.Fprintln(stderr, "shinsoku:", err)
-		return ExitUsage
 	}
+	return ExitUsage
 }
 
 func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {

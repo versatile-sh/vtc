@@ -102,7 +102,7 @@ func timesViewCmd(env Env, args []string, stdout io.Writer) error {
 	})
 	rows = rows[:min(len(rows), *top)]
 	if *asJSON {
-		return printJSON(stdout, map[string]any{"times": rows})
+		return printJSON(stdout, timesDoc{Times: rows})
 	}
 	if len(rows) == 0 {
 		fmt.Fprintln(stdout, "no times recorded (fix: shinsoku run a split step)")
