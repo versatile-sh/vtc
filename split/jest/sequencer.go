@@ -43,6 +43,9 @@ func Assign(opts Options, index int, paths []string) (Plan, []string, error) {
 		return Plan{}, nil, err
 	}
 	keep := []string{}
+	if index > len(plan.Shards) {
+		return plan, keep, nil
+	}
 	for _, u := range plan.Shards[index-1].Units {
 		keep = append(keep, given[u.File])
 	}
