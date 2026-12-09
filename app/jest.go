@@ -59,6 +59,8 @@ var (
 		{[]string{"out"}, "<dir>", "where to write shard records (default " + jestShardDir + "/<i>)"},
 		{[]string{"junit"}, "<file>", "merge jest-junit XML here; the project must have jest-junit installed"},
 		{[]string{"summary"}, "<file>", "write a Markdown summary"},
+		{[]string{"affected"}, "", "run only the test files the change since --base reaches through their imports (one Jest process per shard)"},
+		baseOption, sinceOption,
 		cwdOption,
 	}}
 	jestCheckForm = command{name: "jest check", options: []option{
@@ -122,6 +124,11 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	junitOut := fs.String("junit", "", "")
 	summaryOut := fs.String("summary", "", "")
 	cwd := fs.String("cwd", "", "")
+	var affected bool
+	var base string
+	fs.BoolVar(&affected, "affected", false, "")
+	fs.StringVar(&base, "base", "", "")
+	fs.Var(sinceValue{base: &base, affected: &affected}, "since", "")
 	positional, err := parseArgs(c, fs, flags)
 	if err != nil {
 		return err
@@ -131,6 +138,15 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	}
 	if *workersText != "" && *shardText != "" {
 		return badUsage("jest run takes one of --workers k or --shard i/n, not both")
+	}
+	if base != "" && !affected {
+		return badUsage("jest run --base needs --affected")
+	}
+	if affected && *workersText != "" {
+		return badUsage("jest run --affected runs one Jest process per shard: use --shard i/n, or neither")
+	}
+	if affected && *shardText == "" {
+		*shardText = "1/1"
 	}
 	if *workersText == "" && *shardText == "" {
 		*workersText = "1"
@@ -172,10 +188,20 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 		}
 		return emitJestCheck(env, []string{dir}, *junitOut, *summaryOut, stdout, env.Now().Sub(start), true, *timesPath, *level)
 	}
-	if shard != 0 && *level == jest.LevelFile && env.Exe != "" && !jestHasFlag(runArgs, "--testSequencer") && !jest.ConfiguresSequencer(env.Dir, runArgs) {
+	oneProcess := shard != 0 && *level == jest.LevelFile && env.Exe != "" && !jestHasFlag(runArgs, "--testSequencer") && !jest.ConfiguresSequencer(env.Dir, runArgs)
+	if affected && !oneProcess {
+		return badUsage("jest run --affected needs the shinsoku sequencer at --level file: drop --level test, --testSequencer and the configured testSequencer")
+	}
+	if oneProcess {
+		change := jestChange{affected: affected}
+		if affected {
+			if change.changed, change.unknown, err = jestChanges(ctx, env, base); err != nil {
+				return err
+			}
+		}
 		fmt.Fprintf(stdout, "times    %s\n", source)
 		dir := filepath.Join(env.pwPath(*outDir), strconv.Itoa(shard))
-		if err := runJestShardInJest(ctx, env, jest.Options{Dir: env.Dir, Args: runArgs, Times: times, Count: count, Level: jest.LevelFile}, shard, dir, *junitOut != "", stdout); err != nil {
+		if err := runJestShardInJest(ctx, env, jest.Options{Dir: env.Dir, Args: runArgs, Times: times, Count: count, Level: jest.LevelFile}, shard, dir, *junitOut != "", change, stdout); err != nil {
 			return jestArgUsage(err)
 		}
 		return finishJestShard(env, dir, stdout)
@@ -487,12 +513,24 @@ func runJestWhole(ctx context.Context, env Env, args []string, times timing.File
 }
 
 type jestAssignRequest struct {
-	Options jest.Options `json:"options"`
-	Index   int          `json:"index"`
-	Plan    string       `json:"plan"`
+	Options  jest.Options `json:"options"`
+	Index    int          `json:"index"`
+	Plan     string       `json:"plan"`
+	Cache    string       `json:"cache,omitempty"`
+	Graph    string       `json:"graph,omitempty"`
+	Replay   string       `json:"replay,omitempty"`
+	Affected bool         `json:"affected,omitempty"`
+	Changed  []string     `json:"changed,omitempty"`
+	Unknown  string       `json:"unknown,omitempty"`
 }
 
-func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index int, dir string, junit bool, stdout io.Writer) error {
+type jestChange struct {
+	affected bool
+	changed  []string
+	unknown  string
+}
+
+func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index int, dir string, junit bool, change jestChange, stdout io.Writer) error {
 	if err := cleanJestRecord(dir); err != nil {
 		return err
 	}
@@ -507,7 +545,14 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 	}
 	planPath := filepath.Join(dir, jestPlanFile)
 	request := filepath.Join(work, "request.json")
-	raw, err := json.Marshal(jestAssignRequest{Options: opts, Index: index, Plan: planPath})
+	cacheDir := jestResultCache(env)
+	if junit {
+		cacheDir = ""
+	}
+	raw, err := json.Marshal(jestAssignRequest{
+		Options: opts, Index: index, Plan: planPath, Cache: cacheDir, Graph: filepath.Join(env.cache(), "shinsoku", "jsgraph"),
+		Replay: filepath.Join(dir, jestReplayName), Affected: change.affected, Changed: change.changed, Unknown: change.unknown,
+	})
 	if err != nil {
 		return err
 	}
@@ -539,7 +584,21 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 	if index <= len(plan.Shards) {
 		fmt.Fprintf(stdout, "shard %d  estimate %s\n", index, plan.Shards[index-1].Cost.Round(time.Millisecond))
 	}
-	if plan.EmptyShard(index) && rec.ExitCodes[0] != 0 {
+	replay, haveReplay, err := readJestReplay(dir)
+	if err != nil {
+		return err
+	}
+	if replay.Affected {
+		fmt.Fprintf(stdout, "affected %d of %s: %s\n", replay.Selected, plural(replay.Listed, "test file"), replay.Selection)
+	}
+	if reports, err = jestReplayMerge(env, dir, cacheDir, replay, &rec, reports); err != nil {
+		return err
+	}
+	if n := len(replay.Entries); n > 0 {
+		fmt.Fprintf(stdout, "cache    shard %d replays %s\n", index, plural(n, "passing file"))
+	}
+	noneReached := haveReplay && replay.Affected && replay.Selected == 0 && replay.Listed > 0
+	if (plan.EmptyShard(index) || noneReached) && rec.ExitCodes[0] != 0 {
 		if res, ok := readJestReport(env.Dir, filepath.Join(dir, "report-0.json")); !ok || len(res.Files) == 0 {
 			rec.Invocations, rec.ExitCodes, rec.Empty, reports = 0, []int{}, true, nil
 		}
@@ -566,13 +625,30 @@ func jestAssignCmd(args []string, stdout io.Writer) error {
 	if index != req.Index || count != req.Options.Count {
 		return fmt.Errorf("jest asked for shard %d/%d, shinsoku planned %d/%d", index, count, req.Index, req.Options.Count)
 	}
-	var paths []string
-	if err := json.NewDecoder(os.Stdin).Decode(&paths); err != nil {
+	var listing jest.Listing
+	if err := json.NewDecoder(os.Stdin).Decode(&listing); err != nil {
 		return fmt.Errorf("assign listing: %w", err)
 	}
+	graph := &jestGraph{root: req.Options.Dir, listing: listing, cache: req.Graph}
+	replay := jestReplay{Listed: len(listing.Paths), Affected: req.Affected}
+	paths := listing.Paths
+	if req.Affected {
+		paths, replay.Selection = jestSelectAffected(req, graph, paths)
+	}
+	replay.Selected = len(paths)
 	plan, keep, err := jest.Assign(req.Options, index, paths)
 	if err != nil {
 		return err
+	}
+	if req.Replay != "" {
+		keep = jestReplayLookup(req, graph, plan, keep, &replay)
+		encoded, err := json.Marshal(replay)
+		if err != nil {
+			return err
+		}
+		if err := pwWrite(req.Replay, append(encoded, '\n')); err != nil {
+			return err
+		}
 	}
 	_, planJSON, err := jestPlanIdentity(plan)
 	if err != nil {
@@ -660,7 +736,7 @@ func cleanJestRecord(dir string) error {
 	for _, entry := range entries {
 		name := entry.Name()
 		switch {
-		case name == jestRecordName || name == jestPlanFile || name == jestTimesName || name == jestLog:
+		case name == jestRecordName || name == jestPlanFile || name == jestTimesName || name == jestLog || name == jestReplayName:
 		case strings.HasPrefix(name, "report-") && strings.HasSuffix(name, ".json"):
 		case strings.HasPrefix(name, "junit-") && strings.HasSuffix(name, ".xml"):
 		default:
@@ -1014,4 +1090,27 @@ func jestRSS(kib int64) string {
 		return "0 MiB"
 	}
 	return fmt.Sprintf("%d MiB", (kib+512)/1024)
+}
+
+func jestChanges(ctx context.Context, env Env, base string) ([]string, string, error) {
+	if base == "" {
+		var err error
+		if base, err = defaultBase(ctx, env); err != nil {
+			return nil, "", err
+		}
+	}
+	ch, err := env.Registry.Repo.Changes(ctx, env.Dir, base)
+	if err != nil {
+		return nil, "", err
+	}
+	if ch.Unknown != "" {
+		return nil, ch.Unknown, nil
+	}
+	files := make([]string, 0, len(ch.Files))
+	for _, f := range ch.Files {
+		if f != stateDir && !strings.HasPrefix(f, stateDir+"/") {
+			files = append(files, f)
+		}
+	}
+	return files, "", nil
 }
