@@ -320,6 +320,34 @@ func (g *Graph) rel(p string) string {
 	return path.Clean(filepath.ToSlash(p))
 }
 
+// Names reports whether any scanned source names one of the files at the paths rels, by base name or relative path, or globs markdown.
+func (g *Graph) Names(rels []string) bool {
+	var needles []string
+	for _, rel := range rels {
+		rel = g.rel(rel)
+		needles = append(needles, path.Base(rel), rel)
+	}
+	for id, ok := range g.scanned {
+		if !ok || slices.Contains(strings.Split(g.files[id], "/"), "node_modules") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Clean(g.abs(id)))
+		if err != nil {
+			return true
+		}
+		text := string(data)
+		if strings.Contains(text, "import.meta.glob") && strings.Contains(text, ".md") {
+			return true
+		}
+		for _, n := range needles {
+			if strings.Contains(text, n) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 type verdict struct {
 	seeds  []int
 	direct map[string]bool
