@@ -35,6 +35,7 @@ type StepSelection struct {
 	Units      []string `json:"units,omitempty"`
 	Unaffected []string `json:"unaffected,omitempty"`
 	Streak     int      `json:"streak"`
+	Selector   string   `json:"selector,omitempty"`
 }
 
 // PassSchema is the version of a task's last pass record.
@@ -119,4 +120,5 @@ type ShadowStep struct {
 	Verdict        string `json:"verdict"`
 	Reason         string `json:"reason,omitempty"`
 	SavedMS        int64  `json:"saved_ms"`
+	Selector       string `json:"selector,omitempty"`
 }

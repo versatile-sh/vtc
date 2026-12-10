@@ -455,3 +455,43 @@ func (g *Graph) Affected(changed, tests []string) (affected []string, all bool, 
 	}
 	return affected, false, fmt.Sprintf("%d of %d tests reach the change", len(affected), len(tests))
 }
+
+// Importers returns the tests that import one of the changed files, directly or through other modules, in the order of tests, and the
+// tests whose imports the graph cannot follow; all means every test must run. Files the graph does not hold reach no test.
+func (g *Graph) Importers(changed, tests []string) (affected []string, all bool, reason string) {
+	if g.s.broken != "" {
+		return slices.Clone(tests), true, g.s.broken
+	}
+	var seeds []int
+	for _, c := range changed {
+		if id, ok := g.index[g.rel(c)]; ok {
+			seeds = append(seeds, id)
+		}
+	}
+	reached := g.closure(seeds, g.rdeps)
+	var globals []int
+	for _, f := range g.s.global {
+		if id, ok := g.index[f]; ok {
+			globals = append(globals, id)
+		}
+	}
+	for id, in := range g.closure(globals, g.deps) {
+		if in && reached[id] {
+			return slices.Clone(tests), true, "a global input imports changed module " + g.files[id]
+		}
+	}
+	var tainted []int
+	for id, t := range g.taint {
+		if t != "" {
+			tainted = append(tainted, id)
+		}
+	}
+	unsafe := g.closure(tainted, g.rdeps)
+	for _, t := range tests {
+		id, ok := g.index[g.rel(t)]
+		if !ok || !g.scanned[id] || reached[id] || unsafe[id] {
+			affected = append(affected, t)
+		}
+	}
+	return affected, false, fmt.Sprintf("%d of %d tests import a changed file or cannot be followed", len(affected), len(tests))
+}

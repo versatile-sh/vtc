@@ -38,6 +38,12 @@ type Graph struct {
 // Reached lists the suite and narrows it to the tests whose specs import a changed file, by the import graph of dir, from the absolute changed paths.
 // It answers All when unsure: no base, the config, a global setup, a non-script or a file outside the test directories changed, the graph fails or says so, or a reached test is a dependency of another project.
 func (t *Tests) Reached(ctx context.Context, dir string, args []string, base string, changed []string, graph Graph) (Reach, error) {
+	return t.ReachedBy(ctx, dir, args, base, changed, graph, nil)
+}
+
+// ReachedBy is Reached with a coverage map judged against the run that made it: a changed application file selects the specs that exercised it.
+// A file the map does not know, a file that is gone or a spec with no clean record runs every test or that spec; with no map it is Reached.
+func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base string, changed []string, graph Graph, cov *Coverage) (Reach, error) {
 	l, err := t.List(ctx, dir, args)
 	if err != nil {
 		return Reach{}, err
@@ -46,7 +52,17 @@ func (t *Tests) Reached(ctx context.Context, dir string, args []string, base str
 	if base == "" {
 		return all("no base revision to compare with")
 	}
-	if why := l.reach.unsure(changed); why != "" {
+	var app, shared []string
+	if cov != nil {
+		var graphed []string
+		if why := l.reach.hard(append(slices.Clone(changed), cov.abs(cov.Changed)...)); why != "" {
+			return all(why)
+		}
+		graphed, app = l.reach.sides(slices.Concat(changed, cov.abs(cov.Changed)))
+		shared = cov.appFiles(graphed)
+		changed = graphed
+		app = cov.appFiles(app)
+	} else if why := l.reach.unsure(changed); why != "" {
 		return all(why)
 	}
 	cfg := jsgraph.Config{CacheDir: graph.CacheDir, Now: graph.Now}
@@ -73,6 +89,37 @@ func (t *Tests) Reached(ctx context.Context, dir string, args []string, base str
 	for _, p := range affected {
 		hit[filepath.Clean(p)] = true
 	}
+	if len(app)+len(shared) > 0 {
+		rel := make([]string, 0, len(specs))
+		for _, sp := range specs {
+			r, ok := cov.rel(sp)
+			if !ok {
+				return all("a spec lies outside the project root: " + sp)
+			}
+			rel = append(rel, r)
+		}
+		by := cov.Map.Reached(cov.Root, cov.relative(app), rel)
+		if by.All {
+			return all(by.Reason)
+		}
+		if len(app) > 0 {
+			imported, every, reason := g.Importers(app, specs)
+			if every {
+				return all(reason)
+			}
+			for _, p := range imported {
+				hit[filepath.Clean(p)] = true
+			}
+		}
+		for s := range cov.Map.Exercised(cov.relative(shared), rel) {
+			by.Specs[s] = true
+		}
+		for i, sp := range specs {
+			if by.Specs[rel[i]] {
+				hit[filepath.Clean(sp)] = true
+			}
+		}
+	}
 	narrowed := l
 	narrowed.Tests = slices.DeleteFunc(slices.Clone(l.Tests), func(test Test) bool {
 		return !hit[filepath.Join(l.Root, filepath.FromSlash(test.File))]
@@ -84,6 +131,18 @@ func (t *Tests) Reached(ctx context.Context, dir string, args []string, base str
 }
 
 func (c reachConfig) unsure(changed []string) string {
+	if why := c.hard(changed); why != "" {
+		return why
+	}
+	for _, f := range changed {
+		if why := c.appSide(filepath.Clean(f)); why != "" {
+			return why
+		}
+	}
+	return ""
+}
+
+func (c reachConfig) hard(changed []string) string {
 	for _, f := range changed {
 		f = filepath.Clean(f)
 		switch {
@@ -93,13 +152,31 @@ func (c reachConfig) unsure(changed []string) string {
 			return fmt.Sprintf("the config %s changed", f)
 		case slices.ContainsFunc(c.setup, func(s string) bool { return filepath.Clean(s) == f }):
 			return fmt.Sprintf("the global setup or teardown %s changed", f)
-		case !slices.Contains(scriptExts, strings.ToLower(filepath.Ext(f))):
-			return fmt.Sprintf("%s is not a script, so no import reaches it", f)
-		case !slices.ContainsFunc(c.testDirs, func(d string) bool { return inside(d, f) }):
-			return fmt.Sprintf("%s lies outside the test directories", f)
 		}
 	}
 	return ""
+}
+
+func (c reachConfig) appSide(f string) string {
+	switch {
+	case !slices.Contains(scriptExts, strings.ToLower(filepath.Ext(f))):
+		return fmt.Sprintf("%s is not a script, so no import reaches it", f)
+	case !slices.ContainsFunc(c.testDirs, func(d string) bool { return inside(d, f) }):
+		return fmt.Sprintf("%s lies outside the test directories", f)
+	}
+	return ""
+}
+
+func (c reachConfig) sides(changed []string) (tests, app []string) {
+	for _, f := range changed {
+		f = filepath.Clean(f)
+		if c.appSide(f) == "" {
+			tests = append(tests, f)
+		} else {
+			app = append(app, f)
+		}
+	}
+	return slices.Compact(slices.Sorted(slices.Values(tests))), slices.Compact(slices.Sorted(slices.Values(app)))
 }
 
 func inside(dir, f string) bool {
