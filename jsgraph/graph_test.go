@@ -194,7 +194,7 @@ func TestASubdirectoryRootSeesTheWorkspaceAroundIt(t *testing.T) {
 func TestAMissingExtendedConfigDegradesOnlyWhatItGoverns(t *testing.T) {
 	root := materialize(t, map[string]string{
 		"examples/app/tsconfig.json":    "{ \"extends\": \"./.svelte-kit/tsconfig.json\" }\n",
-		"examples/app/src/main.ts":      "import '$lib/x'\n",
+		"examples/app/src/main.ts":      "import './missing'\n",
 		"examples/app/src/main.test.ts": "import './main'\n",
 		"e2e/a.ts":                      "export const a = 1\n",
 		"e2e/a.spec.ts":                 "import './a'\n",
