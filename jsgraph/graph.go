@@ -320,6 +320,22 @@ func (g *Graph) rel(p string) string {
 	return path.Clean(filepath.ToSlash(p))
 }
 
+// Names reports whether any scanned source names the file at path rel, by its base name or its relative path.
+func (g *Graph) Names(rel string) bool {
+	rel = g.rel(rel)
+	base := path.Base(rel)
+	for id, ok := range g.scanned {
+		if !ok {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Clean(g.abs(id)))
+		if err != nil || strings.Contains(string(data), base) || strings.Contains(string(data), rel) {
+			return true
+		}
+	}
+	return false
+}
+
 type verdict struct {
 	seeds  []int
 	direct map[string]bool

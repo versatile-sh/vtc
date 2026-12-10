@@ -191,6 +191,43 @@ func TestASubdirectoryRootSeesTheWorkspaceAroundIt(t *testing.T) {
 	}
 }
 
+func TestAMissingExtendedConfigDegradesOnlyWhatItGoverns(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"examples/app/tsconfig.json":    "{ \"extends\": \"./.svelte-kit/tsconfig.json\" }\n",
+		"examples/app/src/main.ts":      "import './missing'\n",
+		"examples/app/src/main.test.ts": "import './main'\n",
+		"e2e/a.ts":                      "export const a = 1\n",
+		"e2e/a.spec.ts":                 "import './a'\n",
+		"e2e/b.spec.ts":                 "export {}\n",
+	}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, all, reason := g.Affected([]string{"e2e/a.ts"}, []string{"e2e/a.spec.ts", "e2e/b.spec.ts"})
+	if all || !slices.Equal(got, []string{"e2e/a.spec.ts"}) {
+		t.Fatalf("affected = %v all=%v (%s), want only a.spec.ts", got, all, reason)
+	}
+	got, all, _ = g.Affected([]string{"e2e/a.ts"}, []string{"e2e/a.spec.ts", "examples/app/src/main.test.ts"})
+	if all || len(got) != 2 {
+		t.Fatalf("a spec under the broken config with an unresolved import must stay: %v all=%v", got, all)
+	}
+}
+
+func TestNamesFindsAScannedSourceThatMentionsAFile(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"tests/a.spec.ts": "import './h'\nconst f = 'docs/guide.md'\n",
+		"tests/h.ts":      "export {}\n",
+	}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !g.Names("docs/guide.md") || g.Names(".changeset/x.md") {
+		t.Fatal("Names must match docs/guide.md and not .changeset/x.md")
+	}
+}
+
 func TestBuildRejectsRootsOutsideTheRoot(t *testing.T) {
 	if _, err := Build(t.TempDir(), Config{Roots: []string{"../x"}}); err == nil {
 		t.Fatal("Build accepted a root outside the project")
