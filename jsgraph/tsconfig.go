@@ -65,7 +65,7 @@ func (r *resolver) tsLayer(file string, depth int) (tsLayer, error) {
 	for _, ext := range extendsList(doc.get("extends")) {
 		parent := r.extendsFile(filepath.Dir(file), ext)
 		if parent == "" {
-			return tsLayer{}, fmt.Errorf("jsgraph: %s: cannot find extended config %q", file, ext)
+			continue
 		}
 		up, err := r.tsLayer(parent, depth+1)
 		if err != nil {
