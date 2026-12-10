@@ -36,7 +36,7 @@ type Graph struct {
 }
 
 // Reached lists the suite and narrows it to the tests whose specs import a changed file, by the import graph of dir, from the absolute changed paths.
-// It answers All when unsure: no base, the config, a global setup, a non-script or a file outside the test directories changed, the graph fails or says so, or a reached test is a dependency of another project.
+// It answers All when unsure: no base, the config, a global setup, a script outside the test directories, a non-script in them or one a script names changed, the graph fails or says so, or a reached test is a dependency of another project.
 func (t *Tests) Reached(ctx context.Context, dir string, args []string, base string, changed []string, graph Graph) (Reach, error) {
 	l, err := t.List(ctx, dir, args)
 	if err != nil {
@@ -46,7 +46,8 @@ func (t *Tests) Reached(ctx context.Context, dir string, args []string, base str
 	if base == "" {
 		return all("no base revision to compare with")
 	}
-	if why := l.reach.unsure(changed); why != "" {
+	why, loose := l.reach.unsure(changed)
+	if why != "" {
 		return all(why)
 	}
 	cfg := jsgraph.Config{CacheDir: graph.CacheDir, Now: graph.Now}
@@ -59,6 +60,12 @@ func (t *Tests) Reached(ctx context.Context, dir string, args []string, base str
 	if err != nil {
 		return all("the import graph could not be built: " + err.Error())
 	}
+	for _, f := range loose {
+		if g.Names(f) {
+			return all(fmt.Sprintf("%s is not a script and a script names it", f))
+		}
+	}
+	changed = slices.DeleteFunc(slices.Clone(changed), func(f string) bool { return slices.Contains(loose, filepath.Clean(f)) })
 	specs := make([]string, 0, len(l.Tests))
 	for _, test := range l.Tests {
 		if p := filepath.Join(l.Root, filepath.FromSlash(test.File)); !slices.Contains(specs, p) {
@@ -83,23 +90,28 @@ func (t *Tests) Reached(ctx context.Context, dir string, args []string, base str
 	return Reach{Listing: narrowed}, nil
 }
 
-func (c reachConfig) unsure(changed []string) string {
+func (c reachConfig) unsure(changed []string) (string, []string) {
+	var loose []string
 	for _, f := range changed {
 		f = filepath.Clean(f)
+		inTests := slices.ContainsFunc(c.testDirs, func(d string) bool { return inside(d, f) })
+		isScript := slices.Contains(scriptExts, strings.ToLower(filepath.Ext(f)))
 		switch {
 		case c.config == "":
-			return "the listing does not name its config file"
+			return "the listing does not name its config file", nil
 		case f == filepath.Clean(c.config):
-			return fmt.Sprintf("the config %s changed", f)
+			return fmt.Sprintf("the config %s changed", f), nil
 		case slices.ContainsFunc(c.setup, func(s string) bool { return filepath.Clean(s) == f }):
-			return fmt.Sprintf("the global setup or teardown %s changed", f)
-		case !slices.Contains(scriptExts, strings.ToLower(filepath.Ext(f))):
-			return fmt.Sprintf("%s is not a script, so no import reaches it", f)
-		case !slices.ContainsFunc(c.testDirs, func(d string) bool { return inside(d, f) }):
-			return fmt.Sprintf("%s lies outside the test directories", f)
+			return fmt.Sprintf("the global setup or teardown %s changed", f), nil
+		case !isScript && inTests:
+			return fmt.Sprintf("%s is not a script, so no import reaches it", f), nil
+		case !isScript:
+			loose = append(loose, f)
+		case !inTests:
+			return fmt.Sprintf("%s lies outside the test directories", f), nil
 		}
 	}
-	return ""
+	return "", loose
 }
 
 func inside(dir, f string) bool {

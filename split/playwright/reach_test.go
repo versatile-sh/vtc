@@ -48,10 +48,12 @@ func reachTree(t *testing.T) string {
 		"tests/helpers/login.ts":  "export const login = 1\n",
 		"tests/a.spec.ts":         "import { login } from './helpers/login'\n",
 		"tests/b.spec.ts":         "import { login } from './helpers/login'\n",
-		"tests/c.spec.ts":         "export {}\n",
+		"tests/c.spec.ts":         "export const doc = 'docs/guide.md'\n",
 		"tests/setup.spec.ts":     "export {}\n",
 		"tests/fixtures/one.json": `{"n":1}`,
 		"src/app.ts":              "export const app = 1\n",
+		".changeset/x.md":         "release note\n",
+		"docs/guide.md":           "guide\n",
 	}
 	for name, body := range files {
 		path := filepath.Join(root, filepath.FromSlash(name))
@@ -100,6 +102,17 @@ func TestReachedNarrowsToTheSpecsTheImportGraphReaches(t *testing.T) {
 	}
 	if r := reached(t, root, "base"); r.All || len(r.Listing.Tests) != 0 {
 		t.Fatalf("no change: %+v", r)
+	}
+}
+
+func TestReachedIgnoresANonScriptNoScriptNames(t *testing.T) {
+	root := reachTree(t)
+	if r := reached(t, root, "base", ".changeset/x.md"); r.All || len(r.Listing.Tests) != 0 {
+		t.Fatalf("inert changeset: %+v", r)
+	}
+	r := reached(t, root, "base", "docs/guide.md")
+	if !r.All || !strings.Contains(r.Reason, "names it") || len(r.Listing.Tests) != 4 {
+		t.Fatalf("markdown named by a spec: %+v", r)
 	}
 }
 

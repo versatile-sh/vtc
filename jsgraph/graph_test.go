@@ -214,6 +214,20 @@ func TestAMissingExtendedConfigDegradesOnlyWhatItGoverns(t *testing.T) {
 	}
 }
 
+func TestNamesFindsAScannedSourceThatMentionsAFile(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"tests/a.spec.ts": "import './h'\nconst f = 'docs/guide.md'\n",
+		"tests/h.ts":      "export {}\n",
+	}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !g.Names("docs/guide.md") || g.Names(".changeset/x.md") {
+		t.Fatal("Names must match docs/guide.md and not .changeset/x.md")
+	}
+}
+
 func TestBuildRejectsRootsOutsideTheRoot(t *testing.T) {
 	if _, err := Build(t.TempDir(), Config{Roots: []string{"../x"}}); err == nil {
 		t.Fatal("Build accepted a root outside the project")
