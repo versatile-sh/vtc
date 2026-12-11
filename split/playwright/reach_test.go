@@ -13,7 +13,8 @@ import (
 )
 
 type reachRunner struct {
-	root string
+	root   string
+	server map[string]any
 }
 
 func (r reachRunner) Run(_ context.Context, _, _ string, _ ...string) ([]byte, error) {
@@ -35,6 +36,9 @@ func (r reachRunner) Run(_ context.Context, _, _ string, _ ...string) ([]byte, e
 			map[string]any{"name": "chromium", "testDir": tests, "outputDir": filepath.Join(r.root, "test-results"), "dependencies": []string{"setup"}},
 		},
 	}, "suites": suites, "errors": []any{}}
+	if r.server != nil {
+		doc["config"].(map[string]any)["webServer"] = r.server
+	}
 	return json.Marshal(doc)
 }
 
