@@ -39,9 +39,23 @@ func TestBinariesRefusesAnUnknownValueAndAWrapper(t *testing.T) {
 	wrapped.Split.Options["binaries"] = []string{"reuse"}
 	wrapped.Split.Options["command"] = []string{"mywrap {packages} -- {flags}"}
 	wrapped.Run = []string{"mywrap ./... -- -race -count=1 -timeout 75m"}
-	for want, s := range map[string]port.Step{"not reuse or link": bad, "with a wrapper command": wrapped} {
+	for want, s := range map[string]port.Step{"not reuse, link or build": bad, "with a wrapper command": wrapped} {
 		if _, err := (gotest.Splitter{}).Whole(s); !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), want) {
 			t.Fatalf("err = %v, want %q", err, want)
+		}
+	}
+}
+
+func TestBinariesBuildKeepsTheShardsOnGoTest(t *testing.T) {
+	s := step(port.Split{Target: 2 * time.Minute})
+	s.Split.Options["binaries"] = []string{gotest.BinariesBuild}
+	p, err := gotest.Splitter{Runner: runner(), Self: "/opt/shinsoku"}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range commands(p) {
+		if !strings.HasPrefix(c, "go test ") {
+			t.Fatalf("command %q must stay go test: the build happens at plan time", c)
 		}
 	}
 }

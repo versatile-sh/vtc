@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `action/deps-cache` takes `results` (a scope) and restores the compiled dependencies and the test results a previous run saved in one step, and `action/deps-cache/save` saves them under the `results-key` output. A step without `-count=1` then replays what go's own test cache validates; vtc keeps no result of its own.
 - `action/deps-cache` has `restore-keys` that fall back to the newest entry of the same operating system, architecture, image and go version, and a `salt` input that keeps a cache of another purpose out of the key.
+- `binaries: build` in the split options of a gotest step makes `shinsoku plan --shards n` build the test binaries of the plan once, as `plan --build` does, so a CI workflow turns build-once on from `shinsoku.yml` instead of a flag. Off by default.
+- `plan --build` keeps the toolchain's `test2json` program in the build directory, and a shard runs that copy when its digest matches the manifest. A shard on an empty build cache no longer compiles `cmd/test2json` and the standard library behind it (about 90 compiler runs, five to six seconds on a four-core runner) before its first test.
 
 ### Changed
 

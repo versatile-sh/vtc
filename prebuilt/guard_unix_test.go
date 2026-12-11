@@ -58,8 +58,8 @@ func TestTheBuildCompilesEveryGroupOnceAndAShardRunsOnlyGoEnv(t *testing.T) {
 	flags := []string{"-json", "-count=1"}
 	run(t, dir, out, os.Environ(), suitePackages, flags)
 	got := calls(t, log)
-	if len(got) != 2 || !strings.HasPrefix(got[0], "env -json ") || got[1] != "tool -n test2json" {
-		t.Fatalf("a shard with a matching build must run one go env, to check it builds as the plan did, and find go's test2json, nothing else: %q", got)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "env -json ") {
+		t.Fatalf("a shard with a matching build must run one go env, to check it builds as the plan did, and use the test2json the build kept, nothing else: %q", got)
 	}
 }
 

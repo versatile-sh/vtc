@@ -86,6 +86,24 @@ func runBuiltShards(t *testing.T, place func(*testing.T, string) string) {
 	}
 }
 
+func TestCIPlanBuildsOnceWhenTheStepAsksForBinariesBuild(t *testing.T) {
+	files := maps.Clone(skewFiles)
+	files["fast1/where_test.go"] = whereTest
+	project := strings.Replace(builtProject, `flags: "-count=1"}`, `flags: "-count=1", binaries: build}`, 1)
+	dir := skewRepo(t, project, files)
+	env := newEnv(t, dir)
+	plan := mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
+	if !strings.Contains(plan.stdout, "built    4 packages with a test binary") {
+		t.Fatalf("plan without --build:\n%s", plan.stdout)
+	}
+	for i := range 2 {
+		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
+	}
+	if stream := shardStreams(t, dir, 2); !strings.Contains(stream, filepath.Join(".shinsoku", "build")) {
+		t.Fatalf("TestWhere did not run from a binary of .shinsoku/build:\n%s", stream)
+	}
+}
+
 func TestCIShardsCompileWhenTheBuildIsForAnotherPlan(t *testing.T) {
 	dir := builtRepo(t)
 	env := newEnv(t, dir)

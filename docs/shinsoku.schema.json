@@ -241,7 +241,7 @@
                       ]
                     },
                     "binaries": {
-                      "description": "gotest: reuse or link; reuse keeps each test binary and links it again only when its build changes.",
+                      "description": "gotest: reuse, link or build; reuse keeps each test binary and links it again only when its build changes; build makes plan --shards build every test binary once, as plan --build does.",
                       "items": {
                         "type": [
                           "string",

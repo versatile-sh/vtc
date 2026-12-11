@@ -35,14 +35,16 @@ const ManifestFile = "manifest.json"
 // Manifest binds the binaries of one build to the plan, the go test flags, the go env values and the module root they
 // were built for.
 type Manifest struct {
-	Schema   int                `json:"schema"`
-	Plan     string             `json:"plan"`
-	Flags    string             `json:"flags"`
-	Packages map[string]Package `json:"packages"`
-	GOROOT   string             `json:"goroot"`
-	Version  string             `json:"go_version"`
-	Env      map[string]string  `json:"env"`
-	Root     string             `json:"root"`
+	Schema       int                `json:"schema"`
+	Plan         string             `json:"plan"`
+	Flags        string             `json:"flags"`
+	Packages     map[string]Package `json:"packages"`
+	GOROOT       string             `json:"goroot"`
+	Version      string             `json:"go_version"`
+	Env          map[string]string  `json:"env"`
+	Root         string             `json:"root"`
+	Test2JSON    string             `json:"test2json,omitempty"`
+	Test2JSONSum string             `json:"test2json_sha256,omitempty"`
 }
 
 var buildEnv = []string{"GOVERSION", "GOOS", "GOARCH", "GOEXPERIMENT", "GOFLAGS", "GOFIPS140", "CGO_ENABLED", "CGO_CFLAGS",
@@ -267,11 +269,40 @@ func Build(ctx context.Context, r BuildRequest) (Built, error) {
 			built.Binaries++
 		}
 	}
+	m.Test2JSON, m.Test2JSONSum = keepTest2JSON(ctx, r)
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return Built{}, err
 	}
 	return built, os.WriteFile(filepath.Join(r.Out, ManifestFile), append(data, '\n'), 0o600)
+}
+
+func keepTest2JSON(ctx context.Context, r BuildRequest) (string, string) {
+	tool, err := testJSON(ctx, r.Dir, r.Environ)
+	if err != nil {
+		return "", ""
+	}
+	data, err := os.ReadFile(filepath.Clean(tool))
+	if err != nil {
+		return "", ""
+	}
+	name := filepath.Base(tool)
+	kept := filepath.Join(r.Out, name)
+	if err := os.WriteFile(kept, data, 0o600); err != nil || executable(kept) != nil {
+		return "", ""
+	}
+	sum := sha256.Sum256(data)
+	return name, hex.EncodeToString(sum[:])
+}
+
+func test2JSONTool(ctx context.Context, r RunRequest, m Manifest) (string, error) {
+	if m.Test2JSON != "" && m.Test2JSONSum != "" {
+		bin := filepath.Join(r.Build, filepath.FromSlash(m.Test2JSON))
+		if sum, err := digest(bin); err == nil && sum == m.Test2JSONSum && executable(bin) == nil {
+			return bin, nil
+		}
+	}
+	return testJSON(ctx, r.Dir, r.Environ)
 }
 
 // Load reads the manifest of a build directory or file.
@@ -443,7 +474,7 @@ func Run(ctx context.Context, r RunRequest) int {
 	if !ok || !sameRoot(r.Dir, m) || !builtFor(ctx, r.Dir, r.Environ, m) {
 		return goTest(ctx, r, r.Args, r.Stdout, r.Stderr)
 	}
-	tool, err := testJSON(ctx, r.Dir, r.Environ)
+	tool, err := test2JSONTool(ctx, r, m)
 	if err != nil {
 		return goTest(ctx, r, r.Args, r.Stdout, r.Stderr)
 	}
