@@ -90,6 +90,7 @@ func expandPlans(ctx context.Context, env Env, g port.Gate, jobs int, only map[s
 	if len(steps) == 0 {
 		return g, nil, nil, nil
 	}
+	g = withWebServerLocks(env, g, warn)
 	plans := map[string]port.SplitPlan{}
 	for _, s := range steps {
 		sp, err := env.Registry.splitter(s.Split.By)
