@@ -380,6 +380,7 @@ type ciTarget struct {
 	identity ci.Identity
 	environ  []string
 	built    string
+	wrapper  []string
 }
 
 func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error) {
@@ -399,8 +400,9 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 	if s.Split == nil || s.Split.By != gotestsplit.Name {
 		return ciTarget{}, badUsage(fmt.Sprintf("task %q is not a split go test step (fix: give it split: with by: gotest)", id))
 	}
-	if cmdOpt := s.Split.Options["command"]; len(cmdOpt) == 1 && strings.Fields(cmdOpt[0])[0] != "go" {
-		return ciTarget{}, badUsage(fmt.Sprintf("task %q runs a wrapper command, whose package selection shinsoku cannot follow across machines", id))
+	wrapper, err := gotestsplit.CIWrapper(s)
+	if err != nil {
+		return ciTarget{}, badUsage(err.Error())
 	}
 	if _, err := validateSplits(ctx, env, port.Gate{Name: g.Name, Steps: []port.Step{s}}); err != nil {
 		return ciTarget{}, err
@@ -409,7 +411,7 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 	if err != nil {
 		return ciTarget{}, err
 	}
-	t := ciTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), flags: flags, patterns: []string{"./..."}}
+	t := ciTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), flags: flags, patterns: []string{"./..."}, wrapper: wrapper}
 	if p := s.Split.Options["packages"]; len(p) > 0 {
 		t.patterns = p
 	}
@@ -446,7 +448,7 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 		commit = strings.TrimSpace(string(full))
 	}
 	t.identity = ci.Identity{Commit: commit, Tree: git.Tree, Flags: flags, GOFLAGS: strings.Join(strings.Fields(goenv["GOFLAGS"]), " "),
-		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: ciBuildEnv(goenv), Tool: toolVersion()}
+		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: ciBuildEnv(goenv), Tool: toolVersion(), Runner: strings.Join(wrapper, " ")}
 	return t, nil
 }
 
@@ -745,6 +747,13 @@ func cleanRecord(dir string) error {
 	return nil
 }
 
+func shardCommand(t ciTarget, inv ci.Invocation, extra []string) string {
+	if t.wrapper != nil {
+		return inv.WrapperCommand(t.wrapper, t.flags, extra...)
+	}
+	return builtCommand(inv.Command(t.flags, extra...), t.built)
+}
+
 func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir string, shard int, withCover bool, rec *ci.Record, use *shardUse) ([]byte, []string, error) {
 	ex, ok := env.Registry.Executors["local"]
 	if !ok {
@@ -768,7 +777,7 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 			results = append(results, filepath.Join(dir, fmt.Sprintf("test-%d.json", k)))
 			steps = append(steps, port.Step{
 				ID:      fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k),
-				Run:     []string{builtCommand(inv.Command(t.flags, extra...), t.built) + ` > "$SHINSOKU_RESULTS"`},
+				Run:     []string{shardCommand(t, inv, extra) + ` > "$SHINSOKU_RESULTS"`},
 				Env:     t.step.Env,
 				Timeout: t.step.Timeout,
 			})

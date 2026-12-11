@@ -49,6 +49,7 @@ type Identity struct {
 	Toolchain string `json:"toolchain"`
 	Build     string `json:"build"`
 	Tool      string `json:"tool"`
+	Runner    string `json:"runner,omitempty"`
 }
 
 // Diff names every field of id that differs from want, as "field: want → got".
@@ -66,6 +67,7 @@ func (id Identity) Diff(want Identity) []string {
 	add("toolchain", want.Toolchain, id.Toolchain)
 	add("build", want.Build, id.Build)
 	add("tool", want.Tool, id.Tool)
+	add("runner", want.Runner, id.Runner)
 	return out
 }
 
@@ -627,14 +629,31 @@ func (p Plan) Invocations(i int) ([]Invocation, error) {
 // Command returns the shell line that runs inv with go test -json, the flags, the -run pattern and the extra words,
 // every word quoted for sh.
 func (inv Invocation) Command(flags string, extra ...string) string {
-	words := append([]string{"go", "test", "-json"}, strings.Fields(flags)...)
+	words := append([]string{"go", "test"}, inv.testWords(flags, extra)...)
+	words = append(words, inv.Packages...)
+	return quoteJoin(words)
+}
+
+// WrapperCommand returns the shell line that runs inv through a wrapper such as vxtest -all: the wrapper's own words, the
+// packages, then -- and the same go test words Command passes, every word quoted for sh.
+func (inv Invocation) WrapperCommand(wrapper []string, flags string, extra ...string) string {
+	words := append(slices.Clone(wrapper), inv.Packages...)
+	words = append(words, "--")
+	return quoteJoin(append(words, inv.testWords(flags, extra)...))
+}
+
+func (inv Invocation) testWords(flags string, extra []string) []string {
+	words := append([]string{"-json"}, strings.Fields(flags)...)
 	if inv.P > 0 && !hasPFlag(words) {
 		words = append(words, "-p", strconv.Itoa(inv.P))
 	}
 	if inv.Run != "" {
 		words = append(words, "-run", inv.Run)
 	}
-	words = append(append(words, extra...), inv.Packages...)
+	return append(words, extra...)
+}
+
+func quoteJoin(words []string) string {
 	for i, w := range words {
 		words[i] = Quote(w)
 	}
@@ -642,7 +661,7 @@ func (inv Invocation) Command(flags string, extra ...string) string {
 }
 
 func hasPFlag(words []string) bool {
-	for _, w := range words[3:] {
+	for _, w := range words[1:] {
 		name, _, _ := strings.Cut(strings.TrimLeft(w, "-"), "=")
 		if strings.HasPrefix(w, "-") && name == "p" {
 			return true
