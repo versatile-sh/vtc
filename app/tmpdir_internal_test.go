@@ -10,9 +10,10 @@ import (
 
 const (
 	worstRoot       = "/tmp/v99999"
-	testNameSuffix  = "TestRequestTracingHonorsTraceParentOverHTTPAndUDSShould_join_an3353814748"
-	socketSuffix    = "/001/x.sock"
-	macSunPathLimit = 104
+	goTempDirName   = 64
+	goTempDirDigits = 10
+	socketTail      = "/001/s.sock"
+	linuxSunPathMax = 107
 )
 
 func TestStepTmpdirsLeaveRoomForAUnixSocketUnderATestName(t *testing.T) {
@@ -24,9 +25,9 @@ func TestStepTmpdirsLeaveRoomForAUnixSocketUnderATestName(t *testing.T) {
 			slot := filepath.Join(r.slotBase(worstRoot, port.Step{}), "63")
 			fresh := r.freshTmp(worstRoot, "test#shard12.34-a-long-step-identifier")
 			for kind, path := range map[string]string{"slot": slot, "fresh": fresh} {
-				socket := path + "/" + testNameSuffix[:70] + socketSuffix
-				if len(socket) >= macSunPathLimit {
-					t.Fatalf("%s %s of %s, gate %q: %d bytes in %s, want fewer than %d", kind, path, name, gate, len(socket), socket, macSunPathLimit)
+				socket := path + "/" + strings.Repeat("N", goTempDirName+goTempDirDigits) + socketTail
+				if len(socket) > linuxSunPathMax {
+					t.Fatalf("%s %s of %s, gate %q: %d bytes in %s, want at most %d", kind, path, name, gate, len(socket), socket, linuxSunPathMax)
 				}
 			}
 		}

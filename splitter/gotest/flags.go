@@ -177,7 +177,7 @@ func (s *scan) fields(fields []string) error {
 			}
 		}
 		if name == "timeout" && s.cutTests && !zeroDuration(value) {
-			return invalid(s.id, fmt.Sprintf("has the flag %s in %s with tests: true, which runs the tests of a cut package in several processes, so no -timeout bounds the package", f, s.where), "write -timeout=0 (no limit in either mode), or remove tests: true; go test's default 10m limit per binary is outside the parity claim")
+			return invalid(s.id, fmt.Sprintf("has the flag %s in %s with tests: true, which runs the tests of a cut package in several processes, so no -timeout bounds the package", f, s.where), "write -timeout=0 (no limit in either mode), set timeout-scope: process to say -timeout bounds each process of a cut package, as a lane that cuts by test and gives each process the same -timeout does, or remove tests: true; go test's default 10m limit per binary is outside the parity claim")
 		}
 		if name == "count" {
 			s.countOne = value == "1"
@@ -289,6 +289,6 @@ func checkGOFLAGS(id, where, text string, cutTests bool) error {
 }
 
 func checkFlags(id string, o options) error {
-	s := scan{id: id, where: "flags", shell: true, cutTests: o.cutTests}
+	s := scan{id: id, where: "flags", shell: true, cutTests: o.refusesTimeout()}
 	return s.fields(strings.Fields(o.flags))
 }

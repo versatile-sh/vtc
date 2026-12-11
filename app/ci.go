@@ -392,6 +392,13 @@ func checkPackageLimit(t ciTarget, task string, lanes, workers int) error {
 	return badUsage(fmt.Sprintf("task %q has -p in its flags, which only holds inside one go test command: --workers %d would run %d lanes at once on this machine (fix: drop --workers, or take -p out of the flags)", task, workers, lanes))
 }
 
+func timeoutScope(s port.Step) string {
+	if v := s.Split.Options["timeout-scope"]; len(v) == 1 {
+		return v[0]
+	}
+	return ""
+}
+
 func pFlagWords(p string) string {
 	if p == "" {
 		return ""
@@ -468,7 +475,7 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 		commit = strings.TrimSpace(string(full))
 	}
 	t.identity = ci.Identity{Commit: commit, Tree: git.Tree, Flags: t.flags, GOFLAGS: strings.Join(strings.Fields(goenv["GOFLAGS"]), " "),
-		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: ciBuildEnv(goenv), Tool: toolVersion(), Runner: strings.Join(wrapper, " ")}
+		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: ciBuildEnv(goenv), Tool: toolVersion(), Runner: strings.Join(wrapper, " "), Timeout: timeoutScope(s)}
 	return t, nil
 }
 
@@ -830,6 +837,7 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 		now = time.Now
 	}
 	errs := make([]error, len(lanes))
+	inherit := len(lanes) == 1
 	var wg sync.WaitGroup
 	for li := range lanes {
 		var ks []int
@@ -853,16 +861,21 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 					errs[li] = err
 					return
 				}
-				tmp, err := runner.takeTmp(steps[k], steps[k].ID)
-				if err != nil {
-					errs[li] = err
-					return
+				var tmp stepTmp
+				if !inherit {
+					var err error
+					if tmp, err = runner.takeTmp(steps[k], steps[k].ID); err != nil {
+						errs[li] = err
+						return
+					}
 				}
 				sctx, stepping := trace.Start(ctx, "step", steps[k].ID)
-				o := ex.Execute(sctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Shared: tmp.base != "", Results: results[k]})
+				o := ex.Execute(sctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Shared: tmp.base != "", Results: results[k], InheritTmp: inherit})
 				stepping.Int("exit", int64(o.ExitCode))
 				stepping.End()
-				runner.dropTmp(tmp, tmp.base != "" && o.Status == schema.StatusPassed)
+				if !inherit {
+					runner.dropTmp(tmp, tmp.base != "" && o.Status == schema.StatusPassed)
+				}
 				code := o.ExitCode
 				if o.Status != schema.StatusPassed && code == 0 {
 					code = -1
