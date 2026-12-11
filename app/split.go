@@ -161,11 +161,12 @@ type collector struct {
 	owner  map[string]string
 	extra  map[string][]time.Duration
 	layout map[string][][]string
+	cover  map[string]*coverWatch
 }
 
 func newCollector(env Env) *collector {
 	return &collector{env: env, times: map[string]map[string]time.Duration{}, owner: map[string]string{}, extra: map[string][]time.Duration{},
-		layout: map[string][][]string{}}
+		layout: map[string][][]string{}, cover: map[string]*coverWatch{}}
 }
 
 func (c *collector) planned(step string, req port.SplitRequest, p port.SplitPlan) {
@@ -200,6 +201,7 @@ func (c *collector) collect(step port.Step, results, logPath string) (port.Shard
 	if !ok {
 		return port.ShardResults{}, false
 	}
+	c.raw(step, results)
 	f, err := os.Open(results)
 	if err != nil {
 		return port.ShardResults{}, false
