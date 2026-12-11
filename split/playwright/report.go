@@ -20,6 +20,7 @@ type jsonReport struct {
 		MaxFailures    int             `json:"maxFailures"`
 		GlobalSetup    json.RawMessage `json:"globalSetup"`
 		GlobalTeardown json.RawMessage `json:"globalTeardown"`
+		WebServer      json.RawMessage `json:"webServer"`
 		Projects       []struct {
 			Name         string   `json:"name"`
 			OutputDir    string   `json:"outputDir"`
