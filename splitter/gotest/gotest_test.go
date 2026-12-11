@@ -812,6 +812,7 @@ func TestOnlyFlagsKnownToBeSafeWhenSplitPass(t *testing.T) {
 	for _, flags := range []string{
 		"-count=1 -race -short -v -parallel=2 -shuffle=on -cpu 1,2 -timeout 5m -tags=a,b -vet=off",
 		"--count 1 -test.short -mod=mod -trimpath -cover -covermode=atomic -coverpkg=./... -ldflags=-s -gcflags=all=-N",
+		"-count=1 -race -gcflags=modernc.org/...=-d=checkptr=0 -asmflags=std=-trimpath",
 	} {
 		if err := wholeWithFlags(flags, gotest.DefaultCommand); err != nil {
 			t.Fatalf("flags %q: %v", flags, err)
