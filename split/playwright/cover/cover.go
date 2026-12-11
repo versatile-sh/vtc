@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -98,6 +97,7 @@ func Learn(root string, raws []string) (Learned, error) {
 	sources := map[string]map[string]bool{}
 	partial := map[string]bool{}
 	read := 0
+	files := &tree{root: root, memo: map[string][]string{}}
 	for _, dir := range raws {
 		files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 		if err != nil {
@@ -139,8 +139,7 @@ func Learn(root string, raws []string) (Learned, error) {
 		for id := range set {
 			ids = append(ids, id)
 		}
-		slices.Sort(ids)
-		out.Specs[spec] = ids
+		out.Specs[spec] = files.settle(ids)
 	}
 	return out, nil
 }
