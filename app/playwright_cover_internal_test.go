@@ -1,0 +1,147 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/gitrepo"
+	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+	playwrightsplit "github.com/versatile-sh/shinsoku/splitter/playwright"
+)
+
+type coverRepo struct {
+	gitrepo.Repo
+	heads []string
+	files []string
+}
+
+func (r *coverRepo) Head(context.Context, string) (schema.Git, bool) {
+	head := r.heads[0]
+	if len(r.heads) > 1 {
+		r.heads = r.heads[1:]
+	}
+	return schema.Git{Head: head}, true
+}
+
+func (r *coverRepo) Changes(context.Context, string, string) (port.Changes, error) {
+	return port.Changes{Base: "HEAD", Files: r.files}, nil
+}
+
+type nodeRunner struct{}
+
+func (nodeRunner) Run(_ context.Context, _, name string, _ ...string) ([]byte, error) {
+	if name == "node" {
+		return []byte("v22.1.0 x64\n"), nil
+	}
+	return nil, os.ErrNotExist
+}
+
+func coverEnv(t *testing.T, repo port.Repo) (Env, string) {
+	t.Helper()
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "node_modules", "@playwright", "test")
+	if err := os.MkdirAll(pkg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"version":"1.56.1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := Registry{Repo: repo, Splitters: map[string]port.Splitter{playwrightsplit.Name: playwrightsplit.Splitter{Runner: nodeRunner{}}}}
+	return Env{Dir: dir, Registry: reg}, dir
+}
+
+func writeCoverRaw(t *testing.T, dir string, spec string, partial bool, sources ...string) string {
+	t.Helper()
+	raw := filepath.Join(dir, "results.json"+playwrightsplit.RawSuffix)
+	if err := os.MkdirAll(raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := map[string]any{"spec": filepath.Join(dir, spec), "partial": partial, "scripts": []any{map[string]any{"url": "http://app.test/main.js", "sources": sources}}}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(raw, spec+".json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func coverStep() port.Step {
+	return port.Step{ID: "e2e", Run: []string{"npx playwright test"}, Split: &port.Split{By: playwrightsplit.Name, Shards: 1},
+		Select: &port.Select{By: playwrightsplit.CoverageName}}
+}
+
+func TestACleanFullRunRecordsTheSourcesOfTheSpecsThatPassed(t *testing.T) {
+	repo := &coverRepo{heads: []string{"c1"}, files: []string{"notes.md", ".shinsoku/x"}}
+	env, dir := coverEnv(t, repo)
+	c := newCollector(env)
+	c.watching(t.Context(), "e2e", port.SplitRequest{Step: coverStep()}, port.SplitPlan{Units: port.Units{All: []string{"a#1", "b#1"}}})
+	raw := writeCoverRaw(t, dir, "a.spec.ts", false, fileURL(dir, "src/a.ts"))
+	writeCoverRaw(t, dir, "b.spec.ts", false, fileURL(dir, "src/b.ts"))
+	c.mu.Lock()
+	c.cover["e2e"].raws = []string{raw}
+	c.mu.Unlock()
+	results := map[string]port.ShardResults{"e2e#01": {Tests: []port.TestResult{
+		{Name: "a#1", Result: "passed", Package: "a.spec.ts"}, {Name: "b#1", Result: "failed", Package: "b.spec.ts"},
+	}}}
+	var live strings.Builder
+	c.learn(t.Context(), &live, "e2e", results)
+	m, ok, err := cover.Read(cover.Path(filepath.Join(dir, stateDir), "e2e"))
+	if err != nil || !ok {
+		t.Fatalf("no map: %v, %v; %s", ok, err, live.String())
+	}
+	if m.Commit != "c1" || len(m.Dirty) != 1 || m.Dirty[0] != "notes.md" || len(m.Specs) != 1 || m.Specs["a.spec.ts"][0] != "src/a.ts" {
+		t.Fatalf("map %+v: only the passing spec is recorded, with the commit and the file already changed", m)
+	}
+}
+
+func TestACoverageRunIsNotRecordedWhenATestHasNoResultOrTheTreeMoved(t *testing.T) {
+	repo := &coverRepo{heads: []string{"c1", "c2"}}
+	env, dir := coverEnv(t, repo)
+	c := newCollector(env)
+	c.watching(t.Context(), "e2e", port.SplitRequest{Step: coverStep()}, port.SplitPlan{Units: port.Units{All: []string{"a#1"}}})
+	raw := writeCoverRaw(t, dir, "a.spec.ts", false, fileURL(dir, "src/a.ts"))
+	c.mu.Lock()
+	w := c.cover["e2e"]
+	w.raws = []string{raw}
+	c.mu.Unlock()
+	ok := map[string]port.ShardResults{"e2e#01": {Tests: []port.TestResult{{Name: "a#1", Result: "passed", Package: "a.spec.ts"}}}}
+	if why := c.store(t.Context(), w, map[string]port.ShardResults{}); !strings.Contains(why, "no result") {
+		t.Fatalf("a planned test with no result: %q", why)
+	}
+	if why := c.store(t.Context(), w, ok); !strings.Contains(why, "tree changed") {
+		t.Fatalf("the head moved while the suite ran: %q", why)
+	}
+	if _, found, _ := cover.Read(cover.Path(filepath.Join(dir, stateDir), "e2e")); found {
+		t.Fatal("nothing may be recorded")
+	}
+}
+
+func TestASelectedRunNeverWatchesForCoverage(t *testing.T) {
+	env, _ := coverEnv(t, &coverRepo{heads: []string{"c1"}})
+	c := newCollector(env)
+	req := port.SplitRequest{Step: coverStep(), Only: []string{"a#1"}}
+	c.watching(t.Context(), "e2e", req, port.SplitPlan{})
+	plain := coverStep()
+	plain.Select.By = "playwright"
+	c.watching(t.Context(), "e2e", port.SplitRequest{Step: plain}, port.SplitPlan{})
+	if len(c.cover) != 0 {
+		t.Fatalf("watching %v", c.cover)
+	}
+}
+
+func fileURL(dir, name string) string {
+	p := filepath.ToSlash(filepath.Join(dir, name))
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
+}

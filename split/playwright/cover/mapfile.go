@@ -1,0 +1,121 @@
+package cover
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	iofs "io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+)
+
+// Schema is the version of a coverage map file.
+const Schema = 1
+
+// Map is the coverage of one full run of a step: the sources each clean spec exercised, with the commit it ran on, the files
+// that were already changed then (Dirty) and Facts, a digest of what else its result depends on.
+type Map struct {
+	Schema int                 `json:"schema"`
+	Step   string              `json:"step"`
+	Commit string              `json:"commit"`
+	Dirty  []string            `json:"dirty,omitempty"`
+	Facts  string              `json:"facts"`
+	Specs  map[string][]string `json:"specs"`
+}
+
+// Path is where the map of step lives under the state directory.
+func Path(state, step string) string {
+	return filepath.Join(state, "playwright-coverage", step+".json")
+}
+
+// Write stores m atomically, replacing the earlier map whole: coverage of two trees is never merged.
+func Write(path string, m Map) error {
+	m.Schema = Schema
+	data, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".map-*.tmp")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// Read loads the map at path; ok is false when there is none or it is not a map of this version.
+func Read(path string) (Map, bool, error) {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if errors.Is(err, iofs.ErrNotExist) {
+		return Map{}, false, nil
+	}
+	if err != nil {
+		return Map{}, false, err
+	}
+	var m Map
+	if err := json.Unmarshal(data, &m); err != nil {
+		return Map{}, false, fmt.Errorf("parse coverage map: %w", err)
+	}
+	if m.Schema != Schema || m.Commit == "" {
+		return Map{}, false, nil
+	}
+	return m, true, nil
+}
+
+// Reach is what changed files reach in a map: the specs that exercised one of them, plus every spec the map has no clean record of.
+type Reach struct {
+	All    bool
+	Reason string
+	Specs  map[string]bool
+}
+
+// Reached answers for the changed files, relative to the project root, against the specs of the suite, relative to it too.
+// It answers All for a changed file that does not exist any more or that no recorded spec exercised.
+func (m Map) Reached(root string, changed, specs []string) Reach {
+	r := Reach{Specs: map[string]bool{}}
+	for _, s := range specs {
+		if _, ok := m.Specs[s]; !ok {
+			r.Specs[s] = true
+		}
+	}
+	for _, c := range changed {
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(c))); err != nil {
+			return Reach{All: true, Reason: fmt.Sprintf("changed file %s is gone (deleted or renamed)", c)}
+		}
+		hit := false
+		for _, s := range specs {
+			if slices.ContainsFunc(m.Specs[s], func(id string) bool { return Matches(id, c) }) {
+				r.Specs[s], hit = true, true
+			}
+		}
+		if !hit {
+			return Reach{All: true, Reason: fmt.Sprintf("no recorded spec exercised %s", c)}
+		}
+	}
+	return r
+}
+
+// Exercised returns the specs whose record names any of the changed files; a file no spec loaded adds none.
+func (m Map) Exercised(changed, specs []string) map[string]bool {
+	out := map[string]bool{}
+	for _, c := range changed {
+		for _, s := range specs {
+			if slices.ContainsFunc(m.Specs[s], func(id string) bool { return Matches(id, c) }) {
+				out[s] = true
+			}
+		}
+	}
+	return out
+}

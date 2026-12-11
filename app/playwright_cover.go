@@ -1,0 +1,165 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/split/playwright"
+	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+	playwrightsplit "github.com/versatile-sh/shinsoku/splitter/playwright"
+)
+
+type coverWatch struct {
+	step  port.Step
+	units []string
+	head  string
+	dirty []string
+	raws  []string
+}
+
+func (env Env) repoState(ctx context.Context) (string, []string, bool) {
+	git, ok := env.Registry.Repo.Head(ctx, env.Dir)
+	if !ok || git.Head == "" {
+		return "", nil, false
+	}
+	ch, err := env.Registry.Repo.Changes(ctx, env.Dir, "HEAD")
+	if err != nil || ch.Unknown != "" {
+		return "", nil, false
+	}
+	files := make([]string, 0, len(ch.Files))
+	for _, f := range ch.Files {
+		if f != stateDir && !strings.HasPrefix(f, stateDir+"/") {
+			files = append(files, f)
+		}
+	}
+	slices.Sort(files)
+	return git.Head, files, true
+}
+
+func (c *collector) watching(ctx context.Context, step string, req port.SplitRequest, p port.SplitPlan) {
+	if req.Step.Select == nil || req.Step.Select.By != playwrightsplit.CoverageName || len(req.Only) > 0 || len(req.OnlyTests) > 0 || p.Whole {
+		return
+	}
+	head, dirty, ok := c.env.repoState(ctx)
+	if !ok {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cover[step] = &coverWatch{step: req.Step, units: slices.Clone(p.Units.All), head: head, dirty: dirty}
+}
+
+func (c *collector) raw(step port.Step, results string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if w := c.cover[step.SplitOf]; w != nil {
+		w.raws = append(w.raws, results+playwrightsplit.RawSuffix)
+	}
+}
+
+func (c *collector) learn(ctx context.Context, live io.Writer, step string, shards map[string]port.ShardResults) {
+	c.mu.Lock()
+	w := c.cover[step]
+	delete(c.cover, step)
+	c.mu.Unlock()
+	if w == nil {
+		return
+	}
+	why := c.store(ctx, w, shards)
+	if why != "" {
+		fmt.Fprintf(live, "coverage %s  not recorded: %s\n", step, why)
+		return
+	}
+	fmt.Fprintf(live, "coverage %s  recorded in %s\n", step, cover.Path(filepath.Join(c.env.Dir, stateDir), step))
+}
+
+func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]port.ShardResults) string {
+	outcome := map[string]bool{}
+	ran := map[string]bool{}
+	for _, got := range shards {
+		for _, t := range got.Tests {
+			ran[t.Name] = true
+			clean, seen := outcome[t.Package]
+			outcome[t.Package] = (clean || !seen) && t.Result == string(playwright.OutcomePassed)
+			if t.Result != string(playwright.OutcomePassed) {
+				outcome[t.Package] = false
+			}
+		}
+	}
+	for _, id := range w.units {
+		if !ran[id] {
+			return "a planned test has no result"
+		}
+	}
+	learned, err := cover.Learn(c.env.Dir, w.raws)
+	switch {
+	case err != nil:
+		return err.Error()
+	case learned.Reason != "":
+		return learned.Reason
+	}
+	specs := map[string][]string{}
+	for abs, ids := range learned.Specs {
+		file, ok := specOutcome(abs, outcome)
+		if !ok || !outcome[file] {
+			continue
+		}
+		rel, err := filepath.Rel(c.env.Dir, abs)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			continue
+		}
+		specs[filepath.ToSlash(rel)] = ids
+	}
+	if len(specs) == 0 {
+		return "no spec has a clean coverage record: the collector did not see its pages or its tests did not all pass"
+	}
+	head, dirty, ok := c.env.repoState(ctx)
+	if !ok || head != w.head || !slices.Equal(dirty, w.dirty) {
+		return "the tree changed while the suite ran"
+	}
+	facts, err := c.env.coverageFacts(ctx, w.step)
+	if err != nil {
+		return err.Error()
+	}
+	m := cover.Map{Step: w.step.ID, Commit: head, Dirty: dirty, Facts: facts, Specs: specs}
+	if err := cover.Write(cover.Path(filepath.Join(c.env.Dir, stateDir), w.step.ID), m); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+func specOutcome(abs string, outcome map[string]bool) (string, bool) {
+	best := ""
+	for file := range outcome {
+		if file != "" && strings.HasSuffix(filepath.ToSlash(abs), "/"+file) && len(file) > len(best) {
+			best = file
+		}
+	}
+	return best, best != ""
+}
+
+func (env Env) coverageFacts(ctx context.Context, step port.Step) (string, error) {
+	opts, err := playwrightsplit.ParseOptions(step)
+	if err != nil {
+		return "", err
+	}
+	var runner playwright.Runner = playwright.ExecEnv(env.Environ)
+	if sp, ok := env.Registry.Splitters[playwrightsplit.Name].(playwrightsplit.Splitter); ok && sp.Runner != nil {
+		runner = sp.Runner
+		if e, ok := runner.(interface {
+			WithEnv(map[string]string) playwright.Runner
+		}); ok && len(step.Env) > 0 {
+			runner = e.WithEnv(step.Env)
+		}
+	}
+	t, err := playwright.New(runner)
+	if err != nil {
+		return "", err
+	}
+	return t.Facts(ctx, filepath.Join(env.Dir, step.Dir), opts.Args, step.Env)
+}

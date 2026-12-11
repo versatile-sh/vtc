@@ -26,7 +26,7 @@ func Compare(sel []schema.StepSelection, selected, full Side) []schema.ShadowSte
 	out := make([]schema.ShadowStep, 0, len(sel))
 	for _, d := range sel {
 		s, f := sp[d.ID], fp[d.ID]
-		row := schema.ShadowStep{ID: d.ID, Decision: d.Decision, SelectedStatus: status(s), FullStatus: status(f)}
+		row := schema.ShadowStep{ID: d.ID, Decision: d.Decision, SelectedStatus: status(s), FullStatus: status(f), Selector: d.Selector}
 		row.Selected = ran(s)
 		row.SavedMS = wall(f) - wall(s)
 		row.Verdict, row.Reason = verdict(row, s, f, selected.Tests[d.ID], full.Tests[d.ID])
