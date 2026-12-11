@@ -18,6 +18,18 @@ var DefaultAlways = []string{
 	"Makefile", "GNUmakefile", "makefile", "justfile", ".justfile", "Justfile", "Taskfile.yml", "Taskfile.yaml",
 }
 
+// CoverageSuffix turns the name of a splitter into the name of the selector that picks its units by recorded coverage.
+const CoverageSuffix = "-coverage"
+
+// OwnSelector is the selector a step's streak belongs to when that selector earns trust of its own, "" for the ones that share the
+// history recorded before selectors were named in the ledger.
+func OwnSelector(s port.Step) string {
+	if s.Select != nil && strings.HasSuffix(s.Select.By, CoverageSuffix) {
+		return s.Select.By
+	}
+	return ""
+}
+
 // Ask asks the selector of step which of its units the files reach.
 type Ask func(step port.Step, files []string) port.Selection
 
@@ -55,7 +67,7 @@ func Decide(g port.Gate, ch port.Changes, ask Ask) ([]schema.StepSelection, stri
 }
 
 func decide(s port.Step, files []string, ask Ask) (schema.StepSelection, error) {
-	d := schema.StepSelection{ID: s.ID, Decision: schema.DecisionAffected}
+	d := schema.StepSelection{ID: s.ID, Decision: schema.DecisionAffected, Selector: OwnSelector(s)}
 	if len(s.Inputs) == 0 && s.Select == nil {
 		d.Rule = "no inputs and no select, so always affected"
 		return d, nil
@@ -97,7 +109,7 @@ func decide(s port.Step, files []string, ask Ask) (schema.StepSelection, error) 
 		d.Decision, d.Rule = schema.DecisionUnaffected, why
 	case s.Split == nil:
 		d.Rule = why + "; the step is not split, so it runs whole"
-	case s.Split.By != s.Select.By:
+	case s.Split.By != s.Select.By && s.Split.By+CoverageSuffix != s.Select.By:
 		d.Rule = fmt.Sprintf("%s; split by %s, so it runs whole", why, s.Split.By)
 	default:
 		d.Decision, d.Rule, d.Units, d.Unaffected = schema.DecisionNarrowed, why, slices.Clone(a.Units), slices.Clone(a.Others)
