@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `binaries: build` in the split options of a gotest step makes `shinsoku plan --shards n` build the test binaries of the plan once, as `plan --build` does, so a CI workflow turns build-once on from `shinsoku.yml` instead of a flag. Off by default.
+
 ### Changed
 
 - `shinsoku test --shard` runs a one-lane shard with the `TMPDIR` of the runner, as the unsplit run does, and creates, sets and removes nothing there; the short slot `TMPDIR`s stay for `--workers` above 1 and for `shinsoku run`, and are 4 hex characters long. A unix socket path under a 64-character test name now fits in 107 bytes, which the former 6 hex slot missed by one byte.

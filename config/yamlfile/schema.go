@@ -70,7 +70,7 @@ var descriptions = map[string]string{
 	"split.flags":         "gotest: the go test flags every shard runs with.",
 	"split.command":       "gotest: the command template, with {flags} and {packages}.",
 	"split.tests":         "gotest: true lets a package over the target be cut by top-level test.",
-	"split.binaries":      "gotest: reuse or link; reuse keeps each test binary and links it again only when its build changes.",
+	"split.binaries":      "gotest: reuse, link or build; reuse keeps each test binary and links it again only when its build changes; build makes plan --shards build every test binary once, as plan --build does.",
 	"split.min":           "gotest: a duration under which the step runs unsplit; 0s always splits by target.",
 	"split.overhead":      "gotest: a duration charged to every package in a shard for its test binary.",
 	"split.timeout-scope": "gotest: process says -timeout bounds each process of a package cut by test, as a lane that cuts by test and gives each process the same -timeout does; needs tests: true.",
