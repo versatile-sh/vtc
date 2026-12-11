@@ -74,3 +74,32 @@ func (g *Graph) ImportedBy(file string, runtime []string) (importers []string, k
 	slices.Sort(importers)
 	return importers, true
 }
+
+// Reachable returns, sorted and root-relative, every file the roots import, directly or not, with the roots themselves that exist as files;
+// opaque is true when a module among them computes an import the graph cannot follow.
+func (g *Graph) Reachable(roots []string) (files []string, opaque bool) {
+	var seeds []int
+	set := map[string]bool{}
+	for _, r := range roots {
+		rel := g.rel(r)
+		if id, ok := g.index[rel]; ok {
+			seeds = append(seeds, id)
+		} else if !strings.HasPrefix(rel, "../") && fileExists(filepath.Join(g.root, filepath.FromSlash(rel))) {
+			set[rel] = true
+		}
+	}
+	for id, in := range g.closure(seeds, g.deps) {
+		if !in {
+			continue
+		}
+		set[g.files[id]] = true
+		if t := g.taint[id]; t != "" && !strings.HasPrefix(t, "unresolved import") && !strings.HasSuffix(t, " is not JavaScript or TypeScript") {
+			opaque = true
+		}
+	}
+	for f := range set {
+		files = append(files, f)
+	}
+	slices.Sort(files)
+	return files, opaque
+}
