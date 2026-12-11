@@ -88,10 +88,13 @@ type envRunner interface {
 	WithEnv(env map[string]string) gotest.Runner
 }
 
+func (o options) refusesTimeout() bool { return o.cutTests && !o.processTime }
+
 type options struct {
 	packages      []string
 	flags         string
 	cutTests      bool
+	processTime   bool
 	template      string
 	wrapper       bool
 	min           *time.Duration
@@ -142,6 +145,11 @@ func parseOptions(step port.Step) (options, string, error) {
 			if key == "tests" {
 				o.cutTests = vals[0] == "true"
 			}
+		case "timeout-scope":
+			if len(vals) != 1 || vals[0] != "process" {
+				return options{}, "", invalid(step.ID, "has a timeout-scope that is not process", "set timeout-scope: process, which says -timeout bounds each process of a package cut by test, or remove it")
+			}
+			o.processTime = true
 		case "min":
 			d, err := time.ParseDuration(strings.Join(vals, ""))
 			if len(vals) != 1 || err != nil || d < 0 {
@@ -175,10 +183,13 @@ func parseOptions(step port.Step) (options, string, error) {
 			}
 			o.template = strings.Join(strings.Fields(vals[0]), " ")
 		default:
-			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries, local, engine and allow-cached")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries, local, engine, timeout-scope and allow-cached")
 		}
 	}
-	prefix, wrapper, err := checkTemplate(step.ID, templateFields(o.template), o.cutTests)
+	if o.processTime && !o.cutTests {
+		return options{}, "", invalid(step.ID, "has timeout-scope: process without tests: true, so no package is cut into processes", "add tests: true, or remove timeout-scope")
+	}
+	prefix, wrapper, err := checkTemplate(step.ID, templateFields(o.template), o.refusesTimeout())
 	if err != nil {
 		return options{}, "", err
 	}
@@ -196,7 +207,7 @@ func parseOptions(step port.Step) (options, string, error) {
 	if err := checkFlags(step.ID, o); err != nil {
 		return options{}, "", err
 	}
-	if err := checkGOFLAGS(step.ID, "GOFLAGS in its env", step.Env["GOFLAGS"], o.cutTests); err != nil {
+	if err := checkGOFLAGS(step.ID, "GOFLAGS in its env", step.Env["GOFLAGS"], o.refusesTimeout()); err != nil {
 		return options{}, "", err
 	}
 	return o, want, nil
@@ -321,7 +332,7 @@ func (s Splitter) goflags(ctx context.Context, req port.SplitRequest) (string, e
 		return "", fmt.Errorf("step %q: read GOFLAGS: %w", req.Step.ID, err)
 	}
 	goflags := strings.TrimRight(string(out), "\n")
-	return goflags, checkGOFLAGS(req.Step.ID, "the effective GOFLAGS", goflags, o.cutTests)
+	return goflags, checkGOFLAGS(req.Step.ID, "the effective GOFLAGS", goflags, o.refusesTimeout())
 }
 
 func overlay(flags, goflags string) string {

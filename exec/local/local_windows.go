@@ -43,8 +43,10 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 	if _, err := log.Seek(0, io.SeekEnd); err != nil {
 		return failure(fmt.Sprintf("open log: %v", err))
 	}
-	if err := os.MkdirAll(inv.TmpDir, 0o755); err != nil {
-		return failure(fmt.Sprintf("create TMPDIR: %v", err))
+	if !inv.InheritTmp {
+		if err := os.MkdirAll(inv.TmpDir, 0o755); err != nil {
+			return failure(fmt.Sprintf("create TMPDIR: %v", err))
+		}
 	}
 	if inv.Step.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -75,7 +77,7 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 			return out
 		}
 	}
-	if inv.Shared {
+	if inv.Shared || inv.InheritTmp {
 		return out
 	}
 	if err := tmpslot.RemoveAll(inv.TmpDir); err != nil {
@@ -195,9 +197,11 @@ func filetimeDuration(ft syscall.Filetime) time.Duration {
 
 func (e Executor) env(inv port.Invocation) []string {
 	env := slices.Clone(e.Environ)
-	env = setEnv(env, "TMPDIR", inv.TmpDir)
-	env = setEnv(env, "TEMP", inv.TmpDir)
-	env = setEnv(env, "TMP", inv.TmpDir)
+	if !inv.InheritTmp {
+		env = setEnv(env, "TMPDIR", inv.TmpDir)
+		env = setEnv(env, "TEMP", inv.TmpDir)
+		env = setEnv(env, "TMP", inv.TmpDir)
+	}
 	env = excludePathConv(env)
 	if inv.Results != "" {
 		env = setEnv(env, "SHINSOKU_RESULTS", inv.Results)

@@ -39,8 +39,10 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 		return failure(fmt.Sprintf("open log: %v", err))
 	}
 	defer log.Close()
-	if err := os.MkdirAll(inv.TmpDir, 0o755); err != nil {
-		return failure(fmt.Sprintf("create TMPDIR: %v", err))
+	if !inv.InheritTmp {
+		if err := os.MkdirAll(inv.TmpDir, 0o755); err != nil {
+			return failure(fmt.Sprintf("create TMPDIR: %v", err))
+		}
 	}
 	if inv.Step.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -71,7 +73,7 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 			return out
 		}
 	}
-	if inv.Shared {
+	if inv.Shared || inv.InheritTmp {
 		return out
 	}
 	if err := tmpslot.RemoveAll(inv.TmpDir); err != nil {
@@ -121,7 +123,9 @@ func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, co
 
 func (e Executor) env(inv port.Invocation) []string {
 	env := slices.Clone(e.Environ)
-	env = setEnv(env, "TMPDIR", inv.TmpDir)
+	if !inv.InheritTmp {
+		env = setEnv(env, "TMPDIR", inv.TmpDir)
+	}
 	if abs, err := filepath.Abs(inv.Dir); err == nil {
 		env = setEnv(env, "PWD", abs)
 	}

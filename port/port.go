@@ -204,8 +204,8 @@ type StepSource interface {
 	Gate(ctx context.Context, root, arg string, opts SourceOptions) (Gate, error)
 }
 
-// Invocation is one step to execute, with the absolute paths it runs in and writes to; Results, when set, is $SHINSOKU_RESULTS.
-// Hold, when set, is a file every process of the step inherits; Shared marks a TmpDir other steps use now, left for the caller to remove.
+// Invocation is one step to execute, with the absolute paths it runs in and writes to; Results is $SHINSOKU_RESULTS, Hold a file
+// its processes inherit, Shared a TmpDir others use now, and InheritTmp leaves TMPDIR as the environment has it, ignoring TmpDir.
 type Invocation struct {
 	Step    Step
 	Dir     string
@@ -214,6 +214,8 @@ type Invocation struct {
 	Results string
 	Hold    *os.File
 	Shared  bool
+
+	InheritTmp bool
 }
 
 // Outcome is how one execution ended and what the kernel accounted for it.

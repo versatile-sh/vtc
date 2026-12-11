@@ -235,6 +235,7 @@ shinsoku.ci.plan/1  the plan file plan <task> --shards n writes (default .shinso
   .identity.build string
   .identity.tool string
   .identity.runner? string
+  .identity.timeout? string
   .generation int
   .listing object
   .listing.packages array
@@ -281,6 +282,7 @@ shinsoku.ci.record/1  the record.json test --shard i writes in its record folder
   .identity.build string
   .identity.tool string
   .identity.runner? string
+  .identity.timeout? string
   .passed bool
   .exit_codes array
   .exit_codes[] int

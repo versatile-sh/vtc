@@ -73,6 +73,7 @@ var descriptions = map[string]string{
 	"split.binaries":      "gotest: reuse or link; reuse keeps each test binary and links it again only when its build changes.",
 	"split.min":           "gotest: a duration under which the step runs unsplit; 0s always splits by target.",
 	"split.overhead":      "gotest: a duration charged to every package in a shard for its test binary.",
+	"split.timeout-scope": "gotest: process says -timeout bounds each process of a package cut by test, as a lane that cuts by test and gives each process the same -timeout does; needs tests: true.",
 	"split.local":         "gotest: shards keeps the shards on one machine instead of one go test.",
 	"split.args":          "playwright: the words after npx playwright test in run.",
 }
@@ -86,7 +87,7 @@ var overrides = map[string]map[string]any{
 	"stepDef.dir":     {"not": map[string]any{"anyOf": []any{map[string]any{"pattern": `^/`}, map[string]any{"pattern": `(^|/)\.\.(/|$)`}}}},
 }
 
-var splitOptions = []string{"packages", "flags", "command", "tests", "binaries", "min", "overhead", "local", "args"}
+var splitOptions = []string{"packages", "flags", "command", "tests", "binaries", "min", "overhead", "timeout-scope", "local", "args"}
 
 type builder struct{ names Names }
 

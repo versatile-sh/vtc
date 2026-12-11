@@ -50,6 +50,7 @@ type Identity struct {
 	Build     string `json:"build"`
 	Tool      string `json:"tool"`
 	Runner    string `json:"runner,omitempty"`
+	Timeout   string `json:"timeout,omitempty"`
 }
 
 // Diff names every field of id that differs from want, as "field: want → got".
@@ -68,6 +69,7 @@ func (id Identity) Diff(want Identity) []string {
 	add("build", want.Build, id.Build)
 	add("tool", want.Tool, id.Tool)
 	add("runner", want.Runner, id.Runner)
+	add("timeout", want.Timeout, id.Timeout)
 	return out
 }
 

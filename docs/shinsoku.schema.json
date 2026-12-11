@@ -383,6 +383,22 @@
                         "boolean",
                         "array"
                       ]
+                    },
+                    "timeout-scope": {
+                      "description": "gotest: process says -timeout bounds each process of a package cut by test, as a lane that cuts by test and gives each process the same -timeout does; needs tests: true.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
                     }
                   },
                   "required": [

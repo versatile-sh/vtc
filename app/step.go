@@ -193,7 +193,7 @@ func absDir(dir string) string {
 
 func shortKey(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
-	return hex.EncodeToString(sum[:3])
+	return hex.EncodeToString(sum[:2])
 }
 
 const tmpDirName = "t"
