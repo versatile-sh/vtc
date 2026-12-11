@@ -104,6 +104,22 @@ func TestCIPlanBuildsOnceWhenTheStepAsksForBinariesBuild(t *testing.T) {
 	}
 }
 
+func TestCIPlanBuildsNothingWithoutBinariesBuild(t *testing.T) {
+	for _, option := range []string{"", ", binaries: reuse", ", binaries: link"} {
+		files := maps.Clone(skewFiles)
+		files["fast1/where_test.go"] = whereTest
+		project := strings.Replace(builtProject, `flags: "-count=1"}`, `flags: "-count=1"`+option+"}", 1)
+		dir := skewRepo(t, project, files)
+		plan := mustCLI(t, newEnv(t, dir), app.ExitOK, "plan", "test", "--shards", "2")
+		if strings.Contains(plan.stdout, "built ") {
+			t.Fatalf("binaries %q built at plan time:\n%s", option, plan.stdout)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "build")); !os.IsNotExist(err) {
+			t.Fatalf("binaries %q left a build directory (%v)", option, err)
+		}
+	}
+}
+
 func TestCIShardsCompileWhenTheBuildIsForAnotherPlan(t *testing.T) {
 	dir := builtRepo(t)
 	env := newEnv(t, dir)

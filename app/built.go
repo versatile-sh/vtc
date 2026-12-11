@@ -36,6 +36,9 @@ func buildPlan(ctx context.Context, t ciTarget, plan ci.Plan, planPath string, d
 		fmt.Fprintf(stdout, "built    nothing, every shard compiles its packages: %v\n", err)
 		return
 	}
+	if b.Note != "" {
+		fmt.Fprintf(stdout, "built    warning: %s\n", b.Note)
+	}
 	fmt.Fprintf(stdout, "built    %s with a test binary, %s without test files, %s left to go test; %s\n",
 		plural(b.Binaries, "package"), plural(b.NoTests, "package"), plural(b.Left, "package"), out)
 }

@@ -100,6 +100,7 @@ type Built struct {
 	Binaries int
 	NoTests  int
 	Left     int
+	Note     string
 }
 
 // ErrFlags reports go test flags whose binaries cannot be run the way go test runs them.
@@ -269,7 +270,11 @@ func Build(ctx context.Context, r BuildRequest) (Built, error) {
 			built.Binaries++
 		}
 	}
-	m.Test2JSON, m.Test2JSONSum = keepTest2JSON(ctx, r)
+	var keepErr error
+	m.Test2JSON, m.Test2JSONSum, keepErr = keepTest2JSON(ctx, r)
+	if keepErr != nil {
+		built.Note = "test2json not kept, a cold shard compiles it: " + keepErr.Error()
+	}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return Built{}, err
@@ -277,22 +282,34 @@ func Build(ctx context.Context, r BuildRequest) (Built, error) {
 	return built, os.WriteFile(filepath.Join(r.Out, ManifestFile), append(data, '\n'), 0o600)
 }
 
-func keepTest2JSON(ctx context.Context, r BuildRequest) (string, string) {
+func keepTest2JSON(ctx context.Context, r BuildRequest) (string, string, error) {
 	tool, err := testJSON(ctx, r.Dir, r.Environ)
 	if err != nil {
-		return "", ""
+		return "", "", err
 	}
-	data, err := os.ReadFile(filepath.Clean(tool))
+	src, err := os.Open(filepath.Clean(tool))
 	if err != nil {
-		return "", ""
+		return "", "", err
 	}
+	defer func() { _ = src.Close() }()
 	name := filepath.Base(tool)
 	kept := filepath.Join(r.Out, name)
-	if err := os.WriteFile(kept, data, 0o600); err != nil || executable(kept) != nil {
-		return "", ""
+	dst, err := os.OpenFile(filepath.Clean(kept), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return "", "", err
 	}
-	sum := sha256.Sum256(data)
-	return name, hex.EncodeToString(sum[:])
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(dst, h), src); err != nil {
+		_ = dst.Close()
+		return "", "", err
+	}
+	if err := dst.Close(); err != nil {
+		return "", "", err
+	}
+	if err := executable(kept); err != nil {
+		return "", "", err
+	}
+	return name, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func test2JSONTool(ctx context.Context, r RunRequest, m Manifest) (string, error) {
