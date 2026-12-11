@@ -110,6 +110,9 @@ const (
 	ReuseWord  = "-binaries=reuse"
 )
 
+// BinariesBuild is the binaries option that makes shinsoku plan build the test binaries of the plan, as plan --build does.
+const BinariesBuild = "build"
+
 // DefaultCommand is the command template of a split step without command: in its split options.
 const DefaultCommand = "go test {flags} {packages}"
 
@@ -163,8 +166,8 @@ func parseOptions(step port.Step) (options, string, error) {
 			}
 			o.overhead = d
 		case "binaries":
-			if len(vals) != 1 || (vals[0] != "reuse" && vals[0] != "link") {
-				return options{}, "", invalid(step.ID, "has binaries that is not reuse or link", "set binaries: reuse to keep each package's test binary between runs, or remove it")
+			if len(vals) != 1 || (vals[0] != "reuse" && vals[0] != "link" && vals[0] != BinariesBuild) {
+				return options{}, "", invalid(step.ID, "has binaries that is not reuse, link or build", "set binaries: reuse to keep each package's test binary between runs, binaries: build to build them once at plan time, or remove it")
 			}
 			o.reuse = vals[0] == "reuse"
 		case "engine":

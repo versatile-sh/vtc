@@ -118,7 +118,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	shards := fs.Int("shards", 0, "")
 	out := fs.String("out", defaultPlanFile, "")
 	timesPath := fs.String("times", "", "")
-	build := fs.Bool("build", false, "")
+	buildFlag := fs.Bool("build", false, "")
 	gate := fs.String("gate", "", "")
 	asJSON := fs.Bool("json", false, "")
 	cwd := fs.String("cwd", "", "")
@@ -160,6 +160,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
+	build := *buildFlag || buildsAtPlan(t.step)
 	selection := ""
 	if *affected {
 		keep, why, err := ciAffected(ctx, env, t, *base, *forceSelection)
@@ -211,7 +212,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		fmt.Fprint(stderr, w)
 	}
 	if *asJSON {
-		if *build {
+		if build {
 			buildPlan(ctx, t, plan, path, data, stderr)
 		}
 		return printJSON(stdout, newShardPlanDoc(t.step.ID, path, source, plan))
@@ -225,7 +226,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		fmt.Fprintf(stdout, "shard %d  %s, estimate %s\n", s.Index, plural(len(s.Units), "unit"), estimateLabel(s.EstimateMS))
 	}
 	fmt.Fprintf(stdout, "written  %s\n", path)
-	if *build {
+	if build {
 		buildPlan(ctx, t, plan, path, data, stdout)
 	}
 	return nil
@@ -390,6 +391,10 @@ func checkPackageLimit(t ciTarget, task string, lanes, workers int) error {
 		return nil
 	}
 	return badUsage(fmt.Sprintf("task %q has -p in its flags, which only holds inside one go test command: --workers %d would run %d lanes at once on this machine (fix: drop --workers, or take -p out of the flags)", task, workers, lanes))
+}
+
+func buildsAtPlan(s port.Step) bool {
+	return s.Split != nil && slices.Equal(s.Split.Options["binaries"], []string{gotestsplit.BinariesBuild})
 }
 
 func timeoutScope(s port.Step) string {

@@ -35,14 +35,16 @@ const ManifestFile = "manifest.json"
 // Manifest binds the binaries of one build to the plan, the go test flags, the go env values and the module root they
 // were built for.
 type Manifest struct {
-	Schema   int                `json:"schema"`
-	Plan     string             `json:"plan"`
-	Flags    string             `json:"flags"`
-	Packages map[string]Package `json:"packages"`
-	GOROOT   string             `json:"goroot"`
-	Version  string             `json:"go_version"`
-	Env      map[string]string  `json:"env"`
-	Root     string             `json:"root"`
+	Schema       int                `json:"schema"`
+	Plan         string             `json:"plan"`
+	Flags        string             `json:"flags"`
+	Packages     map[string]Package `json:"packages"`
+	GOROOT       string             `json:"goroot"`
+	Version      string             `json:"go_version"`
+	Env          map[string]string  `json:"env"`
+	Root         string             `json:"root"`
+	Test2JSON    string             `json:"test2json,omitempty"`
+	Test2JSONSum string             `json:"test2json_sha256,omitempty"`
 }
 
 var buildEnv = []string{"GOVERSION", "GOOS", "GOARCH", "GOEXPERIMENT", "GOFLAGS", "GOFIPS140", "CGO_ENABLED", "CGO_CFLAGS",
@@ -98,6 +100,7 @@ type Built struct {
 	Binaries int
 	NoTests  int
 	Left     int
+	Note     string
 }
 
 // ErrFlags reports go test flags whose binaries cannot be run the way go test runs them.
@@ -267,11 +270,56 @@ func Build(ctx context.Context, r BuildRequest) (Built, error) {
 			built.Binaries++
 		}
 	}
+	var keepErr error
+	m.Test2JSON, m.Test2JSONSum, keepErr = keepTest2JSON(ctx, r)
+	if keepErr != nil {
+		built.Note = "test2json not kept, a cold shard compiles it: " + keepErr.Error()
+	}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return Built{}, err
 	}
 	return built, os.WriteFile(filepath.Join(r.Out, ManifestFile), append(data, '\n'), 0o600)
+}
+
+func keepTest2JSON(ctx context.Context, r BuildRequest) (string, string, error) {
+	tool, err := testJSON(ctx, r.Dir, r.Environ)
+	if err != nil {
+		return "", "", err
+	}
+	src, err := os.Open(filepath.Clean(tool))
+	if err != nil {
+		return "", "", err
+	}
+	defer func() { _ = src.Close() }()
+	name := filepath.Base(tool)
+	kept := filepath.Join(r.Out, name)
+	dst, err := os.OpenFile(filepath.Clean(kept), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return "", "", err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(dst, h), src); err != nil {
+		_ = dst.Close()
+		return "", "", err
+	}
+	if err := dst.Close(); err != nil {
+		return "", "", err
+	}
+	if err := executable(kept); err != nil {
+		return "", "", err
+	}
+	return name, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func test2JSONTool(ctx context.Context, r RunRequest, m Manifest) (string, error) {
+	if m.Test2JSON != "" && m.Test2JSONSum != "" {
+		bin := filepath.Join(r.Build, filepath.FromSlash(m.Test2JSON))
+		if sum, err := digest(bin); err == nil && sum == m.Test2JSONSum && executable(bin) == nil {
+			return bin, nil
+		}
+	}
+	return testJSON(ctx, r.Dir, r.Environ)
 }
 
 // Load reads the manifest of a build directory or file.
@@ -443,7 +491,7 @@ func Run(ctx context.Context, r RunRequest) int {
 	if !ok || !sameRoot(r.Dir, m) || !builtFor(ctx, r.Dir, r.Environ, m) {
 		return goTest(ctx, r, r.Args, r.Stdout, r.Stderr)
 	}
-	tool, err := testJSON(ctx, r.Dir, r.Environ)
+	tool, err := test2JSONTool(ctx, r, m)
 	if err != nil {
 		return goTest(ctx, r, r.Args, r.Stdout, r.Stderr)
 	}
