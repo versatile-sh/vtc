@@ -1,5 +1,5 @@
 name: vtc deps cache
-description: Restore the compiled dependencies of the tests from the Actions cache; with save, warm and save them on a miss.
+description: Restore the compiled dependencies of the tests, and with a results scope the results of the tests that passed, from the Actions cache in one step; with save, warm and save the dependencies on a miss.
 inputs:
   race:
     description: The test run uses -race
@@ -28,13 +28,28 @@ inputs:
   shinsoku:
     description: The shinsoku command, needed only when save is true and the key missed
     default: shinsoku
+  salt:
+    description: Text added to the key, so a cache of another purpose never meets this one; the restore-keys stay inside it
+    default: ""
+  results:
+    description: Restore the Go build cache with the test results a run saved, in the same step; the scope of those results, all for the job that runs every package or a shard number when the plan splits the same way every run. Empty restores the dependencies only. The key to save it under is the results-key output
+    default: ""
+  build:
+    description: A bash script that builds shinsoku, run only when save is true and the key missed, so a hit never builds it
+    default: ""
 outputs:
   key:
-    description: The cache key
+    description: The dependencies key
     value: ${{ steps.key.outputs.key }}
+  results-key:
+    description: The key to save the test results under with action/deps-cache/save, empty without results
+    value: ${{ steps.key.outputs.results-key }}
   hit:
-    description: true when the key was restored exactly
+    description: true when the exact key was restored
     value: ${{ steps.restore.outputs.cache-hit }}
+  matched-key:
+    description: The key that was restored, empty on a miss
+    value: ${{ steps.restore.outputs.cache-matched-key }}
 runs:
   using: composite
   steps:
@@ -49,6 +64,10 @@ runs:
         DEPS_PACKAGES: ${{ inputs.packages }}
         KEY_SCRIPT: ${{ github.action_path }}/key.sh
         MODULES: ${{ inputs.modules }}
+        SALT: ${{ inputs.salt }}
+        RESULTS: ${{ inputs.results }}
+        SAVE: ${{ inputs.save }}
+        SHA: ${{ github.sha }}
       run: |
         flags=()
         [ "$RACE" = true ] && flags+=(-race)
@@ -57,10 +76,26 @@ runs:
         read -r -a extra <<< "$EXTRA_FLAGS"
         flags+=("${extra[@]}")
         export DEPS_FLAGS="${flags[*]}"
-        key=$(bash "$KEY_SCRIPT")
-        [ "$MODULES" = true ] || key="$key-nomod"
+        digest=$(bash "$KEY_SCRIPT")
+        ns="$RUNNER_OS-$RUNNER_ARCH-${ImageOS:-any}${SALT:+-$SALT}"
+        [ "$MODULES" = true ] || ns="$ns-nomod"
+        key="$ns-$digest"
+        restore_key="$key"
+        restore_keys=""
+        if [ "$SAVE" != true ]; then
+          if [ -n "$RESULTS" ]; then
+            restore_key="$key-results-$RESULTS-$SHA"
+            restore_keys="$key-results-$RESULTS-"$'\n'"$key"$'\n'
+          fi
+          restore_keys="$restore_keys$ns-${digest%-*}-"
+        fi
         {
-          echo "key=$RUNNER_OS-$RUNNER_ARCH-${ImageOS:-any}-$key"
+          echo "key=$key"
+          [ -z "$RESULTS" ] || echo "results-key=$key-results-$RESULTS-$SHA"
+          echo "restore-key=$restore_key"
+          echo "restore-keys<<EOF"
+          echo "$restore_keys"
+          echo "EOF"
           echo "flags=$DEPS_FLAGS"
           echo "paths<<EOF"
           go env GOCACHE
@@ -71,7 +106,15 @@ runs:
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ steps.key.outputs.paths }}
-        key: ${{ steps.key.outputs.key }}
+        key: ${{ steps.key.outputs.restore-key }}
+        restore-keys: ${{ steps.key.outputs.restore-keys }}
+        lookup-only: ${{ inputs.save == 'true' }}
+    - if: ${{ inputs.save == 'true' && steps.restore.outputs.cache-hit != 'true' && inputs.build != '' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BUILD: ${{ inputs.build }}
+      run: bash -euo pipefail -c "$BUILD"
     - if: ${{ inputs.save == 'true' && steps.restore.outputs.cache-hit != 'true' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
