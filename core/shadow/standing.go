@@ -12,6 +12,7 @@ type Standing struct {
 	Flakes     []string
 	SavedMS    int64
 	LastMiss   string
+	Selector   string
 }
 
 // Standings reads the entries of gate in ledger order: an agreement on a narrowed or unaffected step extends the streak once per
@@ -30,6 +31,9 @@ func Standings(entries []schema.ShadowEntry, gate string) []Standing {
 				st = &Standing{ID: s.ID}
 				by[s.ID] = st
 				order = append(order, s.ID)
+			}
+			if s.Selector != st.Selector {
+				st.Streak, st.Selector = 0, s.Selector
 			}
 			st.Total++
 			st.SavedMS += s.SavedMS
@@ -64,6 +68,18 @@ func Streaks(entries []schema.ShadowEntry, gate string) map[string]int {
 	out := map[string]int{}
 	for _, s := range Standings(entries, gate) {
 		out[s.ID] = s.Streak
+	}
+	return out
+}
+
+// StreaksOf is Streaks for the selectors a gate uses now: a step whose last ledger lines were made by another selector has no streak,
+// so a selector that earns trust of its own never inherits the agreements of the one it replaces. Selectors maps a step id to it.
+func StreaksOf(entries []schema.ShadowEntry, gate string, selectors map[string]string) map[string]int {
+	out := map[string]int{}
+	for _, s := range Standings(entries, gate) {
+		if s.Selector == selectors[s.ID] {
+			out[s.ID] = s.Streak
+		}
 	}
 	return out
 }

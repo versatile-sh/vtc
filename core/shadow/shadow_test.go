@@ -262,3 +262,34 @@ func TestAgreementsCountOncePerTreeAndChange(t *testing.T) {
 		t.Fatalf("t1, t2 and commit c4 count once each; an amended commit of the same tree and an unproven line count nothing: %+v", got)
 	}
 }
+
+func TestAnotherSelectorStartsFromNoStreak(t *testing.T) {
+	var entries []schema.ShadowEntry
+	for _, c := range []string{"c1", "c2", "c3"} {
+		entries = append(entries, entry("check", c, map[string]string{"test": schema.VerdictAgree}))
+	}
+	covered := entry("check", "c4", map[string]string{"test": schema.VerdictAgree})
+	covered.Steps[0].Selector = "playwright-coverage"
+	entries = append(entries, covered)
+
+	got := shadow.Standings(entries, "check")[0]
+	if got.Streak != 1 || got.Selector != "playwright-coverage" || got.Agreements != 4 {
+		t.Fatalf("the streak of the old selector must not carry over: %+v", got)
+	}
+	if s := shadow.StreaksOf(entries, "check", map[string]string{"test": "playwright-coverage"})["test"]; s != 1 {
+		t.Fatalf("streak under the current selector %d, want 1", s)
+	}
+	if s := shadow.StreaksOf(entries[:3], "check", map[string]string{"test": "playwright-coverage"})["test"]; s != 0 {
+		t.Fatalf("a step whose ledger lines belong to another selector has streak %d, want 0", s)
+	}
+	if s := shadow.StreaksOf(entries[:3], "check", map[string]string{"test": ""})["test"]; s != 3 {
+		t.Fatalf("a legacy selector keeps its history: %d", s)
+	}
+}
+
+func TestCompareCarriesTheSelectorOfTheDecision(t *testing.T) {
+	got := shadow.Compare([]schema.StepSelection{{ID: "e2e", Decision: schema.DecisionNarrowed, Selector: "playwright-coverage"}}, shadow.Side{}, shadow.Side{})
+	if got[0].Selector != "playwright-coverage" {
+		t.Fatalf("%+v", got[0])
+	}
+}

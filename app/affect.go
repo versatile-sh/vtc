@@ -92,13 +92,21 @@ func selectSteps(ctx context.Context, env Env, g port.Gate, since string, force 
 	if err != nil {
 		return selected{}, err
 	}
-	affect.Trust(decisions, shadow.Streaks(entries, g.Name), g.Trust, force)
+	affect.Trust(decisions, shadow.StreaksOf(entries, g.Name, selectorsOf(g)), g.Trust, force)
 	affect.Needs(g, decisions)
 	out, skipped, only := affect.Apply(g, decisions)
 	return selected{
 		gate: out, skipped: skipped, only: only, onlyTests: narrowedTests(only, pending), changed: files,
 		selection: &schema.Selection{Since: since, Base: ch.Base, Changed: len(files), ChangedHash: affect.Hash(files), All: all, Forced: force, Trust: g.Trust, Steps: decisions},
 	}, nil
+}
+
+func selectorsOf(g port.Gate) map[string]string {
+	out := make(map[string]string, len(g.Steps))
+	for _, s := range g.Steps {
+		out[s.ID] = affect.OwnSelector(s)
+	}
+	return out
 }
 
 func narrowedTests(only map[string][]string, pending map[string]map[string][]string) map[string]map[string][]string {

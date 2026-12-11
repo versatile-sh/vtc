@@ -1,0 +1,160 @@
+package playwright_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/split/playwright"
+	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+)
+
+func coverageTree(t *testing.T) string {
+	t.Helper()
+	root := reachTree(t)
+	for _, name := range []string{"src/other.ts", "src/new.ts"} {
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), []byte("export {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func recorded() map[string][]string {
+	return map[string][]string{
+		"tests/a.spec.ts":     {"src/app.ts", "src/other.ts"},
+		"tests/b.spec.ts":     {"src/other.ts"},
+		"tests/c.spec.ts":     {"src/app.ts"},
+		"tests/setup.spec.ts": {"src/setup.ts"},
+	}
+}
+
+func reachedBy(t *testing.T, root string, specs map[string][]string, since []string, changed ...string) playwright.Reach {
+	t.Helper()
+	pw, err := playwright.New(reachRunner{root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs := make([]string, len(changed))
+	for i, c := range changed {
+		abs[i] = filepath.Join(root, filepath.FromSlash(c))
+	}
+	cov := &playwright.Coverage{Map: cover.Map{Commit: "m", Specs: specs}, Root: root, Changed: since}
+	r, err := pw.ReachedBy(context.Background(), root, nil, "base", abs, playwright.Graph{CacheDir: t.TempDir()}, cov)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestReachedByCoverageSelectsTheSpecsThatExercisedAChangedApplicationFile(t *testing.T) {
+	root := coverageTree(t)
+	r := reachedBy(t, root, recorded(), []string{"src/app.ts"}, "src/app.ts")
+	if r.All || !slices.Equal(files(r), []string{"a.spec.ts", "c.spec.ts"}) {
+		t.Fatalf("got %+v, want a and c", r)
+	}
+}
+
+func TestReachedByCoverageRunsEveryTestForAFileNoSpecExercised(t *testing.T) {
+	root := coverageTree(t)
+	r := reachedBy(t, root, recorded(), []string{"src/new.ts"}, "src/new.ts")
+	if !r.All || !strings.Contains(r.Reason, "no recorded spec exercised src/new.ts") || len(r.Listing.Tests) != 4 {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestReachedByCoverageRunsEveryTestForADeletedOrRenamedFile(t *testing.T) {
+	root := coverageTree(t)
+	specs := recorded()
+	specs["tests/a.spec.ts"] = append(specs["tests/a.spec.ts"], "src/gone.ts")
+	r := reachedBy(t, root, specs, []string{"src/gone.ts", "src/renamed.ts"}, "src/gone.ts")
+	if !r.All || !strings.Contains(r.Reason, "is gone") {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestReachedByCoverageSelectsASpecItHasNoCleanRecordOf(t *testing.T) {
+	root := coverageTree(t)
+	specs := recorded()
+	delete(specs, "tests/c.spec.ts")
+	r := reachedBy(t, root, specs, []string{"src/other.ts"}, "src/other.ts")
+	if r.All || !slices.Equal(files(r), []string{"a.spec.ts", "b.spec.ts", "c.spec.ts"}) {
+		t.Fatalf("got %+v, want the two that exercised it and the unrecorded one", r)
+	}
+}
+
+func TestReachedByCoverageJudgesChangesSinceTheMapNotSinceTheBase(t *testing.T) {
+	root := coverageTree(t)
+	r := reachedBy(t, root, recorded(), nil, "src/app.ts")
+	if r.All || len(r.Listing.Tests) != 0 {
+		t.Fatalf("a file changed before the map was made is already in it: %+v", r)
+	}
+}
+
+func TestReachedByCoverageRunsEveryTestWhenTheConfigChangedSinceTheMap(t *testing.T) {
+	root := coverageTree(t)
+	r := reachedBy(t, root, recorded(), []string{"playwright.config.ts"})
+	if !r.All || !strings.Contains(r.Reason, "config") {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestReachedByCoverageStillFollowsImportsOfTestFiles(t *testing.T) {
+	root := coverageTree(t)
+	r := reachedBy(t, root, recorded(), []string{"tests/helpers/login.ts"}, "tests/helpers/login.ts")
+	if r.All || !slices.Equal(files(r), []string{"a.spec.ts", "b.spec.ts"}) {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestReachedByCoverageFollowsAnApplicationFileASpecImports(t *testing.T) {
+	root := coverageTree(t)
+	body := "import { app } from '../src/app'\nimport { login } from './helpers/login'\n"
+	if err := os.WriteFile(filepath.Join(root, "tests", "b.spec.ts"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := reachedBy(t, root, recorded(), []string{"src/app.ts"}, "src/app.ts")
+	if r.All || !slices.Equal(files(r), []string{"a.spec.ts", "b.spec.ts", "c.spec.ts"}) {
+		t.Fatalf("got %+v, want b through its import besides a and c through coverage", r)
+	}
+}
+
+func TestReachedByCoverageAddsTheSpecsThatLoadedAScriptInsideTheTestDirectory(t *testing.T) {
+	root := coverageTree(t)
+	specs := recorded()
+	specs["tests/c.spec.ts"] = append(specs["tests/c.spec.ts"], "tests/helpers/login.ts")
+	r := reachedBy(t, root, specs, []string{"tests/helpers/login.ts"}, "tests/helpers/login.ts")
+	if r.All || !slices.Equal(files(r), []string{"a.spec.ts", "b.spec.ts", "c.spec.ts"}) {
+		t.Fatalf("got %+v, want the importers a and b besides c, which loaded it in the browser", r)
+	}
+}
+
+type changesRepo struct {
+	port.Repo
+	base string
+}
+
+func (r changesRepo) Changes(context.Context, string, string) (port.Changes, error) {
+	return port.Changes{Base: r.base, Files: []string{"src/app.ts", ".shinsoku/x"}}, nil
+}
+
+func TestOpenCoverageAcceptsAMapMadeOnAnAbbreviatedCommit(t *testing.T) {
+	root := t.TempDir()
+	state := filepath.Join(root, ".shinsoku")
+	m := cover.Map{Step: "e2e", Commit: "8f42132", Facts: "f", Specs: map[string][]string{"tests/a.spec.ts": {"src/app.ts"}}}
+	if err := cover.Write(cover.Path(state, "e2e"), m); err != nil {
+		t.Fatal(err)
+	}
+	cov, why := playwright.OpenCoverage(context.Background(), changesRepo{base: "8f4213298b09753bac56f469a2c6bda1017e3feb"}, root, state, "e2e", "f")
+	if cov == nil || !slices.Equal(cov.Changed, []string{"src/app.ts"}) {
+		t.Fatalf("got %+v, %q", cov, why)
+	}
+	cov, why = playwright.OpenCoverage(context.Background(), changesRepo{base: "aaaaaaaaaaaa"}, root, state, "e2e", "f")
+	if cov != nil || !strings.Contains(why, "does not descend") {
+		t.Fatalf("got %+v, %q", cov, why)
+	}
+}

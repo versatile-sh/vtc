@@ -228,3 +228,26 @@ func TestHashIgnoresOrder(t *testing.T) {
 		t.Fatal("hash")
 	}
 }
+
+func TestDecideNarrowsAPlaywrightStepSelectedByCoverageAndNamesItsOwnStreak(t *testing.T) {
+	g := port.Gate{Steps: []port.Step{
+		step("e2e", selects("playwright-coverage"), splits("playwright")),
+		step("plain", selects("playwright"), splits("playwright")),
+		step("wrong", selects("playwright-coverage"), splits("gotest")),
+	}}
+	answers := map[string]port.Selection{
+		"e2e":   {Units: []string{"a"}, Reason: "1 of 3"},
+		"plain": {Units: []string{"a"}, Reason: "1 of 3"},
+		"wrong": {Units: []string{"a"}, Reason: "1 of 3"},
+	}
+	got, _, _ := decisions(t, g, []string{"src/app.ts"}, answers)
+	if got["e2e"].Decision != schema.DecisionNarrowed || got["e2e"].Selector != "playwright-coverage" {
+		t.Fatalf("e2e %+v", got["e2e"])
+	}
+	if got["plain"].Decision != schema.DecisionNarrowed || got["plain"].Selector != "" {
+		t.Fatalf("a selector from before the ledger named it keeps no name: %+v", got["plain"])
+	}
+	if got["wrong"].Decision != schema.DecisionAffected {
+		t.Fatalf("wrong %+v", got["wrong"])
+	}
+}

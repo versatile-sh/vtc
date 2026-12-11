@@ -35,5 +35,9 @@ gates:
         run: go test -count=1 -v -run TestPlaywrightEndToEnd ./split/playwright/
         env:
           SHINSOKU_PLAYWRIGHT_E2E: "1"
+      - id: playwright-coverage
+        run: go test -count=1 -v -run TestCollectorRecords ./split/playwright/cover/
+        env:
+          SHINSOKU_PLAYWRIGHT_E2E: "1"
       - id: jest
         run: go test -count=1 -v ./split/jest/

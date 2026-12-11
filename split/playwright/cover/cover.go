@@ -1,0 +1,169 @@
+// Package cover learns which application source files each Playwright spec exercised, from the scripts its browser pages loaded,
+// and answers which specs a change to those files reaches. Anything it cannot place widens to every spec.
+package cover
+
+import (
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// EnvDir names the directory the preload writes its raw records to; the preload does nothing without it.
+const EnvDir = "SHINSOKU_PW_COVERAGE"
+
+//go:embed collect.cjs
+var preload []byte
+
+// Preload writes the collector script under dir, named by its content, and returns its absolute path.
+func Preload(dir string) (string, error) {
+	sum := sha256.Sum256(preload)
+	path := filepath.Join(dir, "collect-"+hex.EncodeToString(sum[:6])+".cjs")
+	if have, err := os.ReadFile(filepath.Clean(path)); err == nil && string(have) == string(preload) {
+		return path, nil
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, "collect-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	if _, err := tmp.Write(preload); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	return path, nil
+}
+
+// Environ returns environ with the preload appended to NODE_OPTIONS, keeping what was there, and the raw directory set.
+func Environ(environ []string, script, raw string) []string {
+	opt := `--require="` + script + `"`
+	out := make([]string, 0, len(environ)+2)
+	for _, kv := range environ {
+		switch {
+		case strings.HasPrefix(kv, EnvDir+"="):
+		case strings.HasPrefix(kv, "NODE_OPTIONS="):
+			if old := strings.TrimPrefix(kv, "NODE_OPTIONS="); old != "" {
+				opt = old + " " + opt
+			}
+		default:
+			out = append(out, kv)
+		}
+	}
+	return append(out, "NODE_OPTIONS="+opt, EnvDir+"="+raw)
+}
+
+// ShellPrefix is the shell words that give one command the preload, for a step run as a shell string; raw is a shell expression.
+func ShellPrefix(script, raw string) string {
+	inner := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`").Replace(script)
+	return EnvDir + "=" + raw + ` NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=\"` + inner + `\""`
+}
+
+type rawRecord struct {
+	Spec    string      `json:"spec"`
+	Partial bool        `json:"partial"`
+	Scripts []rawScript `json:"scripts"`
+}
+
+type rawScript struct {
+	URL     string   `json:"url"`
+	Sources []string `json:"sources"`
+}
+
+// Learned is what a full run exercised: the sources of each clean spec, by absolute spec path, and why nothing may be recorded, when so.
+type Learned struct {
+	Specs  map[string][]string
+	Reason string
+}
+
+// Learn reads the raw directories of one full run. A spec with a partial record, a record with no spec, or no record at all is left out
+// (Reason set only when no record can be trusted); sources are placed relative to root.
+func Learn(root string, raws []string) (Learned, error) {
+	out := Learned{Specs: map[string][]string{}}
+	sources := map[string]map[string]bool{}
+	partial := map[string]bool{}
+	read := 0
+	for _, dir := range raws {
+		files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+		if err != nil {
+			return Learned{}, err
+		}
+		for _, f := range files {
+			rec, err := readRaw(f)
+			if err != nil {
+				out.Reason = fmt.Sprintf("a coverage record is unreadable: %v", err)
+				return Learned{Reason: out.Reason}, nil
+			}
+			read++
+			if rec.Spec == "" {
+				return Learned{Reason: "a page was used outside a test, so its scripts cannot be given to a spec"}, nil
+			}
+			if rec.Partial {
+				partial[rec.Spec] = true
+			}
+			set := sources[rec.Spec]
+			if set == nil {
+				set = map[string]bool{}
+				sources[rec.Spec] = set
+			}
+			for _, s := range rec.Scripts {
+				for _, id := range scriptIDs(root, s) {
+					set[id] = true
+				}
+			}
+		}
+	}
+	if read == 0 {
+		return Learned{Reason: "the run left no coverage record: the collector did not start in a Playwright worker"}, nil
+	}
+	for spec, set := range sources {
+		if partial[spec] || len(set) == 0 {
+			continue
+		}
+		ids := make([]string, 0, len(set))
+		for id := range set {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		out.Specs[spec] = ids
+	}
+	return out, nil
+}
+
+func scriptIDs(root string, s rawScript) []string {
+	refs := s.Sources
+	if len(refs) == 0 {
+		refs = []string{s.URL}
+	}
+	var ids []string
+	for _, r := range refs {
+		if id, ok := Place(root, r); ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func readRaw(path string) (rawRecord, error) {
+	var rec rawRecord
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return rec, err
+	}
+	return rec, json.Unmarshal(data, &rec)
+}

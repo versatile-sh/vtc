@@ -52,6 +52,9 @@ func DefaultRegistry(environ []string) Registry {
 		Selectors: map[string]port.Selector{
 			gotestselect.Name:     gotestselect.Selector{Runner: gotestsplit.CLI{Environ: environ}},
 			playwrightselect.Name: playwrightselect.Selector{Runner: playwright.ExecEnv(environ), Now: time.Now},
+			playwrightselect.CoverageName: playwrightselect.Coverage{
+				Selector: playwrightselect.Selector{Runner: playwright.ExecEnv(environ), Now: time.Now}, Repo: gitrepo.Repo{},
+			},
 		},
 		Reporters: map[string]port.Reporter{"text": textreport.Reporter{Tail: fs.Tail, Lines: 20}, "json": jsonreport.Reporter{}},
 		Repo:      gitrepo.Repo{},

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/versatile-sh/shinsoku/core/affect"
+	"github.com/versatile-sh/shinsoku/core/shadow"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/split/playwright"
 	playwrightsplit "github.com/versatile-sh/shinsoku/splitter/playwright"
@@ -130,6 +132,7 @@ func pwWrite(path string, data []byte) error {
 
 type playwrightTarget struct {
 	gate    string
+	trust   int
 	step    port.Step
 	dir     string
 	opts    playwrightsplit.Options
@@ -158,7 +161,7 @@ func playwrightTask(env Env, gateName, id string) (playwrightTarget, error) {
 	if err != nil {
 		return playwrightTarget{}, err
 	}
-	t := playwrightTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), opts: opts, environ: slices.Clone(env.Environ)}
+	t := playwrightTarget{gate: g.Name, trust: g.Trust, step: s, dir: filepath.Join(env.Dir, s.Dir), opts: opts, environ: slices.Clone(env.Environ)}
 	for k, v := range s.Env {
 		t.environ = slices.DeleteFunc(t.environ, func(kv string) bool { return strings.HasPrefix(kv, k+"=") })
 		t.environ = append(t.environ, k+"="+v)
@@ -287,14 +290,41 @@ func playwrightListing(ctx context.Context, env Env, t playwrightTarget, since s
 		}
 	}
 	graph := playwright.Graph{CacheDir: filepath.Join(env.Dir, stateDir, "jsgraph", t.step.ID), Now: env.Now}
-	reach, err := t.tests.Reached(ctx, t.dir, t.opts.Args, ch.Base, changed, graph)
+	cov, note, err := trustedCoverage(ctx, env, t)
+	if err != nil {
+		return playwright.Listing{}, "", "", err
+	}
+	reach, err := t.tests.ReachedBy(ctx, t.dir, t.opts.Args, ch.Base, changed, graph, cov)
 	if err != nil {
 		return playwright.Listing{}, "", "", err
 	}
 	if reach.All {
-		return reach.Listing, "", "every test, since " + reach.Reason, nil
+		return reach.Listing, "", "every test, since " + reach.Reason + note, nil
 	}
-	return reach.Listing, ch.Base, fmt.Sprintf("%s import a file changed since %s", plural(len(reach.Listing.Tests), "test"), short(ch.Base)), nil
+	return reach.Listing, ch.Base, fmt.Sprintf("%s import a file changed since %s%s", plural(len(reach.Listing.Tests), "test"), short(ch.Base), note), nil
+}
+
+func trustedCoverage(ctx context.Context, env Env, t playwrightTarget) (*playwright.Coverage, string, error) {
+	if t.step.Select == nil || t.step.Select.By != playwrightsplit.CoverageName {
+		return nil, "", nil
+	}
+	entries, err := env.ledger().Load()
+	if err != nil {
+		return nil, "", err
+	}
+	streak := shadow.StreaksOf(entries, t.gate, map[string]string{t.step.ID: affect.OwnSelector(t.step)})[t.step.ID]
+	if t.trust == 0 || streak < t.trust {
+		return nil, fmt.Sprintf(" (coverage not used: selection not trusted yet, %d agreements in a row, trust needs %d)", streak, t.trust), nil
+	}
+	facts, err := t.tests.Facts(ctx, t.dir, t.opts.Args, t.step.Env)
+	if err != nil {
+		return nil, "", err
+	}
+	cov, why := playwright.OpenCoverage(ctx, env.Registry.Repo, env.Dir, filepath.Join(env.Dir, stateDir), t.step.ID, facts)
+	if cov == nil {
+		return nil, " (coverage not used: " + why + ")", nil
+	}
+	return cov, " or exercised changed application source", nil
 }
 
 func methodText(p playwright.Plan) string {

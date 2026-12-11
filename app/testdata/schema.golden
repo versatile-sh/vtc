@@ -44,6 +44,7 @@ shinsoku.report/1  run --json, report --json
   .selection.steps[].unaffected? array
   .selection.steps[].unaffected[] string
   .selection.steps[].streak int
+  .selection.steps[].selector? string
   .order? string
   .first_failure? object
   .first_failure.id string
@@ -128,6 +129,7 @@ shinsoku.plan/1  plan --json
   .selection.steps[].unaffected? array
   .selection.steps[].unaffected[] string
   .selection.steps[].streak int
+  .selection.steps[].selector? string
 shinsoku.compare/1  compare --json
   .a string
   .b string
