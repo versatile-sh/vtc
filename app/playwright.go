@@ -443,7 +443,7 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	default:
 		var log bytes.Buffer
 		environ := append(slices.Clone(t.environ), "PLAYWRIGHT_JSON_OUTPUT_FILE="+reportPath, "PLAYWRIGHT_JUNIT_OUTPUT_FILE="+filepath.Join(dir, playwrightJUnit))
-		code, err := playwright.Execute(ctx, t.dir, environ, argv, &log)
+		code, err := playwright.ExecuteWaiting(ctx, t.dir, environ, argv, &log)
 		if werr := pwWrite(filepath.Join(dir, playwrightLog), log.Bytes()); werr != nil {
 			return werr
 		}

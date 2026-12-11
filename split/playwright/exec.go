@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/versatile-sh/shinsoku/trace"
 )
@@ -150,4 +151,43 @@ func Execute(ctx context.Context, dir string, environ, argv []string, log io.Wri
 		return ee.ExitCode(), nil
 	}
 	return 0, fmt.Errorf("npx: %w", err)
+}
+
+const (
+	portClashMarker = "is already used, make sure that nothing is running on the port/url"
+	clashPause      = 2 * time.Second
+	clashPatience   = 30 * time.Minute
+)
+
+// PortClash reports whether a Playwright log says its webServer could not start because its port is taken, which
+// happens when shards of one checkout run at once and the config pins a port without reuseExistingServer.
+func PortClash(log []byte) bool {
+	return bytes.Contains(log, []byte(portClashMarker))
+}
+
+// ExecuteWaiting is Execute that, when the run fails because another shard holds the webServer port, tries again until that shard
+// finishes (at most half an hour), so shards sharing a fixed port take turns instead of failing. Only the last attempt's output is kept.
+func ExecuteWaiting(ctx context.Context, dir string, environ, argv []string, log io.Writer) (int, error) {
+	return executeWaiting(ctx, dir, environ, argv, log, Execute, time.After)
+}
+
+func executeWaiting(ctx context.Context, dir string, environ, argv []string, log io.Writer, run func(context.Context, string, []string, []string, io.Writer) (int, error), after func(time.Duration) <-chan time.Time) (int, error) {
+	deadline := time.Now().Add(clashPatience)
+	for {
+		var buf bytes.Buffer
+		code, err := run(ctx, dir, environ, argv, &buf)
+		if err != nil || code == 0 || !PortClash(buf.Bytes()) || !time.Now().Before(deadline) {
+			_, werr := log.Write(buf.Bytes())
+			if err == nil {
+				err = werr
+			}
+			return code, err
+		}
+		select {
+		case <-ctx.Done():
+			_, _ = log.Write(buf.Bytes())
+			return code, ctx.Err()
+		case <-after(clashPause):
+		}
+	}
 }

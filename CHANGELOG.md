@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `shinsoku playwright test` waits and tries again, for at most half an hour, when a run fails only because another shard of the checkout holds the `webServer` port (`is already used, make sure that nothing is running on the port/url`), so a config with a fixed port and no `reuseExistingServer` no longer fails every shard but one when shards run at once.
+
 ### Added
 
 - `select: playwright-coverage` on a split `playwright` step reaches specs by the application source they exercised, not only by what they import. Full runs of the step record, per spec, the scripts Chromium loaded and the source files of their source maps (a Node preload added to `NODE_OPTIONS`, a map under `.shinsoku/playwright-coverage/`); a change is judged against that run, selects the specs that exercised a changed file and every spec with no clean record, and runs every test for a file that is gone, that no spec exercised, or a map made on another version, argument set, environment or line of history. It has its own streak in the shadow ledger (`selector` on a step line; another selector starts at none), so it narrows `run --affected` and `playwright plan --since` only at the gate's `trust`. Selected runs never collect, and results, reporters, JUnit and the completeness check are unchanged.
