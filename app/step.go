@@ -178,13 +178,26 @@ func (r *stepRunner) results(id string) string {
 }
 
 func projectKey(dir string) string {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		abs = dir
-	}
+	abs := absDir(dir)
 	sum := sha256.Sum256([]byte(abs))
 	return filepath.Base(abs) + "-" + hex.EncodeToString(sum[:6])
 }
+
+func absDir(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return dir
+	}
+	return abs
+}
+
+// shortKey is 6 hex characters of the digest of parts: a TMPDIR component that stays short however long the project, gate or step names are, because unix socket paths hold about 100 bytes.
+func shortKey(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:3])
+}
+
+const tmpDirName = "t"
 
 func (r *stepRunner) scratch(root, kind, id string) string {
 	return filepath.Join(root, "shinsoku", kind, projectKey(r.env.Dir), r.dir.Name, id)
@@ -210,11 +223,15 @@ func (t stepTmp) hold() *os.File {
 }
 
 func (r *stepRunner) slotBase(root string, step port.Step) string {
-	return filepath.Join(root, "slots", projectKey(r.env.Dir), r.gate)
+	return filepath.Join(root, shortKey(absDir(r.env.Dir), r.gate))
 }
 
 func sharedKey(base string, step port.Step) string {
 	return base + "\x00" + logical(step.ID, step.SplitOf)
+}
+
+func (r *stepRunner) freshTmp(root, id string) string {
+	return filepath.Join(root, tmpDirName, shortKey(absDir(r.env.Dir), r.dir.Name, id))
 }
 
 func (r *stepRunner) takeTmp(step port.Step, id string) (stepTmp, error) {
@@ -228,7 +245,7 @@ func (r *stepRunner) takeTmp(step port.Step, id string) (stepTmp, error) {
 			return t, nil
 		}
 	}
-	path := filepath.Join(root, "tmp", projectKey(r.env.Dir), r.dir.Name, id)
+	path := r.freshTmp(root, id)
 	if err := tmpslot.RemoveAll(path); err != nil {
 		return stepTmp{}, err
 	}
@@ -666,9 +683,7 @@ func (r *stepRunner) finish(steps []schema.StepRun) {
 	_ = os.Remove(run)
 	_ = os.Remove(filepath.Dir(run))
 	if root, err := tmpslot.Root(r.env.temp()); err == nil {
-		fresh := filepath.Join(root, "tmp", projectKey(r.env.Dir), r.dir.Name)
-		_ = os.Remove(fresh)
-		_ = os.Remove(filepath.Dir(fresh))
+		_ = os.Remove(filepath.Join(root, tmpDirName))
 	}
 	r.pruneSlots()
 	for i := range steps {
