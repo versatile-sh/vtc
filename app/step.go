@@ -191,7 +191,6 @@ func absDir(dir string) string {
 	return abs
 }
 
-// shortKey is 6 hex characters of the digest of parts: a TMPDIR component that stays short however long the project, gate or step names are, because unix socket paths hold about 100 bytes.
 func shortKey(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:3])

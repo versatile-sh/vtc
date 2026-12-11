@@ -9,10 +9,8 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 )
 
-// CIStep returns step without the -p flag of its flags option, and that flag's value ("" when there is none), so a
-// shard of the multi-machine mode, one go test command on its own machine, can keep go's package limit that the split
-// refuses for shards sharing one machine; the last -p wins, as in go test. The step must be put through the same checks
-// as any other, and the caller adds -p back to the flags it passes to each shard.
+// CIStep returns step without the -p of its flags and that -p value, "" when there is none, so a CI shard, one go test
+// on its own machine, keeps the package limit that a split on one machine refuses; the caller adds -p back.
 func CIStep(step port.Step) (port.Step, string, error) {
 	if step.Split == nil || len(step.Split.Options["flags"]) == 0 {
 		return step, "", nil
