@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `binaries: build` in the split options of a gotest step makes `shinsoku plan --shards n` build the test binaries of the plan once, as `plan --build` does, so a CI workflow turns build-once on from `shinsoku.yml` instead of a flag. Off by default.
+- `plan --build` keeps the toolchain's `test2json` program in the build directory, and a shard runs that copy when its digest matches the manifest. A shard on an empty build cache no longer compiles `cmd/test2json` and the standard library behind it (about 90 compiler runs, five to six seconds on a four-core runner) before its first test.
 
 ### Changed
 

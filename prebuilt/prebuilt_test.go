@@ -207,6 +207,37 @@ func TestBuildWritesAManifestBoundToThePlan(t *testing.T) {
 	}
 }
 
+func TestBuildKeepsTheTest2JSONToolForTheShards(t *testing.T) {
+	dir := module(t, suite)
+	out, _ := build(t, dir, "-count=1", suitePackages)
+	m, err := prebuilt.Load(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Test2JSON == "" || m.Test2JSONSum == "" {
+		t.Fatalf("manifest %+v keeps no test2json", m)
+	}
+	if _, err := os.Stat(filepath.Join(out, m.Test2JSON)); err != nil {
+		t.Fatal(err)
+	}
+	flags := []string{"-json", "-count=1"}
+	same(t, goTest(t, dir, suitePackages, flags), run(t, dir, out, os.Environ(), suitePackages, flags))
+}
+
+func TestRunUsesGoTest2JSONWhenTheKeptToolChanged(t *testing.T) {
+	dir := module(t, suite)
+	out, _ := build(t, dir, "-count=1", suitePackages)
+	m, err := prebuilt.Load(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, m.Test2JSON), []byte("not a program"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	flags := []string{"-json", "-count=1"}
+	same(t, goTest(t, dir, suitePackages, flags), run(t, dir, out, os.Environ(), suitePackages, flags))
+}
+
 var durations = regexp.MustCompile(`[0-9]+\.[0-9]+s`)
 
 func exact(t *testing.T, data []byte) map[string][]string {
