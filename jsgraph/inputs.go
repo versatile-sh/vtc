@@ -50,3 +50,27 @@ func (g *Graph) Inputs(file string) (files []string, complete bool) {
 	slices.Sort(files)
 	return files, complete
 }
+
+// ImportedBy returns every module that imports file, directly or not, root-relative and sorted; known is false when the graph cannot vouch for it:
+// file outside it, a broken graph, or a computed import in a runtime module.
+func (g *Graph) ImportedBy(file string, runtime []string) (importers []string, known bool) {
+	if g.s.broken != "" {
+		return nil, false
+	}
+	id, ok := g.index[g.rel(file)]
+	if !ok || !g.scanned[id] {
+		return nil, false
+	}
+	for _, r := range runtime {
+		if rid, ok := g.index[g.rel(r)]; ok && g.taint[rid] != "" && !strings.HasPrefix(g.taint[rid], "unresolved import") {
+			return nil, false
+		}
+	}
+	for n, in := range g.closure([]int{id}, g.rdeps) {
+		if in && n != id {
+			importers = append(importers, g.files[n])
+		}
+	}
+	slices.Sort(importers)
+	return importers, true
+}
