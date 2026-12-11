@@ -26,6 +26,10 @@ func goTestBuilt(ctx context.Context, env Env, args []string, stdout, stderr io.
 }
 
 func buildPlan(ctx context.Context, t ciTarget, plan ci.Plan, planPath string, data []byte, stdout io.Writer) {
+	if t.wrapper != nil {
+		fmt.Fprintln(stdout, "built    nothing, the shards run vxtest, which builds its own test binaries")
+		return
+	}
 	out := filepath.Join(filepath.Dir(planPath), buildDirName)
 	b, err := prebuilt.Build(ctx, prebuilt.BuildRequest{Dir: t.dir, Environ: t.environ, Flags: t.flags, Packages: plan.Listing.Packages, Plan: ci.ID(data), Out: out})
 	if err != nil {
