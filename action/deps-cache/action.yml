@@ -28,6 +28,9 @@ inputs:
   shinsoku:
     description: The shinsoku command, needed only when save is true and the key missed
     default: shinsoku
+  build:
+    description: A bash script that builds shinsoku, run only when save is true and the key missed, so a hit never builds it
+    default: ""
 outputs:
   key:
     description: The cache key
@@ -72,6 +75,13 @@ runs:
       with:
         path: ${{ steps.key.outputs.paths }}
         key: ${{ steps.key.outputs.key }}
+        lookup-only: ${{ inputs.save == 'true' }}
+    - if: ${{ inputs.save == 'true' && steps.restore.outputs.cache-hit != 'true' && inputs.build != '' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BUILD: ${{ inputs.build }}
+      run: bash -euo pipefail -c "$BUILD"
     - if: ${{ inputs.save == 'true' && steps.restore.outputs.cache-hit != 'true' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
