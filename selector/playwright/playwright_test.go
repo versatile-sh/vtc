@@ -3,6 +3,7 @@ package playwright_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/versatile-sh/shinsoku/port"
@@ -37,6 +38,23 @@ func TestSelectorRunsEveryTestWithoutABaseToCompareWith(t *testing.T) {
 		t.Fatalf("strict: %+v %v", got, err)
 	}
 	got, err = sel.Select(context.Background(), port.SelectRequest{Step: split(), Root: "/repo", Changed: []string{"tests/a.spec.ts"}})
+	if err != nil || !got.All || got.Reason == "" {
+		t.Fatalf("no base: %+v %v", got, err)
+	}
+}
+
+func TestCoverageSelectorValidatesAndRunsEveryTestWithoutABase(t *testing.T) {
+	step := split()
+	step.Select = &port.Select{By: playwright.CoverageName}
+	sel := playwright.Coverage{Selector: playwright.Selector{Runner: noRun{}}}
+	if err := sel.Validate(step); err != nil {
+		t.Fatalf("split step: %v", err)
+	}
+	step.Split = nil
+	if err := sel.Validate(step); !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), "playwright-coverage") {
+		t.Fatalf("unsplit step: %v", err)
+	}
+	got, err := sel.Select(context.Background(), port.SelectRequest{Step: split(), Root: "/repo", Changed: []string{"src/app.ts"}})
 	if err != nil || !got.All || got.Reason == "" {
 		t.Fatalf("no base: %+v %v", got, err)
 	}

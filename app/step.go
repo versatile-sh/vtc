@@ -529,6 +529,7 @@ func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, e
 	}
 	g.req.Cut, g.req.Units, g.fallback = p.Cut, p.Units, g.fallback || p.Whole
 	r.collect.planned(step.ID, g.req, p)
+	r.collect.watching(ctx, step.ID, g.req, p)
 	shards, sum := shard.Of(step, p)
 	g.timeout = step.Timeout
 	r.mu.Lock()
@@ -604,15 +605,18 @@ func (r *stepRunner) Check(ctx context.Context, step port.Step, shards []schema.
 	if !passed {
 		return nil
 	}
+	results := map[string]port.ShardResults{}
 	for _, s := range shards {
 		r.mu.Lock()
 		got, ok := g.results[s.ID]
 		r.mu.Unlock()
 		if ok {
+			results[s.ID] = got
 			r.collect.record(port.Step{ID: s.ID, SplitOf: step.ID, Splitter: step.Split.By}, got)
 			r.collect.overhead(step.ID, s, got)
 		}
 	}
+	r.collect.learn(ctx, r.live, step.ID, results)
 	return nil
 }
 

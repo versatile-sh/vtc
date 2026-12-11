@@ -14,10 +14,17 @@ import (
 
 	"github.com/versatile-sh/shinsoku/port"
 	pw "github.com/versatile-sh/shinsoku/split/playwright"
+	"github.com/versatile-sh/shinsoku/split/playwright/cover"
 )
 
 // Name is the name the splitter is registered under: split.by in shinsoku.yml.
 const Name = "playwright"
+
+// CoverageName is the select.by that records, on a full run of the step, which application sources each spec exercised.
+const CoverageName = Name + "-coverage"
+
+// RawSuffix is added to a shard's results path to name the directory its coverage records are written to.
+const RawSuffix = ".cov"
 
 const (
 	resultsEnv   = `PLAYWRIGHT_JSON_OUTPUT_FILE="$SHINSOKU_RESULTS"`
@@ -160,8 +167,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 			}
 		}
 	}
+	prefix := collection(req)
 	for _, sh := range p.Shards {
-		run, err := shardRun(p, sh)
+		run, err := shardRun(p, sh, prefix)
 		if err != nil {
 			return planned{}, port.SplitPlan{}, err
 		}
@@ -202,7 +210,18 @@ func noteOf(p pw.Plan) string {
 	return strings.Join(slices.Concat(notes, p.Notes), "; ")
 }
 
-func shardRun(p pw.Plan, sh pw.Shard) (string, error) {
+func collection(req port.SplitRequest) string {
+	if req.Step.Select == nil || req.Step.Select.By != CoverageName || len(req.Only) > 0 || len(req.OnlyTests) > 0 {
+		return ""
+	}
+	script, err := cover.Preload(filepath.Join(req.Root, ".shinsoku", "playwright-coverage"))
+	if err != nil {
+		return ""
+	}
+	return cover.ShellPrefix(script, `"$SHINSOKU_RESULTS`+RawSuffix+`"`) + " "
+}
+
+func shardRun(p pw.Plan, sh pw.Shard, prefix string) (string, error) {
 	argv, err := p.Command(sh.Index, listSentinel)
 	if err != nil {
 		return "", err
@@ -217,7 +236,7 @@ func shardRun(p pw.Plan, sh pw.Shard) (string, error) {
 			words[i] = listVar
 		}
 	}
-	line := resultsEnv + " npx " + strings.Join(words, " ")
+	line := resultsEnv + " " + prefix + "npx " + strings.Join(words, " ")
 	if p.Mode != pw.ModeList {
 		return line, nil
 	}

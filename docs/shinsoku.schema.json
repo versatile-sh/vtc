@@ -155,7 +155,8 @@
                       "description": "A selector that maps changed files to the step's units: a name, or a mapping with by and its options.",
                       "enum": [
                         "gotest",
-                        "playwright"
+                        "playwright",
+                        "playwright-coverage"
                       ],
                       "type": "string"
                     },
@@ -180,7 +181,8 @@
                           "description": "The selector.",
                           "enum": [
                             "gotest",
-                            "playwright"
+                            "playwright",
+                            "playwright-coverage"
                           ],
                           "type": "string"
                         }
