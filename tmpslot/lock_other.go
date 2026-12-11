@@ -45,7 +45,7 @@ func unlock(f *os.File, name string) error {
 
 // Root returns <temp>/shinsoku, created with mode 0700; it refuses a root that is a symbolic link or not a directory.
 func Root(temp string) (string, error) {
-	root := filepath.Join(temp, "shinsoku")
+	root := filepath.Join(temp, "v")
 	if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return "", err
 	}

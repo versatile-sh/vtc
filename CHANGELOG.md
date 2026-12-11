@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Step `TMPDIR`s are short: `<system temp>/v<uid>/<6 hex>/<slot>` for the plain `go test` slots and `<system temp>/v<uid>/t/<6 hex>` for other steps, where they were `<system temp>/shinsoku-<uid>/slots/<project>-<12 hex>/<gate>/<slot>`. go's `t.TempDir` appends the test name to `TMPDIR`, and the long path made `net.Listen("unix", ...)` fail with `bind: invalid argument` (the limit is about 108 bytes on Linux, 104 on macOS). A guard test keeps the slot plus a 70-character test name plus `/001/x.sock` under 104 bytes. The old `shinsoku-<uid>` folder is no longer used and can be removed.
+- Multi-machine CI mode (`plan --shards`, `test --shard`, `check`) accepts `-p N` in a split step's `flags`: it is recorded in the plan identity and passed to every shard's `go test`, because a shard is one `go test` on its own machine and `-p` limits only the packages that command runs at once, as in the unsplit run. `shinsoku run` still refuses it, and `test --shard --workers n` refuses it when the shard runs several lanes at once.
+
 ### Added
 
 - A JSON Schema of `shinsoku.yml`, `docs/shinsoku.schema.json`, generated from the loader's own types with a description for every key and the registered splitters and selectors as the values of `by`; `shinsoku init` writes its `# yaml-language-server: $schema=` line so editors offer completion, hover and inline errors, and `shinsoku config schema` prints it. `shinsoku config check [--json]` loads the file with the rules `run` applies and prints every problem with file, line, key and fix (`shinsoku.config.check/1`), exit 2 on any. Tests fail when a key exists in the loader and not in the schema, or the reverse, and when an example of the README or the `init` output does not conform.
