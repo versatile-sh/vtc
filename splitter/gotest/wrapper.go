@@ -11,9 +11,8 @@ import (
 // VxtestProgram is the base name of the only wrapper a shard on another machine may run, as vxtest -all.
 const VxtestProgram = "vxtest"
 
-// CIWrapper returns the program and own words of a step wrapper command that a shard can run, or nil for go test. Only
-// vxtest -all qualifies: it tests exactly the packages it is given and prints go test -json events, cached results
-// included; any other wrapper may select packages shinsoku cannot follow, and is refused.
+// CIWrapper returns the program and words of a step wrapper command that a shard can run, nil for go test, and an error for
+// any wrapper but vxtest -all, which runs exactly the packages it is given and prints go test -json events.
 func CIWrapper(step port.Step) ([]string, error) {
 	o, _, err := parseOptions(step)
 	if err != nil {
