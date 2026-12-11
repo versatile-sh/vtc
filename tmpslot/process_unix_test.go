@@ -103,7 +103,7 @@ func TestRootIsPrivateToTheUser(t *testing.T) {
 
 func TestRootRefusesASymbolicLink(t *testing.T) {
 	temp := t.TempDir()
-	if err := os.Symlink(t.TempDir(), filepath.Join(temp, "shinsoku-"+strconv.Itoa(os.Getuid()))); err != nil {
+	if err := os.Symlink(t.TempDir(), filepath.Join(temp, "v"+strconv.Itoa(os.Getuid()))); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tmpslot.Root(temp); err == nil {

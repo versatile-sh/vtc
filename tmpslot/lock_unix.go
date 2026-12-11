@@ -48,7 +48,7 @@ func unlock(f *os.File, _ string) error {
 // directory, owned by another user or open to others, so no other user can steer what a run empties.
 func Root(temp string) (string, error) {
 	uid := os.Getuid()
-	root := filepath.Join(temp, "shinsoku-"+strconv.Itoa(uid))
+	root := filepath.Join(temp, "v"+strconv.Itoa(uid))
 	if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return "", fmt.Errorf("create %s: %w", root, err)
 	}

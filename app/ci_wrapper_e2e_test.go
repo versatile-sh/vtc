@@ -94,3 +94,23 @@ func TestCIShardRefusesAPlanMadeWithAnotherRunner(t *testing.T) {
 		t.Fatalf("exit %d, want a refusal naming the runner:\n%s%s", r.code, r.stdout, r.stderr)
 	}
 }
+
+func TestCIShardsRunVxtestWithThePackageLimitOfTheStep(t *testing.T) {
+	dir, env, log := wrapperRepo(t, ".bin/vxtest --all {packages} -- {flags}")
+	project := strings.NewReplacer(`flags: "-count=1"`, `flags: "-count=1 -p 1"`, "-- -count=1", "-- -count=1 -p 1").Replace(wrapperProject(".bin/vxtest --all {packages} -- {flags}"))
+	writeTree(t, dir, map[string]string{"shinsoku.yml": project})
+	git(t, dir, "commit", "-q", "-am", "limit packages")
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
+	for i := range ciShardDirs(2) {
+		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
+	}
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if !strings.Contains(line, " -- -json -count=1 -p 1") {
+			t.Fatalf("wrapper argv %q lacks -p 1", line)
+		}
+	}
+}

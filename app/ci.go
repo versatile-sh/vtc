@@ -381,6 +381,22 @@ type ciTarget struct {
 	environ  []string
 	built    string
 	wrapper  []string
+
+	packageLimit bool
+}
+
+func checkPackageLimit(t ciTarget, task string, lanes, workers int) error {
+	if !t.packageLimit || lanes < 2 {
+		return nil
+	}
+	return badUsage(fmt.Sprintf("task %q has -p in its flags, which only holds inside one go test command: --workers %d would run %d lanes at once on this machine (fix: drop --workers, or take -p out of the flags)", task, workers, lanes))
+}
+
+func pFlagWords(p string) string {
+	if p == "" {
+		return ""
+	}
+	return " -p " + p
 }
 
 func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error) {
@@ -400,6 +416,10 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 	if s.Split == nil || s.Split.By != gotestsplit.Name {
 		return ciTarget{}, badUsage(fmt.Sprintf("task %q is not a split go test step (fix: give it split: with by: gotest)", id))
 	}
+	s, pFlag, err := gotestsplit.CIStep(s)
+	if err != nil {
+		return ciTarget{}, err
+	}
 	wrapper, err := gotestsplit.CIWrapper(s)
 	if err != nil {
 		return ciTarget{}, badUsage(err.Error())
@@ -411,7 +431,7 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 	if err != nil {
 		return ciTarget{}, err
 	}
-	t := ciTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), flags: flags, patterns: []string{"./..."}, wrapper: wrapper}
+	t := ciTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), flags: strings.TrimSpace(flags + pFlagWords(pFlag)), patterns: []string{"./..."}, wrapper: wrapper, packageLimit: pFlag != ""}
 	if p := s.Split.Options["packages"]; len(p) > 0 {
 		t.patterns = p
 	}
@@ -447,7 +467,7 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 	if full, err := base.Run(ctx, env.Dir, "git", "rev-parse", "--verify", "-q", "HEAD"); err == nil {
 		commit = strings.TrimSpace(string(full))
 	}
-	t.identity = ci.Identity{Commit: commit, Tree: git.Tree, Flags: flags, GOFLAGS: strings.Join(strings.Fields(goenv["GOFLAGS"]), " "),
+	t.identity = ci.Identity{Commit: commit, Tree: git.Tree, Flags: t.flags, GOFLAGS: strings.Join(strings.Fields(goenv["GOFLAGS"]), " "),
 		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: ciBuildEnv(goenv), Tool: toolVersion(), Runner: strings.Join(wrapper, " ")}
 	return t, nil
 }
@@ -600,6 +620,9 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	if d := t.identity.Diff(plan.Identity); len(d) > 0 {
 		return identityRefusal(shard, d)
+	}
+	if err := checkPackageLimit(t, plan.Task, len(lanes), *workers); err != nil {
+		return err
 	}
 	t.built = trustedBuild(env.path(*planPath), data, t.flags, *withCover, stderr)
 	dir := *out
