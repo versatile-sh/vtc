@@ -45,3 +45,18 @@ func TestWithWebServerLocksLeavesAServerThatReusesAlone(t *testing.T) {
 		t.Fatalf("locks %v", got.Steps[0].Locks)
 	}
 }
+
+func TestLockWebServerLocksALazilyExpandedStep(t *testing.T) {
+	dir := t.TempDir()
+	config := "export default {\n  webServer: { reuseExistingServer: false, port: 4000 },\n};\n"
+	if err := os.WriteFile(filepath.Join(dir, "playwright.config.mjs"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	step := port.Step{ID: "e2e", Split: &port.Split{By: "playwright"}}
+	if got := lockWebServer(Env{Dir: dir}, step, nil); !slices.Equal(got.Locks, []string{webServerLock}) {
+		t.Fatalf("locks %v", got.Locks)
+	}
+	if got := lockWebServer(Env{Dir: dir}, lockWebServer(Env{Dir: dir}, step, nil), nil); len(got.Locks) != 1 {
+		t.Fatalf("locked twice: %v", got.Locks)
+	}
+}

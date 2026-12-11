@@ -493,6 +493,7 @@ func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, e
 }
 
 func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, error) {
+	step = lockWebServer(r.env, step, r.live)
 	sp, err := r.env.Registry.splitter(step.Split.By)
 	if err != nil {
 		return nil, err

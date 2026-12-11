@@ -13,7 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- `run`, `shadow` and `plan` give the shards of a split `playwright` step a shared lock, so they run one at a time, when the Playwright config pins a `webServer` port without `reuseExistingServer`; before, only `playwright test --shard` did, and the shadow warm-up on such a project failed its other shards in about a second and never recorded a coverage map.
+- `run`, `shadow` and `plan` (also when a step splits at run time, as after `needs`) give the shards of a split `playwright` step a shared lock, so they run one at a time, when the Playwright config pins a `webServer` port without `reuseExistingServer`; before, only `playwright test --shard` did, and the shadow warm-up on such a project failed its other shards in about a second and never recorded a coverage map.
 - `shinsoku playwright test` runs the shards of a checkout one at a time, and prints the config file and line, when the Playwright config pins a `webServer` port without `reuseExistingServer` (set it, or a port per shard, to run them together). A shard that still fails because another one holds the port waits up to two minutes, one log line per wait, instead of failing at once. A cancelled shard stops waiting for the lock at once. On Windows there is no lock, only the two-minute wait.
 
 ### Added
