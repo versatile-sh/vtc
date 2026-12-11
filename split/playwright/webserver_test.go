@@ -1,0 +1,35 @@
+package playwright_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/split/playwright"
+)
+
+func TestFindFixedPortServer(t *testing.T) {
+	cases := map[string]struct {
+		config string
+		line   int
+		found  bool
+	}{
+		"a pinned port with reuse off":        {"export default {\n  webServer: {\n    reuseExistingServer: false,\n    url: 'http://localhost:4000',\n  },\n};\n", 3, true},
+		"a pinned port with no reuse setting": {"export default {\n  webServer: {\n    url: 'http://localhost:4000',\n  },\n};\n", 2, true},
+		"reuse on":                            {"export default {\n  webServer: {\n    reuseExistingServer: !process.env.CI,\n    port: 3000,\n  },\n};\n", 0, false},
+		"no webServer":                        {"export default { workers: 4 };\n", 0, false},
+		"no pinned port":                      {"export default {\n  webServer: { command: 'x', reuseExistingServer: false },\n};\n", 0, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "playwright.config.mjs"), []byte(c.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, ok := playwright.FindFixedPortServer(dir)
+			if ok != c.found || got.Line != c.line {
+				t.Fatalf("got %+v %v, want line %d found %v", got, ok, c.line, c.found)
+			}
+		})
+	}
+}
