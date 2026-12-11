@@ -35,3 +35,26 @@ func TestADepsCacheHitNeitherDownloadsNorBuildsInTheSaveJob(t *testing.T) {
 		}
 	}
 }
+
+func TestTheResultsCacheExtendsTheDepsKeyAndFallsBackToItsNewestEarlierEntry(t *testing.T) {
+	restore := read(t, "../action/results-cache/action.yml")
+	for _, want := range []string{
+		"prefix=\"$DEPS_KEY-results-$SCOPE-\"",
+		"echo \"key=$prefix$SHA\"",
+		"${{ steps.key.outputs.prefix }}\n          ${{ inputs.deps-key }}",
+		"actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830",
+	} {
+		if !strings.Contains(restore, want) {
+			t.Errorf("results-cache/action.yml lacks %q", want)
+		}
+	}
+	save := read(t, "../action/results-cache/save/action.yml")
+	for _, want := range []string{
+		"actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830",
+		"key: ${{ inputs.key }}",
+	} {
+		if !strings.Contains(save, want) {
+			t.Errorf("results-cache/save/action.yml lacks %q", want)
+		}
+	}
+}

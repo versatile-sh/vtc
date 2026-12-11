@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `action/results-cache` and `action/results-cache/save` restore and save the Go build cache with the results of the tests that passed, keyed by the deps-cache key, a scope (`all` or a shard) and the commit, with restore-keys to the newest earlier entry and to the dependencies. A step without `-count=1` then replays what go's own test cache validates; vtc keeps no result of its own.
+
 ### Changed
 
 - The workflow to copy, `examples/workflows/go-matrix.yml`, warms and restores the compiled dependencies by default: a `deps` job runs `action/deps-cache` with `save`, every shard restores it, and the repository variable `VTC_DEPS_CACHE=off` opts out. The shards no longer start when the deps job failed, but start when it was skipped.
