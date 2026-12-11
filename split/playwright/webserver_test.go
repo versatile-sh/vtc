@@ -36,3 +36,16 @@ func TestFindFixedPortServer(t *testing.T) {
 		})
 	}
 }
+
+func TestShardCommandNeverEntersTheWebServerFileLock(t *testing.T) {
+	p := playwright.Plan{Mode: playwright.ModeShard, Shards: []playwright.Shard{{Index: 1, Count: 2}, {Index: 2, Count: 2}}}
+	for i := 1; i <= 2; i++ {
+		argv, err := p.Command(i, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(argv) < 3 || argv[0] != "npx" || argv[1] != "playwright" || argv[2] != "test" {
+			t.Fatalf("shard %d runs %v: a scheduler shard must be a plain playwright test, so it never takes the file lock of shinsoku playwright test under the scheduler lock", i, argv)
+		}
+	}
+}
