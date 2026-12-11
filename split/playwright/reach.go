@@ -81,10 +81,8 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 		if why := l.reach.hard(moved); why != "" {
 			return all(why)
 		}
-		var rest []string
-		rest, loose = l.reach.looseOf(moved)
 		var graphed []string
-		graphed, app = l.reach.sides(rest)
+		graphed, app = l.reach.sides(moved)
 		if len(app) > 0 {
 			rel := make([]string, 0, len(specs))
 			for _, sp := range specs {
@@ -204,19 +202,6 @@ func (c reachConfig) hard(changed []string) string {
 		}
 	}
 	return ""
-}
-
-func (c reachConfig) looseOf(changed []string) (rest, loose []string) {
-	for _, f := range changed {
-		f = filepath.Clean(f)
-		inTests := slices.ContainsFunc(c.testDirs, func(d string) bool { return inside(d, f) })
-		if !slices.Contains(scriptExts, strings.ToLower(filepath.Ext(f))) && !inTests && inert(f) {
-			loose = append(loose, f)
-		} else {
-			rest = append(rest, f)
-		}
-	}
-	return rest, loose
 }
 
 var inertNames = []string{"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "LICENSE.md", "LICENSE.txt"}

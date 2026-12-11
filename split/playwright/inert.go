@@ -2,8 +2,10 @@ package playwright
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -76,9 +78,11 @@ func buildInput(rel string) bool {
 }
 
 type manifest struct {
-	Name string
-	Raw  string
-	Deps []string
+	Name    string
+	Raw     string
+	Rest    string
+	Scripts map[string]string
+	Deps    []string
 }
 
 const maxManifestDirs = 100_000
@@ -113,16 +117,23 @@ func readManifests(root string) (map[string]manifest, bool) {
 			return err
 		}
 		var doc struct {
-			Name string            `json:"name"`
-			A    map[string]string `json:"dependencies"`
-			B    map[string]string `json:"devDependencies"`
-			C    map[string]string `json:"peerDependencies"`
-			D    map[string]string `json:"optionalDependencies"`
+			Name    string            `json:"name"`
+			Scripts map[string]string `json:"scripts"`
+			A       map[string]string `json:"dependencies"`
+			B       map[string]string `json:"devDependencies"`
+			C       map[string]string `json:"peerDependencies"`
+			D       map[string]string `json:"optionalDependencies"`
 		}
-		if json.Unmarshal(raw, &doc) != nil {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &doc) != nil || json.Unmarshal(raw, &fields) != nil {
 			return fs.ErrInvalid
 		}
-		m := manifest{Name: doc.Name, Raw: string(raw)}
+		delete(fields, "scripts")
+		rest, err := json.Marshal(fields)
+		if err != nil {
+			return err
+		}
+		m := manifest{Name: doc.Name, Raw: string(raw), Rest: string(rest), Scripts: doc.Scripts}
 		for _, deps := range []map[string]string{doc.A, doc.B, doc.C, doc.D} {
 			for name := range deps {
 				m.Deps = append(m.Deps, name)
@@ -135,18 +146,35 @@ func readManifests(root string) (map[string]manifest, bool) {
 }
 
 type judge struct {
-	root    string
-	cov     *Coverage
-	server  serverInfo
-	graph   func() (*jsgraph.Graph, error)
-	runtime []string
-	loaded  []string
-	dir     string
-	specs   []string
+	root     string
+	cov      *Coverage
+	server   serverInfo
+	graph    func() (*jsgraph.Graph, error)
+	runtime  []string
+	loaded   []string
+	dir      string
+	specs    []string
+	testDirs []string
+	entries  []string
+
+	manifests   map[string]manifest
+	manifestsOK bool
+	manifestsOf bool
+	serving     serverRuntime
+	servingOK   bool
+	servingOf   bool
+	texts       map[string]string
+}
+
+type serverRuntime struct {
+	scripts []string
+	exact   bool
+	files   []string
+	opaque  bool
 }
 
 func newJudge(cov *Coverage, r reachConfig, graph func() (*jsgraph.Graph, error), dir string, specs []string) *judge {
-	j := &judge{root: cov.Root, cov: cov, server: r.server, graph: graph, dir: dir, specs: specs}
+	j := &judge{root: cov.Root, cov: cov, server: r.server, graph: graph, dir: dir, specs: specs, texts: map[string]string{}}
 	seen := map[string]bool{}
 	for _, ids := range cov.Map.Specs {
 		for _, id := range ids {
@@ -157,11 +185,24 @@ func newJudge(cov *Coverage, r reachConfig, graph func() (*jsgraph.Graph, error)
 			}
 		}
 	}
+	for _, d := range r.testDirs {
+		if rel, ok := cov.rel(d); ok {
+			j.testDirs = append(j.testDirs, rel)
+		}
+	}
+	for _, f := range append([]string{r.config}, r.setup...) {
+		if f != "" {
+			j.entries = append(j.entries, f)
+		}
+	}
 	return j
 }
 
 func (j *judge) why(rel string) string {
 	if why := j.unitTest(rel); why != "" {
+		return why
+	}
+	if why := j.document(rel); why != "" {
 		return why
 	}
 	return j.outsideApp(rel)
@@ -187,11 +228,141 @@ func (j *judge) isSpec(importer string) bool {
 	return err != nil || slices.Contains(j.specs, filepath.ToSlash(rel))
 }
 
+var docExts = []string{".md", ".mdx", ".markdown", ".txt", ".rst", ".adoc"}
+
+func isDoc(rel string) bool {
+	return slices.Contains(docExts, strings.ToLower(path.Ext(rel))) || slices.Contains(inertNames, path.Base(rel))
+}
+
+func (j *judge) document(rel string) string {
+	if !isDoc(rel) || buildInput(rel) || slices.ContainsFunc(j.testDirs, func(d string) bool { return inside(d, rel) }) {
+		return ""
+	}
+	needles := []string{rel, path.Base(rel)}
+	if dir := path.Dir(rel); dir != "." {
+		needles = append(needles, dir)
+	}
+	if j.named(needles) {
+		return ""
+	}
+	return "it is documentation that no script of the web server and no module an end-to-end run loads names"
+}
+
+func (j *judge) manifestSet() (map[string]manifest, bool) {
+	if !j.manifestsOf {
+		j.manifestsOf = true
+		j.manifests, j.manifestsOK = readManifests(j.root)
+	}
+	return j.manifests, j.manifestsOK
+}
+
+func (j *judge) runtimeOf() (serverRuntime, bool) {
+	if j.servingOf {
+		return j.serving, j.servingOK
+	}
+	j.servingOf = true
+	ms, ok := j.manifestSet()
+	if !ok || !j.server.known {
+		return serverRuntime{}, false
+	}
+	var entries []scriptEntry
+	for i, cwd := range relDirs(j.root, j.server.cwds) {
+		entries = append(entries, scriptEntry{dir: cwd, command: j.server.commands[i]})
+	}
+	texts, args, exact := reachableScripts(ms, entries)
+	if !exact {
+		for _, d := range j.appPackages(ms) {
+			texts = slices.AppendSeq(texts, maps.Values(ms[d].Scripts))
+		}
+	}
+	g, err := j.graph()
+	if err != nil {
+		return serverRuntime{}, false
+	}
+	roots := slices.Concat(j.runtime, j.entries)
+	for _, sp := range j.specs {
+		roots = append(roots, filepath.Join(j.root, filepath.FromSlash(sp)))
+	}
+	for _, a := range args {
+		roots = append(roots, filepath.Join(j.root, filepath.FromSlash(a)))
+	}
+	files, opaque := g.Reachable(roots)
+	j.serving, j.servingOK = serverRuntime{scripts: texts, exact: exact, files: files, opaque: opaque}, true
+	return j.serving, true
+}
+
+func (j *judge) textOf(rel string) (string, bool) {
+	if text, ok := j.texts[rel]; ok {
+		return text, true
+	}
+	data, err := os.ReadFile(filepath.Join(j.root, filepath.FromSlash(rel)))
+	if err != nil {
+		return "", false
+	}
+	j.texts[rel] = string(data)
+	return j.texts[rel], true
+}
+
+func (j *judge) named(needles []string) bool {
+	rt, ok := j.runtimeOf()
+	if !ok || rt.opaque {
+		return true
+	}
+	if slices.ContainsFunc(rt.scripts, func(t string) bool { return mentions(t, needles) }) {
+		return true
+	}
+	for _, f := range rt.files {
+		if slices.Contains(strings.Split(f, "/"), "node_modules") {
+			continue
+		}
+		text, ok := j.textOf(f)
+		if !ok || (strings.Contains(text, "import.meta.glob") && strings.Contains(text, ".md")) || mentions(text, needles) {
+			return true
+		}
+	}
+	return false
+}
+
+func mentions(text string, needles []string) bool {
+	return slices.ContainsFunc(needles, func(n string) bool { return n != "" && strings.Contains(text, n) })
+}
+
+func wordChar(c byte) bool {
+	return c == '_' || c == '-' || c == '.' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func namesDir(text, dir string) bool {
+	for from := 0; ; {
+		i := strings.Index(text[from:], dir)
+		if i < 0 {
+			return false
+		}
+		i += from
+		end := i + len(dir)
+		if (i == 0 || !wordChar(text[i-1])) && (end == len(text) || !wordChar(text[end])) {
+			return true
+		}
+		from = i + 1
+	}
+}
+
+func (j *judge) vanished(rel string) string {
+	gone := ""
+	for d := path.Dir(rel); d != "." && d != "/"; d = path.Dir(d) {
+		_, err := os.Lstat(filepath.Join(j.root, filepath.FromSlash(d)))
+		if err == nil || !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		gone = d
+	}
+	return gone
+}
+
 func (j *judge) outsideApp(rel string) string {
 	if !j.server.known || buildInput(rel) {
 		return ""
 	}
-	ms, ok := readManifests(j.root)
+	ms, ok := j.manifestSet()
 	if !ok {
 		return ""
 	}
@@ -202,8 +373,12 @@ func (j *judge) outsideApp(rel string) string {
 			break
 		}
 	}
+	lost := false
 	if pkg == "" {
-		return ""
+		if pkg = j.vanished(rel); pkg == "" {
+			return ""
+		}
+		lost = true
 	}
 	byName := map[string]string{}
 	for dir, m := range ms {
@@ -235,19 +410,33 @@ func (j *judge) outsideApp(rel string) string {
 			}
 		}
 	}
-	name := ms[pkg].Name
-	texts := slices.Clone(j.server.commands)
-	for _, d := range reached {
-		texts = append(texts, ms[d].Raw)
+	rt, ok := j.runtimeOf()
+	if !ok || rt.opaque {
+		return ""
 	}
+	texts := slices.Clone(rt.scripts)
+	for _, d := range reached {
+		if rt.exact {
+			texts = append(texts, ms[d].Rest)
+		} else {
+			texts = append(texts, ms[d].Raw)
+		}
+	}
+	dirs := []string{pkg}
+	if lost && path.Dir(pkg) != "." {
+		dirs = append(dirs, path.Dir(pkg))
+	}
+	name := ms[pkg].Name
 	if slices.ContainsFunc(texts, func(t string) bool {
-		return strings.Contains(t, pkg+"/") || strings.Contains(t, `"`+pkg+`"`) || (name != "" && strings.Contains(t, name))
+		return slices.ContainsFunc(dirs, func(d string) bool { return namesDir(t, d) }) || (name != "" && strings.Contains(t, name))
 	}) {
 		return ""
 	}
-	g, err := j.graph()
-	if err != nil || g.Names([]string{pkg}) {
+	if j.named([]string{path.Base(pkg), pkg}) {
 		return ""
+	}
+	if lost {
+		return fmt.Sprintf("it lies in %s, which is gone and which the web server's application (%s) does not load, depend on or name", pkg, strings.Join(relDirs(j.root, j.server.cwds), ", "))
 	}
 	return fmt.Sprintf("it lies in package %s, which the web server's application (%s) does not load, depend on or name", pkg, strings.Join(relDirs(j.root, j.server.cwds), ", "))
 }
@@ -293,10 +482,6 @@ func (j *judge) leaveOut(app []string, specs []string) (rest []string, skipped [
 	for _, f := range app {
 		rel, ok := j.cov.rel(f)
 		if !ok || len(j.cov.Map.Exercised([]string{rel}, specs)) > 0 {
-			rest = append(rest, f)
-			continue
-		}
-		if _, err := os.Lstat(f); err != nil {
 			rest = append(rest, f)
 			continue
 		}

@@ -501,3 +501,38 @@ func TestMapperReplacesTheWholeSpecifier(t *testing.T) {
 		t.Fatalf("names = %q, want [style-stub \"\"]", got)
 	}
 }
+
+func TestReachableFollowsImportsFromTheRootsOnly(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"src/a.ts":       "import './b'\nexport const a = 1\n",
+		"src/b.ts":       "export const b = 1\n",
+		"scripts/c.mjs":  "export const c = 1\n",
+		"public/data.js": "export const d = 1\n",
+		"notes.json":     "{}\n",
+	}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, opaque := g.Reachable([]string{filepath.Join(root, "src", "a.ts"), "notes.json", "missing.ts"})
+	if opaque || !slices.Equal(got, []string{"notes.json", "src/a.ts", "src/b.ts"}) {
+		t.Fatalf("reachable = %v opaque=%v", got, opaque)
+	}
+}
+
+func TestReachableIsOpaqueWhenARootedModuleComputesAnImport(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"src/a.ts": "export const load = (n: string) => import(n)\n",
+		"src/b.ts": "export const b = 1\n",
+	}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, opaque := g.Reachable([]string{"src/a.ts"}); !opaque {
+		t.Fatal("a computed import must make the closure opaque")
+	}
+	if _, opaque := g.Reachable([]string{"src/b.ts"}); opaque {
+		t.Fatal("a closure without it is not opaque")
+	}
+}

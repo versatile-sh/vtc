@@ -57,6 +57,10 @@ func TestMatchesErrsTowardAMatch(t *testing.T) {
 		{"app/src/a.ts", "src/a.ts", true},
 		{"src/a.ts", "packages/app/src/a.ts", true},
 		{"src/a.ts", "src/b.ts", false},
+		{"packages/t/src/", "packages/t/src/x/y.ts", true},
+		{"t/src/", "packages/t/src/y.ts", true},
+		{"packages/t/src/", "packages/t/dist/y.ts", false},
+		{"packages/t/src/", "packages/tt/src/y.ts", false},
 		{"xsrc/a.ts", "src/a.ts", false},
 	} {
 		if got := cover.Matches(c.id, c.changed); got != c.want {
@@ -185,5 +189,30 @@ func TestMapExercisedNeverEscalatesForAFileNoSpecLoaded(t *testing.T) {
 	got := m.Exercised([]string{"src/x.ts", "helpers/h.ts"}, []string{"a", "b"})
 	if len(got) != 1 || !got["a"] {
 		t.Fatalf("got %v, want only a", got)
+	}
+}
+
+func TestLearnPlacesASourceNamedRelativeToTheBundlersDirectoryOnTheFileItIs(t *testing.T) {
+	root, raw := t.TempDir(), t.TempDir()
+	for _, f := range []string{"packages/app/src/plugins/Link/index.tsx", "packages/lib/src/entity.ts", "packages/other/src/plugins/Link/index.tsx", "node_modules/x/src/entity.ts", "packages/t/dist/T.dev.js", "packages/t/src/x.ts", "packages/u/dist/U.js"} {
+		p := filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("export {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeRaw(t, raw, "1.json", map[string]any{"spec": filepath.Join(root, "tests/a.spec.ts"), "scripts": []any{
+		map[string]any{"url": "http://localhost/assets/main.js", "sources": []string{"src/plugins/Link/index.tsx", "../lib/src/entity.ts", "src/missing.ts", "../t/dist/T.dev.js", "../u/dist/U.js"}},
+	}})
+	got, err := cover.Learn(root, []string{raw})
+	if err != nil || got.Reason != "" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	want := []string{"packages/app/src/plugins/Link/index.tsx", "packages/lib/src/entity.ts", "packages/other/src/plugins/Link/index.tsx", "src/missing.ts", "packages/t/dist/T.dev.js", "packages/t/src/", "packages/u/dist/U.js"}
+	slices.Sort(want)
+	if ids := got.Specs[filepath.Join(root, "tests/a.spec.ts")]; !slices.Equal(ids, want) {
+		t.Fatalf("got %v, want %v", ids, want)
 	}
 }

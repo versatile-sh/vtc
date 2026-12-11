@@ -58,6 +58,46 @@ function install() {
     });
   }
 
+  function liveCounts(entry, length) {
+    const ranges = [];
+    for (const fn of entry.functions || []) for (const r of fn.ranges || []) ranges.push(r);
+    ranges.sort((a, b) => b.endOffset - b.startOffset - (a.endOffset - a.startOffset));
+    const counts = new Int32Array(length);
+    for (const r of ranges) counts.fill(r.count, Math.max(0, r.startOffset), Math.min(length, r.endOffset));
+    return counts;
+  }
+
+  function ran(src, counts, from, to) {
+    for (let i = from; i < to; ) {
+      let end = src.indexOf('\n', i);
+      if (end < 0 || end > to) end = to;
+      let s = i;
+      while (s < end && src.charCodeAt(s) <= 32) s++;
+      const head = src.slice(s, s + 2);
+      if (s < end && head !== '//' && head !== '/*' && src[s] !== '*') {
+        for (let k = s; k < end; k++) if (counts[k] > 0 && src.charCodeAt(k) > 32) return true;
+      }
+      i = end + 1;
+    }
+    return false;
+  }
+
+  function regionSources(entry) {
+    const src = entry.source || '';
+    const marks = [];
+    const re = /^\/\/#region (.+)$/gm;
+    let m;
+    while ((m = re.exec(src))) marks.push({ path: m[1].trim(), from: m.index + m[0].length });
+    if (!marks.length) return null;
+    const counts = liveCounts(entry, src.length);
+    const out = [];
+    marks.forEach((mark, i) => {
+      if (mark.path.includes('\0') || !ran(src, counts, mark.from, i + 1 < marks.length ? marks[i + 1].from : src.length)) return;
+      out.push(mark.path);
+    });
+    return out;
+  }
+
   const fetched = new Map();
 
   async function mapOf(entry) {
@@ -105,7 +145,8 @@ function install() {
     const maps = await Promise.allSettled(real.map((e) => mapOf(e)));
     real.forEach((e, i) => {
       if (maps[i].status === 'rejected') st.partial = true;
-      scripts.push({ url: e.url, sources: maps[i].status === 'fulfilled' ? maps[i].value : null });
+      const mapped = maps[i].status === 'fulfilled' ? maps[i].value : null;
+      scripts.push({ url: e.url, sources: mapped || regionSources(e) });
     });
     write({ spec: st.spec, partial: st.partial, scripts });
   }
