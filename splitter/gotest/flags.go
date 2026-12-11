@@ -44,8 +44,8 @@ var safeFlags = map[string]safeFlag{
 	"covermode":            {value: true, why: "the counter mode of every instrumented package"},
 	"coverpkg":             {value: true, why: "a package list each test binary instruments, independent of which packages the command names"},
 	"ldflags":              {value: true, why: "applies at the link of each test binary, and each test binary's package is named in its shard"},
-	"gcflags":              {value: true, why: "with all= it applies to every package of every binary", check: allPattern},
-	"asmflags":             {value: true, why: "with all= it applies to every package of every binary", check: allPattern},
+	"gcflags":              {value: true, why: "with a pattern= it applies to every matching package of every binary, named or a dependency", check: explicitPattern},
+	"asmflags":             {value: true, why: "with a pattern= it applies to every matching package of every binary, named or a dependency", check: explicitPattern},
 	"benchmem":             {why: "has an effect only with -bench, which a split refuses"},
 	"benchtime":            {value: true, why: "has an effect only with -bench, which a split refuses"},
 	"blockprofilerate":     {value: true, why: "a sampling rate each package binary sets for itself"},
@@ -53,11 +53,12 @@ var safeFlags = map[string]safeFlag{
 	"mutexprofilefraction": {value: true, why: "a sampling rate each package binary sets for itself"},
 }
 
-func allPattern(value string) string {
-	if strings.HasPrefix(value, "all=") {
+func explicitPattern(value string) string {
+	pattern, _, ok := strings.Cut(value, "=")
+	if ok && pattern != "" && !strings.HasPrefix(pattern, "-") {
 		return ""
 	}
-	return "without all= it applies only to the packages named on the command line, and a package one shard names is only a dependency in another"
+	return "without a pattern= (such as all=) it applies only to the packages named on the command line, and a package one shard names is only a dependency in another"
 }
 
 var reservedFlags = []string{"run", "skip", "json", "list"}
