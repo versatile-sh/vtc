@@ -17,16 +17,18 @@ type reachConfig struct {
 	setup    []string
 	testDirs []string
 	needed   map[string]bool
+	server   serverInfo
 }
 
 var scriptExts = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 
 // Reach is what a change reaches in a suite: All with the Reason, or the Listing narrowed to the tests it reaches, maybe none.
-// Listing holds every test when All is set.
+// Listing holds every test when All is set. Skipped lists the changed files a coverage map could not place and that provably cannot affect a run.
 type Reach struct {
 	All     bool
 	Reason  string
 	Listing Listing
+	Skipped []Skip
 }
 
 // Graph is where the import graph keeps its scan cache and the clock that lets it trust a stat stamp; a zero Graph hashes every file.
@@ -52,7 +54,28 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 	if base == "" {
 		return all("no base revision to compare with")
 	}
+	cfg := jsgraph.Config{CacheDir: graph.CacheDir, Now: graph.Now}
+	for _, g := range append([]string{l.reach.config}, l.reach.setup...) {
+		if rel, ok := relativeTo(dir, g); ok && g != "" && !strings.HasPrefix(rel, "..") {
+			cfg.Global = append(cfg.Global, rel)
+		}
+	}
+	var built *jsgraph.Graph
+	var buildErr error
+	build := func() (*jsgraph.Graph, error) {
+		if built == nil && buildErr == nil {
+			built, buildErr = jsgraph.Build(dir, cfg)
+		}
+		return built, buildErr
+	}
+	specs := make([]string, 0, len(l.Tests))
+	for _, test := range l.Tests {
+		if p := filepath.Join(l.Root, filepath.FromSlash(test.File)); !slices.Contains(specs, p) {
+			specs = append(specs, p)
+		}
+	}
 	var app, shared, loose []string
+	var skipped []Skip
 	if cov != nil {
 		moved := slices.Concat(changed, cov.abs(cov.Changed))
 		if why := l.reach.hard(moved); why != "" {
@@ -62,6 +85,17 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 		rest, loose = l.reach.looseOf(moved)
 		var graphed []string
 		graphed, app = l.reach.sides(rest)
+		if len(app) > 0 {
+			rel := make([]string, 0, len(specs))
+			for _, sp := range specs {
+				r, ok := cov.rel(sp)
+				if !ok {
+					return all("a spec lies outside the project root: " + sp)
+				}
+				rel = append(rel, r)
+			}
+			app, skipped = newJudge(cov, l.reach, build, dir, rel).leaveOut(app, rel)
+		}
 		shared = cov.appFiles(graphed)
 		changed = graphed
 		covered := cov.appFiles(app)
@@ -79,13 +113,7 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 			return all(why)
 		}
 	}
-	cfg := jsgraph.Config{CacheDir: graph.CacheDir, Now: graph.Now}
-	for _, g := range append([]string{l.reach.config}, l.reach.setup...) {
-		if rel, ok := relativeTo(dir, g); ok && g != "" && !strings.HasPrefix(rel, "..") {
-			cfg.Global = append(cfg.Global, rel)
-		}
-	}
-	g, err := jsgraph.Build(dir, cfg)
+	g, err := build()
 	if err != nil {
 		return all("the import graph could not be built: " + err.Error())
 	}
@@ -93,12 +121,6 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 		return all(fmt.Sprintf("%s is not a script and a script names it", loose[0]))
 	}
 	changed = slices.DeleteFunc(slices.Clone(changed), func(f string) bool { return slices.Contains(loose, filepath.Clean(f)) })
-	specs := make([]string, 0, len(l.Tests))
-	for _, test := range l.Tests {
-		if p := filepath.Join(l.Root, filepath.FromSlash(test.File)); !slices.Contains(specs, p) {
-			specs = append(specs, p)
-		}
-	}
 	affected, every, reason := g.Affected(changed, specs)
 	if every {
 		return all(reason)
@@ -145,7 +167,7 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 	if i := slices.IndexFunc(narrowed.Tests, func(test Test) bool { return l.reach.needed[test.Project] }); i >= 0 {
 		return all(fmt.Sprintf("%s belongs to project %s, which other projects depend on", narrowed.Tests[i].ID, narrowed.Tests[i].Project))
 	}
-	return Reach{Listing: narrowed}, nil
+	return Reach{Listing: narrowed, Skipped: skipped}, nil
 }
 
 func (c reachConfig) unsure(changed []string) (string, []string) {
