@@ -1,0 +1,31 @@
+name: vtc deps cache save
+description: Save the Go build cache, with the test results the run left in it, under the results-key action/deps-cache computed.
+inputs:
+  key:
+    description: The results-key output of action/deps-cache
+    required: true
+  working-directory:
+    description: The directory of the Go module
+    default: .
+  modules:
+    description: Cache GOMODCACHE too; the same value as the restore step
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - id: paths
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        MODULES: ${{ inputs.modules }}
+      run: |
+        {
+          echo "paths<<EOF"
+          go env GOCACHE
+          [ "$MODULES" = true ] && go env GOMODCACHE
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ steps.paths.outputs.paths }}
+        key: ${{ inputs.key }}

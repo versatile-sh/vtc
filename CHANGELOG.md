@@ -4,10 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `action/deps-cache` takes `results` (a scope) and restores the compiled dependencies and the test results a previous run saved in one step, and `action/deps-cache/save` saves them under the `results-key` output. A step without `-count=1` then replays what go's own test cache validates; vtc keeps no result of its own.
+- `action/deps-cache` has `restore-keys` that fall back to the newest entry of the same operating system, architecture, image and go version, and a `salt` input that keeps a cache of another purpose out of the key.
+
 ### Changed
 
 - `select: playwright-coverage` follows only the `package.json` scripts the web server runs (the command and the scripts it calls) when it decides that no script names an unused package, leaves out a document that nothing the end-to-end run uses names (the `.changeset` and README special cases are gone), judges a deleted file by its path, and records the sources of a bundle without a source map from its `//#region` markers and the code that ran, placed on the files of the tree. A script that cannot be followed still counts every script, and anything uncertain runs every test.
 - `select: playwright-coverage` leaves out a changed file no recorded spec exercised when it provably cannot affect an end-to-end run, and says so in the selection: a unit test outside the Playwright test directories that only tests import, and a file of a nested package the web server's application does not load, depend on or name. Config, `package.json`, lockfiles and shared source still run every test.
+- The workflow to copy, `examples/workflows/go-matrix.yml`, warms and restores the compiled dependencies by default: a `deps` job runs `action/deps-cache` with `save`, every shard restores the key itself, and the repository variable `VTC_DEPS_CACHE=off` opts out. No shard waits for the deps job: a miss builds in the shard, as `go test` would, and the deps job (`continue-on-error`) fills the cache for the next run, off the critical path.
+- `action/deps-cache` with `save` only looks the key up (`lookup-only`) instead of downloading a cache it will not use, and its new `build` input builds shinsoku only on a miss, so a deps job whose key hits neither downloads nor compiles anything. The README says why a stale or colliding key can only cost a recompile, never change a verdict.
 - `shinsoku test --shard` runs a one-lane shard with the `TMPDIR` of the runner, as the unsplit run does, and creates, sets and removes nothing there; the short slot `TMPDIR`s stay for `--workers` above 1 and for `shinsoku run`, and are 4 hex characters long. A unix socket path under a 64-character test name now fits in 107 bytes, which the former 6 hex slot missed by one byte.
 - `timeout-scope: process` in the split options of a gotest step allows `-timeout` with `tests: true` and says it bounds each process of a cut package, as a lane that cuts by test and gives each process the same `-timeout` does; the plan identity records it as `timeout: process`. Without it the refusal stands, and now names the option.
 - Step `TMPDIR`s are short: `<system temp>/v<uid>/<4 hex>/<slot>` for the plain `go test` slots and `<system temp>/v<uid>/t/<4 hex>` for other steps, where they were `<system temp>/shinsoku-<uid>/slots/<project>-<12 hex>/<gate>/<slot>`. go's `t.TempDir` appends the test name to `TMPDIR`, and the long path made `net.Listen("unix", ...)` fail with `bind: invalid argument` (the limit is about 108 bytes on Linux, 104 on macOS). A guard test keeps the slot plus a 70-character test name plus `/001/x.sock` under 104 bytes. The old `shinsoku-<uid>` folder is no longer used and can be removed.
@@ -15,7 +22,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- `run`, `shadow` and `plan` (also when a step splits at run time, as after `needs`) give the shards of a split `playwright` step a shared lock, so they run one at a time, when the Playwright config pins a `webServer` port without `reuseExistingServer`; before, only `playwright test --shard` did, and the shadow warm-up on such a project failed its other shards in about a second and never recorded a coverage map.
 - `shinsoku playwright test` runs the shards of a checkout one at a time, and prints the config file and line, when the Playwright config pins a `webServer` port without `reuseExistingServer` (set it, or a port per shard, to run them together). A shard that still fails because another one holds the port waits up to two minutes, one log line per wait, instead of failing at once. A cancelled shard stops waiting for the lock at once. On Windows there is no lock, only the two-minute wait.
 
 ### Added
