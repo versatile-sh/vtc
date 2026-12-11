@@ -443,7 +443,18 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	default:
 		var log bytes.Buffer
 		environ := append(slices.Clone(t.environ), "PLAYWRIGHT_JSON_OUTPUT_FILE="+reportPath, "PLAYWRIGHT_JUNIT_OUTPUT_FILE="+filepath.Join(dir, playwrightJUnit))
-		code, err := playwright.Execute(ctx, t.dir, environ, argv, &log)
+		var code int
+		runShard := func() (rerr error) {
+			code, rerr = playwright.ExecuteWaiting(ctx, t.dir, environ, argv, &log)
+			return rerr
+		}
+		var err error
+		if fixed, ok := playwright.FindFixedPortServer(t.dir); ok {
+			fmt.Fprintf(stdout, "webserver %s:%d pins a port without reusing a server, so the shards of this checkout run one at a time; set reuseExistingServer or a port per shard to run them together\n", fixed.File, fixed.Line)
+			err = playwright.WithLock(ctx, filepath.Join(t.dir, ".shinsoku", "playwright-webserver.lock"), runShard)
+		} else {
+			err = runShard()
+		}
 		if werr := pwWrite(filepath.Join(dir, playwrightLog), log.Bytes()); werr != nil {
 			return werr
 		}
