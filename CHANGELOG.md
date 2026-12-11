@@ -9,6 +9,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Step `TMPDIR`s are short: `<system temp>/v<uid>/<6 hex>/<slot>` for the plain `go test` slots and `<system temp>/v<uid>/t/<6 hex>` for other steps, where they were `<system temp>/shinsoku-<uid>/slots/<project>-<12 hex>/<gate>/<slot>`. go's `t.TempDir` appends the test name to `TMPDIR`, and the long path made `net.Listen("unix", ...)` fail with `bind: invalid argument` (the limit is about 108 bytes on Linux, 104 on macOS). A guard test keeps the slot plus a 70-character test name plus `/001/x.sock` under 104 bytes. The old `shinsoku-<uid>` folder is no longer used and can be removed.
 - Multi-machine CI mode (`plan --shards`, `test --shard`, `check`) accepts `-p N` in a split step's `flags`: it is recorded in the plan identity and passed to every shard's `go test`, because a shard is one `go test` on its own machine and `-p` limits only the packages that command runs at once, as in the unsplit run. `shinsoku run` still refuses it, and `test --shard --workers n` refuses it when the shard runs several lanes at once.
 
+### Fixed
+
+- `shinsoku playwright test` runs the shards of a checkout one at a time, and prints the config file and line, when the Playwright config pins a `webServer` port without `reuseExistingServer` (set it, or a port per shard, to run them together). A shard that still fails because another one holds the port waits up to two minutes, one log line per wait, instead of failing at once.
+
 ### Added
 
 - Multi-machine CI mode (`plan --shards`, `test --shard`, `check`) runs a split go test step whose `command` is `vxtest -all {packages} -- {flags}` (also `--all`): each shard runs vxtest with its packages and the same `-json`, flags and `-run` words as `go test`, `check` proves every unit ran once from the same events (a result-cache replay emits them too), and the plan identity records the wrapper. vxtest without exactly `-all`, and every other wrapper, stay refused with the fix.
