@@ -148,7 +148,23 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	tctx, tasking := trace.Start(ctx, "config", "ci-task")
-	t, err := ciTask(tctx, env, *gate, positional[0])
+	t, err := ciTaskBase(tctx, env, *gate, positional[0])
+	if err != nil {
+		tasking.End()
+		return err
+	}
+	type listing struct {
+		files []ci.TestFiles
+		err   error
+	}
+	listCh := make(chan listing, 1)
+	go func() {
+		lctx, span := trace.Start(ctx, "golist", "test-files")
+		files, err := listTestFiles(lctx, t)
+		span.End()
+		listCh <- listing{files, err}
+	}()
+	t, err = resolveIdentity(tctx, env, t)
 	tasking.End()
 	if err != nil {
 		return err
@@ -161,9 +177,8 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	trace.File(ctx, "read", env.path(cmp.Or(*timesPath, defaultTimesFile)))
-	lctx, listing := trace.Start(ctx, "golist", "test-files")
-	listed, err := listTestFiles(lctx, t)
-	listing.End()
+	res := <-listCh
+	listed, err := res.files, res.err
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
@@ -441,6 +456,8 @@ type ciTarget struct {
 	environ  []string
 	built    string
 	wrapper  []string
+	base     gotest.Runner
+	id       string
 
 	packageLimit bool
 }
@@ -471,6 +488,14 @@ func pFlagWords(p string) string {
 }
 
 func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error) {
+	t, err := ciTaskBase(ctx, env, gateName, id)
+	if err != nil {
+		return ciTarget{}, err
+	}
+	return resolveIdentity(ctx, env, t)
+}
+
+func ciTaskBase(ctx context.Context, env Env, gateName, id string) (ciTarget, error) {
 	cfg, err := loadConfig(env)
 	if err != nil {
 		return ciTarget{}, err
@@ -514,13 +539,40 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 	for k, v := range s.Env {
 		t.environ = append(t.environ, k+"="+v)
 	}
-	base := gotest.Runner(gotestsplit.CLI{Environ: t.environ})
+	base := gotest.Runner(goCLI{cli: gotestsplit.CLI{Environ: t.environ}, cache: env.cache()})
 	t.runner = gotest.WithBuildFlags(base, gotest.BuildFlags(flags))
+	t.base = base
+	t.id = id
+	return t, nil
+}
+
+func resolveIdentity(ctx context.Context, env Env, t ciTarget) (ciTarget, error) {
 	vars := []string{"GOFLAGS", "GOVERSION", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOAMD64", "GOARM", "GO386", "GOARM64",
 		"GOPPC64", "GOMIPS", "GOMIPS64", "GORISCV64"}
-	out, err := base.Run(ctx, t.dir, "go", append([]string{"env"}, vars...)...)
-	if err != nil {
-		return ciTarget{}, err
+	var out []byte
+	var envErr error
+	var git schema.Git
+	var gitOK bool
+	var commit string
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		out, envErr = t.base.Run(ctx, t.dir, "go", append([]string{"env"}, vars...)...)
+	}()
+	go func() {
+		defer wg.Done()
+		git, gitOK = env.Registry.Repo.Head(ctx, env.Dir)
+	}()
+	go func() {
+		defer wg.Done()
+		if full, err := t.base.Run(ctx, env.Dir, "git", "rev-parse", "--verify", "-q", "HEAD"); err == nil {
+			commit = strings.TrimSpace(string(full))
+		}
+	}()
+	wg.Wait()
+	if envErr != nil {
+		return ciTarget{}, envErr
 	}
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	for len(lines) < len(vars) {
@@ -530,14 +582,10 @@ func ciTask(ctx context.Context, env Env, gateName, id string) (ciTarget, error)
 	for i, v := range vars {
 		goenv[v] = lines[i]
 	}
-	git, ok := env.Registry.Repo.Head(ctx, env.Dir)
-	if !ok || git.Tree == "" {
-		return ciTarget{}, fmt.Errorf("task %q: a plan needs the content hash of a git tree, and %s has none: %s", id, env.Dir, git.TreeError)
+	if !gitOK || git.Tree == "" {
+		return ciTarget{}, fmt.Errorf("task %q: a plan needs the content hash of a git tree, and %s has none: %s", t.id, env.Dir, git.TreeError)
 	}
-	commit := ""
-	if full, err := base.Run(ctx, env.Dir, "git", "rev-parse", "--verify", "-q", "HEAD"); err == nil {
-		commit = strings.TrimSpace(string(full))
-	}
+	s, wrapper := t.step, t.wrapper
 	t.identity = ci.Identity{Commit: commit, Tree: git.Tree, Flags: t.flags, GOFLAGS: strings.Join(strings.Fields(goenv["GOFLAGS"]), " "),
 		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: ciBuildEnv(goenv), Tool: toolVersion(), Runner: strings.Join(wrapper, " "), Timeout: timeoutScope(s)}
 	return t, nil
