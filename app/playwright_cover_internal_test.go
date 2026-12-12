@@ -152,11 +152,14 @@ func TestACoverageRunIsNotRecordedWhenATestHasNoResultOrTheTreeMoved(t *testing.
 	}
 }
 
-func TestASelectedRunNeverWatchesForCoverage(t *testing.T) {
+func TestASelectedRunWatchesForCoverageAndAPlainSelectorDoesNot(t *testing.T) {
 	env, _ := coverEnv(t, &coverRepo{heads: []string{"c1"}})
 	c := newCollector(env)
-	req := port.SplitRequest{Step: coverStep(), Only: []string{"a#1"}}
-	c.watching(t.Context(), "e2e", req, port.SplitPlan{})
+	c.watching(t.Context(), "e2e", port.SplitRequest{Step: coverStep(), Only: []string{"a#1"}}, port.SplitPlan{})
+	if w := c.cover["e2e"]; w == nil || !w.narrowed {
+		t.Fatalf("a selected run must watch and know it is narrowed: %v", c.cover)
+	}
+	delete(c.cover, "e2e")
 	plain := coverStep()
 	plain.Select.By = "playwright"
 	c.watching(t.Context(), "e2e", port.SplitRequest{Step: plain}, port.SplitPlan{})
