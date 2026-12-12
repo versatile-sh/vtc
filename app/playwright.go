@@ -56,6 +56,7 @@ var (
 		{[]string{"times"}, "<file>", "the timing file merged from earlier shards (default " + playwrightTimesFile + ")"},
 		{[]string{"level"}, "<auto|file|test>", "how finely a file may be cut across shards (default the step's level, else auto)"},
 		{[]string{"since"}, "<rev>", "plan only the tests whose specs import a file changed since rev; every test when unsure"},
+		{[]string{"all"}, "", "plan every test: without it, a step with select: playwright plans only what the change since the default branch reaches"},
 		gateOption, cwdOption,
 	}}
 	playwrightTestForm = command{name: "playwright test", options: []option{
@@ -189,6 +190,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	timesPath := fs.String("times", "", "")
 	level := fs.String("level", "", "")
 	since := fs.String("since", "", "")
+	all := fs.Bool("all", false, "")
 	gate := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
@@ -197,6 +199,9 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	if len(positional) != 1 {
 		return badUsage("playwright plan takes one task: shinsoku playwright plan <task> --shards n")
+	}
+	if *all && *since != "" {
+		return badUsage("playwright plan --all plans every test: drop --since")
 	}
 	if *shards < 1 {
 		return badUsage("--shards must be at least 1")
@@ -211,6 +216,10 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	times, source, err := loadPlaywrightTimes(env, t.step.ID, *timesPath)
 	if err != nil {
 		return err
+	}
+	scopeWhy := ""
+	if *since == "" {
+		*since, scopeWhy = playwrightScope(ctx, env, t, *all)
 	}
 	listing, base, why, err := playwrightListing(ctx, env, t, *since)
 	if err != nil {
@@ -246,6 +255,9 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	fmt.Fprintf(stdout, "plan     %s: %s in %s by %s%s\n", t.step.ID, plural(len(plan.Tests), "test"), plural(len(plan.Shards), "shard"), plan.Mode, methodText(plan))
 	fmt.Fprintf(stdout, "times    %s\n", source)
+	if scopeWhy != "" {
+		fmt.Fprintf(stdout, "scope    all: %s\n", scopeWhy)
+	}
 	if why != "" {
 		fmt.Fprintf(stdout, "changed  %s\n", why)
 	}
@@ -264,6 +276,23 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	fmt.Fprintf(stdout, "written  %s\n", path)
 	return nil
+}
+
+func playwrightScope(ctx context.Context, env Env, t playwrightTarget, all bool) (string, string) {
+	if all {
+		return "", "--all"
+	}
+	if t.step.Select == nil || (t.step.Select.By != playwrightsplit.Name && t.step.Select.By != playwrightsplit.CoverageName) {
+		return "", "the step has no select: playwright, so nothing maps a change to its tests"
+	}
+	if scope := changedScope(ctx, env, false); scope.all {
+		return "", scope.why
+	}
+	base, err := defaultBase(ctx, env)
+	if err != nil {
+		return "", "no base revision: " + err.Error()
+	}
+	return base, ""
 }
 
 func playwrightListing(ctx context.Context, env Env, t playwrightTarget, since string) (playwright.Listing, string, string, error) {
