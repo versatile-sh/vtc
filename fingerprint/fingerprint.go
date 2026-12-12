@@ -307,10 +307,12 @@ func Inherited(environ []string, env map[string]string, ignore []string) []strin
 	return inherited(environ, env, slices.Concat(Volatile, ignore))
 }
 
-// Readable returns the variables of environ that are not in env or ignore, Volatile ones included, as KEY=VALUE. go test's
-// cache records every variable a test reads, so a key standing for that cache must cover them all. PWD is left out: go test sets it.
+var shellNoise = []string{"_", "SHLVL", "OLDPWD", "PWD"}
+
+// Readable returns the variables of environ that are not in env, ignore or the shell bookkeeping (_, SHLVL, OLDPWD, PWD), as
+// KEY=VALUE. Volatile terminal and session variables stay in: go test's cache records any variable a test reads.
 func Readable(environ []string, env map[string]string, ignore []string) []string {
-	return inherited(environ, env, append(slices.Clone(ignore), "PWD"))
+	return inherited(environ, env, append(slices.Clone(ignore), shellNoise...))
 }
 
 func inherited(environ []string, env map[string]string, skip []string) []string {

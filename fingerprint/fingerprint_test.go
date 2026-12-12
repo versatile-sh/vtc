@@ -129,10 +129,10 @@ func TestInheritedDropsWhatTheStepSetsTheVolatileAndTheIgnored(t *testing.T) {
 	}
 }
 
-func TestReadableKeepsTheVolatileAndDropsWhatTheStepSetsTheIgnoredAndPWD(t *testing.T) {
-	environ := []string{"PATH=/bin", "TERM=xterm", "SHLVL=2", "PWD=/x", "CI_RUN=42", "STEP=outer"}
+func TestReadableKeepsTheVolatileAndDropsWhatTheStepSetsTheIgnoredAndTheShellNoise(t *testing.T) {
+	environ := []string{"PATH=/bin", "TERM=xterm", "SHLVL=2", "PWD=/x", "OLDPWD=/y", "_=/bin/sh", "CI_RUN=42", "STEP=outer"}
 	got := fingerprint.Readable(environ, map[string]string{"STEP": "inner"}, []string{"CI_*"})
-	if want := []string{"PATH=/bin", "SHLVL=2", "TERM=xterm"}; !slices.Equal(got, want) {
+	if want := []string{"PATH=/bin", "TERM=xterm"}; !slices.Equal(got, want) {
 		t.Fatalf("%v", got)
 	}
 }
