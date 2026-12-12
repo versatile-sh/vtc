@@ -129,6 +129,14 @@ func TestInheritedDropsWhatTheStepSetsTheVolatileAndTheIgnored(t *testing.T) {
 	}
 }
 
+func TestToolchainKeepsOnlyWhatTheGoCommandReads(t *testing.T) {
+	environ := []string{"PATH=/bin", "GOFLAGS=-tags=x", "CGO_ENABLED=0", "CC=gcc", "GITHUB_RUN_ID=7", "TERM=xterm", "STEP=outer", "GOOS=linux"}
+	got := fingerprint.Toolchain(environ, map[string]string{"GOOS": "plan9"}, nil)
+	if want := []string{"CC=gcc", "CGO_ENABLED=0", "GOFLAGS=-tags=x", "PATH=/bin"}; !slices.Equal(got, want) {
+		t.Fatalf("%v", got)
+	}
+}
+
 func TestDefinitionChangesWithTheStepAndOnlyWithIt(t *testing.T) {
 	a := port.Step{ID: "t", Run: []string{"go test ./..."}, Inputs: []string{"**/*.go"}}
 	b := a
