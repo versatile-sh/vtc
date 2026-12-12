@@ -6,10 +6,12 @@ import (
 	"go/doc"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 )
@@ -30,76 +32,124 @@ type Declared struct {
 	Bytes    int64
 }
 
-// Scan parses the test files of every package in parallel, without building anything.
+type fileScan struct {
+	tests, fuzz, examples []string
+	testMain              bool
+	bytes                 int64
+	err                   error
+}
+
+type fileJob struct {
+	pkg  int
+	slot int
+	path string
+}
+
+// Scan parses the test files of every package in parallel, one file per worker task, without building anything.
 func Scan(pkgs []TestFiles) (map[string]Declared, error) {
-	out := make(map[string]Declared, len(pkgs))
-	var mu sync.Mutex
-	var first error
-	work := make(chan TestFiles)
+	results := make([][]fileScan, len(pkgs))
+	var jobs []fileJob
+	for i, p := range pkgs {
+		names := slices.Concat(p.TestGoFiles, p.XTestGoFiles)
+		results[i] = make([]fileScan, len(names))
+		for j, name := range names {
+			jobs = append(jobs, fileJob{pkg: i, slot: j, path: filepath.Join(p.Dir, name)})
+		}
+	}
+	var next atomic.Int64
 	var wg sync.WaitGroup
-	for range max(1, min(runtime.GOMAXPROCS(0), len(pkgs))) {
+	for range max(1, min(runtime.GOMAXPROCS(0), len(jobs))) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for p := range work {
-				d, err := scanPackage(p)
-				mu.Lock()
-				if err != nil && first == nil {
-					first = err
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(jobs) {
+					return
 				}
-				out[p.ImportPath] = d
-				mu.Unlock()
+				j := jobs[i]
+				results[j.pkg][j.slot] = scanFile(j.path)
 			}
 		}()
 	}
-	for _, p := range pkgs {
-		work <- p
-	}
-	close(work)
 	wg.Wait()
-	if first != nil {
-		return nil, first
+	out := make(map[string]Declared, len(pkgs))
+	for i, p := range pkgs {
+		var d Declared
+		var all []string
+		var examples []string
+		for _, r := range results[i] {
+			if r.err != nil {
+				return nil, r.err
+			}
+			d.TestMain = d.TestMain || r.testMain
+			d.Bytes += r.bytes
+			all = append(append(all, r.tests...), r.fuzz...)
+			examples = append(examples, r.examples...)
+		}
+		all = append(all, examples...)
+		slices.Sort(all)
+		d.Tests = slices.Compact(all)
+		out[p.ImportPath] = d
 	}
 	return out, nil
 }
 
-func scanPackage(p TestFiles) (Declared, error) {
-	var d Declared
-	var tests, fuzz, examples []string
+func scanFile(path string) fileScan {
+	var r fileScan
+	src, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		r.err = fmt.Errorf("parse %s: %w", path, err)
+		return r
+	}
+	mode := parser.SkipObjectResolution
+	if mentionsOutput(src) {
+		mode |= parser.ParseComments
+	}
 	fset := token.NewFileSet()
-	for _, name := range append(slices.Clone(p.TestGoFiles), p.XTestGoFiles...) {
-		path := filepath.Join(p.Dir, name)
-		f, err := parser.ParseFile(fset, path, nil, parser.ParseComments|parser.SkipObjectResolution)
-		if err != nil {
-			return Declared{}, fmt.Errorf("parse %s: %w", path, err)
+	f, err := parser.ParseFile(fset, path, src, mode)
+	if err != nil {
+		r.err = fmt.Errorf("parse %s: %w", path, err)
+		return r
+	}
+	r.bytes = int64(len(src))
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil {
+			continue
 		}
-		if tf := fset.File(f.Pos()); tf != nil {
-			d.Bytes += int64(tf.Size())
-		}
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil {
-				continue
-			}
-			switch n := fn.Name.Name; {
-			case n == "TestMain" && takesM(fn):
-				d.TestMain = true
-			case testName(n, "Test"):
-				tests = append(tests, n)
-			case testName(n, "Fuzz"):
-				fuzz = append(fuzz, n)
-			}
-		}
-		for _, e := range doc.Examples(f) {
-			if e.Output != "" || e.EmptyOutput {
-				examples = append(examples, "Example"+e.Name)
-			}
+		switch n := fn.Name.Name; {
+		case n == "TestMain" && takesM(fn):
+			r.testMain = true
+		case testName(n, "Test"):
+			r.tests = append(r.tests, n)
+		case testName(n, "Fuzz"):
+			r.fuzz = append(r.fuzz, n)
 		}
 	}
-	all := append(append(tests, fuzz...), examples...)
-	slices.Sort(all)
-	d.Tests = slices.Compact(all)
-	return d, nil
+	for _, e := range doc.Examples(f) {
+		if e.Output != "" || e.EmptyOutput {
+			r.examples = append(r.examples, "Example"+e.Name)
+		}
+	}
+	return r
+}
+
+func mentionsOutput(src []byte) bool {
+	const word = "output:"
+	for i := 0; i+len(word) <= len(src); i++ {
+		if src[i]|0x20 != 'o' {
+			continue
+		}
+		j := 1
+		for j < len(word) && src[i+j]|0x20 == word[j] {
+			j++
+		}
+		if j == len(word) {
+			return true
+		}
+	}
+	return false
 }
 
 func takesM(fn *ast.FuncDecl) bool {
