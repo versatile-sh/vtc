@@ -153,7 +153,13 @@ func TestTheEngineIsOnByDefaultAndGoOptsOut(t *testing.T) {
 		t.Fatalf("Selected is true with %s=off", vxengine.Override)
 	}
 	if vxengine.Selected([]string{"PATH=" + t.TempDir()}) {
-		t.Fatal("Selected is true with no vxtest binary")
+		t.Fatal("Selected is true with no vxtest binary and the in-process engine not enabled")
+	}
+	if !vxengine.Selected([]string{"PATH=" + t.TempDir(), vxengine.InProcessVar + "=on"}) {
+		t.Fatalf("Selected is false with no binary and %s=on", vxengine.InProcessVar)
+	}
+	if vxengine.Selected([]string{"PATH=" + t.TempDir(), vxengine.InProcessVar + "=on", vxengine.Override + "=off"}) {
+		t.Fatalf("Selected is true with no binary and %s=off", vxengine.Override)
 	}
 }
 

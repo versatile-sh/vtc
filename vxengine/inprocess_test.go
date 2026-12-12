@@ -1,0 +1,137 @@
+package vxengine_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/vxengine"
+)
+
+type inProcessResult struct {
+	code     int
+	stdout   string
+	stderr   string
+	fellBack bool
+}
+
+func inProcess(t *testing.T, app func(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) int, words ...string) inProcessResult {
+	t.Helper()
+	t.Cleanup(vxengine.SetAppTest(app))
+	var stdout, stderr bytes.Buffer
+	got := inProcessResult{}
+	r := vxengine.Request{InProcess: true, Dir: t.TempDir(), Args: words, Stdout: &stdout, Stderr: &stderr, Cache: t.TempDir(), Environ: []string{"PATH=" + os.Getenv("PATH")}}
+	got.code = vxengine.Run(t.Context(), r, func() int {
+		got.fellBack = true
+		return 7
+	})
+	got.stdout, got.stderr = stdout.String(), stderr.String()
+	return got
+}
+
+func events(pkgs ...string) string {
+	var b strings.Builder
+	for _, p := range pkgs {
+		b.WriteString("{\"Action\":\"pass\",\"Package\":\"" + p + "\"}\n")
+	}
+	return b.String()
+}
+
+func TestAnInProcessPassKeepsTheOutputAndExitZero(t *testing.T) {
+	got := inProcess(t, func(_ context.Context, _ string, _ []string, stdout, _ io.Writer) int {
+		_, _ = io.WriteString(stdout, events("m/a", "m/b"))
+		return 0
+	}, "-json", "-count=1", "m/a", "m/b")
+	if got.code != 0 || got.fellBack || got.stdout != events("m/a", "m/b") || got.stderr != "" {
+		t.Fatalf("got %+v, want exit 0 with the events unchanged", got)
+	}
+}
+
+func TestAnInProcessFailKeepsItsExitCodeAndStderr(t *testing.T) {
+	got := inProcess(t, func(_ context.Context, _ string, _ []string, stdout, stderr io.Writer) int {
+		_, _ = io.WriteString(stdout, "{\"Action\":\"fail\",\"Package\":\"m/a\"}\n")
+		_, _ = io.WriteString(stderr, "warning\n")
+		return 1
+	}, "-json", "-count=1", "m/a")
+	if got.code != 1 || got.fellBack || got.stderr != "warning\n" {
+		t.Fatalf("got %+v, want exit 1 and vxtest's stderr", got)
+	}
+}
+
+func TestAnInProcessRunWithNoResultForAPackageFailsAndNamesIt(t *testing.T) {
+	got := inProcess(t, func(_ context.Context, _ string, _ []string, stdout, _ io.Writer) int {
+		_, _ = io.WriteString(stdout, events("m/a"))
+		return 0
+	}, "-json", "-count=1", "m/a", "m/b")
+	if got.code != 1 || !strings.Contains(got.stderr, "no result event for 1 of the requested packages: m/b") {
+		t.Fatalf("got %+v, want exit 1 naming m/b", got)
+	}
+}
+
+func TestAnInProcessPanicIsAFailureEvenAfterOutputWasWritten(t *testing.T) {
+	got := inProcess(t, func(_ context.Context, _ string, _ []string, stdout, _ io.Writer) int {
+		_, _ = io.WriteString(stdout, events("m/a"))
+		panic("boom")
+	}, "-json", "-count=1", "m/a", "m/b")
+	if got.code == 0 || got.fellBack || !strings.Contains(got.stderr, "panic: boom") || !strings.Contains(got.stderr, "m/b") {
+		t.Fatalf("got %+v, want a non-zero code, the panic and the missing package named", got)
+	}
+}
+
+func TestAnInProcessPanicBeforeAnyOutputIsAFailureNotAFallbackSuccess(t *testing.T) {
+	got := inProcess(t, func(context.Context, string, []string, io.Writer, io.Writer) int { panic("early") }, "-json", "-count=1", "m/a")
+	if got.code == 0 || got.fellBack || !strings.Contains(got.stderr, "panic: early") {
+		t.Fatalf("got %+v, want a non-zero code and the panic on stderr", got)
+	}
+}
+
+func TestAnInProcessSetupFailureBeforeOutputRunsTheFallback(t *testing.T) {
+	got := inProcess(t, func(_ context.Context, _ string, _ []string, _, stderr io.Writer) int {
+		_, _ = io.WriteString(stderr, "vxtest: no module\n")
+		return 2
+	}, "-json", "-count=1", "m/a")
+	if !got.fellBack || got.code != 7 || got.stderr != "" {
+		t.Fatalf("got %+v, want the fallback only", got)
+	}
+}
+
+func TestConcurrentWritersOfAnInProcessRunAreSafe(t *testing.T) {
+	got := inProcess(t, func(_ context.Context, _ string, _ []string, stdout, stderr io.Writer) int {
+		var wg sync.WaitGroup
+		for i := range 8 {
+			wg.Go(func() {
+				for range 50 {
+					_, _ = io.WriteString(stdout, events("m/p"+string(rune('a'+i))))
+					_, _ = io.WriteString(stderr, "x\n")
+				}
+			})
+		}
+		wg.Wait()
+		return 0
+	}, "-json", "-count=1", "m/pa", "m/pb", "m/pc", "m/pd", "m/pe", "m/pf", "m/pg", "m/ph")
+	if got.code != 0 || strings.Count(got.stdout, "\n") != 400 || strings.Count(got.stderr, "\n") != 400 {
+		t.Fatalf("code %d, %d event lines, %d stderr lines, want 0, 400 and 400", got.code, strings.Count(got.stdout, "\n"), strings.Count(got.stderr, "\n"))
+	}
+}
+
+func TestARealInProcessRunPassesAndFailsAsGoTestDoes(t *testing.T) {
+	dir := module(t, suite())
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "GOCACHE=" + t.TempDir(), "GOWORK=off", "GOTOOLCHAIN=local"}
+	for _, c := range []struct {
+		pkg  string
+		code int
+	}{{"m/a", 0}, {"m/b", 1}} {
+		var stdout, stderr bytes.Buffer
+		r := vxengine.Request{InProcess: true, Dir: dir, Args: []string{"-json", "-count=1", c.pkg}, Environ: environ, Stdout: &stdout, Stderr: &stderr, Cache: t.TempDir()}
+		if code := vxengine.Run(t.Context(), r, func() int { return 99 }); code != c.code {
+			t.Fatalf("%s: code %d, want %d\nstdout %s\nstderr %s", c.pkg, code, c.code, stdout.String(), stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "\"Package\":\""+c.pkg+"\"") {
+			t.Fatalf("%s: no event for the package in %s", c.pkg, stdout.String())
+		}
+	}
+}
