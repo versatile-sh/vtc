@@ -29,6 +29,7 @@ const killGrace = 2 * time.Second
 type Executor struct {
 	Environ []string
 	Shell   string
+	Inline  Inliner
 }
 
 // Execute runs the commands of inv.Step in order and stops at the first failure; on timeout or cancellation it

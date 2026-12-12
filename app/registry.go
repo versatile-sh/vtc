@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -44,7 +45,7 @@ type Registry struct {
 func DefaultRegistry(environ []string) Registry {
 	return Registry{
 		Sources:   map[string]port.StepSource{"mise": mise.Source{}},
-		Executors: map[string]port.Executor{"local": local.Executor{Environ: environ}},
+		Executors: map[string]port.Executor{"local": local.Executor{Environ: environ, Inline: inliner()}},
 		Splitters: map[string]port.Splitter{
 			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self(), Vxtest: func() bool { return vxengine.Selected(environ) }},
 			playwrightsplit.Name: playwrightsplit.Splitter{Runner: playwright.ExecEnv(environ)},
@@ -112,6 +113,13 @@ func (r Registry) reporter(asJSON bool) port.Reporter {
 		return r.Reporters["json"]
 	}
 	return r.Reporters["text"]
+}
+
+func inliner() local.Inliner {
+	if exe := self(); exe != "" && runtime.GOOS == "linux" {
+		return inlineGoTest(exe)
+	}
+	return nil
 }
 
 func self() string {

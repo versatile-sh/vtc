@@ -6,6 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/versatile-sh/shinsoku/gobin"
 	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
@@ -25,7 +28,7 @@ func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return ExitUsage
 	}
 	root := ""
-	if dir, err := os.UserCacheDir(); err == nil {
+	if dir := userCacheDir(env.Environ); dir != "" {
 		root = filepath.Join(dir, "shinsoku")
 	}
 	goRoute := func() int {
@@ -48,4 +51,23 @@ func subdir(root, name string) string {
 		return ""
 	}
 	return filepath.Join(root, name)
+}
+
+func userCacheDir(environ []string) string {
+	get := func(key string) string {
+		for _, kv := range slices.Backward(environ) {
+			if v, ok := strings.CutPrefix(kv, key+"="); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	if dir := get("XDG_CACHE_HOME"); filepath.IsAbs(dir) {
+		return dir
+	}
+	if home := get("HOME"); filepath.IsAbs(home) && runtime.GOOS == "linux" {
+		return filepath.Join(home, ".cache")
+	}
+	dir, _ := os.UserCacheDir()
+	return dir
 }
