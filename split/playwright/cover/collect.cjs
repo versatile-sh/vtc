@@ -13,6 +13,21 @@ function install() {
   const path = require('path');
   const state = new Map();
   const watched = new WeakSet();
+  const appOrigins = new Set((process.env.SHINSOKU_PW_ORIGINS || '').split(',').filter(Boolean));
+  const visited = new Set();
+
+  function local(origin) {
+    const host = new URL(origin).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (!host.includes('.') && !host.includes(':')) return true;
+    if (/(^|\.)(localhost|test|local|internal|lan|home|corp|intranet|invalid)$/.test(host)) return true;
+    const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+    if (v4) {
+      const [a, b] = [Number(v4[1]), Number(v4[2])];
+      return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+    }
+    if (host.includes(':')) return host === '::1' || host === '::' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host);
+    return false;
+  }
   let seq = 0;
 
   function note(msg) {
@@ -139,6 +154,9 @@ function install() {
       st.partial = true;
       write({ spec: '', partial: true, scripts: [] });
     }
+    for (const origin of st.frames) {
+      if (appOrigins.size === 0 || appOrigins.has(origin) || visited.has(origin) || local(origin)) st.partial = true;
+    }
     const scripts = [];
     const real = entries.filter((e) => e.url && !/^(blob|data):/.test(e.url));
     if (real.length !== entries.filter((e) => e.url).length) st.partial = true;
@@ -153,13 +171,18 @@ function install() {
 
   function track(page) {
     if (state.has(page) || !page.coverage) return;
-    const st = { spec: specFile(), partial: false, done: false };
+    const st = { spec: specFile(), partial: false, done: false, frames: new Set() };
     state.set(page, st);
     page.on('worker', () => (st.partial = true));
     page.on('framenavigated', (frame) => {
       try {
         const top = page.mainFrame();
-        if (frame !== top && /^https?:/.test(frame.url()) && new URL(frame.url()).origin !== new URL(top.url()).origin) st.partial = true;
+        const origin = /^https?:/.test(frame.url()) ? new URL(frame.url()).origin : '';
+        if (frame === top) {
+          if (origin) visited.add(origin);
+        } else if (origin && origin !== new URL(top.url()).origin) {
+          st.frames.add(origin);
+        }
       } catch (e) {
         st.partial = true;
       }

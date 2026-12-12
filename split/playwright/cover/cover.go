@@ -17,6 +17,19 @@ import (
 // EnvDir names the directory the preload writes its raw records to; the preload does nothing without it.
 const EnvDir = "SHINSOKU_PW_COVERAGE"
 
+// EnvOrigins lists, comma separated, the origins the application under test is served from; a frame of another origin runs none of its code.
+const EnvOrigins = "SHINSOKU_PW_ORIGINS"
+
+func originsValue(origins []string) string {
+	keep := make([]string, 0, len(origins))
+	for _, o := range origins {
+		if o != "" && !strings.ContainsAny(o, ",'\"\\$`\n ") {
+			keep = append(keep, o)
+		}
+	}
+	return strings.Join(keep, ",")
+}
+
 //go:embed collect.cjs
 var preload []byte
 
@@ -51,12 +64,12 @@ func Preload(dir string) (string, error) {
 }
 
 // Environ returns environ with the preload appended to NODE_OPTIONS, keeping what was there, and the raw directory set.
-func Environ(environ []string, script, raw string) []string {
+func Environ(environ []string, script, raw string, origins ...string) []string {
 	opt := `--require="` + script + `"`
 	out := make([]string, 0, len(environ)+2)
 	for _, kv := range environ {
 		switch {
-		case strings.HasPrefix(kv, EnvDir+"="):
+		case strings.HasPrefix(kv, EnvDir+"="), strings.HasPrefix(kv, EnvOrigins+"="):
 		case strings.HasPrefix(kv, "NODE_OPTIONS="):
 			if old := strings.TrimPrefix(kv, "NODE_OPTIONS="); old != "" {
 				opt = old + " " + opt
@@ -65,13 +78,21 @@ func Environ(environ []string, script, raw string) []string {
 			out = append(out, kv)
 		}
 	}
-	return append(out, "NODE_OPTIONS="+opt, EnvDir+"="+raw)
+	out = append(out, "NODE_OPTIONS="+opt, EnvDir+"="+raw)
+	if v := originsValue(origins); v != "" {
+		out = append(out, EnvOrigins+"="+v)
+	}
+	return out
 }
 
 // ShellPrefix is the shell words that give one command the preload, for a step run as a shell string; raw is a shell expression.
-func ShellPrefix(script, raw string) string {
+func ShellPrefix(script, raw string, origins ...string) string {
 	inner := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`").Replace(script)
-	return EnvDir + "=" + raw + ` NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=\"` + inner + `\""`
+	prefix := ""
+	if v := originsValue(origins); v != "" {
+		prefix = EnvOrigins + "='" + v + "' "
+	}
+	return prefix + EnvDir + "=" + raw + ` NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=\"` + inner + `\""`
 }
 
 type rawRecord struct {
