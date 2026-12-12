@@ -63,6 +63,11 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 	if err != nil || lockfile == "" {
 		return nil, "no package manager lockfile"
 	}
+	ambient, err := resultcache.Ambient(t.dir)
+	if err != nil {
+		return nil, err.Error()
+	}
+	lockfile = lockfile + "\n" + ambient
 	browsers, err := playwright.Browsers(t.dir, t.environ)
 	if err != nil {
 		return nil, "no playwright-core/browsers.json to read the browser builds from"

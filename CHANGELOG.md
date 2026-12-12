@@ -11,6 +11,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `binaries: build` in the split options of a gotest step makes `shinsoku plan --shards n` build the test binaries of the plan once, as `plan --build` does, so a CI workflow turns build-once on from `shinsoku.yml` instead of a flag. Off by default.
 - `plan --build` keeps the toolchain's `test2json` program in the build directory, and a shard runs that copy when its digest matches the manifest. A shard on an empty build cache no longer compiles `cmd/test2json` and the standard library behind it (about 90 compiler runs, five to six seconds on a four-core runner) before its first test.
 
+### Fixed
+
+- The result cache of Jest and Playwright no longer replays a pass when an input its import graph does not see changed: a Jest `__mocks__` file of any type under the project roots, the package manager's record of what is installed (`node_modules/.package-lock.json`, `.yarn-integrity`, `.modules.yaml`), `patch-package` patches, `.env` files, and the sources of a workspace package linked into `node_modules`. A link that leaves the checkout, a test that imports `child_process` or `dotenv` or reads through `jest.requireActual('fs')`, and a Playwright tree that links outside the checkout are not cached; the file runs.
+
 ### Changed
 
 - The workflow to copy, `examples/workflows/go-matrix.yml`, warms and restores the compiled dependencies by default: a `deps` job runs `action/deps-cache` with `save`, every shard restores the key itself, and the repository variable `VTC_DEPS_CACHE=off` opts out. No shard waits for the deps job: a miss builds in the shard, as `go test` would, and the deps job (`continue-on-error`) fills the cache for the next run, off the critical path.

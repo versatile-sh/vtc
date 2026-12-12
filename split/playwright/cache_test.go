@@ -194,3 +194,21 @@ func TestCacheRootsAreRelativeToTheStepDirectory(t *testing.T) {
 		t.Fatalf("CacheRootsOf = %+v, want %+v", got, want)
 	}
 }
+
+func TestWorldRefusesALinkThatLeavesTheCheckout(t *testing.T) {
+	outside := t.TempDir()
+	writeFile(t, filepath.Join(outside, "server.mjs"), "serve(1)\n")
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeFile(t, filepath.Join(root, "tests", "a.spec.ts"), "test('a')\n")
+	roots := playwright.CacheRoots{Root: "tests", TestDirs: []string{"tests"}}
+	if sum, err := playwright.World(root, roots, nil, nil); err != nil || sum == "" {
+		t.Fatalf("World without a link = %q, %v", sum, err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "app")); err != nil {
+		t.Skip("symlinks are not available:", err)
+	}
+	if sum, err := playwright.World(root, roots, nil, nil); err != nil || sum != "" {
+		t.Fatalf("World with a link to a served app outside the checkout = %q, %v, want it refused", sum, err)
+	}
+}
