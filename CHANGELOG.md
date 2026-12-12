@@ -24,6 +24,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `plan` cuts a package into per-test units only when the predicted wall gain also repays over a third of the extra builds the cut adds, so a 25% swing in the recorded overhead no longer flips the layout and makes a package compile on two shards (#446).
 - `plan <task> --shards n` lists the packages while it reads `go env`, the tree hash and the commit, answers `go env` from the cached `go env -json` (a level of another architecture, such as `GOARM` on amd64, reads as empty as `go env` prints it), and parses the test files one file per worker, skipping comments in a file that has no `output:` text. An unchanged plan starts one `go` process, the listing.
 - `shinsoku run` and `plan` start the package listing of each split gotest step (`go list`) at start-up, while `go env` and the change selection run, and the plan takes that answer when the listing, directory and environment are the same and it is under 10 seconds old; otherwise it asks go again. On a cold machine the first test starts about 50 ms sooner (178-240 ms to 129-140 ms on four echo runs), the listing and the output of the tests unchanged.
 
