@@ -264,3 +264,16 @@ func TestLearnKeepsEveryFileANameFitsWhenTwoDirectoriesCouldBeTheBundlersOwn(t *
 		t.Fatalf("got %v, want %v", ids, want)
 	}
 }
+
+func TestEnvironAndShellPrefixCarryTheApplicationOrigins(t *testing.T) {
+	env := cover.Environ([]string{cover.EnvOrigins + "=old"}, "/s/collect.cjs", "/raw", "http://a.test", "http://b.test:3000")
+	if !slices.Contains(env, cover.EnvOrigins+"=http://a.test,http://b.test:3000") || slices.Contains(env, cover.EnvOrigins+"=old") {
+		t.Fatalf("env %v", env)
+	}
+	if got := cover.ShellPrefix("/s/collect.cjs", `"$R.cov"`, "http://a.test", "bad'origin"); !strings.HasPrefix(got, cover.EnvOrigins+"='http://a.test' ") {
+		t.Fatalf("prefix %q", got)
+	}
+	if got := cover.ShellPrefix("/s/collect.cjs", `"$R.cov"`); strings.Contains(got, cover.EnvOrigins) {
+		t.Fatalf("no origins, no variable: %q", got)
+	}
+}

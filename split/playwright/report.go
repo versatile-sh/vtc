@@ -26,6 +26,9 @@ type jsonReport struct {
 			OutputDir    string   `json:"outputDir"`
 			TestDir      string   `json:"testDir"`
 			Dependencies []string `json:"dependencies"`
+			Use          struct {
+				BaseURL string `json:"baseURL"`
+			} `json:"use"`
 		} `json:"projects"`
 	} `json:"config"`
 	Suites []jsonSuite `json:"suites"`
