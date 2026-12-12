@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `shinsoku playwright plan` plans only what the change since the default branch reaches on a step with `select: playwright` or `select: playwright-coverage`, and `--all` plans every test (#201). It plans every test and prints `scope    all: <why>` when the step has no selector, there is no base revision, or the run is a push to the default branch or a scheduled run in CI; `--all` refuses `--since`.
 - `shinsoku jest run` runs only the test files the change since the default branch reaches by default, and `--all` runs every file (#201). It runs everything, and prints `scope    all: <why>`, when there is no base revision, with `--workers`, `--level test` or a configured `testSequencer`, on a push to the default branch or a scheduled run in CI, and whenever the selector cannot map a change; `--affected`, `--since` and `--base` stay strict and refuse `--all`.
 
 - `select: playwright-coverage` records a spec whose tests passed or were skipped, with the tests it skipped, and always selects those skipped tests (a skipped test has no coverage of its own) while its passed tests keep the record; a spec with a `test.skip` no longer runs whole on every change. Each spec left out of a recorded map is named with its reason in the live output (`no clean record`), and the plan note counts the selected tests by reason.
