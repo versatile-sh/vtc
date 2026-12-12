@@ -184,3 +184,30 @@ func TestAnUnchangedUnsplitRunStartsAtMostOneGitProcessAndAsksGoNothing(t *testi
 		t.Fatalf("a warm run asked go %d questions, want none: the go env -json answer is cached: %q", questions, lines(goLog))
 	}
 }
+
+func TestAnUnchangedPlanAsksGoNothingAndWritesTheSamePlan(t *testing.T) {
+	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2}\n")
+	goLog := spawnLog(t)
+	env := goCacheEnv(t, dir)
+	plan := filepath.Join(dir, ".shinsoku", "plan.json")
+	read := func() string {
+		data, err := os.ReadFile(plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	cli(t, env, "plan", "test", "--shards", "2", "--json")
+	first := read()
+	if err := os.Remove(goLog); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	cli(t, env, "plan", "test", "--shards", "2", "--json")
+	data, _ := os.ReadFile(goLog)
+	if asked := strings.TrimSpace(string(data)); asked != "" {
+		t.Fatalf("an unchanged plan asked go: the cached go env -json and go list answer both: %q", asked)
+	}
+	if second := read(); second != first {
+		t.Fatalf("a plan from the caches differs from the plan go answered:\n%s\n%s", first, second)
+	}
+}

@@ -620,3 +620,29 @@ func TestUnrunNamesWhatTheShardOwedAndDidNotReport(t *testing.T) {
 		t.Fatalf("a complete shard owes %v %v", pkgs, tests)
 	}
 }
+
+func TestScanReadsEveryFileOfAPackageAndOnlyKeepsExamplesWhoseOutputIsStated(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"a_test.go": "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nfunc ExampleUnordered() {\n\t// Unordered Output:\n}\n",
+		"b_test.go": "package p\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n\nfunc ExampleSilent() {}\n",
+		"c_test.go": "package p_test\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n",
+	}
+	var want int64
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		want += int64(len(src))
+	}
+	got, err := ci.Scan([]ci.TestFiles{{ImportPath: "m/p", Dir: dir, TestGoFiles: []string{"a_test.go", "b_test.go"}, XTestGoFiles: []string{"c_test.go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := got["m/p"]; !slices.Equal(d.Tests, []string{"ExampleUnordered", "TestA", "TestB", "TestC"}) || d.Bytes != want || d.TestMain {
+		t.Fatalf("declared %+v, want the tests of all three files and %d bytes", d, want)
+	}
+	if _, err := ci.Scan([]ci.TestFiles{{ImportPath: "m/p", Dir: dir, TestGoFiles: []string{"missing_test.go"}}}); err == nil {
+		t.Fatal("a test file that cannot be read must fail the scan")
+	}
+}

@@ -130,3 +130,20 @@ func isGoCLI(r any) bool {
 	_, ok := r.(goCLI)
 	return ok
 }
+
+func TestAnArchitectureLevelVariableTheJSONOmitsIsAnsweredEmptyFromTheCache(t *testing.T) {
+	counter := filepath.Join(t.TempDir(), "runs")
+	root := fakeToolchain(t, "go1.27.3", counter)
+	env := shimEnv(t, filepath.Join(root, "bin"))
+	cli := goCLI{cli: gotestsplit.CLI{Environ: env.Environ}, cache: env.Cache}
+	out, err := cli.Run(t.Context(), env.Dir, "go", "env", "GOVERSION", "GOARM", "GOMIPS", "GORISCV64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "go1.27.3\n\n\n\n"; string(out) != want {
+		t.Fatalf("printed %q, want %q: go env prints an empty line for a level of another architecture", out, want)
+	}
+	if n := runsOf(t, counter); n != 1 {
+		t.Fatalf("go ran %d times, want once to fill the cache", n)
+	}
+}

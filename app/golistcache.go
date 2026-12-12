@@ -100,6 +100,17 @@ func (c goCLI) listKey(ctx context.Context, dir, name string, args []string) (ke
 	return key, hex.EncodeToString(digest[:]), racy, true
 }
 
+var sourceListFields = map[string]bool{"ImportPath": true, "Dir": true, "Name": true, "TestGoFiles": true, "XTestGoFiles": true}
+
+func sourceFields(list string) bool {
+	for f := range strings.SplitSeq(list, ",") {
+		if !sourceListFields[f] {
+			return false
+		}
+	}
+	return true
+}
+
 func plainListArgs(words []string) bool {
 	for i := 0; i < len(words); i++ {
 		w := words[i]
@@ -109,12 +120,16 @@ func plainListArgs(words []string) bool {
 			}
 			continue
 		}
-		flag, _, hasValue := strings.Cut(strings.TrimLeft(w, "-"), "=")
+		flag, value, hasValue := strings.Cut(strings.TrimLeft(w, "-"), "=")
 		switch flag {
 		case "race", "msan", "asan":
 		case "tags", "mod":
 			if !hasValue {
 				i++
+			}
+		case "json":
+			if !hasValue || !sourceFields(value) {
+				return false
 			}
 		default:
 			return false

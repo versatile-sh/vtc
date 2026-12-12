@@ -70,7 +70,7 @@ func (c goCLI) answer(ctx context.Context, dir, name string, args []string) ([]b
 	var b strings.Builder
 	for _, n := range names {
 		v, ok := vars[n]
-		if !ok {
+		if !ok && !archSpecificEnv(n) {
 			return nil, false
 		}
 		picked[n] = v
@@ -106,4 +106,13 @@ func (r Registry) withGoCLI(dir string) Registry {
 		r.Selectors[gotestselect.Name] = s
 	}
 	return r
+}
+
+func archSpecificEnv(name string) bool {
+	for _, level := range archLevel {
+		if level == name {
+			return true
+		}
+	}
+	return false
 }
