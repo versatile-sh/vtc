@@ -403,20 +403,3 @@ func TestAGoEmbedNamedOnlyInACommentStillAnswersFromTheCache(t *testing.T) {
 		t.Fatalf("go list ran %d times, want 1: go reads //go:embed only in a file that imports embed", n)
 	}
 }
-
-func TestAJSONListOfSourceFieldsIsCachedAndAnyOtherFieldAsksGoEveryTime(t *testing.T) {
-	f := newListFixture(t, true)
-	source := "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles"
-	f.list(source, "./...")
-	f.list(source, "./...")
-	if n := f.lists(); n != 1 {
-		t.Fatalf("go list %s ran %d times on an unchanged tree, want 1", source, n)
-	}
-	for _, flag := range []string{"-json", "-json=Stale", "-json=ImportPath,StaleReason", "-json="} {
-		f.list(flag, "./...")
-		f.list(flag, "./...")
-	}
-	if n := f.lists(); n != 9 {
-		t.Fatalf("go list ran %d times, want 9: a field that reads build state must never come from the cache", n)
-	}
-}

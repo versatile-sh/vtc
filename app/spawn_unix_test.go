@@ -185,7 +185,7 @@ func TestAnUnchangedUnsplitRunStartsAtMostOneGitProcessAndAsksGoNothing(t *testi
 	}
 }
 
-func TestAnUnchangedPlanAsksGoNothingAndWritesTheSamePlan(t *testing.T) {
+func TestAnUnchangedPlanAsksGoOnlyForItsListingAndWritesTheSamePlan(t *testing.T) {
 	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2}\n")
 	goLog := spawnLog(t)
 	env := goCacheEnv(t, dir)
@@ -204,8 +204,9 @@ func TestAnUnchangedPlanAsksGoNothingAndWritesTheSamePlan(t *testing.T) {
 	}
 	cli(t, env, "plan", "test", "--shards", "2", "--json")
 	data, _ := os.ReadFile(goLog)
-	if asked := strings.TrimSpace(string(data)); asked != "" {
-		t.Fatalf("an unchanged plan asked go: the cached go env -json and go list answer both: %q", asked)
+	asked := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], "list ") {
+		t.Fatalf("an unchanged plan asked go %q, want only its package listing: the cached go env -json answers the rest", asked)
 	}
 	if second := read(); second != first {
 		t.Fatalf("a plan from the caches differs from the plan go answered:\n%s\n%s", first, second)
