@@ -7,8 +7,6 @@ import (
 	"strconv"
 )
 
-// originsOf lists the origins the application is served from, as the config gives them: each project's baseURL and each webServer's url or port.
-// It is empty when the config names none, and the caller then treats every frame of another origin as possibly the application's.
 func originsOf(webServer json.RawMessage, baseURLs func(func(string))) []string {
 	set := map[string]bool{}
 	add := func(raw string) {
