@@ -33,7 +33,7 @@ func inProcess(t *testing.T, app func(ctx context.Context, dir string, args []st
 	return got
 }
 
-func events(pkgs ...string) string {
+func inProcessEvents(pkgs ...string) string {
 	var b strings.Builder
 	for _, p := range pkgs {
 		b.WriteString("{\"Action\":\"pass\",\"Package\":\"" + p + "\"}\n")
@@ -43,10 +43,10 @@ func events(pkgs ...string) string {
 
 func TestAnInProcessPassKeepsTheOutputAndExitZero(t *testing.T) {
 	got := inProcess(t, func(_ context.Context, _ string, _ []string, stdout, _ io.Writer) int {
-		_, _ = io.WriteString(stdout, events("m/a", "m/b"))
+		_, _ = io.WriteString(stdout, inProcessEvents("m/a", "m/b"))
 		return 0
 	}, "-json", "-count=1", "m/a", "m/b")
-	if got.code != 0 || got.fellBack || got.stdout != events("m/a", "m/b") || got.stderr != "" {
+	if got.code != 0 || got.fellBack || got.stdout != inProcessEvents("m/a", "m/b") || got.stderr != "" {
 		t.Fatalf("got %+v, want exit 0 with the events unchanged", got)
 	}
 }
@@ -64,7 +64,7 @@ func TestAnInProcessFailKeepsItsExitCodeAndStderr(t *testing.T) {
 
 func TestAnInProcessRunWithNoResultForAPackageFailsAndNamesIt(t *testing.T) {
 	got := inProcess(t, func(_ context.Context, _ string, _ []string, stdout, _ io.Writer) int {
-		_, _ = io.WriteString(stdout, events("m/a"))
+		_, _ = io.WriteString(stdout, inProcessEvents("m/a"))
 		return 0
 	}, "-json", "-count=1", "m/a", "m/b")
 	if got.code != 1 || !strings.Contains(got.stderr, "no result event for 1 of the requested packages: m/b") {
@@ -74,7 +74,7 @@ func TestAnInProcessRunWithNoResultForAPackageFailsAndNamesIt(t *testing.T) {
 
 func TestAnInProcessPanicIsAFailureEvenAfterOutputWasWritten(t *testing.T) {
 	got := inProcess(t, func(_ context.Context, _ string, _ []string, stdout, _ io.Writer) int {
-		_, _ = io.WriteString(stdout, events("m/a"))
+		_, _ = io.WriteString(stdout, inProcessEvents("m/a"))
 		panic("boom")
 	}, "-json", "-count=1", "m/a", "m/b")
 	if got.code == 0 || got.fellBack || !strings.Contains(got.stderr, "panic: boom") || !strings.Contains(got.stderr, "m/b") {
@@ -105,7 +105,7 @@ func TestConcurrentWritersOfAnInProcessRunAreSafe(t *testing.T) {
 		for i := range 8 {
 			wg.Go(func() {
 				for range 50 {
-					_, _ = io.WriteString(stdout, events("m/p"+string(rune('a'+i))))
+					_, _ = io.WriteString(stdout, inProcessEvents("m/p"+string(rune('a'+i))))
 					_, _ = io.WriteString(stderr, "x\n")
 				}
 			})
