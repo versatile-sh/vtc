@@ -501,7 +501,7 @@ func toolVersion() string {
 }
 
 func toolVersionOf(info *debug.BuildInfo, digest func() string) string {
-	if v := formatToolVersion(info, ""); v != "shinsoku "+Version {
+	if v := formatToolVersion(info, ""); v != "shinsoku "+Version && !strings.HasSuffix(v, "+dirty") {
 		return v
 	}
 	return formatToolVersion(info, digest())
@@ -526,7 +526,10 @@ func formatToolVersion(info *debug.BuildInfo, exeHash string) string {
 		}
 	}
 	if rev != "" {
-		return v + " " + rev + dirty
+		if dirty != "" {
+			return withExeHash(v+" "+rev+dirty, exeHash)
+		}
+		return v + " " + rev
 	}
 	if ver := info.Main.Version; ver != "" && ver != "(devel)" {
 		return v + " " + ver
