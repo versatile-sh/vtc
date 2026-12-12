@@ -36,7 +36,7 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 | `explain --codes --json` | `{"codes"}`: every error code |
 | `verify --json` | Each split step: whether its shards cover every unit exactly once |
 | `inputs <task> --json [--hash]` | The files and variables a task reads, and with `--hash` their digest |
-| `plan <task> --shards n --json` | The CI plan written: its file, the shards with their unit counts and estimates |
+| `plan <task> --shards n --json` | The CI plan written: its file, the shards with their unit counts and estimates; `--select-from <file\|->` plans only the units of a `vtc.selection/1` document (README, "The selection contract"), refusing a mismatch with exit 2 and `VTC-E031` |
 | `check <plan> <record...> --json` | The CI verdict: complete, passed, each shard's state, missing units, problems |
 | `runs --json`, `runs <run> --json`, `runs trends --json` | The run records, newest first (`shinsoku.runs`); one record (`shinsoku.run`); the slowest tests over the last records and the tests flaky on one tree or commit (`shinsoku.runs.trends`) |
 | `history --json`, `times --json`, `flaky --json`, `doctor --json`, `version --json` | Past runs, slowest units, flaky tests, environment checks, the build |
@@ -51,7 +51,7 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 | File | Document |
 |---|---|
 | `.shinsoku/runs/<run>/report.json` | `shinsoku.report`, the same as `run --json` without `dir` |
-| `.shinsoku/plan.json` | `shinsoku.ci.plan`, written by `plan <task> --shards n` |
+| `.shinsoku/plan.json` | `shinsoku.ci.plan`, written by `plan <task> --shards n`; with `--select-from` it carries a `selection` block (selector, proof, counts, digest of the unselected units) |
 | `<record dir>/record.json` | `shinsoku.ci.record`, written by `test --shard i` |
 | `.shinsoku/runs/<run>/run.json` | `shinsoku.run`, one per `run` and per `test --shard i`: outcomes, times, CPU, memory, cache, flaky labels and hints, with no command or environment value; `VTC_RUN_RECORDS=<n>` caps how many are kept (default 200, `0` writes none). With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the same record is also sent to an OpenTelemetry collector (README, "OpenTelemetry") |
 
@@ -114,6 +114,7 @@ With `--json` anywhere on the command line, an error is printed as one line on s
 | `VTC-E020` | No run, or no run of that name, is recorded | `shinsoku run` first |
 | `VTC-E021` | The run is still running, or stopped before it wrote its result | Wait, or start a new run |
 | `VTC-E030` | A CI shard refused: this machine does not match the plan | Check out the planned commit; pin the same Go, `GOFLAGS` and shinsoku on every job |
+| `VTC-E031` | A selection file for `plan --select-from` is refused: another schema major, task, splitter or commit, or a unit or test the listing does not hold | Make the selector write a `vtc.selection/1` document for this task, splitter and commit, naming only listed units and tests |
 | `VTC-E040` | Interrupted before it finished | Run the command again |
 | `VTC-E099` | An error with no code of its own: a file, git or tool failure | Fix the cause the message names |
 

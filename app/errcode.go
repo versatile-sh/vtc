@@ -16,19 +16,20 @@ import (
 type ErrorCode string
 
 const (
-	codeUnknownCommand ErrorCode = "VTC-E001"
-	codeBadFlag        ErrorCode = "VTC-E002"
-	codeUsage          ErrorCode = "VTC-E003"
-	codeNoConfig       ErrorCode = "VTC-E010"
-	codeInvalid        ErrorCode = "VTC-E011"
-	codeGate           ErrorCode = "VTC-E012"
-	codeRunnerConfig   ErrorCode = "VTC-E013"
-	codeUnknownTarget  ErrorCode = "VTC-E014"
-	codeNoRun          ErrorCode = "VTC-E020"
-	codeUnfinished     ErrorCode = "VTC-E021"
-	codeShardRefused   ErrorCode = "VTC-E030"
-	codeInterrupted    ErrorCode = "VTC-E040"
-	codeInternal       ErrorCode = "VTC-E099"
+	codeUnknownCommand   ErrorCode = "VTC-E001"
+	codeBadFlag          ErrorCode = "VTC-E002"
+	codeUsage            ErrorCode = "VTC-E003"
+	codeNoConfig         ErrorCode = "VTC-E010"
+	codeInvalid          ErrorCode = "VTC-E011"
+	codeGate             ErrorCode = "VTC-E012"
+	codeRunnerConfig     ErrorCode = "VTC-E013"
+	codeUnknownTarget    ErrorCode = "VTC-E014"
+	codeNoRun            ErrorCode = "VTC-E020"
+	codeUnfinished       ErrorCode = "VTC-E021"
+	codeShardRefused     ErrorCode = "VTC-E030"
+	codeSelectionRefused ErrorCode = "VTC-E031"
+	codeInterrupted      ErrorCode = "VTC-E040"
+	codeInternal         ErrorCode = "VTC-E099"
 )
 
 const errorSchema = "shinsoku.error/1"
@@ -54,6 +55,7 @@ var errorCatalog = []errorClass{
 	{codeNoRun, ExitUsage, "no run, or no run of the name given, is recorded under .shinsoku/runs", "run shinsoku run first, or name a run the store holds"},
 	{codeUnfinished, ExitUsage, "the run is still running, or was stopped before it wrote its result", "wait for it, or start a new run"},
 	{codeShardRefused, ExitUsage, "this machine does not match the plan: another tree, Go, GOFLAGS or shinsoku", "check out the planned commit and pin the same tools on every job"},
+	{codeSelectionRefused, ExitUsage, "a selection file for plan --select-from is refused: another schema major, task, splitter or commit, or a unit or test the listing does not hold", "make the selector write a vtc.selection/1 document for this task, splitter and commit, naming only listed units and tests"},
 	{codeInterrupted, ExitUsage, "shinsoku was interrupted before it finished", "run the command again"},
 	{codeInternal, ExitUsage, "an error with no code of its own: a file, git or tool failure the message names", "fix the cause the message names; if it persists, report it with the message"},
 }
