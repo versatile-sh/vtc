@@ -50,6 +50,69 @@ func (m *meter) stop() rusage {
 	return rusage{user: user, sys: sys, rssKiB: m.peakKiB}
 }
 
+const prSetChildSubreaper = 36
+
+func subreaper(on uintptr) {
+	_, _, _ = syscall.RawSyscall6(syscall.SYS_PRCTL, prSetChildSubreaper, on, 0, 0, 0, 0)
+}
+
+func descendants(root int) map[int]bool {
+	out := map[int]bool{}
+	stack := childrenOf(root)
+	for len(stack) > 0 {
+		pid := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if out[pid] {
+			continue
+		}
+		out[pid] = true
+		stack = append(stack, childrenOf(pid)...)
+	}
+	return out
+}
+
+func parentOf(pid int) int {
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return 0
+	}
+	s := string(raw)
+	fields := strings.Fields(s[strings.LastIndexByte(s, ')')+2:])
+	if len(fields) < 2 {
+		return 0
+	}
+	ppid, _ := strconv.Atoi(fields[1])
+	return ppid
+}
+
+func containProcesses() func() {
+	subreaper(1)
+	before := descendants(os.Getpid())
+	return func() {
+		defer subreaper(0)
+		for range 5 {
+			var stray []int
+			for pid := range descendants(os.Getpid()) {
+				if !before[pid] {
+					stray = append(stray, pid)
+				}
+			}
+			if len(stray) == 0 {
+				return
+			}
+			for _, pid := range stray {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+			for _, pid := range stray {
+				if parentOf(pid) == os.Getpid() {
+					_, _ = syscall.Wait4(pid, nil, 0, nil)
+				}
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+}
+
 func largestRSSKiB(root int) int64 {
 	var largest int64
 	stack := []int{root}

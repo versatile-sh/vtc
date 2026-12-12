@@ -158,3 +158,69 @@ func TestAWarmShardInTheParentStartsNoShellAndStaysUnderTheRSSBudget(t *testing.
 		t.Fatalf("outcome %+v: want a pass without a shell, CPU recorded and the largest process under %d KiB", out, rssBudgetKiB)
 	}
 }
+
+func leakingModule(t *testing.T, marker string, linger string) string {
+	t.Helper()
+	return shardModule(t, map[string]string{
+		"l/l_test.go": "package l\n\nimport (\n\t\"os/exec\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestLeaves(t *testing.T) {\n\tif err := exec.Command(\"sleep\", \"" + marker + "\").Start(); err != nil {\n\t\tt.Fatal(err)\n\t}\n\ttime.Sleep(" + linger + ")\n}\n",
+	})
+}
+
+func sleeping(marker string) bool {
+	entries, _ := os.ReadDir("/proc")
+	for _, e := range entries {
+		raw, err := os.ReadFile("/proc/" + e.Name() + "/cmdline")
+		if err == nil && string(raw) == "sleep\x00"+marker+"\x00" {
+			return true
+		}
+	}
+	return false
+}
+
+func leakInvocation(t *testing.T, dir string) (port.Invocation, local.Executor) {
+	t.Helper()
+	logs := t.TempDir()
+	step := port.Step{ID: "leak", Run: []string{fakeExe + " go-test -engine=vxtest -json -count=1 m/l" + gotestsplit.ResultsRedirect}}
+	inv := port.Invocation{Step: step, Dir: dir, Log: filepath.Join(logs, "step.log"), TmpDir: filepath.Join(logs, "tmp"), Results: filepath.Join(logs, "results.json")}
+	return inv, local.Executor{Environ: shardEnv(t), Shell: "/nonexistent/sh", Inline: inlineGoTest(fakeExe)}
+}
+
+func TestABackgroundProcessATestLeavesDiesWithTheInlinedStep(t *testing.T) {
+	const marker = "300111"
+	inv, e := leakInvocation(t, leakingModule(t, marker, "100*time.Millisecond"))
+	out := e.Execute(t.Context(), inv)
+	if out.Status != schema.StatusPassed || sleeping(marker) {
+		t.Fatalf("outcome %+v, background process alive %v after the step", out, sleeping(marker))
+	}
+}
+
+func TestABackgroundProcessATestLeavesDiesWhenTheInlinedStepIsCancelled(t *testing.T) {
+	const marker = "300222"
+	inv, e := leakInvocation(t, leakingModule(t, marker, "10*time.Minute"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		waitFor(t, 60*time.Second, func() bool { return sleeping(marker) })
+		cancel()
+	}()
+	out := e.Execute(ctx, inv)
+	if out.Status != schema.StatusCancelled || sleeping(marker) {
+		t.Fatalf("outcome %+v, background process alive %v after the cancel", out, sleeping(marker))
+	}
+}
+
+func TestTheStepCacheDirectoryComesFromTheStepEnvironment(t *testing.T) {
+	cases := map[string]struct {
+		environ []string
+		want    string
+	}{
+		"an absolute XDG_CACHE_HOME": {[]string{"HOME=/h", "XDG_CACHE_HOME=/x"}, "/x"},
+		"HOME alone":                 {[]string{"HOME=/h"}, "/h/.cache"},
+		"the last assignment wins":   {[]string{"XDG_CACHE_HOME=/a", "XDG_CACHE_HOME=/b"}, "/b"},
+	}
+	for name, c := range cases {
+		if got := userCacheDir(c.environ); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}

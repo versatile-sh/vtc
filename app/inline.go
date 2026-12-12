@@ -14,8 +14,6 @@ import (
 	"github.com/versatile-sh/shinsoku/vxengine"
 )
 
-// inlineGoTest runs a shard command of the vxtest engine in this process, with no shell and no second vtc process, when
-// the engine would run in process anyway; any other command returns false and goes through the shell.
 func inlineGoTest(exe string) local.Inliner {
 	return func(ctx context.Context, call local.Call) (int, bool) {
 		command, redirected := strings.CutSuffix(call.Command, gotestsplit.ResultsRedirect)

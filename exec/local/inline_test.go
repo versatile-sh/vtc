@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -126,5 +127,38 @@ func TestAnInlinedCommandRunsOnlyWhenNoOtherStepIsRunning(t *testing.T) {
 	e.Execute(t.Context(), invocation(t, port.Step{ID: "c", Run: []string{"true"}}))
 	if inlined.Load() != 1 {
 		t.Fatalf("inlined %d times when no other step ran, want 1", inlined.Load())
+	}
+}
+
+func TestAnInlinedCommandGetsTheHoldOfTheTmpSlot(t *testing.T) {
+	hold, err := os.CreateTemp(t.TempDir(), "hold")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Close()
+	inv := invocation(t, port.Step{ID: "a", Run: []string{"engine"}})
+	inv.Hold = hold
+	var got local.Call
+	inlineExecutor(func(_ context.Context, c local.Call) (int, bool) { got = c; return 0, true }).Execute(t.Context(), inv)
+	if got.Hold != hold {
+		t.Fatalf("hold %v, want the file of the invocation", got.Hold)
+	}
+}
+
+func TestAProcessAnInlinedCommandLeavesBehindIsKilledBeforeTheStepEnds(t *testing.T) {
+	const marker = "300333"
+	inv := invocation(t, port.Step{ID: "a", Run: []string{"engine"}})
+	out := inlineExecutor(func(context.Context, local.Call) (int, bool) {
+		if err := exec.Command("sh", "-c", "sleep "+marker+" &").Run(); err != nil {
+			t.Error(err)
+		}
+		return 0, true
+	}).Execute(t.Context(), inv)
+	entries, _ := os.ReadDir("/proc")
+	for _, e := range entries {
+		raw, err := os.ReadFile("/proc/" + e.Name() + "/cmdline")
+		if err == nil && string(raw) == "sleep\x00"+marker+"\x00" {
+			t.Fatalf("outcome %+v: the background process of the inlined step is alive", out)
+		}
 	}
 }

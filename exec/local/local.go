@@ -23,9 +23,8 @@ import (
 
 const killGrace = 2 * time.Second
 
-// Executor implements port.Executor; Environ is the environment every step inherits, with PWD and TMPDIR set to the
-// step's own, Shell the shell that runs each command, and Inline the optional hook that runs a command in this process
-// when no other step is running.
+// Executor implements port.Executor: Environ is the environment of every step, Shell runs each command, and Inline may
+// run it in this process instead.
 type Executor struct {
 	Environ []string
 	Shell   string
@@ -98,7 +97,9 @@ func (e Executor) inline(ctx context.Context, inv port.Invocation, env []string,
 		return rusage{}, 0, false
 	}
 	m := startMeter()
-	code, ok := e.Inline(ctx, Call{Dir: inv.Dir, Env: env, Command: command, Log: log, Results: inv.Results})
+	contain := containProcesses()
+	defer contain()
+	code, ok := e.Inline(ctx, Call{Dir: inv.Dir, Env: env, Command: command, Log: log, Results: inv.Results, Hold: inv.Hold})
 	usage := m.stop()
 	return usage, code, ok
 }

@@ -7,3 +7,5 @@ type meter struct{}
 func startMeter() *meter { return &meter{} }
 
 func (m *meter) stop() rusage { return rusage{} }
+
+func containProcesses() func() { return func() {} }
