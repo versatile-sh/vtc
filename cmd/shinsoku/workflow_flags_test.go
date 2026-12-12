@@ -36,6 +36,7 @@ const (
 
 var (
 	substitution = regexp.MustCompile(`\$\([^()]*\)`)
+	pythonCall   = regexp.MustCompile(`\[\s*(?:binary|vtc|shinsoku|bin)\s*,([^\]]*)\]`)
 	label        = regexp.MustCompile(`--label "[^"]*"`)
 	bareCommand  = regexp.MustCompile(`(?m)(?:^[ \t]*|[;&|(][ \t]*|--[ \t]+|/)shinsoku"?` + command)
 	varCommand   = regexp.MustCompile(`(?m)(?:^|[ \t(])` + variable + command)
@@ -111,6 +112,22 @@ func scriptsOf(t *testing.T, path string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.HasSuffix(path, ".py") {
+		var calls []string
+		for _, m := range pythonCall.FindAllStringSubmatch(string(raw), -1) {
+			words := []string{"shinsoku"}
+			for _, w := range strings.Split(m[1], ",") {
+				w = strings.TrimSpace(w)
+				if len(w) > 1 && w[0] == '"' && w[len(w)-1] == '"' {
+					words = append(words, w[1:len(w)-1])
+				} else if w != "" {
+					words = append(words, "1")
+				}
+			}
+			calls = append(calls, strings.Join(words, " "))
+		}
+		return []string{strings.Join(calls, "\n")}
+	}
 	if strings.HasSuffix(path, ".sh") {
 		var lines []string
 		for _, l := range strings.Split(string(raw), "\n") {
@@ -139,15 +156,24 @@ func scriptsOf(t *testing.T, path string) []string {
 func sources(t *testing.T) []string {
 	t.Helper()
 	var out []string
-	for _, pattern := range []string{"../../.github/workflows/*.yml", "../../action/*/action.yml"} {
+	for _, pattern := range []string{"../../.github/workflows/*.yml", "../../action/action.yml", "../../action/*/action.yml", "../../action/*/*/action.yml"} {
 		files, err := filepath.Glob(pattern)
-		if err != nil || len(files) == 0 {
-			t.Fatalf("%s: %v %v", pattern, files, err)
+		if err != nil {
+			t.Fatal(err)
 		}
 		out = append(out, files...)
 	}
-	err := filepath.WalkDir("../../tools", func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".sh") {
+	if len(out) == 0 {
+		t.Fatal("no workflow or action found")
+	}
+	err := filepath.WalkDir("../..", func(p string, d fs.DirEntry, err error) error {
+		slash := filepath.ToSlash(p)
+		if err == nil && d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || strings.Contains(slash, "/testdata")) {
+			return filepath.SkipDir
+		}
+		isScript := strings.Contains(slash, "/tools/") && strings.HasSuffix(p, ".sh")
+		isPython := strings.Contains(slash, "/.github/") && strings.HasSuffix(p, ".py")
+		if err == nil && !d.IsDir() && (isScript || isPython) {
 			out = append(out, p)
 		}
 		return err
@@ -182,7 +208,7 @@ func TestEveryShinsokuCommandOfAWorkflowActionOrScriptParsesWithTheRealFlags(t *
 }
 
 func TestEverySourceKnownToCallShinsokuHoldsScannedInvocations(t *testing.T) {
-	want := []string{"workflows/ci.yml", "action/deps-cache/action.yml", "tools/bench/run.sh", "tools/bench/budget.sh"}
+	want := []string{"workflows/ci.yml", "action/deps-cache/action.yml", "tools/bench/run.sh", "tools/bench/budget.sh", ".github/bench/shard.py"}
 	counts := map[string]int{}
 	for _, f := range sources(t) {
 		for _, script := range scriptsOf(t, f) {
