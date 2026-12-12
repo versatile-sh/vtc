@@ -184,3 +184,16 @@ func TestReachedByCoverageAlwaysSelectsASkippedTestOfASpecItDidNotSelect(t *test
 		t.Fatalf("got %v %+v", got, r.Why)
 	}
 }
+
+func TestAnEditSequenceSelectsOnlyTheLastEditOnceTheEarlierOnesAreRecorded(t *testing.T) {
+	root := coverageTree(t)
+	stale := reachedBy(t, root, recorded(), []string{"src/other.ts", "src/app.ts"}, "src/app.ts")
+	if !slices.Equal(files(stale), []string{"a.spec.ts", "b.spec.ts", "c.spec.ts"}) {
+		t.Fatalf("without a refresh the earlier edit of other.ts still reaches b: %v", files(stale))
+	}
+	rerecorded := cover.Map{Commit: "c2", Specs: recorded()}.Merge(nil, nil, cover.Map{Commit: "c2", Specs: recorded()})
+	fresh := reachedBy(t, root, rerecorded.Specs, []string{"src/app.ts"}, "src/app.ts")
+	if !slices.Equal(files(fresh), []string{"a.spec.ts", "c.spec.ts"}) {
+		t.Fatalf("with the earlier edit recorded only the specs that exercised app.ts run: %v", files(fresh))
+	}
+}
