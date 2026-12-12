@@ -7,13 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/versatile-sh/shinsoku/exec/local"
+	"github.com/versatile-sh/shinsoku/port"
 )
 
 var vitestCommand = command{
@@ -152,46 +155,47 @@ var (
 )
 
 func vitestSetupPaths(dir string) ([]string, string) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, "the project folder cannot be opened: " + err.Error()
+	}
+	defer func() { _ = root.Close() }()
+	fsys := root.FS()
 	var out []string
-	why := ""
-	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+	err = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			return err
 		}
 		if d.IsDir() {
 			if d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == stateDir {
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
 			return nil
 		}
 		if !vitestIsConfig(d.Name()) {
 			return nil
 		}
-		text, err := os.ReadFile(p)
+		text, err := fs.ReadFile(fsys, p)
 		if err != nil {
-			why = d.Name() + " cannot be read, so its setup files are unknown"
-			return nil
-		}
-		rel, err := filepath.Rel(dir, filepath.Dir(p))
-		if err != nil {
-			why = d.Name() + " is outside the project"
-			return nil
+			return err
 		}
 		for _, m := range vitestSetupKey.FindAllStringSubmatch(string(text), -1) {
 			quoted := vitestQuoted.FindAllStringSubmatch(m[2], -1)
 			if len(quoted) == 0 {
-				why = d.Name() + " names " + m[1] + " by an expression, so its files are unknown"
-				continue
+				return fmt.Errorf("%s names %s by an expression, so its files are unknown", p, m[1])
 			}
 			for _, q := range quoted {
 				if v := q[1] + q[2] + q[3]; v != "" {
-					out = append(out, path.Clean(path.Join(filepath.ToSlash(rel), filepath.ToSlash(v))))
+					out = append(out, path.Clean(path.Join(path.Dir(p), v)))
 				}
 			}
 		}
 		return nil
 	})
-	return out, why
+	if err != nil {
+		return nil, "the setup files cannot be read: " + err.Error()
+	}
+	return out, ""
 }
 
 func vitestIsConfig(name string) bool {
@@ -221,25 +225,61 @@ func vitestLauncher(dir string) []string {
 	}
 }
 
+func vitestRun(ctx context.Context, env Env, argv []string, log string) (int, error) {
+	scratch := filepath.Join(filepath.Dir(log), "tmp")
+	if err := os.Mkdir(scratch, 0o700); err != nil {
+		return -1, err
+	}
+	out := (local.Executor{Environ: env.Environ}).Execute(ctx, port.Invocation{
+		Step:   port.Step{Run: []string{quoteShell(argv)}},
+		Dir:    env.Dir,
+		Log:    log,
+		TmpDir: scratch,
+	})
+	if out.ExitCode < 0 {
+		reason := out.Reason
+		if reason == "" {
+			reason = "vitest did not exit"
+		}
+		return out.ExitCode, errors.New(reason)
+	}
+	return out.ExitCode, nil
+}
+
 func vitestList(ctx context.Context, env Env, base string) ([]string, error) {
-	argv := append(vitestLauncher(env.Dir), "list", "--changed", base, "--filesOnly", "--json")
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir, cmd.Env = env.Dir, env.Environ
-	var out, errOut bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(tail(errOut.String())))
+	tmp, err := os.MkdirTemp(env.temp(), "vitest-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	argv := append(vitestLauncher(env.Dir), "list", "--changed", base, "--filesOnly", "--json="+filepath.Join(tmp, "list.json"))
+	code, err := vitestRun(ctx, env, argv, filepath.Join(tmp, "log.txt"))
+	root, rootErr := os.OpenRoot(tmp)
+	if rootErr != nil {
+		return nil, rootErr
+	}
+	defer func() { _ = root.Close() }()
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		logText, _ := root.ReadFile("log.txt")
+		return nil, fmt.Errorf("it exited %d: %s", code, strings.TrimSpace(tail(string(logText))))
+	}
+	raw, err := root.ReadFile("list.json")
+	if err != nil {
+		return nil, fmt.Errorf("it wrote no listing: %w", err)
 	}
 	var entries []struct {
 		File string `json:"file"`
 	}
-	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &entries); err != nil {
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &entries); err != nil {
 		return nil, fmt.Errorf("the listing is not JSON: %w", err)
 	}
 	files := make([]string, 0, len(entries))
 	for _, e := range entries {
 		if e.File == "" {
-			return nil, fmt.Errorf("the listing has an entry with no file")
+			return nil, errors.New("the listing has an entry with no file")
 		}
 		rel, err := filepath.Rel(env.Dir, e.File)
 		if err != nil {
@@ -259,18 +299,27 @@ func tail(s string) string {
 }
 
 func vitestExec(ctx context.Context, env Env, stdout io.Writer, files, args []string) error {
+	tmp, err := os.MkdirTemp(env.temp(), "vitest-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
 	argv := append(vitestLauncher(env.Dir), "run")
 	argv = append(argv, args...)
 	argv = append(argv, files...)
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir, cmd.Env = env.Dir, env.Environ
-	cmd.Stdout, cmd.Stderr = stdout, stdout
-	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return errFailed
+	code, runErr := vitestRun(ctx, env, argv, filepath.Join(tmp, "log.txt"))
+	if root, err := os.OpenRoot(tmp); err == nil {
+		if f, err := root.Open("log.txt"); err == nil {
+			_, _ = io.Copy(stdout, f)
+			_ = f.Close()
 		}
-		return err
+		_ = root.Close()
+	}
+	if runErr != nil {
+		return runErr
+	}
+	if code != 0 {
+		return errFailed
 	}
 	return nil
 }

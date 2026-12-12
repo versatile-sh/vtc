@@ -85,11 +85,11 @@ func TestVitestRunExitsNonZeroWhenASelectedTestFails(t *testing.T) {
 
 func TestVitestRunRunsEverythingAndSaysWhyWhenTheListingFails(t *testing.T) {
 	for name, script := range map[string]string{
-		"a listing that is not JSON": "console.log('not json')\n",
-		"a listing that exits 1":     "console.log('[]'); process.exit(1)\n",
+		"a listing that is not JSON": "fs.writeFileSync(process.argv.find((a) => a.startsWith('--json=')).slice(7), 'not json')\n",
+		"a listing that exits 1":     "process.exit(1)\n",
 	} {
 		env, dir := vitestRepo(t, map[string]string{
-			"node_modules/vitest/vitest.mjs": "if (process.argv[2] === 'list') { " + script + " } else { console.log('RAN ' + process.argv.slice(3).join(' ')) }\n",
+			"node_modules/vitest/vitest.mjs": "import fs from 'node:fs'\nif (process.argv[2] === 'list') { " + script + " } else { console.log('RAN ' + process.argv.slice(3).join(' ')) }\n",
 			"src/a.ts":                       "export const a = 1\n",
 			".gitignore":                     ".shinsoku\n",
 		})
