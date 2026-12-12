@@ -244,6 +244,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 		spec.observe = seen.add
 	}
 	printFiltered(liveOut(o.asJSON, stdout, stderr), work.filtered)
+	printScope(liveOut(o.asJSON, stdout, stderr), work.allWhy)
 	printWhole(liveOut(o.asJSON, stdout, stderr), work.whole)
 	report, dir, err := execute(ctx, env, spec, stdout, stderr)
 	if err != nil {
@@ -269,6 +270,7 @@ type narrowed struct {
 	filtered  []filterLine
 	whole     []filterLine
 	last      *lastPass
+	allWhy    string
 }
 
 type filterLine struct {
@@ -277,6 +279,9 @@ type filterLine struct {
 
 func narrow(ctx context.Context, env Env, g port.Gate, cfg port.Config, o runOptions) (narrowed, error) {
 	out := narrowed{gate: g}
+	if o.all && !o.affected {
+		out.allWhy = "--all"
+	}
 	var filterOnly map[string][]string
 	if len(o.filters) > 0 {
 		var err error
@@ -292,6 +297,10 @@ func narrow(ctx context.Context, env Env, g port.Gate, cfg port.Config, o runOpt
 		out.last = snapshotFor(sctx, env, g)
 		snapshot.End()
 		if out.last == nil || o.all || o.force || o.serial || cfg.NoAffected {
+			return out, nil
+		}
+		if why := runEveryThing(ctx, env); why != "" {
+			out.allWhy = why
 			return out, nil
 		}
 		lctx, since := trace.Start(ctx, "select", "since-last-pass")
@@ -453,6 +462,20 @@ func printFiltered(w io.Writer, lines []filterLine) {
 	for _, l := range lines {
 		fmt.Fprintf(w, "filter   %s  %s\n", l.id, l.text)
 	}
+}
+
+func printScope(w io.Writer, why string) {
+	if why != "" {
+		fmt.Fprintf(w, "scope    all: %s\n", why)
+	}
+}
+
+func runEveryThing(ctx context.Context, env Env) string {
+	name, err := defaultBase(ctx, env)
+	if err != nil {
+		name = ""
+	}
+	return fullRunEvent(env, name)
 }
 
 func printWhole(w io.Writer, lines []filterLine) {
