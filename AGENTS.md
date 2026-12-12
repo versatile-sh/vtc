@@ -70,6 +70,10 @@ shinsoku explain VTC-E010                        # an error code: cause and fix
 
 A name that is a task of the gate explains the task; `./name` always names a package. The `outcome` of a task is `runs`, `narrowed` (only `units` run) or `skipped`, and `reason` is the rule that decided it.
 
+## Changed by default
+
+`run`, `jest run`, `playwright plan` and `vitest run` run only what a change reaches and run everything, printing `scope    all: <why>` on stdout (stderr with `run --json`), when they cannot prove less. `--all` forces the full run; `--affected`, `--since` and `--base` refuse to widen and refuse `--all`. The rules are in the README, "Changed by default".
+
 ## Making the tests faster
 
 ```sh

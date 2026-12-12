@@ -127,6 +127,21 @@ SAME: 3 steps agree between 20261207T233428Z-b547e63-serial-reference and 202612
 
 **Examples.** [`examples/`](examples/) holds small projects whose tests only wait a known time, each with a table of its durations, the distribution to expect over 3 shards and the commands to copy: [Go](examples/go/) (5 packages, a slow `TestMain`), [Jest](examples/jest/) (test names with special characters), [Playwright](examples/playwright/) (a serial group, no browser), a [monorepo](examples/monorepo/) of two apps and a shared package (only the apps a change reaches), and [workflows](examples/workflows/) to copy for a GitHub Actions matrix. The `examples` workflow runs each one serially, on one machine and as a matrix, and fails unless the split run matches the serial one.
 
+<a id="changed-by-default"></a>
+
+**Changed by default, `--all` for everything.** A run executes only the tests a change can reach, and when vtc cannot prove that it runs everything and prints `scope    all: <why>`.
+
+| Stack | Default | Everything | What picks the tests |
+|---|---|---|---|
+| Go (`shinsoku run`) | a trusted `go test` step runs what changed since its last pass | `--all` (also `--force`, `--serial`) | the vxc selection, [Since the last pass](#selection-and-how-it-earns-trust) |
+| Jest (`shinsoku jest run`) | the files the change since the default branch reaches | `--all` | vtc's import graph |
+| Playwright (`shinsoku playwright plan`) | on a step with `select: playwright`, what the change reaches | `--all` | vtc's import graph and the coverage map |
+| Vitest (`shinsoku vitest run`) | the files `vitest list --changed` names | `--all` | the runner's own listing |
+
+Every one of them runs everything, and says why, when there is no base revision (no repository, no default branch, a shallow clone that does not reach the merge base), on a push to the default branch or a scheduled run in CI (`GITHUB_EVENT_NAME` `push` on the `GITHUB_REF` of the default branch, or `schedule`; on GitLab `CI_PIPELINE_SOURCE=schedule`, or `CI_COMMIT_BRANCH` equal to `CI_DEFAULT_BRANCH`), and when the change is one the selector cannot map: a lockfile, a package manifest, a runner config or tsconfig, a CI workflow, a setup file, a fixture folder, a deleted or renamed file, or a file that is no script. The per-stack rules are in the Jest, Playwright, Vitest and Selection sections below. `--affected`, `--since` and `--base` stay strict: they refuse instead of widening, and they refuse `--all`.
+
+**Task graphs.** There is no separate task-graph selector. A gate whose steps list `needs` and `inputs` already skips the steps a change does not reach (`shinsoku run --affected`, [Selection](#selection-and-how-it-earns-trust)), and the stack selector then narrows inside each test step. `inputs` stays opt-in: the git-base selection narrows only steps whose selection is trusted, and trust lives in a ledger in the checkout, so a fresh CI clone narrows nothing until the shared ledger ([#357](https://github.com/versatile-sh/vtc/issues/357)) lands.
+
 <a id="usage"></a>
 
 <picture>
