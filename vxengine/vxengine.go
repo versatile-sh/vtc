@@ -5,7 +5,9 @@ package vxengine
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
 	"path/filepath"
@@ -81,7 +83,7 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 	if !ok {
 		return fallback()
 	}
-	out := &watched{w: r.Stdout}
+	out := &watched{w: r.Stdout, want: requested(r.Args), done: map[string]bool{}}
 	var errs bytes.Buffer
 	err := trace.Run(ctx, command(ctx, r, args, out, &errs))
 	var exit *exec.ExitError
@@ -89,6 +91,16 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 		return fallback()
 	}
 	_, _ = r.Stderr.Write(errs.Bytes())
+	code := exitCode(err)
+	if missing := out.missing(); len(missing) > 0 && ctx.Err() == nil {
+		fmt.Fprintf(r.Stderr, "vxtest: no result event for %d of the requested packages: %s\n", len(missing), strings.Join(missing, " "))
+		return max(code, 1)
+	}
+	return code
+}
+
+func exitCode(err error) int {
+	var exit *exec.ExitError
 	switch {
 	case err == nil:
 		return 0
@@ -109,11 +121,51 @@ func command(ctx context.Context, r Request, args []string, stdout, stderr io.Wr
 type watched struct {
 	w     io.Writer
 	wrote bool
+	want  []string
+	done  map[string]bool
+	line  []byte
 }
 
 func (w *watched) Write(b []byte) (int, error) {
 	w.wrote = w.wrote || len(b) > 0
+	w.scan(b)
 	return w.w.Write(b)
+}
+
+func (w *watched) scan(b []byte) {
+	if w.want == nil {
+		return
+	}
+	w.line = append(w.line, b...)
+	for {
+		i := bytes.IndexByte(w.line, 0x0a)
+		if i < 0 {
+			return
+		}
+		var e struct{ Action, Package, Test string }
+		if json.Unmarshal(w.line[:i], &e) == nil && e.Test == "" && (e.Action == "pass" || e.Action == "fail" || e.Action == "skip") {
+			w.done[e.Package] = true
+		}
+		w.line = w.line[i+1:]
+	}
+}
+
+func (w *watched) missing() []string {
+	var out []string
+	for _, p := range w.want {
+		if !w.done[p] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func requested(words []string) []string {
+	_, pkgs, ok := split(words)
+	if !ok || slices.ContainsFunc(pkgs, func(p string) bool { return strings.Contains(p, "...") || strings.HasPrefix(p, ".") }) {
+		return nil
+	}
+	return pkgs
 }
 
 // Args returns the vxtest command line of r, or false when the binary, a word, the environment or the cache keeps r off

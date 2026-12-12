@@ -18,6 +18,7 @@ const shim = `#!/bin/sh
 printf '%s\n' "$@" > "$FAKE_ARGS"
 printf '%s' "$FAKE_OUT"
 printf '%s' "$FAKE_ERR" >&2
+[ -z "$FAKE_KILL" ] || kill -9 $$
 exit "$FAKE_CODE"
 `
 
@@ -46,10 +47,15 @@ type ran struct {
 
 func (f fake) run(t *testing.T, words []string, code, out, errOut string) ran {
 	t.Helper()
+	return f.runWith(t, words, code, out, errOut, "")
+}
+
+func (f fake) runWith(t *testing.T, words []string, code, out, errOut, kill string) ran {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
 	got := ran{}
 	r := vxengine.Request{Binary: f.bin, Dir: t.TempDir(), Args: words, Stdout: &stdout, Stderr: &stderr, Cache: "/c",
-		Environ: []string{"PATH=" + os.Getenv("PATH"), "FAKE_ARGS=" + f.args, "FAKE_CODE=" + code, "FAKE_OUT=" + out, "FAKE_ERR=" + errOut}}
+		Environ: []string{"PATH=" + os.Getenv("PATH"), "FAKE_ARGS=" + f.args, "FAKE_CODE=" + code, "FAKE_OUT=" + out, "FAKE_ERR=" + errOut, "FAKE_KILL=" + kill}}
 	got.code = vxengine.Run(t.Context(), r, func() int {
 		got.fellBack = true
 		stdout.WriteString("go test output\n")
@@ -70,7 +76,7 @@ var shardWords = []string{"-json", "-count=1", "m/a", "m/b"}
 
 func TestTheEnginePassesTheOutputAndExitCodeOfVxtestThroughUnchanged(t *testing.T) {
 	f := newFake(t)
-	events := "{\"Action\":\"start\",\"Package\":\"m/a\"}\n{\"Action\":\"fail\",\"Package\":\"m/a\"}\n"
+	events := "{\"Action\":\"start\",\"Package\":\"m/a\"}\n{\"Action\":\"fail\",\"Package\":\"m/a\"}\n{\"Action\":\"skip\",\"Package\":\"m/b\"}\n"
 	got := f.run(t, shardWords, "1", events, "warning\n")
 	want := []string{"-all", "-no-config", "-remote=", "-build", "native", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
 	if got.fellBack || got.code != 1 || got.stdout != events || got.stderr != "warning\n" || !slices.Equal(got.args, want) {
@@ -148,5 +154,45 @@ func TestTheEngineIsOnByDefaultAndGoOptsOut(t *testing.T) {
 	}
 	if vxengine.Selected([]string{"PATH=" + t.TempDir()}) {
 		t.Fatal("Selected is true with no vxtest binary")
+	}
+}
+
+const (
+	passA = "{\"Action\":\"pass\",\"Package\":\"m/a\"}\n"
+	passB = "{\"Action\":\"pass\",\"Package\":\"m/b\"}\n"
+)
+
+func TestAnExitZeroWithNoEventsFailsNamingEveryRequestedPackage(t *testing.T) {
+	got := newFake(t).run(t, shardWords, "0", "", "")
+	if got.fellBack || got.code != 1 || !strings.Contains(got.stderr, "m/a m/b") {
+		t.Fatalf("got %+v, want exit 1, no fallback and both packages named", got)
+	}
+}
+
+func TestAPackageWithoutAResultEventFailsTheStepNamingIt(t *testing.T) {
+	got := newFake(t).run(t, shardWords, "0", passA, "")
+	if got.fellBack || got.code != 1 || got.stdout != passA || !strings.Contains(got.stderr, ": m/b\n") || strings.Contains(got.stderr, "m/a") {
+		t.Fatalf("got %+v, want exit 1, the events untouched and only m/b named", got)
+	}
+}
+
+func TestACrashMidStreamFailsWithoutFallbackAndNamesTheUnfinishedPackages(t *testing.T) {
+	got := newFake(t).runWith(t, shardWords, "0", passA, "", "1")
+	if got.fellBack || got.code != 1 || got.stdout != passA || !strings.Contains(got.stderr, ": m/b\n") {
+		t.Fatalf("got %+v, want exit 1, no fallback and m/b named", got)
+	}
+}
+
+func TestEveryRequestedPackageWithAResultEventPasses(t *testing.T) {
+	got := newFake(t).run(t, shardWords, "0", passA+passB, "")
+	if got.fellBack || got.code != 0 || got.stderr != "" {
+		t.Fatalf("got %+v, want a clean pass", got)
+	}
+}
+
+func TestAPatternWordTurnsTheMissingPackageCheckOff(t *testing.T) {
+	got := newFake(t).run(t, []string{"-json", "-count=1", "./..."}, "0", "", "")
+	if got.fellBack || got.code != 0 || got.stderr != "" {
+		t.Fatalf("got %+v: a pattern cannot be mapped to packages", got)
 	}
 }

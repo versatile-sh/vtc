@@ -18,7 +18,7 @@ import (
 func TestGoTestRunsTheEngineWordsThroughVxtestWithoutTheSelectorWords(t *testing.T) {
 	dir := t.TempDir()
 	bin, args := filepath.Join(dir, "vxtest"), filepath.Join(dir, "args")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + args + "'\nprintf 'events\\n'\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + args + "'\nprintf '{\"Action\":\"pass\",\"Package\":\"m/a\"}\\n'\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestGoTestRunsTheEngineWordsThroughVxtestWithoutTheSelectorWords(t *testing
 		var out bytes.Buffer
 		env := Env{Now: time.Now, Dir: t.TempDir(), Environ: []string{vxengine.Override + "=" + bin}}
 		words := slices.Concat(lead, []string{"-json", "-count=1", "m/a"})
-		if code := goTestCmd(t.Context(), env, words, &out, &out); code != 0 || out.String() != "events\n" {
+		if code := goTestCmd(t.Context(), env, words, &out, &out); code != 0 || out.String() != "{\"Action\":\"pass\",\"Package\":\"m/a\"}\n" {
 			t.Fatalf("%q: exit %d, output %q, want vxtest's", lead, code, out.String())
 		}
 		raw, err := os.ReadFile(args)
