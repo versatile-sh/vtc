@@ -100,19 +100,22 @@ func (a *ambient) links(modules string) error {
 			}
 			continue
 		}
-		if e.Type()&fs.ModeSymlink == 0 {
+		if !isLink(e.Type()) {
 			continue
 		}
-		if err := a.link(p, e.Name()); err != nil {
+		if err := a.link(p, e.Name(), e.Type()&fs.ModeSymlink == 0); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (a *ambient) link(p, name string) error {
+func (a *ambient) link(p, name string, junction bool) error {
 	target, err := filepath.EvalSymlinks(p)
 	if err != nil {
+		if junction {
+			return fmt.Errorf("%w: %s is a junction that does not resolve: %w", ErrUncacheable, p, err)
+		}
 		if absent(err) == nil {
 			fmt.Fprintf(a.h, "dangling %q\n", name)
 		}
@@ -186,6 +189,8 @@ func (a *ambient) tree(dir, label string) error {
 			return filepath.SkipDir
 		case d.IsDir():
 			return nil
+		case isLink(d.Type()) && d.Type()&fs.ModeSymlink == 0:
+			return fmt.Errorf("%w: %s is neither a file, a directory nor a symlink", ErrUncacheable, p)
 		case d.Type()&fs.ModeSymlink != 0:
 			link, err := os.Readlink(p)
 			if err != nil {
@@ -200,4 +205,8 @@ func (a *ambient) tree(dir, label string) error {
 		rel, _ := filepath.Rel(dir, p)
 		return a.hashFile(p, label+" "+filepath.ToSlash(rel))
 	})
+}
+
+func isLink(mode fs.FileMode) bool {
+	return mode&(fs.ModeSymlink|fs.ModeIrregular) != 0
 }
