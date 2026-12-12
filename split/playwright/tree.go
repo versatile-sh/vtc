@@ -90,6 +90,7 @@ type treeHash struct {
 	skip         map[string]bool
 	omit         func(path string) bool
 	dots         func(path string) bool
+	link         func(path string) bool
 }
 
 func (tr Tree) sum(dir string) (string, error) {
@@ -126,6 +127,9 @@ func (th *treeHash) walk(root string) error {
 			target, err := os.Readlink(path)
 			if err != nil {
 				return err
+			}
+			if th.link != nil && !th.link(path) {
+				return errTreeTooBig
 			}
 			fmt.Fprintf(th.h, "link %q %q\n", rel, target)
 			return nil

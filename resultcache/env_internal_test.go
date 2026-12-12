@@ -1,6 +1,7 @@
 package resultcache
 
 import (
+	"io/fs"
 	"reflect"
 	"testing"
 )
@@ -13,5 +14,15 @@ func TestWindowsVariableNamesKeyAlikeInAnyCase(t *testing.T) {
 	}
 	if got := envNames([]string{"Path=/a", "PATH=/b"}, "linux"); !reflect.DeepEqual(got, []string{"PATH", "Path"}) {
 		t.Fatalf("linux names are case-sensitive: %v", got)
+	}
+}
+
+func TestAJunctionCountsAsALink(t *testing.T) {
+	for mode, want := range map[fs.FileMode]bool{
+		fs.ModeSymlink: true, fs.ModeIrregular: true, fs.ModeDir: false, 0: false,
+	} {
+		if got := isLink(mode); got != want {
+			t.Errorf("isLink(%v) = %v, want %v", mode, got, want)
+		}
 	}
 }
