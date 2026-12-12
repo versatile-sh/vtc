@@ -126,7 +126,7 @@ func Args(r Request) ([]string, bool) {
 	if !ok {
 		return nil, false
 	}
-	own := []string{"-all", "-no-config", "-remote=", "-cache", r.Cache}
+	own := []string{"-all", "-no-config", "-remote=", "-build", "native", "-cache", r.Cache}
 	return slices.Concat(own, pkgs, []string{"--"}, flags), true
 }
 
@@ -187,10 +187,14 @@ func lookup(environ []string, key string) string {
 	return v
 }
 
-// EngineVar is the environment variable that turns the vxtest engine on for every split go test step: its value must be vxtest.
+// EngineVar is the environment variable that picks the engine of every split go test step: go runs go test, vxtest or empty runs vxtest.
 const EngineVar = "SHINSOKU_ENGINE"
 
-// Selected reports whether environ turns the engine on with EngineVar and a vxtest binary is found; the engine is off otherwise.
+// Selected reports whether the vxtest engine runs by default: a vxtest binary is found and EngineVar is not go.
 func Selected(environ []string) bool {
-	return lookup(environ, EngineVar) == "vxtest" && Find(environ) != ""
+	switch lookup(environ, EngineVar) {
+	case "", "vxtest":
+		return Find(environ) != ""
+	}
+	return false
 }

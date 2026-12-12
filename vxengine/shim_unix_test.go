@@ -72,7 +72,7 @@ func TestTheEnginePassesTheOutputAndExitCodeOfVxtestThroughUnchanged(t *testing.
 	f := newFake(t)
 	events := "{\"Action\":\"start\",\"Package\":\"m/a\"}\n{\"Action\":\"fail\",\"Package\":\"m/a\"}\n"
 	got := f.run(t, shardWords, "1", events, "warning\n")
-	want := []string{"-all", "-no-config", "-remote=", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
+	want := []string{"-all", "-no-config", "-remote=", "-build", "native", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
 	if got.fellBack || got.code != 1 || got.stdout != events || got.stderr != "warning\n" || !slices.Equal(got.args, want) {
 		t.Fatalf("got %+v, want vxtest's exit 1, its stdout and stderr byte for byte and the args %q", got, want)
 	}
@@ -131,19 +131,22 @@ func TestFindTakesTheOverrideThenPath(t *testing.T) {
 	}
 }
 
-func TestTheEngineIsOffUnlessTheEnvironmentTurnsItOn(t *testing.T) {
+func TestTheEngineIsOnByDefaultAndGoOptsOut(t *testing.T) {
 	f := newFake(t)
 	path := "PATH=" + filepath.Dir(f.bin)
-	if vxengine.Selected([]string{path}) {
-		t.Fatalf("Selected is true with a vxtest on PATH and no %s, want the engine off by default", vxengine.EngineVar)
-	}
-	if vxengine.Selected([]string{path, vxengine.EngineVar + "=go"}) {
-		t.Fatalf("Selected is true with %s=go", vxengine.EngineVar)
+	if !vxengine.Selected([]string{path}) {
+		t.Fatalf("Selected is false with a vxtest on PATH and no %s, want the engine on by default", vxengine.EngineVar)
 	}
 	if !vxengine.Selected([]string{path, vxengine.EngineVar + "=vxtest"}) {
 		t.Fatalf("Selected is false with %s=vxtest and a vxtest on PATH", vxengine.EngineVar)
 	}
-	if vxengine.Selected([]string{"PATH=" + t.TempDir(), vxengine.EngineVar + "=vxtest"}) {
-		t.Fatalf("Selected is true with %s=vxtest and no binary", vxengine.EngineVar)
+	if vxengine.Selected([]string{path, vxengine.EngineVar + "=go"}) {
+		t.Fatalf("Selected is true with %s=go", vxengine.EngineVar)
+	}
+	if vxengine.Selected([]string{path, vxengine.Override + "=off"}) {
+		t.Fatalf("Selected is true with %s=off", vxengine.Override)
+	}
+	if vxengine.Selected([]string{"PATH=" + t.TempDir()}) {
+		t.Fatal("Selected is true with no vxtest binary")
 	}
 }
