@@ -84,7 +84,7 @@ func (lp *lastPass) capture() map[string]bool {
 func passKey(ctx context.Context, env Env, g port.Gate, s port.Step) string {
 	sum := sha256.New()
 	fmt.Fprintf(sum, "definition %s\n%s\n", fingerprint.Definition(s), inputsHash(ctx, env, port.Gate{Steps: []port.Step{s}}))
-	for _, kv := range fingerprint.Inherited(env.Environ, s.Env, g.IgnoreEnv) {
+	for _, kv := range fingerprint.Readable(env.Environ, s.Env, g.IgnoreEnv) {
 		fmt.Fprintf(sum, "env %q\n", kv)
 	}
 	return "sha256-" + hex.EncodeToString(sum.Sum(nil))

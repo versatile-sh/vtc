@@ -129,6 +129,14 @@ func TestInheritedDropsWhatTheStepSetsTheVolatileAndTheIgnored(t *testing.T) {
 	}
 }
 
+func TestReadableKeepsTheVolatileAndDropsWhatTheStepSetsTheIgnoredAndPWD(t *testing.T) {
+	environ := []string{"PATH=/bin", "TERM=xterm", "SHLVL=2", "PWD=/x", "CI_RUN=42", "STEP=outer"}
+	got := fingerprint.Readable(environ, map[string]string{"STEP": "inner"}, []string{"CI_*"})
+	if want := []string{"PATH=/bin", "SHLVL=2", "TERM=xterm"}; !slices.Equal(got, want) {
+		t.Fatalf("%v", got)
+	}
+}
+
 func TestDefinitionChangesWithTheStepAndOnlyWithIt(t *testing.T) {
 	a := port.Step{ID: "t", Run: []string{"go test ./..."}, Inputs: []string{"**/*.go"}}
 	b := a

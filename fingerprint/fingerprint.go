@@ -304,6 +304,16 @@ var Volatile = []string{
 // Inherited returns the variables of environ that are not in env (the step sets those), Volatile or ignore, as KEY=VALUE.
 // The values only ever reach a hash.
 func Inherited(environ []string, env map[string]string, ignore []string) []string {
+	return inherited(environ, env, slices.Concat(Volatile, ignore))
+}
+
+// Readable returns the variables of environ that are not in env or ignore, Volatile ones included, as KEY=VALUE. go test's
+// cache records every variable a test reads, so a key standing for that cache must cover them all. PWD is left out: go test sets it.
+func Readable(environ []string, env map[string]string, ignore []string) []string {
+	return inherited(environ, env, append(slices.Clone(ignore), "PWD"))
+}
+
+func inherited(environ []string, env map[string]string, skip []string) []string {
 	var out []string
 	for _, kv := range environ {
 		name, _, ok := strings.Cut(kv, "=")
@@ -313,7 +323,7 @@ func Inherited(environ []string, env map[string]string, ignore []string) []strin
 		if _, set := env[name]; set {
 			continue
 		}
-		if slices.ContainsFunc(slices.Concat(Volatile, ignore), func(p string) bool {
+		if slices.ContainsFunc(skip, func(p string) bool {
 			m, err := path.Match(p, name)
 			return err == nil && m
 		}) {
