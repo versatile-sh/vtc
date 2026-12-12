@@ -51,6 +51,9 @@ type Identity struct {
 	Tool      string `json:"tool"`
 	Runner    string `json:"runner,omitempty"`
 	Timeout   string `json:"timeout,omitempty"`
+
+	Base      string            `json:"base,omitempty"`
+	Untracked map[string]string `json:"untracked,omitempty"`
 }
 
 // Diff names every field of id that differs from want, as "field: want → got".

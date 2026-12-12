@@ -51,6 +51,10 @@ type location struct {
 }
 
 func native(dir string, now time.Time, env environ, cache string) (snapshot, error) {
+	return nativeOmitting(dir, now, env, cache, nil)
+}
+
+func nativeOmitting(dir string, now time.Time, env environ, cache string, omit []string) (snapshot, error) {
 	if !statSupported {
 		return snapshot{}, fallback("this system's file stat is not read here")
 	}
@@ -103,7 +107,7 @@ func native(dir string, now time.Time, env environ, cache string) (snapshot, err
 	}
 	hashes := hashesFile(cache, loc.top)
 	loadHashes(hashes, loc.top)
-	sc := scanner{loc: loc, f: f, ix: ix, indexTime: indexInfo.ModTime(), now: now, cfg: cfg, env: env}
+	sc := scanner{loc: loc, f: f, ix: ix, indexTime: indexInfo.ModTime(), now: now, cfg: cfg, env: env, list: listing{omit: omit}}
 	st, err := sc.scan()
 	if err != nil {
 		return snapshot{}, err
@@ -350,7 +354,7 @@ func (sc *scanner) compareIndex() error {
 	}
 	var jobs []job
 	for _, e := range sc.ix.entries {
-		if skippedState(e.path, sc.loc.prefix) {
+		if sc.list.skips(e.path, sc.loc.prefix) {
 			continue
 		}
 		fi, err := os.Lstat(filepath.Join(sc.loc.top, e.path))
@@ -481,7 +485,7 @@ func (sc *scanner) walkDir(rel string) error {
 			continue
 		}
 		p := rel + name
-		if skippedState(p, sc.loc.prefix) {
+		if sc.list.skips(p, sc.loc.prefix) {
 			continue
 		}
 		switch t := e.Type(); {
