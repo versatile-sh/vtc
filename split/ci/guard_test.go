@@ -646,3 +646,52 @@ func TestScanReadsEveryFileOfAPackageAndOnlyKeepsExamplesWhoseOutputIsStated(t *
 		t.Fatal("a test file that cannot be read must fail the scan")
 	}
 }
+
+func TestBuildKeepsTheSameLayoutWhenTheRecordedTimingsJitter(t *testing.T) {
+	plan := func(r *rand.Rand, perTestMS, overheadMS int64, jitter bool) ci.Plan {
+		scale := func(v int64) int64 {
+			if !jitter {
+				return v
+			}
+			return int64(float64(v) * (0.7 + 0.6*r.Float64()))
+		}
+		ms := map[string]int64{"m/doc": scale(2000), "m/x": scale(60), "m/y": scale(60)}
+		var names []string
+		var total int64
+		for j := 1; j <= 110; j++ {
+			name := fmt.Sprintf("TestT%d", j)
+			names = append(names, name)
+			d := scale(perTestMS)
+			ms["m/cobra "+name] = d
+			total += d
+		}
+		ms["m/cobra"] = total
+		tf := times(t, ms)
+		tf.Overhead = []timing.Sample{{Milliseconds: scale(overheadMS), At: time.Unix(1, 0).UTC(), Pass: true}}
+		d := map[string]ci.Declared{"m/cobra": {Tests: names}, "m/doc": {}, "m/x": {}, "m/y": {}}
+		p, err := ci.Build(ci.Input{Task: "test", Identity: identity, Packages: []string{"m/cobra", "m/doc", "m/x", "m/y"}, Declared: d, Times: tf, Shards: 4, CutTests: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, c := range []struct {
+		name        string
+		perTest, oh int64
+		wantCut     bool
+	}{{"small gain beside a long build is never cut", 15, 5000, false}, {"large gain beside a short build is always cut", 600, 1000, true}} {
+		t.Run(c.name, func(t *testing.T) {
+			r := rand.New(rand.NewPCG(7, 11))
+			base := plan(r, c.perTest, c.oh, false)
+			if (len(base.Cut) > 0) != c.wantCut {
+				t.Fatalf("cut %v, want cut %v", base.Cut, c.wantCut)
+			}
+			for i := 0; i < 200; i++ {
+				got := plan(r, c.perTest, c.oh, true)
+				if !slices.Equal(got.Cut, base.Cut) {
+					t.Fatalf("jittered run %d cut %v, unjittered %v", i, got.Cut, base.Cut)
+				}
+			}
+		})
+	}
+}
