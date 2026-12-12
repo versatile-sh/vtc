@@ -5,13 +5,11 @@ import (
 	"strings"
 )
 
-// runScope says whether a run narrows to what a change reaches or runs everything, and why it runs everything.
 type runScope struct {
 	all bool
 	why string
 }
 
-// changedScope decides the default run mode: narrowed to the change, or everything with the reason printed.
 func changedScope(ctx context.Context, env Env, all bool) runScope {
 	if all {
 		return runScope{all: true, why: "--all"}
