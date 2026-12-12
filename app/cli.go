@@ -134,6 +134,7 @@ var commands = []command{
 		about: "The shards of a split step with binaries: reuse run through it. Each package's test binary is kept under the user\ncache and linked again only when its build changes; words it cannot pass to a test binary run through go test itself.\nWith -engine=vxtest first (a vxtest binary on PATH, or engine: vxtest) the words run through vxtest, falling back to go test."},
 	playwrightCommand,
 	jestCommand,
+	vitestCommand,
 }
 
 func findCommand(name string) (command, bool) {

@@ -43,7 +43,7 @@ type result struct {
 
 func newEnv(t *testing.T, dir string, extra ...string) app.Env {
 	t.Helper()
-	environ := append(append(os.Environ(), "SHINSOKU_VXTEST=off"), extra...)
+	environ := append(append(os.Environ(), "SHINSOKU_VXTEST=off", "GITHUB_EVENT_NAME=", "GITHUB_REF=", "CI_PIPELINE_SOURCE=", "CI_COMMIT_BRANCH=", "CI_DEFAULT_BRANCH="), extra...)
 	return app.Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: 4, Registry: app.DefaultRegistry(environ), Temp: t.TempDir(), Cache: t.TempDir()}
 }
 

@@ -184,6 +184,8 @@ func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Wri
 		err = playwrightCmd(ctx, env, args[1:], stdout)
 	case "jest":
 		err = jestCmd(ctx, env, args[1:], stdout)
+	case "vitest":
+		err = vitestCmd(ctx, env, args[1:], stdout)
 	case "test":
 		err = ciTestCmd(ctx, env, args[1:], stdout, stderr)
 	case "times":
