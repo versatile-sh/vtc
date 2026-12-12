@@ -103,6 +103,33 @@ func TestACleanFullRunRecordsTheSourcesOfTheSpecsThatPassed(t *testing.T) {
 	}
 }
 
+func TestASkippedTestDoesNotKeepItsSpecOutOfTheMapAndIsRecordedWithIt(t *testing.T) {
+	repo := &coverRepo{heads: []string{"c1"}}
+	env, dir := coverEnv(t, repo)
+	c := newCollector(env)
+	c.watching(t.Context(), "e2e", port.SplitRequest{Step: coverStep()}, port.SplitPlan{Units: port.Units{All: []string{"a#1", "a#2", "b#1"}}})
+	raw := writeCoverRaw(t, dir, "a.spec.ts", false, fileURL(dir, "src/a.ts"))
+	writeCoverRaw(t, dir, "b.spec.ts", true, fileURL(dir, "src/b.ts"))
+	c.mu.Lock()
+	c.cover["e2e"].raws = []string{raw}
+	c.mu.Unlock()
+	results := map[string]port.ShardResults{"e2e#01": {Tests: []port.TestResult{
+		{Name: "a#1", Result: "passed", Package: "a.spec.ts"}, {Name: "a#2", Result: "skipped", Package: "a.spec.ts"}, {Name: "b#1", Result: "passed", Package: "b.spec.ts"},
+	}}}
+	var live strings.Builder
+	c.learn(t.Context(), &live, "e2e", results)
+	m, ok, err := cover.Read(cover.Path(filepath.Join(dir, stateDir), "e2e"))
+	if err != nil || !ok {
+		t.Fatalf("no map: %v, %v; %s", ok, err, live.String())
+	}
+	if len(m.Specs) != 1 || len(m.Skips["a.spec.ts"]) != 1 || m.Skips["a.spec.ts"][0] != "a#2" {
+		t.Fatalf("map %+v: a spec with a skipped test is recorded with it", m)
+	}
+	if !strings.Contains(live.String(), "no clean record: b.spec.ts: partial record") {
+		t.Fatalf("the spec left out says why: %s", live.String())
+	}
+}
+
 func TestACoverageRunIsNotRecordedWhenATestHasNoResultOrTheTreeMoved(t *testing.T) {
 	repo := &coverRepo{heads: []string{"c1", "c2"}}
 	env, dir := coverEnv(t, repo)

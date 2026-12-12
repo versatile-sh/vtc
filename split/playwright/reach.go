@@ -29,6 +29,7 @@ type Reach struct {
 	Reason  string
 	Listing Listing
 	Skipped []Skip
+	Why     map[string]string
 }
 
 // Graph is where the import graph keeps its scan cache and the clock that lets it trust a stat stamp; a zero Graph hashes every file.
@@ -129,8 +130,16 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 		return all(reason)
 	}
 	hit := make(map[string]bool, len(affected))
+	why := map[string]string{}
+	pick := func(p, reason string) {
+		p = filepath.Clean(p)
+		hit[p] = true
+		if why[p] == "" {
+			why[p] = reason
+		}
+	}
 	for _, p := range affected {
-		hit[filepath.Clean(p)] = true
+		pick(p, "its imports reach a changed file")
 	}
 	if len(app)+len(shared) > 0 {
 		rel := make([]string, 0, len(specs))
@@ -151,26 +160,40 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 				return all(reason + judged.notes())
 			}
 			for _, p := range imported {
-				hit[filepath.Clean(p)] = true
+				pick(p, "its imports reach a changed application file")
 			}
 		}
-		for s := range cov.Map.Exercised(cov.relative(shared), rel) {
+		exercised := cov.Map.Exercised(cov.relative(shared), rel)
+		for s := range exercised {
 			by.Specs[s] = true
 		}
 		for i, sp := range specs {
-			if by.Specs[rel[i]] {
-				hit[filepath.Clean(sp)] = true
+			switch {
+			case exercised[rel[i]]:
+				pick(sp, "its record exercised a changed file")
+			case by.Specs[rel[i]] && len(cov.Map.Specs[rel[i]]) == 0:
+				pick(sp, "no clean coverage record")
+			case by.Specs[rel[i]]:
+				pick(sp, "its record exercised a changed application file")
 			}
 		}
 	}
 	narrowed := l
 	narrowed.Tests = slices.DeleteFunc(slices.Clone(l.Tests), func(test Test) bool {
-		return !hit[filepath.Join(l.Root, filepath.FromSlash(test.File))]
+		abs := filepath.Join(l.Root, filepath.FromSlash(test.File))
+		if hit[abs] {
+			return false
+		}
+		if spec, ok := covRel(cov, abs); ok && slices.Contains(cov.Map.Skips[spec], test.ID) {
+			why[abs] = "a test its record skipped has no coverage of its own"
+			return false
+		}
+		return true
 	})
 	if i := slices.IndexFunc(narrowed.Tests, func(test Test) bool { return l.reach.needed[test.Project] }); i >= 0 {
 		return all(fmt.Sprintf("%s belongs to project %s, which other projects depend on", narrowed.Tests[i].ID, narrowed.Tests[i].Project))
 	}
-	return Reach{Listing: narrowed, Skipped: skipped}, nil
+	return Reach{Listing: narrowed, Skipped: skipped, Why: why}, nil
 }
 
 func (c reachConfig) unsure(changed []string) (string, []string) {
@@ -266,4 +289,11 @@ func slashed(c *Coverage, abs string) string {
 		return r
 	}
 	return filepath.ToSlash(abs)
+}
+
+func covRel(cov *Coverage, abs string) (string, bool) {
+	if cov == nil {
+		return "", false
+	}
+	return cov.rel(abs)
 }

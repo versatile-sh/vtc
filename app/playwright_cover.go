@@ -20,6 +20,7 @@ type coverWatch struct {
 	head  string
 	dirty []string
 	raws  []string
+	left  []string
 }
 
 func (env Env) repoState(ctx context.Context) (string, []string, bool) {
@@ -76,17 +77,27 @@ func (c *collector) learn(ctx context.Context, live io.Writer, step string, shar
 		return
 	}
 	fmt.Fprintf(live, "coverage %s  recorded in %s\n", step, cover.Path(filepath.Join(c.env.Dir, stateDir), step))
+	slices.Sort(w.left)
+	for _, l := range w.left {
+		fmt.Fprintf(live, "coverage %s  no clean record: %s\n", step, l)
+	}
 }
 
 func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]port.ShardResults) string {
 	outcome := map[string]bool{}
+	skipped := map[string][]string{}
 	ran := map[string]bool{}
 	for _, got := range shards {
 		for _, t := range got.Tests {
 			ran[t.Name] = true
-			clean, seen := outcome[t.Package]
-			outcome[t.Package] = (clean || !seen) && t.Result == string(playwright.OutcomePassed)
-			if t.Result != string(playwright.OutcomePassed) {
+			if _, seen := outcome[t.Package]; !seen {
+				outcome[t.Package] = true
+			}
+			switch t.Result {
+			case string(playwright.OutcomePassed):
+			case string(playwright.OutcomeSkipped):
+				skipped[t.Package] = append(skipped[t.Package], t.Name)
+			default:
 				outcome[t.Package] = false
 			}
 		}
@@ -104,9 +115,14 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 		return learned.Reason
 	}
 	specs := map[string][]string{}
+	skips := map[string][]string{}
+	for abs, why := range learned.Left {
+		w.left = append(w.left, c.relative(abs)+": "+why)
+	}
 	for abs, ids := range learned.Specs {
 		file, ok := specOutcome(abs, outcome)
 		if !ok || !outcome[file] {
+			w.left = append(w.left, c.relative(abs)+": a test failed, flaked or did not run")
 			continue
 		}
 		rel, err := filepath.Rel(c.env.Dir, abs)
@@ -114,6 +130,10 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 			continue
 		}
 		specs[filepath.ToSlash(rel)] = ids
+		if names := skipped[file]; len(names) > 0 {
+			slices.Sort(names)
+			skips[filepath.ToSlash(rel)] = names
+		}
 	}
 	if len(specs) == 0 {
 		return "no spec has a clean coverage record: the collector did not see its pages or its tests did not all pass"
@@ -126,7 +146,7 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 	if err != nil {
 		return err.Error()
 	}
-	m := cover.Map{Step: w.step.ID, Commit: head, Dirty: dirty, Facts: facts, Specs: specs}
+	m := cover.Map{Step: w.step.ID, Commit: head, Dirty: dirty, Facts: facts, Specs: specs, Skips: skips}
 	if err := cover.Write(cover.Path(filepath.Join(c.env.Dir, stateDir), w.step.ID), m); err != nil {
 		return err.Error()
 	}
@@ -162,4 +182,12 @@ func (env Env) coverageFacts(ctx context.Context, step port.Step) (string, error
 		return "", err
 	}
 	return t.Facts(ctx, filepath.Join(env.Dir, step.Dir), opts.Args, step.Env)
+}
+
+func (c *collector) relative(abs string) string {
+	rel, err := filepath.Rel(c.env.Dir, abs)
+	if err != nil {
+		return filepath.ToSlash(abs)
+	}
+	return filepath.ToSlash(rel)
 }

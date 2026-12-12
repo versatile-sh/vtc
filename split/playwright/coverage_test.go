@@ -166,3 +166,21 @@ func TestOpenCoverageAcceptsAMapMadeOnAnAbbreviatedCommit(t *testing.T) {
 		t.Fatalf("got %+v, %q", cov, why)
 	}
 }
+
+func TestReachedByCoverageAlwaysSelectsASkippedTestOfASpecItDidNotSelect(t *testing.T) {
+	root := coverageTree(t)
+	pw, err := playwright.New(reachRunner{root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := cover.Map{Commit: "m", Specs: recorded(), Skips: map[string][]string{"tests/b.spec.ts": {"chromium › b.spec.ts:3 › works"}}}
+	cov := &playwright.Coverage{Map: m, Root: root, Changed: []string{"src/app.ts"}}
+	r, err := pw.ReachedBy(context.Background(), root, nil, "base", []string{filepath.Join(root, "src/app.ts")}, playwright.Graph{CacheDir: t.TempDir()}, cov)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := files(r)
+	if r.All || !slices.Contains(got, "b.spec.ts") || !strings.Contains(r.Why[filepath.Join(r.Listing.Root, "b.spec.ts")], "skipped") {
+		t.Fatalf("got %v %+v", got, r.Why)
+	}
+}
