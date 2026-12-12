@@ -120,3 +120,29 @@ func (m Map) Exercised(changed, specs []string) map[string]bool {
 	}
 	return out
 }
+
+// Merge returns the map of the tree a run left: the fresh records, plus the records of m for the specs that did not run in full,
+// unless a file they exercised is among changed (files changed since m was recorded); a spec that ran in full without a fresh record loses its old one.
+func (m Map) Merge(changed []string, ranFull map[string]bool, fresh Map) Map {
+	if fresh.Specs == nil {
+		fresh.Specs = map[string][]string{}
+	}
+	if fresh.Skips == nil {
+		fresh.Skips = map[string][]string{}
+	}
+	for spec, ids := range m.Specs {
+		if _, ok := fresh.Specs[spec]; ok || ranFull[spec] || slices.Contains(changed, spec) {
+			continue
+		}
+		if slices.ContainsFunc(ids, func(id string) bool {
+			return slices.ContainsFunc(changed, func(c string) bool { return Matches(id, c) })
+		}) {
+			continue
+		}
+		fresh.Specs[spec] = ids
+		if names := m.Skips[spec]; len(names) > 0 {
+			fresh.Skips[spec] = names
+		}
+	}
+	return fresh
+}

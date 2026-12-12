@@ -1,0 +1,59 @@
+package cover_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+)
+
+func oldMap() cover.Map {
+	return cover.Map{Commit: "c1", Specs: map[string][]string{
+		"tests/a.spec.ts": {"src/core.ts", "src/a.ts"},
+		"tests/b.spec.ts": {"src/core.ts", "src/b.ts"},
+		"tests/c.spec.ts": {"src/c.ts"},
+	}, Skips: map[string][]string{"tests/c.spec.ts": {"c skipped"}}}
+}
+
+func TestMergeKeepsTheRecordOfASpecThatDidNotRunWhenNothingItExercisedChanged(t *testing.T) {
+	fresh := cover.Map{Commit: "c2", Specs: map[string][]string{"tests/a.spec.ts": {"src/core.ts", "src/a.ts"}}}
+	got := oldMap().Merge([]string{"src/a.ts"}, map[string]bool{"tests/a.spec.ts": true}, fresh)
+	if got.Commit != "c2" || !slices.Equal(got.Specs["tests/c.spec.ts"], []string{"src/c.ts"}) || got.Skips["tests/c.spec.ts"][0] != "c skipped" {
+		t.Fatalf("c must keep its record and skips at the new commit: %+v", got)
+	}
+	if _, ok := got.Specs["tests/b.spec.ts"]; !ok {
+		t.Fatalf("b did not run and exercised nothing that changed: %+v", got)
+	}
+}
+
+func TestMergeDropsTheRecordOfASpecThatDidNotRunWhenAFileItExercisedChanged(t *testing.T) {
+	got := oldMap().Merge([]string{"src/core.ts"}, map[string]bool{}, cover.Map{Commit: "c2"})
+	if _, ok := got.Specs["tests/a.spec.ts"]; ok {
+		t.Fatalf("a exercised core.ts and was not re-recorded: %+v", got)
+	}
+	if _, ok := got.Specs["tests/c.spec.ts"]; !ok {
+		t.Fatalf("c exercised nothing that changed: %+v", got)
+	}
+}
+
+func TestMergeDropsTheOldRecordOfASpecThatRanInFullWithoutAFreshOne(t *testing.T) {
+	got := oldMap().Merge(nil, map[string]bool{"tests/b.spec.ts": true}, cover.Map{Commit: "c2"})
+	if _, ok := got.Specs["tests/b.spec.ts"]; ok {
+		t.Fatalf("b ran and failed: its old record cannot stand: %+v", got)
+	}
+}
+
+func TestMergeDropsTheRecordOfASpecWhoseFileChanged(t *testing.T) {
+	got := oldMap().Merge([]string{"tests/c.spec.ts"}, map[string]bool{}, cover.Map{Commit: "c2"})
+	if _, ok := got.Specs["tests/c.spec.ts"]; ok {
+		t.Fatalf("the spec itself changed: %+v", got)
+	}
+}
+
+func TestMergeMatchesADirectoryIdAgainstAChangedFile(t *testing.T) {
+	m := cover.Map{Specs: map[string][]string{"tests/a.spec.ts": {"packages/core/src/"}}}
+	got := m.Merge([]string{"packages/core/src/x.ts"}, map[string]bool{}, cover.Map{})
+	if len(got.Specs) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}

@@ -211,7 +211,7 @@ func noteOf(p pw.Plan) string {
 }
 
 func collection(req port.SplitRequest) string {
-	if req.Step.Select == nil || req.Step.Select.By != CoverageName || len(req.Only) > 0 || len(req.OnlyTests) > 0 {
+	if req.Step.Select == nil || req.Step.Select.By != CoverageName {
 		return ""
 	}
 	script, err := cover.Preload(filepath.Join(req.Root, ".shinsoku", "playwright-coverage"))
