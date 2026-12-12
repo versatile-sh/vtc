@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `shinsoku run --force` and `--serial` print `scope    all: <why>` like `--all` does (#201).
+- `shinsoku vitest run` runs only the test files that `vitest list --changed` names for the change since the default branch, and `--all` runs everything (#201). It runs everything and prints `scope    all: <why>` with no base revision, on a push to the default branch or a schedule, on a changed lockfile, manifest, runner config, tsconfig, CI workflow, `setupFiles` or `globalSetup` file, fixture folder file, deleted or renamed file or non-script file, and when the listing fails, is not JSON or names a file outside the project.
 
 - `shinsoku run` runs every package, and prints `scope    all: <why>`, on a push to the default branch or a scheduled run in CI (GitHub and GitLab variables), where the since-last-pass selection would otherwise narrow a restored record (#201); `--all` prints `scope    all: --all`.
 
