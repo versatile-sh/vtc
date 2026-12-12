@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/versatile-sh/shinsoku/resultcache"
@@ -40,7 +41,10 @@ func TestAmbientChangesWithEveryInstallInputNoImportNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(root, "packages", "ui"), filepath.Join(root, "node_modules", "@org", "ui")); err != nil {
-		t.Skip("symlinks are not available:", err)
+		if runtime.GOOS == "windows" {
+			t.Skip("symlinks need privileges on windows")
+		}
+		t.Fatal(err)
 	}
 	last := ambientOf(t, root)
 	if ambientOf(t, root) != last {
@@ -72,7 +76,10 @@ func TestAmbientRefusesAWorkspaceLinkOutsideTheCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outside, filepath.Join(root, "node_modules", "shared")); err != nil {
-		t.Skip("symlinks are not available:", err)
+		if runtime.GOOS == "windows" {
+			t.Skip("symlinks need privileges on windows")
+		}
+		t.Fatal(err)
 	}
 	if _, err := resultcache.Ambient(root); !errors.Is(err, resultcache.ErrUncacheable) {
 		t.Fatalf("Ambient = %v, want ErrUncacheable", err)
@@ -84,7 +91,10 @@ func TestAmbientIgnoresPackagesTheManagerStoresInsideNodeModules(t *testing.T) {
 	put(t, filepath.Join(root, ".git", "HEAD"), "ref\n")
 	put(t, filepath.Join(root, "node_modules", ".pnpm", "x@1", "node_modules", "x", "index.js"), "1\n")
 	if err := os.Symlink(filepath.Join(root, "node_modules", ".pnpm", "x@1", "node_modules", "x"), filepath.Join(root, "node_modules", "x")); err != nil {
-		t.Skip("symlinks are not available:", err)
+		if runtime.GOOS == "windows" {
+			t.Skip("symlinks need privileges on windows")
+		}
+		t.Fatal(err)
 	}
 	last := ambientOf(t, root)
 	put(t, filepath.Join(root, "node_modules", ".pnpm", "x@1", "node_modules", "x", "index.js"), "2\n")

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -206,7 +207,10 @@ func TestWorldRefusesALinkThatLeavesTheCheckout(t *testing.T) {
 		t.Fatalf("World without a link = %q, %v", sum, err)
 	}
 	if err := os.Symlink(outside, filepath.Join(root, "app")); err != nil {
-		t.Skip("symlinks are not available:", err)
+		if runtime.GOOS == "windows" {
+			t.Skip("symlinks need privileges on windows")
+		}
+		t.Fatal(err)
 	}
 	if sum, err := playwright.World(root, roots, nil, nil); err != nil || sum != "" {
 		t.Fatalf("World with a link to a served app outside the checkout = %q, %v, want it refused", sum, err)

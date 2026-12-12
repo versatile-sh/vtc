@@ -20,9 +20,8 @@ var (
 	patchDirs    = []string{"patches", ".yarn/patches"}
 )
 
-// Ambient digests what a test run reads from the install and not from an import: the package manager's record of what is
-// installed, patch-package patches, .env files, and the sources of every workspace package linked into node_modules, from
-// root up to the checkout's top. A link that leaves the checkout, or a tree past 50000 files, fails with ErrUncacheable.
+// Ambient digests what a test run reads without importing it: the install record, patches, .env files and linked workspace
+// packages, from root up to the checkout top. A link leaving the checkout, or over 50000 files, fails with ErrUncacheable.
 func Ambient(root string) (string, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {

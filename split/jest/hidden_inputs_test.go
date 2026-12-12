@@ -3,6 +3,7 @@ package jest_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -27,7 +28,10 @@ func hiddenProject(t *testing.T) string {
 		}
 	}
 	if err := os.Symlink(filepath.Join(root, "packages", "ui"), filepath.Join(root, "node_modules", "ui")); err != nil {
-		t.Skip("symlinks are not available:", err)
+		if runtime.GOOS == "windows" {
+			t.Skip("symlinks need privileges on windows")
+		}
+		t.Fatal(err)
 	}
 	return root
 }
