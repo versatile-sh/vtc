@@ -86,7 +86,8 @@ trusted_setup() {
   "$bin" shadow --base HEAD >/dev/null 2>&1
   git checkout -q -- "$file"
   "$bin" run >/dev/null 2>&1
-  if "$bin" run 2>&1 | grep -E 'NOTHING AFFECTED|nothing changed since the last pass' | sed "s/^/$fixture ($tag): /" >&2; [ "${PIPESTATUS[1]}" = 0 ]; then TRUSTED[$fixture-$tag]=1; else echo "trust not earned on $fixture ($tag)" >&2; fi
+  "$bin" run >/dev/null 2>&1
+  if python3 -I "$HERE/trusted.py" "$dst"; then TRUSTED[$fixture-$tag]=1; else echo "trust not earned on $fixture ($tag)" >&2; fi
   cd "$D/$fixture" || return 1
 }
 

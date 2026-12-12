@@ -33,6 +33,40 @@ func TestCombineKeepsTheFirstNonZeroExit(t *testing.T) {
 	}
 }
 
+func TestTrustedProbeMatchesOnlyAnEarnedStreak(t *testing.T) {
+	cases := map[string]struct {
+		report string
+		want   bool
+	}{
+		"streak reaches trust":     {`{"selection":{"trust":1,"steps":[{"id":"test","rule":"nothing changed since the last pass","streak":1}]}}`, true},
+		"streak below trust":       {`{"selection":{"trust":2,"steps":[{"id":"test","rule":"nothing changed since the last pass","streak":1}]}}`, false},
+		"no trust configured":      {`{"selection":{"trust":0,"steps":[{"id":"test","rule":"nothing changed since the last pass","streak":3}]}}`, false},
+		"no selection in the run":  {`{"status":"passed"}`, false},
+		"report is not valid JSON": {`{`, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			run := filepath.Join(dir, ".shinsoku", "runs", "r1")
+			if err := os.MkdirAll(run, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(run, "report.json"), []byte(c.report), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := script(t, nil, "", "python3", "-I", "bench/trusted.py", dir)
+			if got := err == nil; got != c.want {
+				t.Fatalf("trusted.py = %v, want %v", got, c.want)
+			}
+		})
+	}
+	t.Run("no run recorded", func(t *testing.T) {
+		if _, err := script(t, nil, "", "python3", "-I", "bench/trusted.py", t.TempDir()); err == nil {
+			t.Fatal("trusted.py passed with no run")
+		}
+	})
+}
+
 func TestVxlintRemovesItsCloneAfterTheBuild(t *testing.T) {
 	cases := map[string]struct {
 		build   string
