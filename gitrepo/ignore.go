@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/versatile-sh/shinsoku/trace"
@@ -22,6 +23,16 @@ func (Repo) Ignored(ctx context.Context, dir string, paths []string) ([]string, 
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
 	return nulList(ctx, cmd, "git check-ignore")
+}
+
+// Untracked returns the untracked files git does not ignore, relative to dir and slash-separated; .shinsoku is left out.
+func (Repo) Untracked(ctx context.Context, dir string) ([]string, error) {
+	cmd := neutralGit(ctx, dir, "ls-files", "-z", "--others", "--exclude-standard")
+	paths, err := nulList(ctx, cmd, "git ls-files --others")
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(paths, func(p string) bool { return skippedState(p, "") }), nil
 }
 
 // IgnoredTree returns the ignored untracked paths under dir, relative to it; a wholly ignored directory ends in a slash.

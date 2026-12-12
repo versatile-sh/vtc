@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/versatile-sh/shinsoku/flaky"
+	"github.com/versatile-sh/shinsoku/gitrepo"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/report/cover"
 	"github.com/versatile-sh/shinsoku/report/junit"
@@ -152,6 +153,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
+	t.identity = recordUntracked(ctx, env, t.identity)
 	_, timing := trace.Start(ctx, "times", "load")
 	times, source, err := loadTimes(env, t.step.ID, *timesPath, stderr)
 	timing.End()
@@ -629,7 +631,7 @@ func emptyShardWarning(shards, units int) string {
 	return fmt.Sprintf("shinsoku: warning: --shards %d is above the %d units, so %s will be empty\n", shards, units, plural(shards-units, "shard"))
 }
 
-func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) error {
+func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) (err error) {
 	c := testCommand
 	fs := flagSet(c)
 	planPath := fs.String("plan", defaultPlanFile, "")
@@ -663,6 +665,11 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
+	reports := shardReportPaths{junit: reportPath(env, *junitOut), summary: reportPath(env, *summaryOut)}
+	if repo, ok := env.Registry.Repo.(gitrepo.Repo); ok {
+		repo.Omit = reports.omitted(env.Dir, env.path(*out))
+		env.Registry.Repo = repo
+	}
 	_, reading := trace.Start(ctx, "plan", "read")
 	data, err := os.ReadFile(filepath.Clean(env.path(*planPath)))
 	if err != nil {
@@ -684,12 +691,24 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return badUsage(err.Error())
 	}
+	reported := false
+	defer func() {
+		if err == nil || errors.Is(err, errFailed) || reported {
+			return
+		}
+		verdict := "FAIL (shard did not finish)"
+		gaps := []junit.Gap{{Name: fmt.Sprintf("shard %d", shard), Message: err.Error()}}
+		if werr := writeShardReports(plan, ci.Record{Shard: shard, Of: len(plan.Shards)}, nil, verdict, junit.Options{Gaps: gaps}, reports); werr != nil {
+			fmt.Fprintf(stderr, "shinsoku: shard %d: report: %v\n", shard, werr)
+		}
+	}()
 	tctx, tasking := trace.Start(ctx, "config", "ci-task")
 	t, err := ciTask(tctx, env, cmp.Or(*gate, plan.Gate), plan.Task)
 	tasking.End()
 	if err != nil {
 		return err
 	}
+	t.identity = adoptPlannedTree(ctx, env, t.identity, plan.Identity)
 	if d := t.identity.Diff(plan.Identity); len(d) > 0 {
 		return identityRefusal(shard, d)
 	}
@@ -778,9 +797,6 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	default:
 		verdict = "FAIL"
 	}
-	if err := shardReports(plan, rec, stream, verdict, reportPath(env, *junitOut), reportPath(env, *summaryOut)); err != nil {
-		return err
-	}
 	fmt.Fprintf(stdout, "shard %d of %d: %s in %s, %s; record %s\n", shard, len(plan.Shards), verdict, textDuration(rec.WallMS), plural(len(rec.Packages), "package"), dir)
 	for _, f := range rec.Failed {
 		fmt.Fprintf(stdout, "fail     %s\n", f)
@@ -788,10 +804,15 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if !rec.Passed {
 		fmt.Fprintf(stdout, "log      %s\n", filepath.Join(dir, ci.LogFile))
 	}
+	reported = true
+	reportErr := writeShardReports(plan, rec, stream, verdict, shardOptions(plan, rec, accepted), reports)
 	if !accepted {
+		if reportErr != nil {
+			fmt.Fprintf(stderr, "shinsoku: shard %d: report: %v\n", shard, reportErr)
+		}
 		return errFailed
 	}
-	return nil
+	return reportErr
 }
 
 func reportPath(env Env, flag string) string {
@@ -801,28 +822,124 @@ func reportPath(env Env, flag string) string {
 	return env.path(flag)
 }
 
-func shardReports(p ci.Plan, rec ci.Record, stream []byte, verdict, junitPath, summaryPath string) error {
+type shardReportPaths struct{ junit, summary string }
+
+func (r shardReportPaths) omitted(root string, extra ...string) []string {
+	var out []string
+	for _, p := range append([]string{r.junit, r.summary}, extra...) {
+		if p == "" {
+			continue
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		out = append(out, filepath.ToSlash(rel))
+	}
+	return out
+}
+
+func untrackedDigest(path string) string {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return ""
+	}
+	var data []byte
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0:
+		target, err := os.Readlink(path)
+		if err != nil {
+			return ""
+		}
+		data = []byte(target)
+	case fi.Mode().IsRegular():
+		if data, err = os.ReadFile(filepath.Clean(path)); err != nil {
+			return ""
+		}
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func recordUntracked(ctx context.Context, env Env, id ci.Identity) ci.Identity {
+	repo, ok := env.Registry.Repo.(gitrepo.Repo)
+	if !ok {
+		return id
+	}
+	paths, err := repo.Untracked(ctx, env.Dir)
+	if err != nil || len(paths) == 0 {
+		return id
+	}
+	files := make(map[string]string, len(paths))
+	for _, p := range paths {
+		files[p] = untrackedDigest(env.path(p))
+	}
+	repo.Omit = slices.Concat(repo.Omit, paths)
+	git, ok := repo.Head(ctx, env.Dir)
+	if !ok || git.Tree == "" {
+		return id
+	}
+	id.Base, id.Untracked = git.Tree, files
+	return id
+}
+
+func adoptPlannedTree(ctx context.Context, env Env, id, planned ci.Identity) ci.Identity {
+	repo, ok := env.Registry.Repo.(gitrepo.Repo)
+	if id.Tree == planned.Tree || planned.Base == "" || !ok {
+		return id
+	}
+	own := repo.Omit
+	repo.Omit = slices.Concat(own, slices.Collect(maps.Keys(planned.Untracked)))
+	git, ok := repo.Head(ctx, env.Dir)
+	if !ok || git.Tree != planned.Base {
+		return id
+	}
+	for p, want := range planned.Untracked {
+		covered := slices.ContainsFunc(own, func(o string) bool { return p == o || strings.HasPrefix(p, o+"/") })
+		if !covered && untrackedDigest(env.path(p)) != want {
+			return id
+		}
+	}
+	id.Tree = planned.Tree
+	return id
+}
+
+func shardOptions(p ci.Plan, rec ci.Record, accepted bool) junit.Options {
+	opts := junit.Options{Flaky: accepted && !rec.Passed}
+	pkgs, tests := ci.Unrun(p, rec)
+	for _, pkg := range pkgs {
+		opts.Gaps = append(opts.Gaps, junit.Gap{Name: pkg, Message: fmt.Sprintf("planned package reported no result in shard %d", rec.Shard)})
+	}
+	for _, t := range tests {
+		opts.Gaps = append(opts.Gaps, junit.Gap{Name: t, Message: fmt.Sprintf("planned test did not run in shard %d", rec.Shard)})
+	}
+	return opts
+}
+
+func writeShardReports(p ci.Plan, rec ci.Record, stream []byte, verdict string, opts junit.Options, paths shardReportPaths) error {
 	streams := func() []junit.Stream {
+		if stream == nil {
+			return nil
+		}
 		return []junit.Stream{{Name: fmt.Sprintf("shard %d", rec.Shard), Reader: bytes.NewReader(stream)}}
 	}
-	if junitPath != "" {
-		x, err := junit.JUnit(streams()...)
-		if err != nil {
-			return err
+	var errs []error
+	if paths.junit != "" {
+		x, err := junit.JUnitWith(opts, streams()...)
+		if err == nil {
+			err = writeAtomic(paths.junit, x)
 		}
-		if err := writeFile(junitPath, x); err != nil {
-			return err
+		errs = append(errs, err)
+	}
+	if paths.summary != "" {
+		md := fmt.Sprintf("## shinsoku test: %s, shard %d of %d\n\n**%s** in %s, estimate %s\n\n", p.Task, rec.Shard, rec.Of, verdict, textDuration(rec.WallMS), estimateLabel(estimate(p, rec.Shard)))
+		if p.Selection != nil {
+			md += p.Selection.Line() + "\n\n"
 		}
+		md += junit.SummaryWith(opts, streams()...)
+		errs = append(errs, writeAtomic(paths.summary, []byte(md)))
 	}
-	if summaryPath == "" {
-		return nil
-	}
-	md := fmt.Sprintf("## shinsoku test: %s, shard %d of %d\n\n**%s** in %s, estimate %s\n\n", p.Task, rec.Shard, rec.Of, verdict, textDuration(rec.WallMS), estimateLabel(estimate(p, rec.Shard)))
-	if p.Selection != nil {
-		md += p.Selection.Line() + "\n\n"
-	}
-	md += junit.Summary(streams()...)
-	return writeFile(summaryPath, []byte(md))
+	return errors.Join(errs...)
 }
 
 func cleanRecord(dir string) error {

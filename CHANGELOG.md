@@ -14,6 +14,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `shinsoku test --junit --summary` build both reports from one outcome. With `--flaky-pass` an accepted shard shows its flaky failures as `<flakyFailure>` and a "Flaky tests" table and counts 0 failed, where the JUnit used to show failures beside a PASS summary; a planned test that never ran in the shard is an `<error>` and a row of the summary; a shard that is refused or crashes writes a FAIL report; both files are written atomically.
+- A report that cannot be written no longer replaces the own failure of the shard: the `fail` and `log` lines print, the error goes to stderr, and the exit status is 1 when the tests failed. Only a shard whose tests passed exits non-zero for the write error.
+- The tree hash that a shard compares with the plan leaves out the `--junit`, `--summary` and `--out` paths of that run, so a report at the project root no longer makes a later shard refuse on `tree:`. The plan also records the untracked files it saw with digests and the tree hash without them, so a stale report present at plan time is accepted too; any other new or changed untracked file is still refused.
 - The result cache of Jest and Playwright no longer replays a pass when an input its import graph does not see changed: a Jest `__mocks__` file of any type under the project roots, the package manager's record of what is installed (`node_modules/.package-lock.json`, `.yarn-integrity`, `.modules.yaml`), `patch-package` patches, `.env` files, and the sources of a workspace package linked into `node_modules`. A link that leaves the checkout, a test that imports `child_process` or `dotenv` or reads through `jest.requireActual('fs')`, and a Playwright tree that links outside the checkout are not cached; the file runs.
 
 ### Changed

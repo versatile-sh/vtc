@@ -608,3 +608,52 @@ func decode(t *testing.T, data []byte) xSuites {
 	}
 	return doc
 }
+
+func TestFlakyOptionRendersFailedTestsAsPassingInBothReports(t *testing.T) {
+	raw := []byte("{\"Action\":\"run\",\"Package\":\"example.com/p\",\"Test\":\"TestA\"}\n" +
+		"{\"Action\":\"output\",\"Package\":\"example.com/p\",\"Test\":\"TestA\",\"Output\":\"boom\\n\"}\n" +
+		"{\"Action\":\"fail\",\"Package\":\"example.com/p\",\"Test\":\"TestA\",\"Elapsed\":0.1}\n" +
+		"{\"Action\":\"fail\",\"Package\":\"example.com/p\",\"Elapsed\":0.1}\n")
+	stream := func() junit.Stream { return junit.Stream{Name: "shard 0", Reader: bytes.NewReader(raw)} }
+	plainXML, err := junit.JUnitWith(junit.Options{}, stream())
+	if err != nil || !bytes.Contains(plainXML, []byte(`failures="1"`)) || !bytes.Contains(plainXML, []byte("<failure ")) {
+		t.Fatalf("without the option:\n%s\n%v", plainXML, err)
+	}
+	opts := junit.Options{Flaky: true}
+	x, err := junit.JUnitWith(opts, stream())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`failures="0"`, `errors="0"`, `<flakyFailure message="boom" type="failure">`} {
+		if !bytes.Contains(x, []byte(want)) {
+			t.Fatalf("JUnit missing %s\n%s", want, x)
+		}
+	}
+	if bytes.Contains(x, []byte("<failure ")) {
+		t.Fatalf("JUnit still carries a failure\n%s", x)
+	}
+	md := junit.SummaryWith(opts, stream())
+	for _, want := range []string{"0 failed", "1 flaky", "### Flaky tests", "| example.com/p | TestA | boom |"} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("summary missing %q\n%s", want, md)
+		}
+	}
+	if plain := junit.SummaryWith(junit.Options{}, stream()); !strings.Contains(plain, "1 failed") || strings.Contains(plain, "flaky") {
+		t.Fatalf("summary without the option:\n%s", plain)
+	}
+}
+
+func TestGapsShowInTheSummaryAsFailedAndNotAsAPackage(t *testing.T) {
+	raw := []byte("{\"Action\":\"pass\",\"Package\":\"example.com/p\",\"Test\":\"TestA\",\"Elapsed\":0.1}\n{\"Action\":\"pass\",\"Package\":\"example.com/p\",\"Elapsed\":0.1}\n")
+	opts := junit.Options{Gaps: []junit.Gap{{Name: "example.com/p.TestB", Message: "planned test did not run in shard 0"}}}
+	md := junit.SummaryWith(opts, junit.Stream{Name: "shard 0", Reader: bytes.NewReader(raw)})
+	for _, want := range []string{"1 package, 2 tests, 1 failed", "| shinsoku | example.com/p.TestB | planned test did not run in shard 0 |"} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("summary missing %q\n%s", want, md)
+		}
+	}
+	x, err := junit.JUnitWith(opts, junit.Stream{Name: "shard 0", Reader: bytes.NewReader(raw)})
+	if err != nil || !bytes.Contains(x, []byte(`errors="1"`)) {
+		t.Fatalf("JUnit:\n%s\n%v", x, err)
+	}
+}
