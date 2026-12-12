@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/shinsoku/core/affect"
 	"github.com/versatile-sh/shinsoku/gitrepo"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
@@ -305,7 +306,13 @@ func agreed(commit string, ids ...string) schema.ShadowEntry {
 func TestTrustThresholdSwitchesAStepFromFullToNarrowed(t *testing.T) {
 	yml := strings.Replace(selectProject, "  check:\n", "  check:\n    trust: {agreements: 2}\n", 1)
 	env, ex := selectEnv(t, yml, []string{"docs/guide.md"}, nil)
-	writeLedger(t, env, agreed("c1", "web", "test"), agreed("c2", "web"))
+	first := agreed("c1", "web", "test")
+	for i := range first.Steps {
+		if first.Steps[i].ID == "test" {
+			first.Steps[i].Selector = affect.OwnSelector(port.Step{Select: &port.Select{By: "gotest"}})
+		}
+	}
+	writeLedger(t, env, first, agreed("c2", "web"))
 	rep := runReport(t, cli(t, env, "run", "--since", "main", "--executor", "script", "--json"))
 	got := statuses(rep)
 	if got["web"] != schema.StatusUnaffected || got["test#01"] != schema.StatusPassed {

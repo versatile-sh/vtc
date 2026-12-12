@@ -1,0 +1,53 @@
+name: selection-fn
+
+on:
+  workflow_dispatch:
+    inputs:
+      library:
+        description: Library-file mutations per corpus
+        default: "12"
+      tests:
+        description: Test-file mutations per corpus
+        default: "6"
+  push:
+    branches: ["bench/**", "feat/196-vxc-selector-default-v4"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: selection-fn-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build vtc
+        run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+      - name: Fixtures
+        run: tools/bench/fixtures.sh "$RUNNER_TEMP/fixtures"
+      - name: Mutations
+        env:
+          LIBRARY: ${{ inputs.library || '12' }}
+          TESTS: ${{ inputs.tests || '6' }}
+        run: |
+          set -o pipefail
+          python3 -I tools/selection-fn/fn.py "$RUNNER_TEMP/fixtures" "$RUNNER_TEMP/bin/shinsoku" "$RUNNER_TEMP/selection-fn.json" "$LIBRARY" "$TESTS" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: selection-fn
+          path: ${{ runner.temp }}/selection-fn.json
