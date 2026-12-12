@@ -1,6 +1,7 @@
 package vxengine_test
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 
@@ -47,5 +48,25 @@ func TestTheEngineTakesOnlyWhatItCanRunAsGoTestWould(t *testing.T) {
 		if _, ok := vxengine.Args(rr); ok {
 			t.Fatalf("%s: the engine must fall back to go test", name)
 		}
+	}
+}
+
+func TestTheEngineRunsInProcessWhenThereIsNoBinaryAndOnlyThen(t *testing.T) {
+	r := vxengine.Request{Dir: "/m", Environ: []string{"PATH=/bin"}, Cache: "/c", Args: []string{"-json", "m/a"}}
+	if _, ok := vxengine.Args(r); ok {
+		t.Fatal("a request with no binary and no in-process permission took the engine")
+	}
+	r.InProcess = true
+	if _, ok := vxengine.Args(r); !ok {
+		t.Fatal("a request allowed in process was refused")
+	}
+	if vxengine.InProcessAllowed(nil) {
+		t.Fatal("in process is allowed before the pinned vxc recovers goroutine panics and with no opt-in")
+	}
+	if got, want := vxengine.InProcessAllowed([]string{vxengine.InProcessVar + "=on"}), runtime.GOOS != "windows"; got != want {
+		t.Fatalf("in process with %s=on is %v on %s, want %v", vxengine.InProcessVar, got, runtime.GOOS, want)
+	}
+	if vxengine.InProcessAllowed([]string{vxengine.InProcessVar + "=on", vxengine.Override + "=off"}) {
+		t.Fatalf("in process is allowed with %s=off", vxengine.Override)
 	}
 }
