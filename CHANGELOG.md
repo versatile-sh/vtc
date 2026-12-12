@@ -22,6 +22,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The tool version of a `+dirty` build carries the digest of the executable (`<revision>+dirty <digest>`), so two different dirty builds at one revision no longer pass the identity check as the same binary.
 - `shinsoku playwright test` runs the shards of a checkout one at a time, and prints the config file and line, when the Playwright config pins a `webServer` port without `reuseExistingServer` (set it, or a port per shard, to run them together). A shard that still fails because another one holds the port waits up to two minutes, one log line per wait, instead of failing at once. A cancelled shard stops waiting for the lock at once. On Windows there is no lock, only the two-minute wait.
 
 ### Added

@@ -74,7 +74,7 @@ func TestToolVersionFallsBackFromVCSToModuleToExecutable(t *testing.T) {
 	withRev := &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}, Settings: []debug.BuildSetting{
 		{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"},
 	}}
-	if got := formatToolVersion(withRev, "hash"); got != base+" abc+dirty" {
+	if got := formatToolVersion(withRev, "hash"); got != base+" abc+dirty hash" {
 		t.Fatalf("revision: %s", got)
 	}
 	module := &debug.BuildInfo{Main: debug.Module{Version: "v0.9.0"}}
@@ -111,6 +111,12 @@ func TestToolVersionHashesTheExecutableOnlyWithoutARevisionOrModuleVersion(t *te
 	}
 	if got := toolVersionOf(&debug.BuildInfo{Main: debug.Module{Version: "v0.9.0"}}, refuse); got != base+" v0.9.0" {
 		t.Fatalf("module: %s", got)
+	}
+	dirty := &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"}}}
+	first := toolVersionOf(dirty, func() string { return "aaaa" })
+	second := toolVersionOf(dirty, func() string { return "bbbb" })
+	if first != base+" abc+dirty aaaa" || second != base+" abc+dirty bbbb" || first == second {
+		t.Fatalf("two dirty builds at one revision must differ: %q, %q", first, second)
 	}
 	hashed := 0
 	digest := func() string { hashed++; return "deadbeef" }
