@@ -781,11 +781,8 @@ func (r shardReportPaths) check(ctx context.Context, root string) error {
 		return nil
 	}
 	ignored, err := gitrepo.Repo{}.Ignored(ctx, root, inside)
-	if err != nil {
-		return nil
-	}
 	for _, p := range inside {
-		if !slices.Contains(ignored, p) {
+		if err == nil && !slices.Contains(ignored, p) {
 			return badUsage(fmt.Sprintf("report path %s is inside the project and not git-ignored, so it would change the tree hash that later shards compare: write it under .shinsoku/, outside the project or to an ignored path", p))
 		}
 	}
