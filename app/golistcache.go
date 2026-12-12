@@ -210,7 +210,7 @@ func stampTree(dir string, files []string, stamp func(string) (string, time.Time
 			}
 		}
 		if strings.HasSuffix(d.Name(), ".go") {
-			data, err := os.ReadFile(filepath.Clean(path))
+			data, err := readGoFile(path)
 			if err != nil || embedsIn(data) || !add(path, data) {
 				return fs.ErrInvalid
 			}
@@ -246,6 +246,10 @@ func contentOf(path string) string {
 func fileContent(data []byte) string {
 	digest := sha256.Sum256(data)
 	return "file " + hex.EncodeToString(digest[:])
+}
+
+func readGoFile(path string) ([]byte, error) {
+	return os.ReadFile(filepath.Clean(path))
 }
 
 func embedsIn(data []byte) bool {

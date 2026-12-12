@@ -41,9 +41,9 @@ func Stamp(path string) (stamp string, changed time.Time, ok bool) {
 		if ctime.After(changed) {
 			changed = ctime
 		}
-		out = strconv.AppendUint(out, uint64(st.Dev), 10)
+		out = strconv.AppendInt(out, int64(st.Dev), 10)
 		out = append(out, ' ')
-		out = strconv.AppendUint(out, uint64(st.Ino), 10)
+		out = strconv.AppendInt(out, int64(st.Ino), 10)
 		out = append(out, ' ')
 		out = strconv.AppendUint(out, uint64(info.Mode()), 8)
 		out = append(out, ' ')
