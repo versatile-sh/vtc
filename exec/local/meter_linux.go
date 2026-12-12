@@ -1,0 +1,96 @@
+package local
+
+import (
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const sampleEvery = 10 * time.Millisecond
+
+type meter struct {
+	self, kids syscall.Rusage
+	stopc      chan struct{}
+	wg         sync.WaitGroup
+	peakKiB    int64
+}
+
+func startMeter() *meter {
+	m := &meter{stopc: make(chan struct{})}
+	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &m.self)
+	_ = syscall.Getrusage(syscall.RUSAGE_CHILDREN, &m.kids)
+	m.peakKiB = largestRSSKiB(os.Getpid())
+	m.wg.Go(func() {
+		tick := time.NewTicker(sampleEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-m.stopc:
+				return
+			case <-tick.C:
+				m.peakKiB = max(m.peakKiB, largestRSSKiB(os.Getpid()))
+			}
+		}
+	})
+	return m
+}
+
+func (m *meter) stop() rusage {
+	close(m.stopc)
+	m.wg.Wait()
+	m.peakKiB = max(m.peakKiB, largestRSSKiB(os.Getpid()))
+	var self, kids syscall.Rusage
+	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &self)
+	_ = syscall.Getrusage(syscall.RUSAGE_CHILDREN, &kids)
+	user := time.Duration(self.Utime.Nano()-m.self.Utime.Nano()) + time.Duration(kids.Utime.Nano()-m.kids.Utime.Nano())
+	sys := time.Duration(self.Stime.Nano()-m.self.Stime.Nano()) + time.Duration(kids.Stime.Nano()-m.kids.Stime.Nano())
+	return rusage{user: user, sys: sys, rssKiB: m.peakKiB}
+}
+
+func largestRSSKiB(root int) int64 {
+	var largest int64
+	stack := []int{root}
+	for len(stack) > 0 {
+		pid := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		largest = max(largest, residentKiB(pid))
+		stack = append(stack, childrenOf(pid)...)
+	}
+	return largest
+}
+
+func residentKiB(pid int) int64 {
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/statm")
+	if err != nil {
+		return 0
+	}
+	fields := strings.Fields(string(raw))
+	if len(fields) < 2 {
+		return 0
+	}
+	pages, _ := strconv.ParseInt(fields[1], 10, 64)
+	return pages * int64(os.Getpagesize()) / 1024
+}
+
+func childrenOf(pid int) []int {
+	tasks, err := os.ReadDir("/proc/" + strconv.Itoa(pid) + "/task")
+	if err != nil {
+		return nil
+	}
+	var out []int
+	for _, t := range tasks {
+		raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/task/" + t.Name() + "/children")
+		if err != nil {
+			continue
+		}
+		for _, f := range strings.Fields(string(raw)) {
+			if c, err := strconv.Atoi(f); err == nil {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}

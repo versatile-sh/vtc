@@ -216,6 +216,9 @@ func plainGoTest(command string) bool {
 	return true
 }
 
+// Words splits a command of plain and single-quoted words; ok is false when it holds anything a shell would interpret.
+func Words(command string) ([]string, bool) { return shellWords(command) }
+
 func shellWords(command string) ([]string, bool) {
 	var words []string
 	var word strings.Builder

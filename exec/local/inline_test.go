@@ -1,0 +1,130 @@
+//go:build linux
+
+package local_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/versatile-sh/shinsoku/exec/local"
+	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/shinsoku/schema"
+)
+
+const noShell = "/nonexistent/sh"
+
+func inlineExecutor(inline local.Inliner) local.Executor {
+	return local.Executor{Environ: os.Environ(), Shell: noShell, Inline: inline}
+}
+
+func TestAnInlinedCommandRunsWithoutTheShellAndKeepsItsOutputAndExitCode(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "a", Run: []string{"engine pass"}})
+	out := inlineExecutor(func(_ context.Context, c local.Call) (int, bool) {
+		fmt.Fprintln(c.Log, "from the engine")
+		return 0, strings.HasPrefix(c.Command, "engine")
+	}).Execute(t.Context(), inv)
+	if out.Status != schema.StatusPassed || out.ExitCode != 0 || !strings.Contains(readLog(t, inv), "$ engine pass\nfrom the engine\n") {
+		t.Fatalf("outcome %+v log %q", out, readLog(t, inv))
+	}
+	inv = invocation(t, port.Step{ID: "b", Run: []string{"engine fail", "engine never"}})
+	out = inlineExecutor(func(_ context.Context, c local.Call) (int, bool) {
+		fmt.Fprintln(c.Log, "ran", c.Command)
+		return 3, true
+	}).Execute(t.Context(), inv)
+	if out.Status != schema.StatusFailed || out.ExitCode != 3 || !strings.Contains(out.Reason, "exited 3") || strings.Contains(readLog(t, inv), "never") {
+		t.Fatalf("outcome %+v log %q", out, readLog(t, inv))
+	}
+}
+
+func TestACommandTheInlinerDeclinesGoesThroughTheShell(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "a", Run: []string{"echo from the shell"}})
+	out := local.Executor{Environ: os.Environ(), Inline: func(context.Context, local.Call) (int, bool) { return 9, false }}.Execute(t.Context(), inv)
+	if out.Status != schema.StatusPassed || !strings.Contains(readLog(t, inv), "from the shell") {
+		t.Fatalf("outcome %+v log %q", out, readLog(t, inv))
+	}
+}
+
+func TestAnInlinedCommandSeesTheStepEnvironmentAndDirectory(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "a", Run: []string{"engine"}, Env: map[string]string{"STEP_VAR": "x"}})
+	var got local.Call
+	inlineExecutor(func(_ context.Context, c local.Call) (int, bool) { got = c; return 0, true }).Execute(t.Context(), inv)
+	if got.Dir != inv.Dir || !strings.Contains(strings.Join(got.Env, "\n"), "STEP_VAR=x") || !strings.Contains(strings.Join(got.Env, "\n"), "TMPDIR="+inv.TmpDir) {
+		t.Fatalf("call %+v", got)
+	}
+}
+
+func TestCancellingTheContextStopsAnInlinedCommandAsItStopsAChild(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "a", Run: []string{"engine wait"}})
+	ctx, cancel := context.WithCancel(t.Context())
+	start := time.Now()
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+	}()
+	out := inlineExecutor(func(ctx context.Context, _ local.Call) (int, bool) {
+		<-ctx.Done()
+		return 1, true
+	}).Execute(ctx, inv)
+	if out.Status != schema.StatusCancelled || out.ExitCode != schema.NoExit || time.Since(start) > 5*time.Second {
+		t.Fatalf("outcome %+v after %s", out, time.Since(start))
+	}
+}
+
+func TestTheTimeoutOfAStepStopsAnInlinedCommand(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "a", Run: []string{"engine wait"}, Timeout: 50 * time.Millisecond})
+	out := inlineExecutor(func(ctx context.Context, _ local.Call) (int, bool) {
+		<-ctx.Done()
+		return 1, true
+	}).Execute(t.Context(), inv)
+	if out.Status != schema.StatusTimedOut {
+		t.Fatalf("outcome %+v", out)
+	}
+}
+
+func TestAnInlinedCommandReportsTheCPUAndTheLargestRSSThatTheBudgetsReadAsAChildDoes(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "a", Run: []string{"engine burn"}})
+	out := inlineExecutor(func(context.Context, local.Call) (int, bool) {
+		held := make([]byte, 96<<20)
+		for i := range held {
+			held[i] = 1
+		}
+		deadline := time.Now().Add(80 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			_ = held[len(held)-1]
+		}
+		return 0, true
+	}).Execute(t.Context(), inv)
+	if out.Status != schema.StatusPassed || out.UserCPU+out.SystemCPU < 40*time.Millisecond || out.PeakRSSKiB < 64<<10 {
+		t.Fatalf("outcome %+v: want at least 40ms of CPU and 64 MiB of RSS", out)
+	}
+}
+
+func TestAnInlinedCommandRunsOnlyWhenNoOtherStepIsRunning(t *testing.T) {
+	var inlined atomic.Int32
+	e := inlineExecutor(func(context.Context, local.Call) (int, bool) { inlined.Add(1); return 0, true })
+	e.Shell = "/bin/sh"
+	started := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		inv := invocation(t, port.Step{ID: "slow", Run: []string{"sleep 0.4"}})
+		close(started)
+		local.Executor{Environ: os.Environ()}.Execute(t.Context(), inv)
+	}()
+	<-started
+	time.Sleep(100 * time.Millisecond)
+	out := e.Execute(t.Context(), invocation(t, port.Step{ID: "b", Run: []string{"true"}}))
+	<-done
+	if out.Status != schema.StatusPassed || inlined.Load() != 0 {
+		t.Fatalf("inlined %d times while another step ran; outcome %+v", inlined.Load(), out)
+	}
+	e.Execute(t.Context(), invocation(t, port.Step{ID: "c", Run: []string{"true"}}))
+	if inlined.Load() != 1 {
+		t.Fatalf("inlined %d times when no other step ran, want 1", inlined.Load())
+	}
+}
