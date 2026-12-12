@@ -26,7 +26,8 @@ import (
 // Name is the name the splitter is registered under: split.by in shinsoku.yml.
 const Name = "gotest"
 
-const resultsRedirect = ` > "$SHINSOKU_RESULTS"`
+// ResultsRedirect ends the command of a shard: its standard output goes to the file SHINSOKU_RESULTS names.
+const ResultsRedirect = ` > "$SHINSOKU_RESULTS"`
 
 const (
 	cutNote        = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
@@ -283,7 +284,7 @@ func (Splitter) Whole(step port.Step) ([]string, error) {
 }
 
 func whole(o options, packages []string) []string {
-	return []string{command(o.template, strings.TrimSpace("-json "+o.flags), packages) + resultsRedirect}
+	return []string{command(o.template, strings.TrimSpace("-json "+o.flags), packages) + ResultsRedirect}
 }
 
 // Plan packs the listed packages, or only req.Only, into shards by recorded time, or into one go test, longest first, when shards
@@ -411,7 +412,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (
 	opts := gotest.Options{CutTests: o.cutTests,
 		Dir: filepath.Join(req.Root, req.Step.Dir), Patterns: patterns(o, req), Times: unflatten(req.Times),
 		Target: req.Step.Split.Target, Count: req.Step.Split.Shards, Flags: strings.TrimSpace("-json " + o.flags),
-		Command: o.template + resultsRedirect, Overhead: o.overhead, Previous: req.Previous,
+		Command: o.template + ResultsRedirect, Overhead: o.overhead, Previous: req.Previous,
 	}
 	if opts.Overhead == 0 {
 		opts.Overhead = req.Overhead
@@ -430,7 +431,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (
 			o2.flags = strings.TrimSpace(o.flags + " -run " + quote(gr.pattern))
 			opts2.CutTests = false
 			opts2.Flags = strings.TrimSpace("-json " + o2.flags)
-			opts2.Command = o2.template + resultsRedirect
+			opts2.Command = o2.template + ResultsRedirect
 		}
 		partInner, partOut, err := s.planPackages(ctx, g, o2, req, opts2, local)
 		if err != nil {
@@ -636,7 +637,7 @@ func shards(inner gotest.Plan) []port.Shard {
 		if len(cmds[i]) == 0 {
 			continue
 		}
-		out[i].Run = []string{gotest.Commands(cmds[i], resultsRedirect)}
+		out[i].Run = []string{gotest.Commands(cmds[i], ResultsRedirect)}
 		out[i].Units = slices.Compact(slices.Sorted(slices.Values(out[i].Units)))
 		kept = append(kept, out[i])
 	}
@@ -659,7 +660,7 @@ func recorded(pkgs []string, times gotest.Times) time.Duration {
 
 func unsplit(o options, inner gotest.Plan, pkgs []string, times gotest.Times, note string) (gotest.Plan, port.SplitPlan) {
 	pkgs = gotest.LongestFirst(pkgs, times)
-	run := command(o.template, strings.TrimSpace("-json "+o.flags), pkgs) + resultsRedirect
+	run := command(o.template, strings.TrimSpace("-json "+o.flags), pkgs) + ResultsRedirect
 	cost := recorded(pkgs, times)
 	one := gotest.Plan{Dir: inner.Dir, Patterns: inner.Patterns, Listing: gotest.Listing{Packages: pkgs, Tests: map[string][]string{}},
 		Shards: []gotest.Shard{{Packages: pkgs, Cost: cost, Command: run}}}

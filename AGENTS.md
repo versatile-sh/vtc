@@ -91,7 +91,7 @@ Read `report.md` first: its findings are ordered by the time at stake, each with
 
 ## Go test engine
 
-The shards of a split `go test` step run through `vxtest` by default when a binary is found (`SHINSOKU_VXTEST`, else `PATH`); with no binary it runs in process (not on Windows), because the pinned vxc recovers the panic of every goroutine it starts. To run `go test` instead, set `engine: go` on the step, `SHINSOKU_ENGINE=go` or `SHINSOKU_VXTEST=off`. The unsplit reference run (`--serial`) is always `go test`.
+The shards of a split `go test` step run through `vxtest` by default when a binary is found (`SHINSOKU_VXTEST`, else `PATH`); with no binary it runs in process (not on Windows), because the pinned vxc recovers the panic of every goroutine it starts. On Linux `exec/local` hands such a shard command to the `app` inliner (`app/inline.go`), which runs it in the `run` process when it is the only step running; its usage comes from `getrusage` deltas and a `/proc` sampler (`exec/local/meter_linux.go`). To run `go test` instead, set `engine: go` on the step, `SHINSOKU_ENGINE=go` or `SHINSOKU_VXTEST=off`. The unsplit reference run (`--serial`) is always `go test`.
 
 ## Errors
 

@@ -38,6 +38,7 @@ type Request struct {
 	Stdout    io.Writer
 	Stderr    io.Writer
 	Cache     string
+	Groups    func(pgid int)
 }
 
 const waitDelay = 5 * time.Second
@@ -145,7 +146,11 @@ func recovered(ctx context.Context, r Request, args []string, out *watched, errs
 			code = panicExit
 		}
 	}()
-	return appTest(app.WithEnv(ctx, r.Environ), r.Dir, args, out, errs)
+	ctx = app.WithEnv(ctx, r.Environ)
+	if r.Groups != nil {
+		ctx = app.WithProcessGroups(ctx, r.Groups)
+	}
+	return appTest(ctx, r.Dir, args, out, errs)
 }
 
 func exitCode(err error) int {
