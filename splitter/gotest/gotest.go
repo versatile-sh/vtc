@@ -100,6 +100,7 @@ type options struct {
 	min           *time.Duration
 	overhead      time.Duration
 	reuse         bool
+	build         bool
 	engine        string
 	shardsLocally bool
 }
@@ -170,6 +171,7 @@ func parseOptions(step port.Step) (options, string, error) {
 				return options{}, "", invalid(step.ID, "has binaries that is not reuse, link or build", "set binaries: reuse to keep each package's test binary between runs, binaries: build to build them once at plan time, or remove it")
 			}
 			o.reuse = vals[0] == "reuse"
+			o.build = vals[0] == BinariesBuild
 		case "engine":
 			if len(vals) != 1 || (vals[0] != "go" && vals[0] != "vxtest") {
 				return options{}, "", invalid(step.ID, "has an engine that is not go or vxtest", "set engine: go to always run go test, or remove it")
@@ -886,7 +888,7 @@ func unflatten(m map[string]time.Duration) gotest.Times {
 var safeWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
 
 func (s Splitter) shardCommand(o options) string {
-	vxtest := o.engine == "vxtest" || (o.engine == "" && s.Vxtest != nil && s.Vxtest())
+	vxtest := o.engine == "vxtest" || (o.engine == "" && !o.build && s.Vxtest != nil && s.Vxtest())
 	switch {
 	case s.Self == "" || (!vxtest && !o.reuse):
 		return ""
