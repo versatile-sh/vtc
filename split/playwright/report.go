@@ -20,6 +20,7 @@ type jsonReport struct {
 		MaxFailures    int             `json:"maxFailures"`
 		GlobalSetup    json.RawMessage `json:"globalSetup"`
 		GlobalTeardown json.RawMessage `json:"globalTeardown"`
+		WebServer      json.RawMessage `json:"webServer"`
 		Projects       []struct {
 			Name         string   `json:"name"`
 			OutputDir    string   `json:"outputDir"`
@@ -100,7 +101,9 @@ func parse(raw []byte) ([]parsed, jsonReport, error) {
 	err = walk(rep.Suites, nil, func(spec jsonSpec, test jsonTest, describes []suiteRef) error {
 		titles := make([]string, 0, len(describes)+1)
 		for _, d := range describes {
-			titles = append(titles, d.title)
+			if d.title != "" {
+				titles = append(titles, d.title)
+			}
 		}
 		title := strings.Join(append(titles, spec.Title), Sep)
 		id, err := ID(test.ProjectName, spec.File, spec.Line, title)

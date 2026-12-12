@@ -360,6 +360,10 @@ func (p *Plan) chooseMode(in Input) error {
 		return nil
 	}
 	for _, t := range p.Tests {
+		if t.unlistable && !in.Narrowed {
+			p.Mode, p.Reason = ModeShard, "a test ("+t.ID+") has a title that holds › or a blank end, which a test list cannot name, so Playwright's own --shard i/k splits the suite; rename it to balance by time"
+			return nil
+		}
 		if t.unlistable {
 			return fmt.Errorf("%w: %s cannot be named in a test list (a title or path has a blank end or holds ›): rename it", ErrInvalidInput, t.ID)
 		}
