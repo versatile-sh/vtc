@@ -400,3 +400,43 @@ func TestJestShardCutsTheFileThatOutweighsItsWorkersShareAndStillMatchesTheWhole
 		t.Fatalf("cut shards and the whole run disagree:\nwhole:\n%s\ncheck:\n%s", whole.stdout, check.stdout)
 	}
 }
+
+func TestJestRunNarrowsToTheChangeByDefaultAndAllRunsEverything(t *testing.T) {
+	env, dir := jestProject(t)
+	env.Exe = builtShinsoku(t)
+	commitAll(t, dir, "node_modules/\ncoverage/\n.shinsoku/\n")
+	text := filepath.Join(dir, "src", "text.js")
+	if err := os.WriteFile(text, append(mustRead(t, text), "\n// edited\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed := cli(t, env, "jest", "run")
+	if changed.code != app.ExitOK || !strings.Contains(changed.stdout, "affected 3 of 6 test files") {
+		t.Fatalf("the default run after editing src/text.js: %d\n%s%s", changed.code, changed.stdout, changed.stderr)
+	}
+	all := cli(t, env, "jest", "run", "--all")
+	if all.code == app.ExitUsage || !strings.Contains(all.stdout, "scope    all: --all") || strings.Contains(all.stdout, "affected ") {
+		t.Fatalf("--all: %d\n%s%s", all.code, all.stdout, all.stderr)
+	}
+	workers := cli(t, env, "jest", "run", "--workers", "1")
+	if workers.code == app.ExitUsage || !strings.Contains(workers.stdout, "scope    all: --workers") || strings.Contains(workers.stdout, "affected ") {
+		t.Fatalf("--workers: %d\n%s%s", workers.code, workers.stdout, workers.stderr)
+	}
+	env.Environ = append(env.Environ, "GITHUB_EVENT_NAME=schedule")
+	scheduled := cli(t, env, "jest", "run")
+	if scheduled.code == app.ExitUsage || !strings.Contains(scheduled.stdout, "scope    all: a scheduled run") || strings.Contains(scheduled.stdout, "affected ") {
+		t.Fatalf("a scheduled run: %d\n%s%s", scheduled.code, scheduled.stdout, scheduled.stderr)
+	}
+}
+
+func TestJestRunWithoutAGitBaseRunsEveryFileAndSaysWhy(t *testing.T) {
+	env, _ := jestProject(t)
+	env.Exe = builtShinsoku(t)
+	r := cli(t, env, "jest", "run")
+	if r.code == app.ExitUsage || !strings.Contains(r.stdout, "scope    all: no base revision") || strings.Contains(r.stdout, "affected ") {
+		t.Fatalf("no repository: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	both := cli(t, env, "jest", "run", "--all", "--affected")
+	if both.code != app.ExitUsage || !strings.Contains(both.stderr, "--all") {
+		t.Fatalf("--all with --affected: %d\n%s", both.code, both.stderr)
+	}
+}
