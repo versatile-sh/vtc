@@ -47,6 +47,26 @@ type validator interface {
 	Validate(ctx context.Context, req port.SplitRequest) error
 }
 
+type prefetcher interface {
+	Prefetch(ctx context.Context, req port.SplitRequest)
+}
+
+func prefetchListings(ctx context.Context, env Env, g port.Gate) {
+	ctx = warming(ctx)
+	for _, s := range shard.Steps(g) {
+		if len(s.Needs) > 0 || s.Isolate == port.IsolateWorktree {
+			continue
+		}
+		sp, err := env.Registry.splitter(s.Split.By)
+		if err != nil {
+			continue
+		}
+		if p, ok := sp.(prefetcher); ok {
+			go p.Prefetch(ctx, port.SplitRequest{Step: s, Root: env.Dir})
+		}
+	}
+}
+
 func validateSplits(ctx context.Context, env Env, g port.Gate) (map[string][]string, error) {
 	wholes := map[string][]string{}
 	for _, s := range shard.Steps(g) {

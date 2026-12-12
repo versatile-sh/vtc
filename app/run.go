@@ -188,6 +188,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if err != nil {
 		return err
 	}
+	prefetchListings(ctx, env, scoped)
 	vctx, validating := trace.Start(ctx, "validate", "splits")
 	_, err = validateSplits(vctx, env, scoped)
 	validating.End()
