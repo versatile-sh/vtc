@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `shinsoku run --force` and `--serial` print `scope    all: <why>` like `--all` does (#201).
+
 - `shinsoku run` runs every package, and prints `scope    all: <why>`, on a push to the default branch or a scheduled run in CI (GitHub and GitLab variables), where the since-last-pass selection would otherwise narrow a restored record (#201); `--all` prints `scope    all: --all`.
 
 - `shinsoku jest run` runs only the test files the change since the default branch reaches by default, and `--all` runs every file (#201). It runs everything, and prints `scope    all: <why>`, when there is no base revision, with `--workers`, `--level test` or a configured `testSequencer`, on a push to the default branch or a scheduled run in CI, and whenever the selector cannot map a change; `--affected`, `--since` and `--base` stay strict and refuse `--all`.
