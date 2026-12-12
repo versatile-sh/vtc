@@ -186,6 +186,18 @@ jobs:
           "$RUNNER_TEMP/bin/shinsoku" plan test --gate pr --shards "$n" "${scope[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           cp "$RUNNER_TEMP/bin/shinsoku" .shinsoku/shinsoku
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload1
+        continue-on-error: true
+        with:
+          name: test-plan
+          path: |
+            .shinsoku/plan.json
+            .shinsoku/shinsoku
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.upload1.outcome == 'failure' }}
         with:
           name: test-plan
           path: |
@@ -257,6 +269,16 @@ jobs:
             done
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload2
+        continue-on-error: true
+        with:
+          name: test-shard-${{ matrix.shard }}
+          path: .shinsoku/shards/${{ matrix.shard }}
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 3
+      - if: ${{ !cancelled() && steps.upload2.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-shard-${{ matrix.shard }}
@@ -371,6 +393,18 @@ jobs:
           "$RUNNER_TEMP/bin/shinsoku" plan race --gate race --shards "$n" "${scope[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           cp "$RUNNER_TEMP/bin/shinsoku" .shinsoku/shinsoku
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload3
+        continue-on-error: true
+        with:
+          name: race-plan
+          path: |
+            .shinsoku/plan.json
+            .shinsoku/shinsoku
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.upload3.outcome == 'failure' }}
         with:
           name: race-plan
           path: |
@@ -414,6 +448,16 @@ jobs:
           install -D -m 0755 "$RUNNER_TEMP/race-plan/shinsoku" "$RUNNER_TEMP/bin/shinsoku"
           "$RUNNER_TEMP/bin/shinsoku" test --shard "$SHARD" --summary "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload4
+        continue-on-error: true
+        with:
+          name: race-shard-${{ matrix.shard }}
+          path: .shinsoku/shards/${{ matrix.shard }}
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 3
+      - if: ${{ !cancelled() && steps.upload4.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: race-shard-${{ matrix.shard }}
@@ -539,6 +583,20 @@ jobs:
           "$RUNNER_TEMP/bin/shinsoku" plan portability --gate portability --shards "$SHARDS" | tee -a "$GITHUB_STEP_SUMMARY"
           "$RUNNER_TEMP/bin/shinsoku" test --shard "$SHARD" --summary "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload5
+        continue-on-error: true
+        with:
+          name: portability-${{ matrix.goos }}-${{ matrix.shard }}
+          path: |
+            .shinsoku/plan.json
+            .shinsoku/shards/${{ matrix.shard }}
+            .shinsoku/runs
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+      - if: ${{ !cancelled() && steps.upload5.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: portability-${{ matrix.goos }}-${{ matrix.shard }}
