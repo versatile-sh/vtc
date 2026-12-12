@@ -238,6 +238,9 @@ shinsoku.ci.plan/1  the plan file plan <task> --shards n writes (default .shinso
   .identity.tool string
   .identity.runner? string
   .identity.timeout? string
+  .identity.base? string
+  .identity.untracked? object
+  .identity.untracked.* string
   .generation int
   .listing object
   .listing.packages array
@@ -263,6 +266,24 @@ shinsoku.ci.plan/1  the plan file plan <task> --shards n writes (default .shinso
   .test_estimates_ms.*.* int
   .predicted_ms int
   .ideal_ms int
+  .selection? object
+  .selection.schema string
+  .selection.digest string
+  .selection.head string
+  .selection.base string
+  .selection.all bool
+  .selection.empty bool
+  .selection.selector? object
+  .selection.selector.name string
+  .selection.selector.version string
+  .selection.proof? object
+  .selection.proof.ref string
+  .selection.proof.digest? string
+  .selection.listed int
+  .selection.selected int
+  .selection.unselected object
+  .selection.unselected.count int
+  .selection.unselected.digest string
   .shards array
   .shards[] object
   .shards[].index int
@@ -285,6 +306,9 @@ shinsoku.ci.record/1  the record.json test --shard i writes in its record folder
   .identity.tool string
   .identity.runner? string
   .identity.timeout? string
+  .identity.base? string
+  .identity.untracked? object
+  .identity.untracked.* string
   .passed bool
   .exit_codes array
   .exit_codes[] int

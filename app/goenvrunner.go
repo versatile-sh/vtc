@@ -17,11 +17,15 @@ type goCLI struct {
 	cache string
 	now   func() time.Time
 	stamp func(string) (string, time.Time, bool)
+	warm  *listWarm
 }
 
 func (c goCLI) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	if out, ok := c.answer(ctx, dir, name, args); ok {
 		return out, nil
+	}
+	if c.warm != nil && name == "go" && len(args) > 0 && args[0] == "list" {
+		return c.warmList(ctx, dir, args)
 	}
 	return c.list(ctx, dir, name, args)
 }
@@ -29,7 +33,7 @@ func (c goCLI) Run(ctx context.Context, dir, name string, args ...string) ([]byt
 func (c goCLI) WithEnv(env map[string]string) gotest.Runner {
 	inner := c.cli.WithEnv(env)
 	if cli, ok := inner.(gotestsplit.CLI); ok {
-		return goCLI{cli: cli, cache: c.cache, now: c.now, stamp: c.stamp}
+		return goCLI{cli: cli, cache: c.cache, now: c.now, stamp: c.stamp, warm: c.warm}
 	}
 	return inner
 }
@@ -83,9 +87,10 @@ func (c goCLI) answer(ctx context.Context, dir, name string, args []string) ([]b
 }
 
 func (r Registry) withGoCLI(dir string) Registry {
+	warm := newListWarm()
 	wrap := func(run gotest.Runner) gotest.Runner {
 		if c, ok := run.(gotestsplit.CLI); ok {
-			return goCLI{cli: c, cache: dir}
+			return goCLI{cli: c, cache: dir, warm: warm}
 		}
 		return run
 	}

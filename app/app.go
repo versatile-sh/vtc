@@ -46,6 +46,7 @@ type Env struct {
 	Build    *BuildInfo
 	Probes   *Probes
 	Terminal *os.File
+	Stdin    io.Reader
 	Exe      string
 	Hints    bool
 	Profile  string
@@ -83,7 +84,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	traced, environ := trace.Take(os.Environ())
 	profile, environ := takeEnv(environ, profileVar)
 	hints, _ := lookupEnv(environ, hintsVar)
-	env := Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: runtime.NumCPU(), Hints: hints != "0", Profile: profile, Trace: traced}
+	env := Env{Stdin: os.Stdin, Now: time.Now, Dir: dir, Environ: environ, CPUs: runtime.NumCPU(), Hints: hints != "0", Profile: profile, Trace: traced}
 	if exe, err := os.Executable(); err == nil {
 		env.Exe = exe
 	}

@@ -188,6 +188,11 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if err != nil {
 		return err
 	}
+	pre := &listPrefetches{}
+	if !o.plan {
+		pre = prefetchListings(ctx, env, scoped)
+	}
+	defer pre.stop()
 	vctx, validating := trace.Start(ctx, "validate", "splits")
 	_, err = validateSplits(vctx, env, scoped)
 	validating.End()
@@ -203,6 +208,11 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if err != nil {
 		return err
 	}
+	planned := map[string]bool{}
+	for _, s := range shard.Steps(work.gate) {
+		planned[s.ID] = len(work.only[s.ID]) == 0
+	}
+	pre.keep(planned)
 	if o.plan {
 		pctx, planning := trace.Start(ctx, "plan", "dry-run")
 		defer planning.End()

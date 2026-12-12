@@ -192,7 +192,11 @@ func Facts(root string, l Listing, p Project, imports Imports, args, environ []s
 		f.Runtime = l.Node + " " + l.Arch
 	}
 	if slices.ContainsFunc(lock, func(d cache.File) bool { return d.Path != "package.json" }) {
-		f.Lockfile = digestFiles(lock)
+		ambient, err := resultcache.Ambient(root)
+		if err != nil {
+			return resultcache.Facts{}, err
+		}
+		f.Lockfile = cache.Digest([]byte(digestFiles(lock) + "\n" + ambient))
 	}
 	return f, nil
 }
@@ -267,7 +271,11 @@ func configDigest(tree fingerprint.Tree, p Project, imports Imports) (string, er
 	if err != nil {
 		return "", err
 	}
-	files := slices.Clone(extra)
+	mocks, err := mockFiles(tree, p.Roots)
+	if err != nil {
+		return "", err
+	}
+	files := slices.Concat(extra, mocks)
 	for _, rel := range slices.Sorted(maps.Keys(named)) {
 		d, err := tree.File(rel)
 		if err != nil {
@@ -277,6 +285,43 @@ func configDigest(tree fingerprint.Tree, p Project, imports Imports) (string, er
 	}
 	rooted := strings.ReplaceAll(string(canon), jsonString(tree.Root), "<rootDir>")
 	return cache.Digest([]byte(rooted + "\n" + digestFiles(files))), nil
+}
+
+func mockFiles(tree fingerprint.Tree, roots []string) ([]cache.File, error) {
+	seen := map[string]bool{}
+	var out []cache.File
+	for _, r := range roots {
+		base, err := under(tree.Root, r)
+		if err != nil {
+			return nil, err
+		}
+		err = filepath.WalkDir(filepath.Join(tree.Root, filepath.FromSlash(base)), func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == "node_modules" || d.Name() == ".git" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			rel, err := filepath.Rel(tree.Root, p)
+			if err != nil || !d.Type().IsRegular() || seen[rel] || !slices.Contains(strings.Split(filepath.ToSlash(rel), "/"), "__mocks__") {
+				return err
+			}
+			seen[rel] = true
+			digest, err := tree.File(filepath.ToSlash(rel))
+			if err != nil {
+				return err
+			}
+			out = append(out, digest)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func jsonString(s string) string {
@@ -308,16 +353,16 @@ func digestFiles(files []cache.File) string {
 	return cache.Digest(raw)
 }
 
-var fileReads = regexp.MustCompile(`(?:require\(\s*|from\s*|import\(\s*)['"](?:node:)?(?:fs|fs/promises|fs-extra|graceful-fs)['"]`)
+var fileReads = regexp.MustCompile(`(?:require(?:Actual|Mock)?\(\s*|from\s*|import\s*\(?\s*)['"](?:node:)?(?:fs|fs/promises|fs-extra|graceful-fs|child_process|dotenv(?:/config)?)['"]`)
 
-// FileReader reports, once per file, whether a source file under root imports a filesystem module, so a test that
-// reaches it may read data its imports do not name; an unreadable file counts as a reader.
+// FileReader reports, once per file, whether a source file under root imports a filesystem, process or dotenv module (also
+// through jest.requireActual), so a test that reaches it may read data its imports do not name; an unreadable file counts as a reader.
 type FileReader struct {
 	Root string
 	seen map[string]bool
 }
 
-// Reads reports whether any of files imports fs, fs/promises, fs-extra or graceful-fs.
+// Reads reports whether any of files imports fs, fs/promises, fs-extra, graceful-fs, child_process or dotenv.
 func (r *FileReader) Reads(files ...string) bool {
 	if r.seen == nil {
 		r.seen = map[string]bool{}

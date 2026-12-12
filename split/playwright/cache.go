@@ -286,6 +286,18 @@ func World(dir string, roots CacheRoots, skip, keyed []string) (string, error) {
 		name := filepath.Base(path)
 		return name != ".git" && name != stateDirName && inTests(path)
 	}}
+	realTop, err := filepath.EvalSymlinks(top)
+	if err != nil {
+		return "", err
+	}
+	th.link = func(path string) bool {
+		target, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return true
+		}
+		rel, err := filepath.Rel(realTop, target)
+		return err == nil && (rel == "." || filepath.IsLocal(rel))
+	}
 	for _, s := range skip {
 		th.skip[filepath.Clean(filepath.Join(abs, filepath.FromSlash(s)))] = true
 	}
