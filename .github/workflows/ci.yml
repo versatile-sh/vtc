@@ -167,10 +167,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE: ${{ github.event.before }}
         run: |
-          scope=(--all)
+          scope=()
           scoped=false
           if [ "$FULL" = true ]; then
-            scope=(--all)
+            scope=()
           elif [ "$EVENT" = pull_request ]; then
             scope=(--affected --force-selection --base "$BASE_SHA")
             scoped=true
@@ -361,7 +361,7 @@ jobs:
           FULL: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || contains(github.event.pull_request.labels.*.name, 'race') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          scope=(--all)
+          scope=()
           if [ "$EVENT" = pull_request ] && [ "$FULL" != true ]; then
             scope=(--affected --force-selection --base "$BASE_SHA")
           fi

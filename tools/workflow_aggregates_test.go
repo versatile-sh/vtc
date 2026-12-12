@@ -91,3 +91,27 @@ func TestEveryAggregateJobFailsWhenAnUpstreamJobDidNotSucceed(t *testing.T) {
 		t.Fatalf("no aggregate job found in %v", files)
 	}
 }
+
+func TestNoWorkflowPassesAllToAPlanOfATask(t *testing.T) {
+	files, err := filepath.Glob("../.github/workflows/*.yml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("workflows: %v %v", files, err)
+	}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wf workflowFile
+		if err := yaml.Unmarshal(raw, &wf); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		for name, job := range wf.Jobs {
+			for _, s := range job.Steps {
+				if strings.Contains(s.Run, "scope=(--all)") {
+					t.Errorf("%s job %s: plan <task> has no --all flag, an empty scope plans every test", filepath.Base(f), name)
+				}
+			}
+		}
+	}
+}
