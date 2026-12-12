@@ -35,7 +35,7 @@ func TestTheEngineTakesOnlyWhatItCanRunAsGoTestWould(t *testing.T) {
 		}
 	}
 	r.Args = []string{"-json", "-count=1", "m/a", "m/b"}
-	want := []string{"-all", "-no-config", "-remote=", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
+	want := []string{"-all", "-no-config", "-remote=", "-build", "native", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
 	if args, ok := vxengine.Args(r); !ok || !slices.Equal(args, want) {
 		t.Fatalf("args %q (%v), want %q", args, ok, want)
 	}

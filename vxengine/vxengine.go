@@ -126,7 +126,7 @@ func Args(r Request) ([]string, bool) {
 	if !ok {
 		return nil, false
 	}
-	own := []string{"-all", "-no-config", "-remote=", "-cache", r.Cache}
+	own := []string{"-all", "-no-config", "-remote=", "-build", "native", "-cache", r.Cache}
 	return slices.Concat(own, pkgs, []string{"--"}, flags), true
 }
 
