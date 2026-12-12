@@ -89,6 +89,10 @@ Read `report.md` first: its findings are ordered by the time at stake, each with
 
 `go-test` returns the status of `go test` itself.
 
+## Go test engine
+
+The shards of a split `go test` step run through `vxtest` by default when a `vxtest` binary is found (`SHINSOKU_VXTEST`, else `PATH`). To run `go test` instead, set `engine: go` on the step, `SHINSOKU_ENGINE=go` or `SHINSOKU_VXTEST=off`. The unsplit reference run (`--serial`) is always `go test`.
+
 ## Errors
 
 With `--json` anywhere on the command line, an error is printed as one line on stderr:
