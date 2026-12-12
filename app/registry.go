@@ -63,14 +63,17 @@ func DefaultRegistry(environ []string) Registry {
 	}
 }
 
-// WithTestLevel adds the vxc test-level narrowing to the gotest selector when SHINSOKU_SELECT_TESTS=vxc; only the registry
-// of a process whose steps inherit its environment, as Main's, may take it, because vxc reads that environment.
+// WithTestLevel makes the vxc engine the default of the gotest selector, plus its test-level narrowing when
+// SHINSOKU_SELECT_TESTS=vxc; only a registry whose steps inherit the process environment may take it, as vxc reads it.
 func (r Registry) WithTestLevel(environ []string) Registry {
 	sel, ok := r.Selectors[gotestselect.Name].(gotestselect.Selector)
-	if !ok || !vxcselect.Enabled(environ) {
+	if !ok {
 		return r
 	}
-	sel.Narrower = vxcselect.Narrower{Environ: environ}
+	sel.Engine = vxcselect.PackageEngine{Environ: environ}
+	if vxcselect.Enabled(environ) {
+		sel.Narrower = vxcselect.Narrower{Environ: environ}
+	}
 	r.Selectors = maps.Clone(r.Selectors)
 	r.Selectors[gotestselect.Name] = sel
 	return r

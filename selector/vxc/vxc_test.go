@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/selector/gotest"
 	"github.com/versatile-sh/shinsoku/selector/vxc"
 	"github.com/versatile-sh/vxc/test/app"
@@ -97,5 +98,88 @@ func TestTheNarrowingIsOffUnlessTheEnvironmentAsksForVxc(t *testing.T) {
 		if got := vxc.Enabled([]string{"PATH=/bin", environ}); got != want {
 			t.Fatalf("Enabled with %q = %v, want %v", environ, got, want)
 		}
+	}
+}
+
+func TestPackageArgsAskForAPackageLevelJSONDryRun(t *testing.T) {
+	got := vxc.PackageArgs([]string{"./..."}, []string{"-race"}, "abc123")
+	want := []string{"-dry-run", "-format", "json", "-granularity", "package", "-no-config", "-no-cache", "-remote=", "-since", "abc123", "./...", "--", "-race"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("args %q, want %q", got, want)
+	}
+}
+
+func packagePlan() app.Plan {
+	return app.Plan{Result: selection.Result{
+		Total:    3,
+		Selected: []selection.Selected{{Package: "m/b"}, {Package: "m/a"}},
+		Files:    []selection.Trigger{{Class: selection.Go, File: "a/a.go", Package: "m/a"}},
+	}}
+}
+
+func TestFromPlanPackagesReturnsTheSelectedPackagesSorted(t *testing.T) {
+	top, changed := repo(t)
+	got := vxc.FromPlanPackages(packagePlan(), top, []string{changed})
+	if got.All || !slices.Equal(got.Units, []string{"m/a", "m/b"}) || !strings.Contains(got.Reason, "2 of 3 packages reached") {
+		t.Fatalf("selection %+v", got)
+	}
+}
+
+func TestFromPlanPackagesRunsEverythingWhenVxcCannotProve(t *testing.T) {
+	top, changed := repo(t)
+	cases := map[string]func(*app.Plan) []string{
+		"warning": func(p *app.Plan) []string { p.Warning = "no merge base"; return nil },
+		"fallback": func(p *app.Plan) []string {
+			p.Result.Why = []selection.Trigger{{Class: "fallback", File: "x"}}
+			return nil
+		},
+		"all": func(p *app.Plan) []string {
+			p.Result.All = true
+			p.Result.Why = []selection.Trigger{{Class: selection.Module, File: "go.mod"}}
+			return nil
+		},
+		"unseen": func(*app.Plan) []string { return []string{filepath.Join(top, "b", "b.go")} },
+	}
+	for name, edit := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := packagePlan()
+			files := []string{changed}
+			if extra := edit(&p); extra != nil {
+				files = extra
+			}
+			if got := vxc.FromPlanPackages(p, top, files); !got.All {
+				t.Fatalf("narrowed anyway: %+v", got)
+			}
+		})
+	}
+}
+
+func TestEngineDeclinesWhatVxcCannotSeeAsTheStepRunsIt(t *testing.T) {
+	base := port.SelectRequest{Step: port.Step{ID: "t"}, Root: "/r", Changed: []string{"a.go"}, Base: "abc"}
+	cases := map[string]func(*port.SelectRequest){
+		"no base":   func(r *port.SelectRequest) { r.Base = "" },
+		"no change": func(r *port.SelectRequest) { r.Changed = nil },
+		"step env":  func(r *port.SelectRequest) { r.Step.Env = map[string]string{"A": "b"} },
+		"isolation": func(r *port.SelectRequest) { r.Step.Isolate = "tmp" },
+	}
+	for name, edit := range cases {
+		t.Run(name, func(t *testing.T) {
+			req := base
+			edit(&req)
+			if _, ok := (vxc.PackageEngine{}).Select(t.Context(), req, "/r", nil, nil); ok {
+				t.Fatal("answered a request vxc cannot see as the step runs it")
+			}
+		})
+	}
+	if _, ok := (vxc.PackageEngine{Environ: []string{"GOFLAGS=-tags=x"}}).Select(t.Context(), base, "/r", nil, nil); ok {
+		t.Fatal("answered with GOFLAGS set")
+	}
+}
+
+func TestEngineRunsEveryPackageWhenAChangedFileIsNoGoFileUnderStrict(t *testing.T) {
+	req := port.SelectRequest{Step: port.Step{ID: "t"}, Root: "/r", Changed: []string{"a.go", "data.json"}, Base: "abc", Strict: true}
+	got, ok := (vxc.PackageEngine{}).Select(t.Context(), req, "/r", nil, nil)
+	if !ok || !got.All {
+		t.Fatalf("selection %+v, answered %v", got, ok)
 	}
 }
