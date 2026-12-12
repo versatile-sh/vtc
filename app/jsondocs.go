@@ -32,10 +32,13 @@ type checkDoc struct {
 }
 
 func newCheckDoc(p ci.Plan, shards []shardFiles, v ci.Verdict) checkDoc {
-	d := checkDoc{Schema: "shinsoku.check/1", Task: p.Task, Verdict: "fail", Summary: verdictWord(v), Complete: v.Complete, Passed: v.Passed,
+	d := checkDoc{Schema: "shinsoku.check/1", Task: p.Task, Verdict: "fail", Summary: verdictWord(p, v), Complete: v.Complete, Passed: v.Passed,
 		Planned: len(p.Shards), Shards: []checkShardDoc{}, Retried: nonNil(v.Retried), Missing: nonNil(v.Missing), Problems: nonNil(v.Problems)}
 	if v.OK() {
 		d.Verdict = "pass"
+		if p.Selection != nil && p.Selection.Empty {
+			d.Verdict = "nothing-selected"
+		}
 	}
 	for _, s := range shards {
 		i := s.rec.Shard

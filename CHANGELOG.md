@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `plan <task> --shards n --select-from <file|->` plans the shards of a `vtc.selection/1` document an external selector wrote: whole packages or named top-level tests, the selector and proof copied into the plan, the unselected units counted and digested, the selection digest in the plan identity, and an empty selection that `check` reports as `NOTHING SELECTED`. An unknown schema major, task, splitter or commit, or a unit or test outside the listing, exits 2 with the new code `VTC-E031`. The contract is in the README under CI sharding.
 - `action/deps-cache` takes `results` (a scope) and restores the compiled dependencies and the test results a previous run saved in one step, and `action/deps-cache/save` saves them under the `results-key` output. A step without `-count=1` then replays what go's own test cache validates; vtc keeps no result of its own.
 - `action/deps-cache` has `restore-keys` that fall back to the newest entry of the same operating system, architecture, image and go version, and a `salt` input that keeps a cache of another purpose out of the key.
 - `binaries: build` in the split options of a gotest step makes `shinsoku plan --shards n` build the test binaries of the plan once, as `plan --build` does, so a CI workflow turns build-once on from `shinsoku.yml` instead of a flag. Off by default.

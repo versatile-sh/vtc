@@ -110,6 +110,7 @@ type Plan struct {
 	TestEstimatesMS map[string]map[string]int64 `json:"test_estimates_ms,omitempty"`
 	PredictedMS     int64                       `json:"predicted_ms"`
 	IdealMS         int64                       `json:"ideal_ms"`
+	Selection       *Selection                  `json:"selection,omitempty"`
 	Shards          []Shard                     `json:"shards"`
 }
 
@@ -128,6 +129,9 @@ type Input struct {
 	Shards   int
 	Overhead time.Duration
 	Local    time.Duration
+
+	Selection *Selection
+	ForceCut  []string
 }
 
 // Build assigns the units of in to in.Shards shards, minimizing the slowest one with each package's overhead counted
@@ -175,7 +179,7 @@ func Build(in Input) (Plan, error) {
 	}
 	p := Plan{Schema: Schema, Gate: in.Gate, Task: in.Task, Dir: in.Dir, Patterns: slices.Clone(in.Patterns), Identity: in.Identity,
 		Generation: in.Times.Plans + 1, Listing: listing, TestMain: testMain, WholeTests: wholeTests(in.Identity.Flags), Cut: best.cut,
-		Method: best.method, Even: l.even}
+		Method: best.method, Even: l.even, Selection: in.Selection}
 	p.Digest = digest(p)
 	for i, b := range best.bins {
 		p.Shards = append(p.Shards, Shard{Index: i, Units: b})
@@ -324,7 +328,7 @@ func (l layouter) candidates() []string {
 		d, timed := l.est.estimate(p)
 		total += d + l.overhead
 		tests := l.tests[p]
-		if !timed || len(tests) < 2 || len(gotest.RunPattern(tests)) > gotest.PatternBudget {
+		if slices.Contains(l.in.ForceCut, p) || !timed || len(tests) < 2 || len(gotest.RunPattern(tests)) > gotest.PatternBudget {
 			continue
 		}
 		all = append(all, cand{p, d + l.overhead})
@@ -346,7 +350,7 @@ func (l layouter) candidates() []string {
 }
 
 func (l layouter) layout(cut []string, exact bool) (layout, error) {
-	slices.Sort(cut)
+	cut = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(cut), l.in.ForceCut...))))
 	out := layout{cut: cut, weights: map[string]time.Duration{}}
 	var items []partition.Item
 	for _, p := range l.pkgs {
@@ -388,7 +392,7 @@ func (l layouter) layout(cut []string, exact bool) (layout, error) {
 	}
 	if len(cut) > 0 && !l.even {
 		consolidate(bins, out.weights, l.overhead)
-		if whole := alone(bins, cut); len(whole) > 0 {
+		if whole := slices.DeleteFunc(alone(bins, cut), func(p string) bool { return slices.Contains(l.in.ForceCut, p) }); len(whole) > 0 {
 			return l.layout(slices.DeleteFunc(slices.Clone(cut), func(p string) bool { return slices.Contains(whole, p) }), exact)
 		}
 	}
@@ -527,6 +531,9 @@ func digest(p Plan) string {
 		fmt.Fprintf(h, "m %s\n", pkg)
 	}
 	fmt.Fprintf(h, "w %v\n", p.WholeTests)
+	if p.Selection != nil {
+		fmt.Fprintf(h, "s %s\n", p.Selection.Digest)
+	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 

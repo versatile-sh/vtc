@@ -53,6 +53,7 @@ var ciPlanCommand = command{
 		{[]string{"build"}, "", "also build and vet every test binary once into build/ beside the plan, for shinsoku test to run\non each shard instead of compiling (-count=1 steps; ship build/ with the plan)"},
 		{[]string{"json"}, "", "print what was written as JSON"},
 		{[]string{"affected"}, "", "plan only the packages the change since --base reaches, as run --affected selects them; a task the\nchange does not reach plans no unit, and its empty shards start no go test"},
+		{[]string{"select-from"}, "<file|->", "plan only the units of a vtc.selection/1 document an external selector wrote (- reads standard input);\nit must be for this task, splitter and commit, and name only listed units and tests; unselected units never count as passed"},
 		baseOption, forceSelectionOption, gateOption, cwdOption,
 	},
 }
@@ -125,9 +126,13 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	affected := fs.Bool("affected", false, "")
 	base := fs.String("base", "", "")
 	forceSelection := fs.Bool("force-selection", false, "")
+	selectFrom := fs.String("select-from", "", "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
 		return err
+	}
+	if *selectFrom != "" && *affected {
+		return badUsage("--select-from and --affected are two selections: use one")
 	}
 	if (*base != "" || *forceSelection) && !*affected {
 		return badUsage("--base and --force-selection need --affected")
@@ -172,12 +177,41 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		}
 		selection = why
 	}
+	var chosen *ci.Selection
+	var forceCut []string
+	var chosenFile ci.SelectionFile
+	var chosenDigest string
+	fullListing := make([]string, len(listed))
+	for i, p := range listed {
+		fullListing[i] = p.ImportPath
+	}
+	if *selectFrom != "" {
+		if chosenFile, chosenDigest, err = readSelection(env, *selectFrom, t); err != nil {
+			return err
+		}
+		if listed, err = chosenFile.Pick(listed); err != nil {
+			return codedUsage(codeSelectionRefused, err.Error())
+		}
+		selection = "by an external selection"
+	}
 	_, scanning := trace.Start(ctx, "scan", "declared")
 	declared, err := ci.Scan(listed)
 	scanning.Int("packages", int64(len(listed)))
 	scanning.End()
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
+	}
+	if *selectFrom != "" {
+		var leftTests []string
+		if declared, forceCut, leftTests, err = chosenFile.Narrow(declared); err != nil {
+			return codedUsage(codeSelectionRefused, err.Error())
+		}
+		picked := make([]string, len(listed))
+		for i, p := range listed {
+			picked[i] = p.ImportPath
+		}
+		block := chosenFile.Block(chosenDigest, fullListing, picked, leftTests)
+		chosen = &block
 	}
 	pkgs := make([]string, len(listed))
 	for i, p := range listed {
@@ -186,7 +220,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	_, building := trace.Start(ctx, "plan", "build")
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
 		Packages: pkgs, Declared: declared, CutTests: t.cutTests, Times: times, Shards: *shards,
-		Overhead: t.overhead, Local: localOverhead(env, t.step.ID)})
+		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, ForceCut: forceCut})
 	building.End()
 	if err != nil {
 		return err
@@ -208,7 +242,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	for _, s := range plan.Shards {
 		units += len(s.Units)
 	}
-	if w := emptyShardWarning(*shards, units); w != "" && !*affected {
+	if w := emptyShardWarning(*shards, units); w != "" && !*affected && chosen == nil {
 		fmt.Fprint(stderr, w)
 	}
 	if *asJSON {
@@ -219,7 +253,9 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	fmt.Fprintf(stdout, "plan     %s: %s\n", t.step.ID, plan.Summary())
 	fmt.Fprintf(stdout, "times    %s\n", source)
-	if selection != "" {
+	if chosen != nil {
+		fmt.Fprintf(stdout, "selected %s\n", chosen.Line())
+	} else if selection != "" {
 		fmt.Fprintf(stdout, "affected %s\n", selection)
 	}
 	for _, s := range plan.Shards {
@@ -230,6 +266,27 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		buildPlan(ctx, t, plan, path, data, stdout)
 	}
 	return nil
+}
+
+func readSelection(env Env, from string, t ciTarget) (ci.SelectionFile, string, error) {
+	var data []byte
+	var err error
+	if from == "-" {
+		data, err = io.ReadAll(cmp.Or[io.Reader](env.Stdin, os.Stdin))
+	} else {
+		data, err = os.ReadFile(filepath.Clean(env.path(from)))
+	}
+	if err != nil {
+		return ci.SelectionFile{}, "", codedUsage(codeSelectionRefused, "--select-from: "+err.Error())
+	}
+	f, err := ci.ParseSelection(data)
+	if err == nil {
+		err = f.Check(t.step.ID, ci.Splitter, t.identity.Commit)
+	}
+	if err != nil {
+		return ci.SelectionFile{}, "", codedUsage(codeSelectionRefused, err.Error())
+	}
+	return f, ci.SelectionDigest(data), nil
 }
 
 func ciAffected(ctx context.Context, env Env, t ciTarget, base string, force bool) (map[string]bool, string, error) {
@@ -757,8 +814,11 @@ func shardReports(p ci.Plan, rec ci.Record, stream []byte, verdict, junitPath, s
 	if summaryPath == "" {
 		return nil
 	}
-	md := fmt.Sprintf("## shinsoku test: %s, shard %d of %d\n\n**%s** in %s, estimate %s\n\n", p.Task, rec.Shard, rec.Of, verdict, textDuration(rec.WallMS), estimateLabel(estimate(p, rec.Shard))) +
-		junit.Summary(streams()...)
+	md := fmt.Sprintf("## shinsoku test: %s, shard %d of %d\n\n**%s** in %s, estimate %s\n\n", p.Task, rec.Shard, rec.Of, verdict, textDuration(rec.WallMS), estimateLabel(estimate(p, rec.Shard)))
+	if p.Selection != nil {
+		md += p.Selection.Line() + "\n\n"
+	}
+	md += junit.Summary(streams()...)
 	return writeFile(summaryPath, []byte(md))
 }
 
@@ -1273,8 +1333,10 @@ func mergeCover(ctx context.Context, shards []shardFiles, out string) error {
 	return writeFile(out, buf.Bytes())
 }
 
-func verdictWord(v ci.Verdict) string {
+func verdictWord(p ci.Plan, v ci.Verdict) string {
 	switch {
+	case v.OK() && p.Selection != nil && p.Selection.Empty:
+		return "NOTHING SELECTED: the selection named no unit, so no test ran and nothing passed"
 	case !v.Complete && !slices.ContainsFunc(v.Problems, func(p string) bool { return !strings.HasPrefix(p, "coverage: ") }):
 		return "FAIL: the plan ran completely, but the coverage profiles cannot be merged"
 	case !v.Complete:
@@ -1332,7 +1394,10 @@ func checkText(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 	for _, pr := range v.Problems {
 		fmt.Fprintf(&b, "problem  %s\n", pr)
 	}
-	fmt.Fprintln(&b, verdictWord(v))
+	if p.Selection != nil {
+		fmt.Fprintln(&b, p.Selection.Line())
+	}
+	fmt.Fprintln(&b, verdictWord(p, v))
 	return b.String()
 }
 
@@ -1370,8 +1435,11 @@ func shardState(p ci.Plan, v ci.Verdict, shard int, failed, flaky string) string
 func checkMarkdown(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## shinsoku check: %s\n\n", p.Task)
-	fmt.Fprintf(&b, "**%s**\n\n", verdictWord(v))
+	fmt.Fprintf(&b, "**%s**\n\n", verdictWord(p, v))
 	fmt.Fprintf(&b, "%s\n\n", p.Summary())
+	if p.Selection != nil {
+		fmt.Fprintf(&b, "%s\n\n", p.Selection.Line())
+	}
 	b.WriteString("| Shard | Verdict | Estimate | Wall |\n|---|---|---|---|\n")
 	recorded := map[int]bool{}
 	for _, s := range shards {
