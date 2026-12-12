@@ -38,7 +38,7 @@ func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if !engine {
 		return goRoute()
 	}
-	r := vxengine.Request{Binary: vxengine.Find(env.Environ), Dir: env.Dir, Args: args, Environ: env.Environ, Stdout: stdout, Stderr: stderr,
+	r := vxengine.Request{Binary: vxengine.Find(env.Environ), InProcess: vxengine.InProcessAllowed(env.Environ), Dir: env.Dir, Args: args, Environ: env.Environ, Stdout: stdout, Stderr: stderr,
 		Cache: subdir(root, "vxtest")}
 	return vxengine.Run(ctx, r, goRoute)
 }
