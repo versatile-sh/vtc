@@ -2,23 +2,29 @@ package vxc
 
 import (
 	"os"
+	"slices"
 	"testing"
+
+	"github.com/versatile-sh/vxc/test/envx"
 )
 
-func TestWithEnvSetsTheStepEnvDuringTheCallAndRestoresIt(t *testing.T) {
-	t.Setenv("VTC_ENGINE_KEPT", "before")
-	environ := []string{"VTC_ENGINE_KEPT=before"}
-	var kept, added string
-	withEnv(environ, map[string]string{"VTC_ENGINE_KEPT": "step", "VTC_ENGINE_ADDED": "step"}, func() {
-		kept, added = os.Getenv("VTC_ENGINE_KEPT"), os.Getenv("VTC_ENGINE_ADDED")
-	})
-	if kept != "step" || added != "step" {
-		t.Fatalf("during the call: %q %q", kept, added)
+func TestScopedLaysTheStepEnvOverTheEnvironAndLeavesTheProcessAlone(t *testing.T) {
+	t.Setenv("VTC_ENGINE_KEPT", "process")
+	before := os.Environ()
+	ctx := scoped(t.Context(), []string{"VTC_ENGINE_KEPT=before", "OTHER=1"}, map[string]string{"VTC_ENGINE_KEPT": "step", "VTC_ENGINE_ADDED": "step"})
+	got, ok := envx.From(ctx)
+	want := []string{"OTHER=1", "VTC_ENGINE_ADDED=step", "VTC_ENGINE_KEPT=step"}
+	if !ok || !slices.Equal(got, want) {
+		t.Fatalf("environment %q, want %q", got, want)
 	}
-	if got := os.Getenv("VTC_ENGINE_KEPT"); got != "before" {
-		t.Fatalf("a variable the step overrides is restored: %q", got)
+	if !slices.Equal(before, os.Environ()) {
+		t.Fatal("the process environment changed")
 	}
-	if _, set := os.LookupEnv("VTC_ENGINE_ADDED"); set {
-		t.Fatal("a variable the step adds is removed")
+}
+
+func TestScopedWithNeitherEnvironNorStepEnvIsTheContextItself(t *testing.T) {
+	ctx := t.Context()
+	if scoped(ctx, nil, nil) != ctx {
+		t.Fatal("a scope was added")
 	}
 }

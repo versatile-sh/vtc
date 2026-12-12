@@ -1,10 +1,14 @@
 package vxc_test
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/versatile-sh/shinsoku/core/affect"
 	"github.com/versatile-sh/shinsoku/port"
@@ -185,5 +189,106 @@ func TestTheSelectorNameMatchesTheStepOwnSelectorAndCarriesAVersion(t *testing.T
 	want := affect.OwnSelector(port.Step{Select: &port.Select{By: "gotest"}})
 	if vxc.Selector() != want || strings.HasSuffix(want, "unknown") {
 		t.Fatalf("engine %q, step %q", vxc.Selector(), want)
+	}
+}
+
+func TestConcurrentSelectionsWithDifferentStepEnvEachSeeOnlyTheirOwn(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	files := map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.24\n",
+		"p/p_a.go":    "//go:build a\n\npackage p\n\nconst X = 1\n",
+		"p/p.go":      "package p\n",
+		"p/p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestP(t *testing.T) {}\n",
+		"q/q.go":      "package q\n",
+		"q/q_test.go": "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {}\n",
+	}
+	for name, body := range files {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	run("add", ".")
+	run("commit", "-q", "-m", "base")
+	base := run("rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(dir, "p", "p_a.go"), []byte("//go:build a\n\npackage p\n\nconst X = 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-q", "-m", "change")
+
+	t.Setenv("GOWORK", "off")
+	real := os.Environ()
+	nowhere := t.TempDir()
+	t.Setenv("PATH", nowhere)
+	before := os.Environ()
+	engine := vxc.PackageEngine{Environ: real}
+	req := func(step map[string]string) port.SelectRequest {
+		return port.SelectRequest{Step: port.Step{ID: "t", Env: step}, Root: dir, Changed: []string{"p/p_a.go"}, Base: base}
+	}
+
+	stop, same := make(chan struct{}), make(chan bool, 1)
+	go func() {
+		ok := true
+		for {
+			select {
+			case <-stop:
+				same <- ok
+				return
+			default:
+				ok = ok && slices.Equal(before, os.Environ())
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}()
+	type answer struct {
+		sel      port.Selection
+		declined string
+	}
+	answers := make([]answer, 6)
+	var wg sync.WaitGroup
+	for i := range answers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var step map[string]string
+			if i%2 == 1 {
+				step = map[string]string{"PATH": t.TempDir()}
+			}
+			sel, declined := engine.Select(t.Context(), req(step), dir, []string{"./..."}, nil)
+			answers[i] = answer{sel, declined}
+		}()
+	}
+	wg.Wait()
+	close(stop)
+	if !<-same {
+		t.Fatal("os.Environ changed while the selections ran")
+	}
+	if !slices.Equal(before, os.Environ()) {
+		t.Fatal("os.Environ changed after the selections")
+	}
+	for i, a := range answers {
+		if a.declined != "" {
+			t.Fatalf("selection %d declined: %s", i, a.declined)
+		}
+		if i%2 == 0 && (a.sel.All || !slices.Equal(a.sel.Units, []string{"example.com/m/p"})) {
+			t.Fatalf("selection %d with the step env of the environment that has go: %+v, want only example.com/m/p", i, a.sel)
+		}
+		if i%2 == 1 && !a.sel.All {
+			t.Fatalf("selection %d with a PATH that has no go: %+v, want all", i, a.sel)
+		}
 	}
 }
