@@ -19,6 +19,7 @@ type Listing struct {
 	Workers       int
 	FullyParallel bool
 	Notes         []string
+	Origins       []string
 	inputs        []string
 	outputs       []string
 	reach         reachConfig
@@ -91,6 +92,11 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, e
 	l.stopAfter = rep.Config.MaxFailures
 	l.reach = reachConfig{config: rep.Config.ConfigFile, setup: scripts(rep.Config.GlobalSetup, rep.Config.GlobalTeardown), needed: map[string]bool{},
 		server: serverOf(rep.Config.WebServer, filepath.Dir(rep.Config.ConfigFile))}
+	l.Origins = originsOf(rep.Config.WebServer, func(yield func(string)) {
+		for _, p := range rep.Config.Projects {
+			yield(p.Use.BaseURL)
+		}
+	})
 	for _, p := range rep.Config.Projects {
 		l.inputs = append(l.inputs, p.TestDir)
 		l.outputs = append(l.outputs, p.OutputDir)
