@@ -1,0 +1,113 @@
+package app_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/versatile-sh/shinsoku/app"
+)
+
+func readText(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestCIFailingShardReportsFailInItsSummaryAndItsJUnit(t *testing.T) {
+	dir := skewRepo(t, flakyProject, flakyFiles)
+	env := newEnv(t, dir, "SKEW_MARK="+filepath.Join(t.TempDir(), "mark"), "SKEW_BROKEN=1")
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "1")
+	out := t.TempDir()
+	junitPath, summaryPath := filepath.Join(out, "shard.xml"), filepath.Join(out, "shard.md")
+	mustCLI(t, env, app.ExitFail, "test", "--shard", "0", "--junit", junitPath, "--summary", summaryPath)
+	x, md := readText(t, junitPath), readText(t, summaryPath)
+	if !strings.Contains(x, "<failure ") || !strings.Contains(md, "**FAIL**") || !strings.Contains(md, "TestBrokenWhenAsked") {
+		t.Fatalf("JUnit:\n%s\nsummary:\n%s", x, md)
+	}
+	entries, err := os.ReadDir(out)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("the report directory holds %v, %v: a temporary file was left behind", entries, err)
+	}
+}
+
+func TestCIFlakyPassShardJUnitAndSummaryAgree(t *testing.T) {
+	dir := skewRepo(t, flakyProject, flakyFiles)
+	env := newEnv(t, dir, "SKEW_MARK="+filepath.Join(t.TempDir(), "mark"))
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "1")
+	out := t.TempDir()
+	junitPath, summaryPath := filepath.Join(out, "shard.xml"), filepath.Join(out, "shard.md")
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--flaky", "2", "--flaky-pass", "--junit", junitPath, "--summary", summaryPath)
+	x, md := readText(t, junitPath), readText(t, summaryPath)
+	if strings.Contains(x, "<failure ") || !strings.Contains(x, "<flakyFailure ") || !strings.Contains(x, `failures="0"`) {
+		t.Fatalf("JUnit of an accepted shard:\n%s", x)
+	}
+	if !strings.Contains(md, "**PASS by --flaky-pass") || !strings.Contains(md, "0 failed") || !strings.Contains(md, "1 flaky") {
+		t.Fatalf("summary of an accepted shard:\n%s", md)
+	}
+}
+
+func TestCIReportWriteErrorNeverMasksTheShardsOwnVerdict(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(blocker, "shard.xml")
+
+	failing := newEnv(t, skewRepo(t, flakyProject, flakyFiles), "SKEW_MARK="+filepath.Join(t.TempDir(), "mark"), "SKEW_BROKEN=1")
+	mustCLI(t, failing, app.ExitOK, "plan", "test", "--shards", "1")
+	r := mustCLI(t, failing, app.ExitFail, "test", "--shard", "0", "--junit", bad)
+	if !strings.Contains(r.stdout, "shard 0 of 1: FAIL") || !strings.Contains(r.stdout, "fail     ") || !strings.Contains(r.stdout, "log      ") {
+		t.Fatalf("a failing shard lost its output:\n%s", r.stdout)
+	}
+	if !strings.Contains(r.stderr, "report") || !strings.Contains(r.stderr, blocker) {
+		t.Fatalf("the write error was not reported:\n%s", r.stderr)
+	}
+
+	passing := newEnv(t, skewRepo(t, flakyProject, flakyFiles), "SKEW_MARK="+filepath.Join(t.TempDir(), "mark"))
+	mustCLI(t, passing, app.ExitOK, "plan", "test", "--shards", "1")
+	r = mustCLI(t, passing, app.ExitUsage, "test", "--shard", "0", "--flaky", "2", "--flaky-pass", "--junit", bad)
+	if !strings.Contains(r.stdout, "PASS by --flaky-pass") || !strings.Contains(r.stderr, blocker) {
+		t.Fatalf("a passing shard with an unwritable report:\nstdout:\n%s\nstderr:\n%s", r.stdout, r.stderr)
+	}
+}
+
+func TestCIRefusedShardStillWritesAFailReport(t *testing.T) {
+	dir := skewRepo(t, skewProject, skewFiles)
+	env := newEnv(t, dir)
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
+	yml := filepath.Join(dir, "shinsoku.yml")
+	changed := strings.ReplaceAll(skewProject, "-count=1 -covermode=set", "-count=1 -covermode=set -short")
+	if err := os.WriteFile(yml, []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	junitPath, summaryPath := filepath.Join(out, "shard.xml"), filepath.Join(out, "shard.md")
+	r := mustCLI(t, env, app.ExitUsage, "test", "--shard", "0", "--out", t.TempDir(), "--junit", junitPath, "--summary", summaryPath)
+	if !strings.Contains(r.stderr, "shard 0 refused") {
+		t.Fatalf("stderr:\n%s", r.stderr)
+	}
+	x, md := readText(t, junitPath), readText(t, summaryPath)
+	if !strings.Contains(x, `errors="1"`) || !strings.Contains(x, "shard 0 refused") || !strings.Contains(md, "**FAIL") || !strings.Contains(md, "shard 0 of 2") {
+		t.Fatalf("JUnit:\n%s\nsummary:\n%s", x, md)
+	}
+}
+
+func TestCIReportInsideTheProjectAndNotIgnoredIsRefusedBeforeItChangesTheTreeHash(t *testing.T) {
+	dir := skewRepo(t, skewProject, skewFiles)
+	env := newEnv(t, dir)
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
+	r := mustCLI(t, env, app.ExitUsage, "test", "--shard", "0", "--junit", "shard.xml")
+	if !strings.Contains(r.stderr, "tree hash") {
+		t.Fatalf("stderr:\n%s", r.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "shard.xml")); err == nil {
+		t.Fatal("the refused report was written")
+	}
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--junit", filepath.Join(".shinsoku", "shard.xml"), "--summary", filepath.Join(t.TempDir(), "s.md"))
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "1")
+}

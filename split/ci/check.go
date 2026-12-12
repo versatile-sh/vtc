@@ -125,6 +125,35 @@ func Coverage(p Plan, records []Record) error {
 	return balance.Problem(missing, doubled, unexpected)
 }
 
+// Unrun lists what shard r's plan owed that its record does not show: a package that reported nothing and each planned
+// test that never ran in a package that reported. A failed package owes no tests; a passed TestMain package that ran none skipped them.
+func Unrun(p Plan, r Record) (packages, tests []string) {
+	want := p.Expected(r.Shard)
+	results := map[string]string{}
+	for _, res := range r.Packages {
+		if _, dup := results[res.Name]; !dup {
+			results[res.Name] = res.Result
+		}
+	}
+	for _, pkg := range slices.Sorted(maps.Keys(want)) {
+		res, reported := results[pkg]
+		if !reported {
+			packages = append(packages, pkg)
+			continue
+		}
+		ran := testNames(r.Tests[pkg])
+		if res == "fail" || res == "build-failed" || (res == "pass" && len(ran) == 0 && slices.Contains(p.TestMain, pkg)) {
+			continue
+		}
+		for _, t := range want[pkg] {
+			if !ran[t] {
+				tests = append(tests, pkg+"."+t)
+			}
+		}
+	}
+	return packages, tests
+}
+
 func coverageLists(p Plan, records []Record) (missing, doubled, unexpected []string) {
 	seenPkg := map[string]int{}
 	seenTest := map[string]int{}

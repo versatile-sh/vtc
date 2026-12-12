@@ -10,32 +10,52 @@ import (
 // Summary renders a Markdown CI summary: totals, failed tests, the ten slowest packages and shard wall times.
 // A stream with an empty Name counts in the totals and is left out of the shard table.
 func Summary(streams ...Stream) string {
-	m, err := assemble(streams)
+	return SummaryWith(Options{}, streams...)
+}
+
+// SummaryWith renders the Markdown summary under opts, from the same model JUnitWith renders.
+func SummaryWith(opts Options, streams ...Stream) string {
+	m, err := build(opts, streams)
 	if err != nil {
-		return fmt.Sprintf("junit: %s\n", err)
+		return fmt.Sprintf("%s\n", err)
 	}
 	return m.markdown()
 }
 
 func (m model) markdown() string {
-	var tests, failures, skipped int
+	var tests, failures, skipped, packages, flaky int
 	var elapsed float64
 	for _, s := range m.suites {
-		nt, nf, _, ns := tally(s.cases)
+		nt, nf, ne, ns := tally(s.cases)
 		tests += nt
-		failures += nf
+		failures += nf + ne
 		skipped += ns
 		elapsed += s.elapsed
+		flaky += flakyCount(s.cases)
+		if !s.gap {
+			packages++
+		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s, %s, %d failed, %d skipped in %ss\n",
-		count(len(m.suites), "package", "packages"),
+	fmt.Fprintf(&b, "%s, %s, %d failed, %d skipped",
+		count(packages, "package", "packages"),
 		count(tests, "test", "tests"),
-		failures, skipped, seconds(elapsed))
+		failures, skipped)
+	if flaky > 0 {
+		fmt.Fprintf(&b, ", %d flaky", flaky)
+	}
+	fmt.Fprintf(&b, " in %ss\n", seconds(elapsed))
 	b.WriteString("\n### Failed tests\n\n")
 	b.WriteString("| Package | Test | Failure |\n| --- | --- | --- |\n")
-	for _, row := range failedRows(m.suites) {
+	for _, row := range failedRows(m.suites, "fail", "error") {
 		fmt.Fprintf(&b, "| %s | %s | %s |\n", cell(row.pkg), cell(row.name), cell(row.msg))
+	}
+	if flaky > 0 {
+		b.WriteString("\n### Flaky tests\n\n")
+		b.WriteString("| Package | Test | Failure |\n| --- | --- | --- |\n")
+		for _, row := range failedRows(m.suites, "flaky") {
+			fmt.Fprintf(&b, "| %s | %s | %s |\n", cell(row.pkg), cell(row.name), cell(row.msg))
+		}
 	}
 	b.WriteString("\n### Slowest packages\n\n")
 	b.WriteString("| Package | Time |\n| --- | --- |\n")
@@ -60,11 +80,21 @@ type failRow struct {
 	msg  string
 }
 
-func failedRows(suites []suite) []failRow {
+func flakyCount(cases []cas) int {
+	n := 0
+	for _, c := range cases {
+		if c.status == "flaky" {
+			n++
+		}
+	}
+	return n
+}
+
+func failedRows(suites []suite, statuses ...string) []failRow {
 	var rows []failRow
 	for _, s := range suites {
 		for _, c := range s.cases {
-			if c.status != "fail" {
+			if !slices.Contains(statuses, c.status) {
 				continue
 			}
 			rows = append(rows, failRow{pkg: s.name, name: c.name, msg: firstLine(c.output)})
@@ -83,7 +113,7 @@ func failedRows(suites []suite) []failRow {
 }
 
 func slowest(suites []suite, n int) []suite {
-	out := slices.Clone(suites)
+	out := slices.DeleteFunc(slices.Clone(suites), func(s suite) bool { return s.gap })
 	slices.SortFunc(out, func(a, b suite) int {
 		switch {
 		case a.elapsed < b.elapsed:
