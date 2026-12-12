@@ -15,12 +15,13 @@ import (
 )
 
 type coverWatch struct {
-	step  port.Step
-	units []string
-	head  string
-	dirty []string
-	raws  []string
-	left  []string
+	step     port.Step
+	units    []string
+	head     string
+	dirty    []string
+	raws     []string
+	left     []string
+	narrowed bool
 }
 
 func (env Env) repoState(ctx context.Context) (string, []string, bool) {
@@ -43,7 +44,7 @@ func (env Env) repoState(ctx context.Context) (string, []string, bool) {
 }
 
 func (c *collector) watching(ctx context.Context, step string, req port.SplitRequest, p port.SplitPlan) {
-	if req.Step.Select == nil || req.Step.Select.By != playwrightsplit.CoverageName || len(req.Only) > 0 || len(req.OnlyTests) > 0 || p.Whole {
+	if req.Step.Select == nil || req.Step.Select.By != playwrightsplit.CoverageName || p.Whole {
 		return
 	}
 	head, dirty, ok := c.env.repoState(ctx)
@@ -52,7 +53,7 @@ func (c *collector) watching(ctx context.Context, step string, req port.SplitReq
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.cover[step] = &coverWatch{step: req.Step, units: slices.Clone(p.Units.All), head: head, dirty: dirty}
+	c.cover[step] = &coverWatch{step: req.Step, units: slices.Clone(p.Units.All), head: head, dirty: dirty, narrowed: len(req.Only) > 0 || len(req.OnlyTests) > 0}
 }
 
 func (c *collector) raw(step port.Step, results string) {
@@ -86,10 +87,12 @@ func (c *collector) learn(ctx context.Context, live io.Writer, step string, shar
 func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]port.ShardResults) string {
 	outcome := map[string]bool{}
 	skipped := map[string][]string{}
+	tests := map[string][]string{}
 	ran := map[string]bool{}
 	for _, got := range shards {
 		for _, t := range got.Tests {
 			ran[t.Name] = true
+			tests[t.Package] = append(tests[t.Package], t.Name)
 			if _, seen := outcome[t.Package]; !seen {
 				outcome[t.Package] = true
 			}
@@ -114,43 +117,85 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 	case learned.Reason != "":
 		return learned.Reason
 	}
+	facts, err := c.env.coverageFacts(ctx, w.step)
+	if err != nil {
+		return err.Error()
+	}
+	old, _ := playwright.OpenCoverage(ctx, c.env.Registry.Repo, c.env.Dir, filepath.Join(c.env.Dir, stateDir), w.step.ID, facts)
+	whole, err := c.wholeSpecs(ctx, w, tests)
+	if err != nil {
+		return err.Error()
+	}
+	ranFull := map[string]bool{}
+	if old != nil {
+		for spec := range old.Map.Specs {
+			if file, ok := specOutcome(filepath.Join(c.env.Dir, filepath.FromSlash(spec)), outcome); ok && whole[file] {
+				ranFull[spec] = true
+			}
+		}
+	}
 	specs := map[string][]string{}
 	skips := map[string][]string{}
 	for abs, why := range learned.Left {
 		w.left = append(w.left, c.relative(abs)+": "+why)
 	}
 	for abs, ids := range learned.Specs {
+		rel := c.relative(abs)
 		file, ok := specOutcome(abs, outcome)
 		if !ok || !outcome[file] {
-			w.left = append(w.left, c.relative(abs)+": a test failed, flaked or did not run")
+			w.left = append(w.left, rel+": a test failed, flaked or did not run")
 			continue
 		}
-		rel, err := filepath.Rel(c.env.Dir, abs)
-		if err != nil || strings.HasPrefix(rel, "..") {
+		if !whole[file] || strings.HasPrefix(rel, "../") {
 			continue
 		}
-		specs[filepath.ToSlash(rel)] = ids
+		specs[rel] = ids
 		if names := skipped[file]; len(names) > 0 {
 			slices.Sort(names)
-			skips[filepath.ToSlash(rel)] = names
+			skips[rel] = names
 		}
-	}
-	if len(specs) == 0 {
-		return "no spec has a clean coverage record: the collector did not see its pages or its tests did not all pass"
 	}
 	head, dirty, ok := c.env.repoState(ctx)
 	if !ok || head != w.head || !slices.Equal(dirty, w.dirty) {
 		return "the tree changed while the suite ran"
 	}
-	facts, err := c.env.coverageFacts(ctx, w.step)
-	if err != nil {
-		return err.Error()
-	}
 	m := cover.Map{Step: w.step.ID, Commit: head, Dirty: dirty, Facts: facts, Specs: specs, Skips: skips}
+	if old != nil {
+		m = old.Map.Merge(old.Changed, ranFull, m)
+	}
+	if len(m.Specs) == 0 {
+		return "no spec has a clean coverage record: the collector did not see its pages or its tests did not all pass"
+	}
 	if err := cover.Write(cover.Path(filepath.Join(c.env.Dir, stateDir), w.step.ID), m); err != nil {
 		return err.Error()
 	}
 	return ""
+}
+
+func (c *collector) wholeSpecs(ctx context.Context, w *coverWatch, tests map[string][]string) (map[string]bool, error) {
+	whole := make(map[string]bool, len(tests))
+	if !w.narrowed {
+		for file := range tests {
+			whole[file] = true
+		}
+		return whole, nil
+	}
+	t, opts, err := c.env.playwrightTests(w.step)
+	if err != nil {
+		return nil, err
+	}
+	listing, err := t.List(ctx, filepath.Join(c.env.Dir, w.step.Dir), opts.Args)
+	if err != nil {
+		return nil, err
+	}
+	total := map[string]int{}
+	for _, test := range listing.Tests {
+		total[test.File]++
+	}
+	for file, names := range tests {
+		whole[file] = len(names) >= total[file]
+	}
+	return whole, nil
 }
 
 func specOutcome(abs string, outcome map[string]bool) (string, bool) {
@@ -163,10 +208,10 @@ func specOutcome(abs string, outcome map[string]bool) (string, bool) {
 	return best, best != ""
 }
 
-func (env Env) coverageFacts(ctx context.Context, step port.Step) (string, error) {
+func (env Env) playwrightTests(step port.Step) (*playwright.Tests, playwrightsplit.Options, error) {
 	opts, err := playwrightsplit.ParseOptions(step)
 	if err != nil {
-		return "", err
+		return nil, opts, err
 	}
 	var runner playwright.Runner = playwright.ExecEnv(env.Environ)
 	if sp, ok := env.Registry.Splitters[playwrightsplit.Name].(playwrightsplit.Splitter); ok && sp.Runner != nil {
@@ -178,6 +223,11 @@ func (env Env) coverageFacts(ctx context.Context, step port.Step) (string, error
 		}
 	}
 	t, err := playwright.New(runner)
+	return t, opts, err
+}
+
+func (env Env) coverageFacts(ctx context.Context, step port.Step) (string, error) {
+	t, opts, err := env.playwrightTests(step)
 	if err != nil {
 		return "", err
 	}
