@@ -33,6 +33,17 @@ func TestShardBenchFetchesTheCommitsTheFixturesPin(t *testing.T) {
 	}
 }
 
+func TestTheVxtestBinaryIsBuiltFromTheCommitGoModPins(t *testing.T) {
+	rev := regexp.MustCompile(`(?m)^VXTEST_REV = "([0-9a-f]{40})"$`).FindStringSubmatch(read(t, "../mise.toml"))
+	pin := regexp.MustCompile(`(?m)github\.com/versatile-sh/vxc/test v\S*-([0-9a-f]{12})$`).FindStringSubmatch(read(t, "../go.mod"))
+	if rev == nil || pin == nil {
+		t.Fatalf("VXTEST_REV %v or the go.mod pin of vxc/test %v not found", rev, pin)
+	}
+	if !strings.HasPrefix(rev[1], pin[1]) {
+		t.Fatalf("mise.toml VXTEST_REV %s is not the commit %s that go.mod pins for vxc/test, so a vxtest binary on PATH would run another engine than the one linked in", rev[1], pin[1])
+	}
+}
+
 func read(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)

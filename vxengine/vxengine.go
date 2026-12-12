@@ -81,18 +81,18 @@ func executable(path string) string {
 	return abs
 }
 
-// InProcessVar set to on lets vxtest run inside this process before the pinned vxc recovers the panics of its goroutines.
+// InProcessVar set to on lets vxtest run inside this process when recoveryPinned is false.
 const InProcessVar = "SHINSOKU_INPROCESS"
 
 const (
-	recoveryPinned = false
+	recoveryPinned = true
 	panicExit      = 3
 )
 
 var appTest = app.Test
 
 // InProcessAllowed reports whether vxtest may run inside this process: not on Windows, Override is not off, and the pinned
-// vxc recovers every goroutine panic or InProcessVar is on.
+// vxc recovers every goroutine panic (recoveryPinned) or InProcessVar is on.
 func InProcessAllowed(environ []string) bool {
 	if runtime.GOOS == "windows" || lookup(environ, Override) == "off" {
 		return false
