@@ -117,12 +117,12 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 	specs := map[string][]string{}
 	skips := map[string][]string{}
 	for abs, why := range learned.Left {
-		w.left = append(w.left, filepath.ToSlash(strings.TrimPrefix(abs, c.env.Dir+"/"))+": "+why)
+		w.left = append(w.left, c.relative(abs)+": "+why)
 	}
 	for abs, ids := range learned.Specs {
 		file, ok := specOutcome(abs, outcome)
 		if !ok || !outcome[file] {
-			w.left = append(w.left, filepath.ToSlash(strings.TrimPrefix(abs, c.env.Dir+"/"))+": a test failed, flaked or did not run")
+			w.left = append(w.left, c.relative(abs)+": a test failed, flaked or did not run")
 			continue
 		}
 		rel, err := filepath.Rel(c.env.Dir, abs)
@@ -182,4 +182,12 @@ func (env Env) coverageFacts(ctx context.Context, step port.Step) (string, error
 		return "", err
 	}
 	return t.Facts(ctx, filepath.Join(env.Dir, step.Dir), opts.Args, step.Env)
+}
+
+func (c *collector) relative(abs string) string {
+	rel, err := filepath.Rel(c.env.Dir, abs)
+	if err != nil {
+		return filepath.ToSlash(abs)
+	}
+	return filepath.ToSlash(rel)
 }
