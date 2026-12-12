@@ -56,18 +56,46 @@ func subreaper(on uintptr) {
 	_, _, _ = syscall.RawSyscall6(syscall.SYS_PRCTL, prSetChildSubreaper, on, 0, 0, 0, 0)
 }
 
-func groupOf(pid int) int {
+func statOf(pid int) (state byte, ppid, pgid int) {
 	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {
-		return 0
+		return 0, 0, 0
 	}
 	s := string(raw)
 	fields := strings.Fields(s[strings.LastIndexByte(s, ')')+2:])
 	if len(fields) < 3 {
-		return 0
+		return 0, 0, 0
 	}
-	pgid, _ := strconv.Atoi(fields[2])
-	return pgid
+	ppid, _ = strconv.Atoi(fields[1])
+	pgid, _ = strconv.Atoi(fields[2])
+	return fields[0][0], ppid, pgid
+}
+
+const reapWait = 5 * time.Second
+
+type member struct {
+	pid, pgid int
+	zombie    bool
+}
+
+func membersOf(groups map[int]bool) []member {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	var out []member
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		state, ppid, pgid := statOf(pid)
+		if !groups[pgid] || (state == 'Z' && ppid != os.Getpid()) {
+			continue
+		}
+		out = append(out, member{pid, pgid, state == 'Z'})
+	}
+	return out
 }
 
 func containProcesses() (report func(pgid int), end func()) {
@@ -83,23 +111,25 @@ func containProcesses() (report func(pgid int), end func()) {
 		defer subreaper(0)
 		mu.Lock()
 		defer mu.Unlock()
-		for pgid := range groups {
-			_ = syscall.Kill(-pgid, syscall.SIGKILL)
-		}
-		self := os.Getpid()
-		for range 5 {
-			reaped := false
-			for _, pid := range childrenOf(self) {
-				if groups[groupOf(pid)] {
-					if _, err := syscall.Wait4(pid, nil, syscall.WNOHANG, nil); err == nil {
-						reaped = true
-					}
-				}
-			}
-			if !reaped {
+		deadline := time.Now().Add(reapWait)
+		for time.Now().Before(deadline) {
+			members := membersOf(groups)
+			if len(members) == 0 {
 				return
 			}
-			time.Sleep(2 * time.Millisecond)
+			killed := map[int]bool{}
+			for _, m := range members {
+				if !killed[m.pgid] && !m.zombie {
+					killed[m.pgid] = true
+					_ = syscall.Kill(-m.pgid, syscall.SIGKILL)
+				}
+			}
+			for _, m := range members {
+				if _, ppid, _ := statOf(m.pid); ppid == os.Getpid() {
+					_, _ = syscall.Wait4(m.pid, nil, syscall.WNOHANG, nil)
+				}
+			}
+			time.Sleep(time.Millisecond)
 		}
 	}
 	return report, end

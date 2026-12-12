@@ -3,7 +3,7 @@ module github.com/versatile-sh/shinsoku
 go 1.27.3
 
 require (
-	github.com/versatile-sh/vxc/test v0.4.1-0.20261212181530-1f895e066d3b
+	github.com/versatile-sh/vxc/test v0.4.1-0.20261212183443-9141b09f0726
 	go.yaml.in/yaml/v3 v3.0.6
 )
 
