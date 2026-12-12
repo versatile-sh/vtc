@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -80,9 +81,23 @@ func executable(path string) string {
 	return abs
 }
 
-// InProcessAllowed reports whether vxtest may run inside this process: the system is not Windows and Override is not off.
+// InProcessVar set to on lets vxtest run inside this process before the pinned vxc recovers the panics of its goroutines.
+const InProcessVar = "SHINSOKU_INPROCESS"
+
+const (
+	recoveryPinned = false
+	panicExit      = 3
+)
+
+var appTest = app.Test
+
+// InProcessAllowed reports whether vxtest may run inside this process: not on Windows, Override is not off, and the pinned
+// vxc recovers every goroutine panic or InProcessVar is on.
 func InProcessAllowed(environ []string) bool {
-	return runtime.GOOS != "windows" && lookup(environ, Override) != "off"
+	if runtime.GOOS == "windows" || lookup(environ, Override) == "off" {
+		return false
+	}
+	return recoveryPinned || lookup(environ, InProcessVar) == "on"
 }
 
 // Run runs r through vxtest and returns its exit code; fallback runs instead when vxtest cannot run r as go test would.
@@ -92,16 +107,16 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 		return fallback()
 	}
 	out := &watched{w: r.Stdout, want: requested(r.Args), done: map[string]bool{}}
-	var errs bytes.Buffer
+	errs := &lockedBuffer{}
 	if r.Binary == "" {
-		return inProcess(ctx, r, args, out, &errs, fallback)
+		return inProcess(ctx, r, args, out, errs, fallback)
 	}
-	err := trace.Run(ctx, command(ctx, r, args, out, &errs))
+	err := trace.Run(ctx, command(ctx, r, args, out, errs))
 	var exit *exec.ExitError
-	if err != nil && !out.wrote && ctx.Err() == nil && (!errors.As(err, &exit) || exit.ExitCode() == 2) {
+	if err != nil && !out.hasWritten() && ctx.Err() == nil && (!errors.As(err, &exit) || exit.ExitCode() == 2) {
 		return fallback()
 	}
-	_, _ = r.Stderr.Write(errs.Bytes())
+	_, _ = r.Stderr.Write(errs.bytes())
 	code := exitCode(err)
 	if missing := out.missing(); len(missing) > 0 && ctx.Err() == nil {
 		fmt.Fprintf(r.Stderr, "vxtest: no result event for %d of the requested packages: %s\n", len(missing), strings.Join(missing, " "))
@@ -110,22 +125,27 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 	return code
 }
 
-func inProcess(ctx context.Context, r Request, args []string, out *watched, errs *bytes.Buffer, fallback func() int) (code int) {
-	defer func() {
-		if p := recover(); p != nil && !out.wrote {
-			code = fallback()
-		}
-	}()
-	code = app.Test(app.WithEnv(ctx, r.Environ), r.Dir, args, out, errs)
-	if code == 2 && !out.wrote && ctx.Err() == nil {
+func inProcess(ctx context.Context, r Request, args []string, out *watched, errs *lockedBuffer, fallback func() int) int {
+	code := recovered(ctx, r, args, out, errs)
+	if code == 2 && !out.hasWritten() && ctx.Err() == nil {
 		return fallback()
 	}
-	_, _ = r.Stderr.Write(errs.Bytes())
+	_, _ = r.Stderr.Write(errs.bytes())
 	if missing := out.missing(); len(missing) > 0 && ctx.Err() == nil {
 		fmt.Fprintf(r.Stderr, "vxtest: no result event for %d of the requested packages: %s\n", len(missing), strings.Join(missing, " "))
 		return max(code, 1)
 	}
 	return code
+}
+
+func recovered(ctx context.Context, r Request, args []string, out *watched, errs *lockedBuffer) (code int) {
+	defer func() {
+		if p := recover(); p != nil {
+			fmt.Fprintf(errs, "vxtest: panic: %v\n", p)
+			code = panicExit
+		}
+	}()
+	return appTest(app.WithEnv(ctx, r.Environ), r.Dir, args, out, errs)
 }
 
 func exitCode(err error) int {
@@ -147,7 +167,25 @@ func command(ctx context.Context, r Request, args []string, stdout, stderr io.Wr
 	return c
 }
 
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) bytes() []byte {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.b.Bytes())
+}
+
 type watched struct {
+	mu    sync.Mutex
 	w     io.Writer
 	wrote bool
 	want  []string
@@ -156,9 +194,17 @@ type watched struct {
 }
 
 func (w *watched) Write(b []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.wrote = w.wrote || len(b) > 0
 	w.scan(b)
 	return w.w.Write(b)
+}
+
+func (w *watched) hasWritten() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.wrote
 }
 
 func (w *watched) scan(b []byte) {
@@ -180,6 +226,8 @@ func (w *watched) scan(b []byte) {
 }
 
 func (w *watched) missing() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	var out []string
 	for _, p := range w.want {
 		if !w.done[p] {
