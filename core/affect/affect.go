@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -22,12 +23,41 @@ var DefaultAlways = []string{
 const CoverageSuffix = "-coverage"
 
 // OwnSelector is the selector a step's streak belongs to when that selector earns trust of its own, "" for the ones that share the
-// history recorded before selectors were named in the ledger.
+// history recorded before selectors were named in the ledger; the vxc engine of gotest, when asked for, carries its module version, so a new one resets the streak.
 func OwnSelector(s port.Step) string {
-	if s.Select != nil && strings.HasSuffix(s.Select.By, CoverageSuffix) {
+	switch {
+	case s.Select == nil:
+		return ""
+	case strings.HasSuffix(s.Select.By, CoverageSuffix):
 		return s.Select.By
+	case s.Select.By == gotestSelector && engineOf(s) == vxcEngine:
+		return gotestSelector + "/vxc " + vxcVersion()
 	}
 	return ""
+}
+
+const (
+	gotestSelector = "gotest"
+	vxcEngine      = "vxc"
+	vxcModule      = "github.com/versatile-sh/vxc/test"
+)
+
+func engineOf(s port.Step) string {
+	if v := s.Select.Options["engine"]; len(v) == 1 {
+		return v[0]
+	}
+	return "golist"
+}
+
+func vxcVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, d := range info.Deps {
+			if d.Path == vxcModule {
+				return d.Version
+			}
+		}
+	}
+	return "unknown"
 }
 
 // Ask asks the selector of step which of its units the files reach.
