@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/vxc/test/app"
@@ -21,8 +21,6 @@ import (
 type PackageEngine struct {
 	Environ []string
 }
-
-var envMu sync.Mutex
 
 // Selector is the name the ledger records for a selection this engine answered: gotest with the vxc module version.
 func Selector() string {
@@ -54,9 +52,7 @@ func (e PackageEngine) Select(ctx context.Context, req port.SelectRequest, dir s
 	}
 	var out, errs bytes.Buffer
 	var code int
-	withEnv(e.Environ, req.Step.Env, func() {
-		code = app.Test(ctx, dir, PackageArgs(packages, flags, req.Base), &out, &errs)
-	})
+	code = app.Test(scoped(ctx, e.Environ, req.Step.Env), dir, PackageArgs(packages, flags, req.Base), &out, &errs)
 	if code != 0 {
 		return all(fmt.Sprintf("vxc exit %d: %s", code, firstLine(errs.String()))), ""
 	}
@@ -75,33 +71,31 @@ func (e PackageEngine) Select(ctx context.Context, req port.SelectRequest, dir s
 	return FromPlanPackages(plan, top, changed), ""
 }
 
-func withEnv(environ []string, env map[string]string, run func()) {
-	if len(env) == 0 {
-		run()
-		return
+// scoped returns ctx carrying the environment the step runs under: environ with the step's own variables laid over it. With
+// neither, ctx is returned and vxc runs under the process environment.
+func scoped(ctx context.Context, environ []string, step map[string]string) context.Context {
+	if len(environ) == 0 && len(step) == 0 {
+		return ctx
 	}
-	envMu.Lock()
-	defer envMu.Unlock()
-	type saved struct {
-		key, value string
-		set        bool
+	base := environ
+	if len(base) == 0 {
+		base = os.Environ()
 	}
-	var undo []saved
-	for k, v := range env {
-		old, set := lookupSet(environ, k)
-		undo = append(undo, saved{k, old, set})
-		_ = os.Setenv(k, v)
-	}
-	defer func() {
-		for _, s := range undo {
-			if s.set {
-				_ = os.Setenv(s.key, s.value)
-			} else {
-				_ = os.Unsetenv(s.key)
-			}
+	out := make([]string, 0, len(base)+len(step))
+	for _, kv := range base {
+		if k, _, _ := strings.Cut(kv, "="); !hasKey(step, k) {
+			out = append(out, kv)
 		}
-	}()
-	run()
+	}
+	for _, k := range slices.Sorted(maps.Keys(step)) {
+		out = append(out, k+"="+step[k])
+	}
+	return app.WithEnv(ctx, out)
+}
+
+func hasKey(m map[string]string, k string) bool {
+	_, ok := m[k]
+	return ok
 }
 
 // PackageArgs is the vxtest command line of a package-level selection: a JSON dry run against base, with no
@@ -152,14 +146,4 @@ func FromPlanPackages(plan app.Plan, top string, changed []string) port.Selectio
 
 func all(reason string) port.Selection {
 	return port.Selection{All: true, Reason: reason, Selector: Selector()}
-}
-
-func lookupSet(environ []string, key string) (string, bool) {
-	value, found := "", false
-	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
-			value, found = v, true
-		}
-	}
-	return value, found
 }
