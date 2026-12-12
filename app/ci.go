@@ -158,9 +158,10 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		err   error
 	}
 	listCh := make(chan listing, 1)
+	listTask := t
 	go func() {
 		lctx, span := trace.Start(ctx, "golist", "test-files")
-		files, err := listTestFiles(lctx, t)
+		files, err := listTestFiles(lctx, listTask)
 		span.End()
 		listCh <- listing{files, err}
 	}()
