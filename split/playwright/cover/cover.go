@@ -8,9 +8,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -98,6 +98,8 @@ func Learn(root string, raws []string) (Learned, error) {
 	sources := map[string]map[string]bool{}
 	partial := map[string]bool{}
 	read := 0
+	files := &tree{root: root, memo: map[string][]string{}}
+	inside := map[string]bool{}
 	for _, dir := range raws {
 		files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 		if err != nil {
@@ -122,8 +124,12 @@ func Learn(root string, raws []string) (Learned, error) {
 				sources[rec.Spec] = set
 			}
 			for _, s := range rec.Scripts {
-				for _, id := range scriptIDs(root, s) {
+				ids, rel := scriptIDs(root, s)
+				for _, id := range ids {
 					set[id] = true
+				}
+				for _, id := range rel {
+					inside[id] = true
 				}
 			}
 		}
@@ -131,6 +137,7 @@ func Learn(root string, raws []string) (Learned, error) {
 	if read == 0 {
 		return Learned{Reason: "the run left no coverage record: the collector did not start in a Playwright worker"}, nil
 	}
+	files.bundlerDir(inside)
 	for spec, set := range sources {
 		if partial[spec] || len(set) == 0 {
 			continue
@@ -139,24 +146,35 @@ func Learn(root string, raws []string) (Learned, error) {
 		for id := range set {
 			ids = append(ids, id)
 		}
-		slices.Sort(ids)
-		out.Specs[spec] = ids
+		out.Specs[spec] = files.settle(ids)
 	}
 	return out, nil
 }
 
-func scriptIDs(root string, s rawScript) []string {
+func scriptIDs(root string, s rawScript) (ids, inside []string) {
 	refs := s.Sources
 	if len(refs) == 0 {
 		refs = []string{s.URL}
 	}
-	var ids []string
 	for _, r := range refs {
-		if id, ok := Place(root, r); ok {
-			ids = append(ids, id)
+		id, ok := Place(root, r)
+		if !ok {
+			continue
+		}
+		ids = append(ids, id)
+		if bundlerRelative(r) {
+			inside = append(inside, id)
 		}
 	}
-	return ids
+	return ids, inside
+}
+
+func bundlerRelative(ref string) bool {
+	if ref == "" || strings.HasPrefix(ref, "/") || strings.HasPrefix(ref, ".") || filepath.IsAbs(ref) {
+		return false
+	}
+	u, err := url.Parse(ref)
+	return err == nil && len(u.Scheme) < 2
 }
 
 func readRaw(path string) (rawRecord, error) {

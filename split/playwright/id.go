@@ -34,6 +34,7 @@ type Test struct {
 	Group   string `json:"group,omitempty"`
 
 	unlistable bool
+	padded     bool
 }
 
 // ID builds "project › file:line › title path".
