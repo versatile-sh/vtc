@@ -30,7 +30,7 @@ func TestParseSelectionRefuses(t *testing.T) {
 		"an empty tests list":              {strings.Replace(validSelection, `["TestSave","TestLoad"]`, `[]`, 1), "empty tests list"},
 		"a repeated test":                  {strings.Replace(validSelection, `"TestLoad"`, `"TestSave"`, 1), "repeated"},
 		"units with all":                   {strings.Replace(validSelection, `"all":false`, `"all":true`, 1), "units must be empty"},
-		"data after the document":          {validSelection + " {}", "after the document"},
+		"data after the document":          {validSelection + " {}", "after top-level value"},
 		"not json":                         {"nope", "invalid"},
 	}
 	for name, c := range cases {
