@@ -147,9 +147,11 @@ func compare(t *testing.T, want, have map[string]int, checkErr error) {
 
 func TestCutFileWithCaseFoldingAndMetacharacterNamesRunsEachTestOnce(t *testing.T) {
 	needNode(t)
-	dir := projectWith(t, map[string]string{"weird.test.js": weird})
+	t.Parallel()
 	for _, k := range []int{2, 3, 5} {
 		t.Run(fmt.Sprint(k), func(t *testing.T) {
+			t.Parallel()
+			dir := projectWith(t, map[string]string{"weird.test.js": weird})
 			plan, want, have, err := attack(t, dir, "tests/weird.test.js", k, func(name string) int64 {
 				switch {
 				case strings.HasPrefix(name, "σ"):
