@@ -45,15 +45,45 @@ func JUnitWithGaps(gaps []Gap, streams ...Stream) ([]byte, error) {
 	return junitDoc(gaps, streams)
 }
 
-func junitDoc(gaps []Gap, streams []Stream) ([]byte, error) {
-	m, err := assemble(streams)
+// Options shape both reports from the same outcome.
+type Options struct {
+	// Gaps are planned results no stream produced, shown as one error testcase each.
+	Gaps []Gap
+	// Flaky turns every failed test into a flaky one: a pass that carries its failure, which does not count as failed.
+	Flaky bool
+}
+
+// JUnitWith renders streams as JUnit XML under opts.
+func JUnitWith(opts Options, streams ...Stream) ([]byte, error) {
+	m, err := build(opts, streams)
 	if err != nil {
-		return nil, fmt.Errorf("junit: %w", err)
-	}
-	if s, ok := gapSuite(gaps); ok {
-		m.suites = append(m.suites, s)
+		return nil, err
 	}
 	return m.xml(), nil
+}
+
+func junitDoc(gaps []Gap, streams []Stream) ([]byte, error) {
+	return JUnitWith(Options{Gaps: gaps}, streams...)
+}
+
+func build(opts Options, streams []Stream) (model, error) {
+	m, err := assemble(streams)
+	if err != nil {
+		return model{}, fmt.Errorf("junit: %w", err)
+	}
+	if opts.Flaky {
+		for i := range m.suites {
+			for j := range m.suites[i].cases {
+				if m.suites[i].cases[j].status == "fail" {
+					m.suites[i].cases[j].status = "flaky"
+				}
+			}
+		}
+	}
+	if s, ok := gapSuite(opts.Gaps); ok {
+		m.suites = append(m.suites, s)
+	}
+	return m, nil
 }
 
 const gapSuiteName = "shinsoku"
@@ -77,7 +107,7 @@ func gapSuite(gaps []Gap) (suite, bool) {
 		return suite{}, false
 	}
 	slices.SortFunc(cases, compareCases)
-	return suite{name: gapSuiteName, cases: cases}, true
+	return suite{name: gapSuiteName, cases: cases, gap: true}, true
 }
 
 const maxLine = 16 << 20
@@ -137,6 +167,7 @@ type suite struct {
 	name    string
 	elapsed float64
 	cases   []cas
+	gap     bool
 }
 
 type cas struct {
@@ -614,6 +645,13 @@ func writeCase(b *bytes.Buffer, pkgName string, c cas) {
 	fmt.Fprintf(b, "    <testcase classname=\"%s\" name=\"%s\" time=\"%s\">\n", class, name, time)
 	msg := firstLine(c.output)
 	switch c.status {
+	case "flaky":
+		if msg == "" {
+			msg = "failed"
+		}
+		fmt.Fprintf(b, "      <flakyFailure message=\"%s\" type=\"failure\">", escape(msg))
+		b.WriteString(escape(c.output))
+		b.WriteString("</flakyFailure>\n")
 	case "skip":
 		if msg == "" {
 			b.WriteString("      <skipped>")

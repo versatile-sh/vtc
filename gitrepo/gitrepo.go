@@ -32,6 +32,7 @@ type Repo struct {
 	Now     port.Clock
 	Environ []string
 	Cache   string
+	Omit    []string
 }
 
 type snapshot struct {
@@ -62,6 +63,17 @@ func (p *prefetched) knownSHA(path string, f format, fi os.FileInfo) []byte {
 	return k.sha
 }
 
+func (l listing) skips(p, prefix string) bool {
+	if skippedState(p, prefix) {
+		return true
+	}
+	rel, ok := strings.CutPrefix(p, prefix)
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(l.omit, func(o string) bool { return rel == o || strings.HasPrefix(rel, o+"/") })
+}
+
 func skippedState(p, prefix string) bool {
 	state := prefix + ".shinsoku"
 	return p == state || strings.HasPrefix(p, state+"/")
@@ -71,7 +83,7 @@ func (r Repo) inProcess(dir string) (snapshot, error) {
 	if r.Now == nil || r.Environ == nil {
 		return snapshot{}, fallback("no clock or environment")
 	}
-	return native(dir, r.Now(), r.Environ, r.Cache)
+	return nativeOmitting(dir, r.Now(), r.Environ, r.Cache, r.Omit)
 }
 
 func (r Repo) headNative(ctx context.Context, dir string, snap snapshot) (schema.Git, bool) {
@@ -88,6 +100,14 @@ func (r Repo) headNative(ctx context.Context, dir string, snap snapshot) (schema
 }
 
 const ignoreState = ":(exclude).shinsoku"
+
+func (r Repo) excludes() []string {
+	out := []string{ignoreState}
+	for _, o := range r.Omit {
+		out = append(out, ":(exclude)"+o)
+	}
+	return out
+}
 
 // Head returns the short head commit ("" before the first commit), whether the tree has changes (.shinsoku never counts)
 // and the content hash of the tree, outside symlink targets included ("" when it cannot be made); ok is false outside git.
@@ -119,7 +139,8 @@ func (r Repo) head(ctx context.Context, dir string, collect bool) (schema.Git, m
 	if head, err := trace.Output(ctx, exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD")); err == nil {
 		out.Head = strings.TrimSpace(string(head))
 	}
-	st, err := status(ctx, dir, ignoreState)
+	st, err := status(ctx, dir, r.excludes()...)
+	st.omit = r.Omit
 	out.Dirty = err != nil || st.dirty
 	if err != nil {
 		out.TreeError = err.Error()
@@ -183,7 +204,8 @@ func (r Repo) headFast(ctx context.Context, dir string, collect bool, pre prefet
 		l.paths, l.gitlinks, l.listedErr = listed(ctx, pre.top)
 		listedCh <- l
 	}()
-	st, err := status(ctx, dir, ignoreState)
+	st, err := status(ctx, dir, r.excludes()...)
+	st.omit = r.Omit
 	isSparse, withList := <-sparseCh, <-listedCh
 	out.Dirty = err != nil || st.dirty
 	if err != nil {
@@ -257,6 +279,7 @@ func neutralGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
 }
 
 type listing struct {
+	omit      []string
 	dirty     bool
 	untracked []string
 	ignored   []string
@@ -449,7 +472,7 @@ func walk(ctx context.Context, top, prefix string, f format, st listing, pre *pr
 	}
 	leaves := map[string]bool{}
 	for _, p := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(paths, st.untracked)))) {
-		if skippedState(p, prefix) || under(leaves, p) {
+		if st.skips(p, prefix) || under(leaves, p) {
 			continue
 		}
 		full := filepath.Join(top, p)

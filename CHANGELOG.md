@@ -11,6 +11,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `binaries: build` in the split options of a gotest step makes `shinsoku plan --shards n` build the test binaries of the plan once, as `plan --build` does, so a CI workflow turns build-once on from `shinsoku.yml` instead of a flag. Off by default.
 - `plan --build` keeps the toolchain's `test2json` program in the build directory, and a shard runs that copy when its digest matches the manifest. A shard on an empty build cache no longer compiles `cmd/test2json` and the standard library behind it (about 90 compiler runs, five to six seconds on a four-core runner) before its first test.
 
+### Fixed
+
+- `shinsoku test --junit --summary` build both reports from one outcome. With `--flaky-pass` an accepted shard shows its flaky failures as `<flakyFailure>` and a "Flaky tests" table and counts 0 failed, where the JUnit used to show failures beside a PASS summary; a planned test that never ran in the shard is an `<error>` and a row of the summary; a shard that is refused or crashes writes a FAIL report; both files are written atomically.
+- A report that cannot be written no longer replaces the own failure of the shard: the `fail` and `log` lines print, the error goes to stderr, and the exit status is 1 when the tests failed. Only a shard whose tests passed exits non-zero for the write error.
+- The tree hash that a shard compares with the plan leaves out the `--junit`, `--summary` and `--out` paths of that run, so a report at the project root no longer makes a later shard refuse on `tree:`.
+
 ### Changed
 
 - The workflow to copy, `examples/workflows/go-matrix.yml`, warms and restores the compiled dependencies by default: a `deps` job runs `action/deps-cache` with `save`, every shard restores the key itself, and the repository variable `VTC_DEPS_CACHE=off` opts out. No shard waits for the deps job: a miss builds in the shard, as `go test` would, and the deps job (`continue-on-error`) fills the cache for the next run, off the critical path.

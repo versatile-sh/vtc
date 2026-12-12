@@ -607,3 +607,16 @@ func TestBuildNeverCutsTheSmallCorporaWhereAColdBuildDominates(t *testing.T) {
 		}
 	}
 }
+
+func TestUnrunNamesWhatTheShardOwedAndDidNotReport(t *testing.T) {
+	p := wholePlan(t, map[string][]string{"m/a": {"TestA1", "TestA2"}, "m/b": {"TestB"}, "m/db": {"TestD"}, "m/f": {"TestF"}}, "m/db")
+	r := ranRecord(p, map[string]string{"m/a": "pass", "m/db": "pass", "m/f": "fail"}, map[string][]string{"m/a": {"TestA1"}})
+	pkgs, tests := ci.Unrun(p, r)
+	if !slices.Equal(pkgs, []string{"m/b"}) || !slices.Equal(tests, []string{"m/a.TestA2"}) {
+		t.Fatalf("packages %v tests %v: a package that did not report and a test that did not run are owed, a failed package and a skipping TestMain are not", pkgs, tests)
+	}
+	whole := ranRecord(p, map[string]string{"m/a": "pass", "m/b": "pass", "m/db": "pass", "m/f": "pass"}, map[string][]string{"m/a": {"TestA1", "TestA2"}, "m/b": {"TestB"}, "m/f": {"TestF"}})
+	if pkgs, tests := ci.Unrun(p, whole); len(pkgs) != 0 || len(tests) != 0 {
+		t.Fatalf("a complete shard owes %v %v", pkgs, tests)
+	}
+}
