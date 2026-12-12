@@ -29,6 +29,9 @@ func fullRunEvent(env Env, defaultBranch string) string {
 	if event, _ := env.lookup("GITHUB_EVENT_NAME"); event == "schedule" {
 		return "a scheduled run"
 	} else if event == "push" {
+		if branch == "" {
+			return "a push, and the default branch is unknown"
+		}
 		if ref, _ := env.lookup("GITHUB_REF"); ref == "refs/heads/"+branch {
 			return "a push to the default branch"
 		}

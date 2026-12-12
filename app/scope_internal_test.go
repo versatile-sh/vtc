@@ -16,9 +16,14 @@ func TestFullRunEventNamesTheEventsThatRunEverything(t *testing.T) {
 		{"a gitlab push to the default branch runs all", []string{"CI_DEFAULT_BRANCH=main", "CI_COMMIT_BRANCH=main"}, "a push to the default branch"},
 		{"a gitlab push to another branch narrows", []string{"CI_DEFAULT_BRANCH=main", "CI_COMMIT_BRANCH=topic"}, ""},
 		{"no CI narrows", nil, ""},
+		{"a push with no known default branch runs all", []string{"GITHUB_EVENT_NAME=push", "GITHUB_REF=refs/heads/main"}, "a push, and the default branch is unknown"},
 	}
 	for _, c := range cases {
-		if got := fullRunEvent(Env{Environ: c.environ}, "origin/main"); got != c.want {
+		name := "origin/main"
+		if c.want == "a push, and the default branch is unknown" {
+			name = ""
+		}
+		if got := fullRunEvent(Env{Environ: c.environ}, name); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}

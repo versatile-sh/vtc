@@ -374,3 +374,45 @@ func commitChange(t *testing.T, dir, msg string) {
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-q", "-m", msg)
 }
+
+func TestACiPushToTheDefaultBranchOrAScheduleRunsEveryPackageAndSaysWhy(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Fatalf("this test runs the go tool, which is not on PATH: %v", err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	writeFiles(t, dir, lastPassModule)
+	git(t, dir, "init", "-q", "-b", "main")
+	commitChange(t, dir, "init")
+	base := []string{"GOTOOLCHAIN=local", "GOFLAGS=-count=1", "GOWORK=off"}
+	plain := newEnv(t, dir, base...)
+	if sh := cli(t, plain, "shadow", "--since", "main"); sh.code != app.ExitOK {
+		t.Fatalf("shadow: %d\n%s%s", sh.code, sh.stdout, sh.stderr)
+	}
+	if first := lastPassCLI(t, plain); first.code != app.ExitOK {
+		t.Fatalf("first run: %d\n%s", first.code, first.out)
+	}
+	writeFiles(t, dir, map[string]string{"a/a.go": "package a\n\nfunc A() int { return 2 - 1 }\n"})
+	if narrowed := lastPassCLI(t, plain); !slices.Equal(narrowed.packages, lp("/a", "/b")) || strings.Contains(narrowed.out, "scope    all") {
+		t.Fatalf("without a CI event an edit in a leaf runs it and its importers: %v\n%s", narrowed.packages, narrowed.out)
+	}
+	writeFiles(t, dir, map[string]string{"a/a.go": "package a\n\nfunc A() int { return 3 - 2 }\n"})
+	for _, c := range []struct {
+		name, why string
+		env       []string
+	}{
+		{"a schedule", "a scheduled run", []string{"GITHUB_EVENT_NAME=schedule"}},
+		{"a push to the default branch", "a push to the default branch", []string{"GITHUB_EVENT_NAME=push", "GITHUB_REF=refs/heads/main"}},
+	} {
+		env := newEnv(t, dir, append(slices.Clone(base), c.env...)...)
+		r := lastPassCLI(t, env)
+		if r.code != app.ExitOK || !slices.Equal(r.packages, lp("", "/a", "/b", "/c")) || !strings.Contains(r.out, "scope    all: "+c.why) {
+			t.Fatalf("%s runs every package: %d %v\n%s", c.name, r.code, r.packages, r.out)
+		}
+	}
+	forced := lastPassCLI(t, plain, "--all")
+	if forced.code != app.ExitOK || !slices.Equal(forced.packages, lp("", "/a", "/b", "/c")) || !strings.Contains(forced.out, "scope    all: --all") {
+		t.Fatalf("--all: %d %v\n%s", forced.code, forced.packages, forced.out)
+	}
+}
