@@ -20,20 +20,23 @@ import (
 
 	"github.com/versatile-sh/shinsoku/gobin"
 	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vxc/test/app"
 )
 
 // Override is the environment variable naming the vxtest binary to run instead of vxtest on PATH; off runs none.
 const Override = "SHINSOKU_VXTEST"
 
-// Request is one go test invocation, the vxtest binary to run it with and the absolute directory of vxtest's caches.
+// Request is one go test invocation, the vxtest binary to run it with, or in this process when Binary is empty and InProcess
+// is set, and the absolute directory of vxtest's caches.
 type Request struct {
-	Binary  string
-	Dir     string
-	Args    []string
-	Environ []string
-	Stdout  io.Writer
-	Stderr  io.Writer
-	Cache   string
+	Binary    string
+	InProcess bool
+	Dir       string
+	Args      []string
+	Environ   []string
+	Stdout    io.Writer
+	Stderr    io.Writer
+	Cache     string
 }
 
 const waitDelay = 5 * time.Second
@@ -77,6 +80,11 @@ func executable(path string) string {
 	return abs
 }
 
+// InProcessAllowed reports whether vxtest may run inside this process: the system is not Windows and Override is not off.
+func InProcessAllowed(environ []string) bool {
+	return runtime.GOOS != "windows" && lookup(environ, Override) != "off"
+}
+
 // Run runs r through vxtest and returns its exit code; fallback runs instead when vxtest cannot run r as go test would.
 func Run(ctx context.Context, r Request, fallback func() int) int {
 	args, ok := Args(r)
@@ -85,6 +93,9 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 	}
 	out := &watched{w: r.Stdout, want: requested(r.Args), done: map[string]bool{}}
 	var errs bytes.Buffer
+	if r.Binary == "" {
+		return inProcess(ctx, r, args, out, &errs, fallback)
+	}
 	err := trace.Run(ctx, command(ctx, r, args, out, &errs))
 	var exit *exec.ExitError
 	if err != nil && !out.wrote && ctx.Err() == nil && (!errors.As(err, &exit) || exit.ExitCode() == 2) {
@@ -92,6 +103,24 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 	}
 	_, _ = r.Stderr.Write(errs.Bytes())
 	code := exitCode(err)
+	if missing := out.missing(); len(missing) > 0 && ctx.Err() == nil {
+		fmt.Fprintf(r.Stderr, "vxtest: no result event for %d of the requested packages: %s\n", len(missing), strings.Join(missing, " "))
+		return max(code, 1)
+	}
+	return code
+}
+
+func inProcess(ctx context.Context, r Request, args []string, out *watched, errs *bytes.Buffer, fallback func() int) (code int) {
+	defer func() {
+		if p := recover(); p != nil && !out.wrote {
+			code = fallback()
+		}
+	}()
+	code = app.Test(app.WithEnv(ctx, r.Environ), r.Dir, args, out, errs)
+	if code == 2 && !out.wrote && ctx.Err() == nil {
+		return fallback()
+	}
+	_, _ = r.Stderr.Write(errs.Bytes())
 	if missing := out.missing(); len(missing) > 0 && ctx.Err() == nil {
 		fmt.Fprintf(r.Stderr, "vxtest: no result event for %d of the requested packages: %s\n", len(missing), strings.Join(missing, " "))
 		return max(code, 1)
@@ -171,7 +200,7 @@ func requested(words []string) []string {
 // Args returns the vxtest command line of r, or false when the binary, a word, the environment or the cache keeps r off
 // vxtest.
 func Args(r Request) ([]string, bool) {
-	if r.Binary == "" || r.Cache == "" || lookup(r.Environ, "GOFLAGS") != "" {
+	if (r.Binary == "" && !r.InProcess) || r.Cache == "" || lookup(r.Environ, "GOFLAGS") != "" {
 		return nil, false
 	}
 	flags, pkgs, ok := split(r.Args)
@@ -242,11 +271,12 @@ func lookup(environ []string, key string) string {
 // EngineVar is the environment variable that picks the engine of every split go test step: go runs go test, vxtest or empty runs vxtest.
 const EngineVar = "SHINSOKU_ENGINE"
 
-// Selected reports whether the vxtest engine runs by default: a vxtest binary is found and EngineVar is not go.
+// Selected reports whether the vxtest engine runs by default: a vxtest binary is found or vxtest may run in process, and
+// EngineVar is not go.
 func Selected(environ []string) bool {
 	switch lookup(environ, EngineVar) {
 	case "", "vxtest":
-		return Find(environ) != ""
+		return Find(environ) != "" || InProcessAllowed(environ)
 	}
 	return false
 }

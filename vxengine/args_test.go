@@ -49,3 +49,17 @@ func TestTheEngineTakesOnlyWhatItCanRunAsGoTestWould(t *testing.T) {
 		}
 	}
 }
+
+func TestTheEngineRunsInProcessWhenThereIsNoBinaryAndOnlyThen(t *testing.T) {
+	r := vxengine.Request{Dir: "/m", Environ: []string{"PATH=/bin"}, Cache: "/c", Args: []string{"-json", "m/a"}}
+	if _, ok := vxengine.Args(r); ok {
+		t.Fatal("a request with no binary and no in-process permission took the engine")
+	}
+	r.InProcess = true
+	if _, ok := vxengine.Args(r); !ok {
+		t.Fatal("a request allowed in process was refused")
+	}
+	if vxengine.InProcessAllowed([]string{vxengine.Override + "=off"}) {
+		t.Fatalf("in process is allowed with %s=off", vxengine.Override)
+	}
+}

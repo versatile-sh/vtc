@@ -91,7 +91,7 @@ Read `report.md` first: its findings are ordered by the time at stake, each with
 
 ## Go test engine
 
-The shards of a split `go test` step run through `vxtest` by default when a `vxtest` binary is found (`SHINSOKU_VXTEST`, else `PATH`). To run `go test` instead, set `engine: go` on the step, `SHINSOKU_ENGINE=go` or `SHINSOKU_VXTEST=off`. The unsplit reference run (`--serial`) is always `go test`.
+The shards of a split `go test` step run through `vxtest` by default, as a binary when found (`SHINSOKU_VXTEST`, else `PATH`) and in process otherwise. To run `go test` instead, set `engine: go` on the step, `SHINSOKU_ENGINE=go` or `SHINSOKU_VXTEST=off`. The unsplit reference run (`--serial`) is always `go test`.
 
 ## Errors
 
