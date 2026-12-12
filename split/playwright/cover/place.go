@@ -33,8 +33,11 @@ func Place(root, ref string) (string, bool) {
 	return clean, true
 }
 
-// Matches reports whether a recorded id may name the changed file: they are equal, or one is a whole-segment suffix of the other.
+// Matches reports whether a recorded id may name the changed file: an id ending in a slash is a directory that holds it, else they are equal, or one is a whole-segment suffix of the other.
 // It errs toward matching, which only adds specs.
 func Matches(id, changed string) bool {
+	if strings.HasSuffix(id, "/") {
+		return strings.HasPrefix(changed, id) || strings.Contains(changed, "/"+id)
+	}
 	return id == changed || strings.HasSuffix(id, "/"+changed) || strings.HasSuffix(changed, "/"+id)
 }
