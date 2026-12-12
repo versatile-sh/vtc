@@ -15,6 +15,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The `test-plan` and `race-plan` jobs of a full or dispatched run no longer pass `--all` to `shinsoku plan <task>`, which has no such flag and failed the plan; an empty scope plans every test.
+
 - The vxc engine of `select: gotest` runs under the step's `env` and the process `GOFLAGS` instead of falling to `go list`, which misses a test that reads a changed file by path; a panic inside vxc runs every package with the reason; a decline (`isolate`, no git base, no changed file) adds `go list answered, vxc declined: <why>` to the reason. The ledger names a selection `gotest/vxc <version>` only when vxc answered it, with the version from go.mod when the build information lacks it. `tools/selection-fn` fails closed (a vtc error or a vxc that narrows nothing fails) and proves env and `GOFLAGS` steps with the readpath case.
 
 - `shinsoku test --junit --summary` build both reports from one outcome. With `--flaky-pass` an accepted shard shows its flaky failures as `<flakyFailure>` and a "Flaky tests" table and counts 0 failed, where the JUnit used to show failures beside a PASS summary; a planned test that never ran in the shard is an `<error>` and a row of the summary; a shard that is refused or crashes writes a FAIL report; both files are written atomically.
