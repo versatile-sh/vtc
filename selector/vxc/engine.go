@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,7 +16,7 @@ import (
 )
 
 // PackageEngine is the default package-level engine of the gotest selector: the vxc selection run in process as a dry run, so
-// a change reaches the packages vxc proves it can fail; Environ is the environment the steps run under.
+// a change reaches the packages vxc proves it can fail; Environ is the environment the steps run under, with each step's own variables laid over it, and with neither it runs under the process environment.
 type PackageEngine struct {
 	Environ []string
 }
@@ -51,8 +50,7 @@ func (e PackageEngine) Select(ctx context.Context, req port.SelectRequest, dir s
 		}
 	}
 	var out, errs bytes.Buffer
-	var code int
-	code = app.Test(scoped(ctx, e.Environ, req.Step.Env), dir, PackageArgs(packages, flags, req.Base), &out, &errs)
+	code := app.Test(scoped(ctx, e.Environ, req.Step.Env), dir, PackageArgs(packages, flags, req.Base), &out, &errs)
 	if code != 0 {
 		return all(fmt.Sprintf("vxc exit %d: %s", code, firstLine(errs.String()))), ""
 	}
@@ -71,18 +69,12 @@ func (e PackageEngine) Select(ctx context.Context, req port.SelectRequest, dir s
 	return FromPlanPackages(plan, top, changed), ""
 }
 
-// scoped returns ctx carrying the environment the step runs under: environ with the step's own variables laid over it. With
-// neither, ctx is returned and vxc runs under the process environment.
 func scoped(ctx context.Context, environ []string, step map[string]string) context.Context {
 	if len(environ) == 0 && len(step) == 0 {
 		return ctx
 	}
-	base := environ
-	if len(base) == 0 {
-		base = os.Environ()
-	}
-	out := make([]string, 0, len(base)+len(step))
-	for _, kv := range base {
+	out := make([]string, 0, len(environ)+len(step))
+	for _, kv := range environ {
 		if k, _, _ := strings.Cut(kv, "="); !hasKey(step, k) {
 			out = append(out, kv)
 		}
