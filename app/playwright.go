@@ -301,7 +301,7 @@ func playwrightListing(ctx context.Context, env Env, t playwrightTarget, since s
 	if reach.All {
 		return reach.Listing, "", "every test, since " + reach.Reason + note, nil
 	}
-	return reach.Listing, ch.Base, fmt.Sprintf("%s import a file changed since %s%s", plural(len(reach.Listing.Tests), "test"), short(ch.Base), note), nil
+	return reach.Listing, ch.Base, fmt.Sprintf("%s import a file changed since %s%s%s", plural(len(reach.Listing.Tests), "test"), short(ch.Base), note, whyText(reach)), nil
 }
 
 func trustedCoverage(ctx context.Context, env Env, t playwrightTarget) (*playwright.Coverage, string, error) {
@@ -733,4 +733,21 @@ func playwrightTimesCmd(env Env, args []string, stdout io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "times    %s merged into %s\n", plural(len(merged.Units), "test"), env.pwPath(*out))
 	return nil
+}
+
+func whyText(r playwright.Reach) string {
+	count := map[string]int{}
+	for _, t := range r.Listing.Tests {
+		count[r.Why[filepath.Join(r.Listing.Root, filepath.FromSlash(t.File))]]++
+	}
+	reasons := make([]string, 0, len(count))
+	for why := range count {
+		reasons = append(reasons, why)
+	}
+	slices.Sort(reasons)
+	var b strings.Builder
+	for _, why := range reasons {
+		fmt.Fprintf(&b, "\n  %s: %s", plural(count[why], "test"), why)
+	}
+	return b.String()
 }

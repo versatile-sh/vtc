@@ -13,7 +13,7 @@ import (
 // Schema is the version of a coverage map file.
 const Schema = 1
 
-// Map is the coverage of one full run of a step: the sources each clean spec exercised, with the commit it ran on, the files
+// Map is the coverage of one full run of a step: the sources each clean spec exercised and the tests it skipped, with the commit it ran on, the files
 // that were already changed then (Dirty) and Facts, a digest of what else its result depends on.
 type Map struct {
 	Schema int                 `json:"schema"`
@@ -22,6 +22,7 @@ type Map struct {
 	Dirty  []string            `json:"dirty,omitempty"`
 	Facts  string              `json:"facts"`
 	Specs  map[string][]string `json:"specs"`
+	Skips  map[string][]string `json:"skips,omitempty"`
 }
 
 // Path is where the map of step lives under the state directory.

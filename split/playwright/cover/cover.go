@@ -88,13 +88,14 @@ type rawScript struct {
 // Learned is what a full run exercised: the sources of each clean spec, by absolute spec path, and why nothing may be recorded, when so.
 type Learned struct {
 	Specs  map[string][]string
+	Left   map[string]string
 	Reason string
 }
 
 // Learn reads the raw directories of one full run. A spec with a partial record, a record with no spec, or no record at all is left out
 // (Reason set only when no record can be trusted); sources are placed relative to root.
 func Learn(root string, raws []string) (Learned, error) {
-	out := Learned{Specs: map[string][]string{}}
+	out := Learned{Specs: map[string][]string{}, Left: map[string]string{}}
 	sources := map[string]map[string]bool{}
 	partial := map[string]bool{}
 	read := 0
@@ -140,6 +141,10 @@ func Learn(root string, raws []string) (Learned, error) {
 	files.bundlerDir(inside)
 	for spec, set := range sources {
 		if partial[spec] || len(set) == 0 {
+			out.Left[spec] = "partial record: a worker, a service worker or a page the collector could not follow"
+			if !partial[spec] {
+				out.Left[spec] = "the collector saw no script"
+			}
 			continue
 		}
 		ids := make([]string, 0, len(set))

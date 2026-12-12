@@ -25,8 +25,9 @@ func (r reachRunner) Run(_ context.Context, _, _ string, _ ...string) ([]byte, e
 		if strings.HasPrefix(f, "setup") {
 			project = "setup"
 		}
+		test := map[string]any{"projectName": project, "results": []any{}}
 		suites = append(suites, map[string]any{"title": f, "file": f, "specs": []any{map[string]any{
-			"title": "works", "file": f, "line": 3, "column": 5, "tests": []any{map[string]any{"projectName": project, "results": []any{}}}}}})
+			"title": "works", "file": f, "line": 3, "column": 5, "tests": []any{test}}}})
 	}
 	doc := map[string]any{"config": map[string]any{
 		"rootDir": tests, "configFile": filepath.Join(r.root, "playwright.config.ts"), "version": "1.56.1",
