@@ -23,17 +23,20 @@ import (
 
 const killGrace = 2 * time.Second
 
-// Executor implements port.Executor; Environ is the environment every step inherits, with PWD and TMPDIR set to the
-// step's own, and Shell the shell that runs each command.
+// Executor implements port.Executor: Environ is the environment of every step, Shell runs each command, and Inline may
+// run it in this process instead.
 type Executor struct {
 	Environ []string
 	Shell   string
+	Inline  Inliner
 }
 
 // Execute runs the commands of inv.Step in order and stops at the first failure; after each command, and on timeout or
 // cancellation, it kills the command's whole process group, so no background process outlives its step.
 func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome {
 	out := port.Outcome{Status: schema.StatusPassed, ExitCode: 0}
+	active.Add(1)
+	defer active.Add(-1)
 	log, err := os.OpenFile(inv.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return failure(fmt.Sprintf("open log: %v", err))
@@ -89,7 +92,22 @@ type rusage struct {
 	rssKiB    int64
 }
 
+func (e Executor) inline(ctx context.Context, inv port.Invocation, env []string, command string, log *os.File) (rusage, int, bool) {
+	if e.Inline == nil || active.Load() != 1 {
+		return rusage{}, 0, false
+	}
+	m := startMeter()
+	group, contain := containProcesses()
+	defer contain()
+	code, ok := e.Inline(ctx, Call{Dir: inv.Dir, Env: env, Command: command, Log: log, Results: inv.Results, Hold: inv.Hold, Group: group})
+	usage := m.stop()
+	return usage, code, ok
+}
+
 func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, command string, log *os.File) (rusage, int, error) {
+	if usage, code, ok := e.inline(ctx, inv, env, command, log); ok {
+		return usage, code, nil
+	}
 	shell := e.Shell
 	if shell == "" {
 		shell = "/bin/sh"

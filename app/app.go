@@ -38,6 +38,7 @@ type Env struct {
 	Now      port.Clock
 	Dir      string
 	Environ  []string
+	Groups   func(pgid int)
 	CPUs     int
 	Registry Registry
 	Temp     string
