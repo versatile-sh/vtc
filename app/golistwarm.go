@@ -13,6 +13,12 @@ const warmTTL = 10 * time.Second
 
 type warmingKey struct{}
 
+type takingKey struct{}
+
+func taking(ctx context.Context) context.Context {
+	return context.WithValue(ctx, takingKey{}, true)
+}
+
 type listFlight struct {
 	done chan struct{}
 	out  []byte
@@ -73,6 +79,9 @@ func (c goCLI) warmList(ctx context.Context, dir string, args []string) ([]byte,
 		f.at = c.clock()
 		close(f.done)
 		return f.out, f.err
+	}
+	if ctx.Value(takingKey{}) == nil {
+		return c.list(ctx, dir, "go", args)
 	}
 	w.mu.Lock()
 	f := w.flights[key]

@@ -51,8 +51,14 @@ type prefetcher interface {
 	Prefetch(ctx context.Context, req port.SplitRequest)
 }
 
-func prefetchListings(ctx context.Context, env Env, g port.Gate) {
-	ctx = warming(ctx)
+type listPrefetches struct {
+	mu      sync.Mutex
+	cancels map[string]context.CancelFunc
+	wg      sync.WaitGroup
+}
+
+func prefetchListings(ctx context.Context, env Env, g port.Gate) *listPrefetches {
+	p := &listPrefetches{cancels: map[string]context.CancelFunc{}}
 	for _, s := range shard.Steps(g) {
 		if len(s.Needs) > 0 || s.Isolate == port.IsolateWorktree {
 			continue
@@ -61,10 +67,38 @@ func prefetchListings(ctx context.Context, env Env, g port.Gate) {
 		if err != nil {
 			continue
 		}
-		if p, ok := sp.(prefetcher); ok {
-			go p.Prefetch(ctx, port.SplitRequest{Step: s, Root: env.Dir})
+		pf, ok := sp.(prefetcher)
+		if !ok {
+			continue
+		}
+		sctx, cancel := context.WithCancel(warming(ctx))
+		p.cancels[s.ID] = cancel
+		p.wg.Add(1)
+		go func() {
+			defer p.wg.Done()
+			pf.Prefetch(sctx, port.SplitRequest{Step: s, Root: env.Dir})
+		}()
+	}
+	return p
+}
+
+func (p *listPrefetches) keep(ids map[string]bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for id, cancel := range p.cancels {
+		if !ids[id] {
+			cancel()
 		}
 	}
+}
+
+func (p *listPrefetches) stop() {
+	p.mu.Lock()
+	for _, cancel := range p.cancels {
+		cancel()
+	}
+	p.mu.Unlock()
+	p.wg.Wait()
 }
 
 func validateSplits(ctx context.Context, env Env, g port.Gate) (map[string][]string, error) {

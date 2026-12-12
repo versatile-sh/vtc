@@ -485,6 +485,9 @@ func (r *stepRunner) release(ctx context.Context, id, tree string, status schema
 }
 
 func (r *stepRunner) Expand(ctx context.Context, step port.Step) ([]port.Step, error) {
+	if len(step.Needs) == 0 && step.Isolate != port.IsolateWorktree {
+		ctx = taking(ctx)
+	}
 	ctx, planning := trace.Start(ctx, "split-plan", step.ID)
 	shards, err := r.expand(ctx, step)
 	planning.Int("shards", int64(len(shards)))
