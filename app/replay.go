@@ -194,30 +194,57 @@ func proveReplay(ctx context.Context, env Env, lp *lastPass, s port.Step, runDir
 	return out
 }
 
-func proveReads(ctx context.Context, env Env, s port.Step, runDir string) map[string]map[string]string {
+func hidesReads(env Env, s port.Step) bool {
+	words := strings.Fields(strings.Join(s.Run, " "))
+	for _, kv := range slices.Concat(env.Environ, mapPairs(s.Env)) {
+		if v, ok := strings.CutPrefix(kv, "GOFLAGS="); ok {
+			words = slices.Concat(strings.Fields(v), words)
+		}
+	}
+	for i, w := range words {
+		w = strings.TrimLeft(w, "-")
+		if w == "count=1" || w == "test.count=1" || ((w == "count" || w == "test.count") && i+1 < len(words) && words[i+1] == "1") {
+			return true
+		}
+	}
+	return false
+}
+
+func mapPairs(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k, v := range m {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+func proveReads(ctx context.Context, env Env, s port.Step, runDir string) (map[string]map[string]string, bool) {
+	if hidesReads(env, s) {
+		return nil, true
+	}
 	data, err := os.ReadFile(filepath.Clean(filepath.Join(runDir, "steps", s.ID+replaySuffix)))
 	var c replayCapture
 	if err != nil || json.Unmarshal(data, &c) != nil || len(c.Calls) == 0 {
-		return nil
+		return nil, false
 	}
 	ge, why := goEnvForReplay(ctx, env, s)
 	if why != "" {
-		return nil
+		return nil, false
 	}
 	cache, err := gocache.Open(ge.cache, ge.version)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	lookup := testEnv(env, s)
-	out, blind := map[string]map[string]string{}, map[string]bool{}
+	out, blind := map[string]map[string]string{}, false
 	for _, call := range c.Calls {
 		parsed, err := gocache.ParseCall(call.Words, ge.goflags)
 		if err != nil {
-			return nil
+			return nil, false
 		}
 		links, err := readLinks(call.Graph)
 		if err != nil {
-			return nil
+			return nil, false
 		}
 		for p, link := range links {
 			if link == "" {
@@ -225,11 +252,11 @@ func proveReads(ctx context.Context, env Env, s port.Step, runDir string) map[st
 			}
 			names, err := cache.Reads(gocache.Package{LinkID: link}, parsed.TestArgs)
 			if errors.Is(err, gocache.ErrUncacheable) {
-				blind[p] = true
+				blind = true
 				continue
 			}
 			if err != nil {
-				return nil
+				return nil, false
 			}
 			if out[p] == nil {
 				out[p] = map[string]string{}
@@ -241,10 +268,7 @@ func proveReads(ctx context.Context, env Env, s port.Step, runDir string) map[st
 			}
 		}
 	}
-	for p := range blind {
-		out[p] = nil
-	}
-	return out
+	return out, blind
 }
 
 func inheritedSum(env Env, g port.Gate, s port.Step) string {
@@ -257,14 +281,14 @@ func inheritedSum(env Env, g port.Gate, s port.Step) string {
 
 func readsChanged(env Env, g port.Gate, s port.Step, rec schema.Pass) string {
 	reads := rec.Reads
-	if len(reads) == 0 {
+	switch {
+	case rec.Blind && rec.Env != inheritedSum(env, g, s):
+		return "an argument of " + s.ID + " hides what its tests read, and the environment changed since its last pass, so go test decides what runs again"
+	case !rec.Blind && len(reads) == 0:
 		return "the last pass did not record the variables its tests read"
 	}
 	lookup := testEnv(env, s)
 	for _, p := range slices.Sorted(maps.Keys(reads)) {
-		if reads[p] == nil && rec.Env != inheritedSum(env, g, s) {
-			return p + " runs with an argument that hides what its tests read, and the environment changed since the last pass of " + s.ID + ", so go test decides what runs again"
-		}
 		for _, name := range slices.Sorted(maps.Keys(reads[p])) {
 			if reads[p][name] != envDigest(lookup, name) {
 				return p + " reads " + name + ", which changed since the last pass of " + s.ID + ", so go test decides what runs again"

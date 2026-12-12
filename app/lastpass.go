@@ -222,7 +222,8 @@ func (lp *lastPass) record(ctx context.Context, env Env, r schema.Report, runDir
 			continue
 		}
 		rec := schema.Pass{Gate: lp.gate, Step: id, Run: r.Name, Tree: lp.git.Tree, Key: lp.keys[id], Files: lp.files,
-			Replay: proveReplay(ctx, env, lp, lp.steps[id], runDir), Reads: proveReads(ctx, env, lp.steps[id], runDir), Env: lp.inherited[id]}
+			Replay: proveReplay(ctx, env, lp, lp.steps[id], runDir), Env: lp.inherited[id]}
+		rec.Reads, rec.Blind = proveReads(ctx, env, lp.steps[id], runDir)
 		if err := passes.Save(rec); err != nil {
 			fmt.Fprintf(live, "warning: %v; its next run takes every package\n", err)
 			continue
