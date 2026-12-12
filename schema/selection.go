@@ -41,9 +41,8 @@ type StepSelection struct {
 // PassSchema is the version of a task's last pass record.
 const PassSchema = 1
 
-// Pass is .shinsoku/passed/<gate>/<task>.json: the tree a task last passed on in full on this machine, as a digest per
-// file relative to the project root, and the Key of its definition, build environment and toolchain then. Reads maps each
-// package of the pass to the digest of every variable its tests read, as go test's test log lists them.
+// Pass is .shinsoku/passed/<gate>/<task>.json: the tree a task last passed on in full here (a digest per file), the Key of its
+// definition and toolchain then, and Reads, the digest of each variable the tests of each package read.
 type Pass struct {
 	Schema int                          `json:"schema"`
 	Gate   string                       `json:"gate"`
