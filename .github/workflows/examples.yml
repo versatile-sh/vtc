@@ -138,6 +138,13 @@ jobs:
       run:
         working-directory: examples/go
     steps:
+      - name: The first run and every shard succeeded
+        working-directory: .
+        env:
+          ONE: ${{ needs.go-one.result }}
+          SHARDS: ${{ needs.go-shard.result }}
+        run: |
+          [ "$ONE" = success ] && [ "$SHARDS" = success ] || { echo "::error::go-one is $ONE and go-shard is $SHARDS, both must be success"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -275,6 +282,13 @@ jobs:
       run:
         working-directory: examples/jest
     steps:
+      - name: The first run and every shard succeeded
+        working-directory: .
+        env:
+          ONE: ${{ needs.jest-one.result }}
+          SHARDS: ${{ needs.jest-shard.result }}
+        run: |
+          [ "$ONE" = success ] && [ "$SHARDS" = success ] || { echo "::error::jest-one is $ONE and jest-shard is $SHARDS, both must be success"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -414,6 +428,13 @@ jobs:
       run:
         working-directory: examples/playwright
     steps:
+      - name: The first run and every shard succeeded
+        working-directory: .
+        env:
+          ONE: ${{ needs.playwright-one.result }}
+          SHARDS: ${{ needs.playwright-shard.result }}
+        run: |
+          [ "$ONE" = success ] && [ "$SHARDS" = success ] || { echo "::error::playwright-one is $ONE and playwright-shard is $SHARDS, both must be success"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

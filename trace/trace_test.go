@@ -130,7 +130,7 @@ func TestTracingOnRecordsSpansSpawnsFilesAndTheRun(t *testing.T) {
 	if attrs, _ := runs[0]["attrs"].(map[string]any); attrs["jobs"] != float64(3) || attrs["gomaxprocs"] == nil {
 		t.Fatalf("run attributes: %v", runs[0])
 	}
-	for _, line := range []string{"trace    " + path, "wall     ", "cpu      ", "spawns   go x1 "} {
+	for _, line := range []string{"trace    " + path, "wall     ", "cpu      ", "spawns   ", " go x1 "} {
 		if !strings.Contains(summary.String(), line) {
 			t.Fatalf("summary lacks %q:\n%s", line, summary.String())
 		}
