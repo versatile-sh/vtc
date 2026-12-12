@@ -412,3 +412,44 @@ func TestPlaywrightShardOnAnUnchangedTreeStartsNpxOnce(t *testing.T) {
 		t.Fatalf("shard npx calls %q %v, want only the run itself", ran, err)
 	}
 }
+
+func playwrightSelectEnv(t *testing.T) app.Env {
+	t.Helper()
+	env := playwrightEnv(t)
+	yml := strings.Replace(playwrightProject, "        split:", "        select: playwright\n        split:", 1)
+	if err := os.WriteFile(filepath.Join(env.Dir, "shinsoku.yml"), []byte(yml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, env.Dir, "add", ".")
+	git(t, env.Dir, "commit", "-q", "-m", "select")
+	return env
+}
+
+func TestPlaywrightPlanIsChangedByDefaultOnAStepWithASelectorAndAllPlansEverything(t *testing.T) {
+	env := playwrightSelectEnv(t)
+	changed := cli(t, env, "playwright", "plan", "e2e", "--shards", "2")
+	if changed.code != app.ExitOK || strings.Contains(changed.stdout, "scope    all") || !strings.Contains(changed.stdout, "changed  ") {
+		t.Fatalf("default plan: %d\n%s%s", changed.code, changed.stdout, changed.stderr)
+	}
+	all := cli(t, env, "playwright", "plan", "e2e", "--shards", "2", "--all")
+	if all.code != app.ExitOK || !strings.Contains(all.stdout, "scope    all: --all") || strings.Contains(all.stdout, "changed  ") || !strings.Contains(all.stdout, "20 tests") {
+		t.Fatalf("--all plan: %d\n%s%s", all.code, all.stdout, all.stderr)
+	}
+	both := cli(t, env, "playwright", "plan", "e2e", "--shards", "2", "--all", "--since", "HEAD")
+	if both.code != app.ExitUsage || !strings.Contains(both.stderr, "--all") {
+		t.Fatalf("--all with --since: %d\n%s", both.code, both.stderr)
+	}
+}
+
+func TestPlaywrightPlanRunsEverythingAndSaysWhyWithoutASelectorOrOnAScheduledRun(t *testing.T) {
+	plain := cli(t, playwrightEnv(t), "playwright", "plan", "e2e", "--shards", "2")
+	if plain.code != app.ExitOK || !strings.Contains(plain.stdout, "scope    all: the step has no select: playwright") || !strings.Contains(plain.stdout, "20 tests") {
+		t.Fatalf("no selector: %d\n%s%s", plain.code, plain.stdout, plain.stderr)
+	}
+	env := playwrightSelectEnv(t)
+	env.Environ = append(env.Environ, "GITHUB_EVENT_NAME=schedule")
+	scheduled := cli(t, env, "playwright", "plan", "e2e", "--shards", "2")
+	if scheduled.code != app.ExitOK || !strings.Contains(scheduled.stdout, "scope    all: a scheduled run") || !strings.Contains(scheduled.stdout, "20 tests") {
+		t.Fatalf("scheduled: %d\n%s%s", scheduled.code, scheduled.stdout, scheduled.stderr)
+	}
+}
