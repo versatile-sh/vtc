@@ -148,6 +148,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
+	t.identity = recordUntracked(ctx, env, t.identity)
 	_, timing := trace.Start(ctx, "times", "load")
 	times, source, err := loadTimes(env, t.step.ID, *timesPath, stderr)
 	timing.End()
@@ -650,6 +651,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
+	t.identity = adoptPlannedTree(ctx, env, t.identity, plan.Identity)
 	if d := t.identity.Diff(plan.Identity); len(d) > 0 {
 		return identityRefusal(shard, d)
 	}
@@ -778,6 +780,71 @@ func (r shardReportPaths) omitted(root string, extra ...string) []string {
 		out = append(out, filepath.ToSlash(rel))
 	}
 	return out
+}
+
+func untrackedDigest(path string) string {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return ""
+	}
+	var data []byte
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0:
+		target, err := os.Readlink(path)
+		if err != nil {
+			return ""
+		}
+		data = []byte(target)
+	case fi.Mode().IsRegular():
+		if data, err = os.ReadFile(filepath.Clean(path)); err != nil {
+			return ""
+		}
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func recordUntracked(ctx context.Context, env Env, id ci.Identity) ci.Identity {
+	repo, ok := env.Registry.Repo.(gitrepo.Repo)
+	if !ok {
+		return id
+	}
+	paths, err := repo.Untracked(ctx, env.Dir)
+	if err != nil || len(paths) == 0 {
+		return id
+	}
+	files := make(map[string]string, len(paths))
+	for _, p := range paths {
+		files[p] = untrackedDigest(env.path(p))
+	}
+	repo.Omit = slices.Concat(repo.Omit, paths)
+	git, ok := repo.Head(ctx, env.Dir)
+	if !ok || git.Tree == "" {
+		return id
+	}
+	id.Base, id.Untracked = git.Tree, files
+	return id
+}
+
+func adoptPlannedTree(ctx context.Context, env Env, id, planned ci.Identity) ci.Identity {
+	repo, ok := env.Registry.Repo.(gitrepo.Repo)
+	if id.Tree == planned.Tree || planned.Base == "" || !ok {
+		return id
+	}
+	own := repo.Omit
+	repo.Omit = slices.Concat(own, slices.Collect(maps.Keys(planned.Untracked)))
+	git, ok := repo.Head(ctx, env.Dir)
+	if !ok || git.Tree != planned.Base {
+		return id
+	}
+	for p, want := range planned.Untracked {
+		covered := slices.ContainsFunc(own, func(o string) bool { return p == o || strings.HasPrefix(p, o+"/") })
+		if !covered && untrackedDigest(env.path(p)) != want {
+			return id
+		}
+	}
+	id.Tree = planned.Tree
+	return id
 }
 
 func shardOptions(p ci.Plan, rec ci.Record, accepted bool) junit.Options {

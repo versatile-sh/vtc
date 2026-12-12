@@ -109,3 +109,26 @@ func TestCIReportAtTheProjectRootDoesNotChangeTheTreeHashLaterShardsCompare(t *t
 	}
 	mustCLI(t, env, app.ExitOK, "test", "--shard", "1", "--junit", "junit.xml", "--summary", "summary.md")
 }
+
+func TestCIStaleReportAtThePlanRootNeverMakesAShardRefuse(t *testing.T) {
+	dir := skewRepo(t, skewProject, skewFiles)
+	env := newEnv(t, dir)
+	flags := []string{"--junit", "junit.xml", "--summary", "summary.md"}
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
+	mustCLI(t, env, app.ExitOK, append([]string{"test", "--shard", "0"}, flags...)...)
+
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
+	for _, shard := range []string{"0", "1"} {
+		mustCLI(t, env, app.ExitOK, append([]string{"test", "--shard", shard}, flags...)...)
+	}
+	mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, ciShardDirs(2)...)...)
+
+	extra := filepath.Join(dir, "fast1", "extra.go")
+	if err := os.WriteFile(extra, []byte("package fast1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := mustCLI(t, env, app.ExitUsage, append([]string{"test", "--shard", "0"}, flags...)...)
+	if !strings.Contains(r.stderr, "tree:") {
+		t.Fatalf("a file the plan never saw must still be refused:\n%s", r.stderr)
+	}
+}
