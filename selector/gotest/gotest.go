@@ -20,7 +20,31 @@ const Name = "gotest"
 // selected packages of a step split by gotest to the tests that reach the change.
 type Selector struct {
 	Runner   gotest.Runner
+	Engine   Engine
 	Narrower Narrower
+}
+
+// The values of the select option engine: GoList is the go list closure of this package, and VxC the default, the vxc
+// selection answered by the Engine field.
+const (
+	GoList = "golist"
+	VxC    = "vxc"
+)
+
+// Engine answers a package-level selection in place of go list; ok false means it does not apply to the request and the
+// go list answer holds, while any other doubt must come back as All.
+type Engine interface {
+	Select(ctx context.Context, req port.SelectRequest, dir string, packages, flags []string) (sel port.Selection, ok bool)
+}
+
+// EngineOf is the engine a step selects with: its select option engine, vxc when unset.
+func EngineOf(step port.Step) string {
+	if step.Select != nil {
+		if v := step.Select.Options["engine"]; len(v) == 1 {
+			return v[0]
+		}
+	}
+	return VxC
 }
 
 // NarrowRequest is one test-level question: the step's folder, its package patterns and go test flags, the git revision
@@ -64,12 +88,20 @@ func (s Selector) Select(ctx context.Context, req port.SelectRequest) (port.Sele
 	if err != nil {
 		return port.Selection{}, err
 	}
-	g, err := s.lister(req.Step, o)
-	if err != nil {
-		return port.Selection{}, err
+	dir := filepath.Join(req.Root, req.Step.Dir)
+	var sel port.Selection
+	engined := false
+	if s.Engine != nil && EngineOf(req.Step) == VxC {
+		sel, engined = s.Engine.Select(ctx, req, dir, o.packages, strings.Fields(o.flags))
 	}
-	a := g.Affected(ctx, req.Root, filepath.Join(req.Root, req.Step.Dir), o.packages, req.Changed, req.Strict)
-	sel := port.Selection{All: a.All, Units: a.Packages, Others: a.Others, Reason: a.Reason}
+	if !engined {
+		g, err := s.lister(req.Step, o)
+		if err != nil {
+			return port.Selection{}, err
+		}
+		a := g.Affected(ctx, req.Root, dir, o.packages, req.Changed, req.Strict)
+		sel = port.Selection{All: a.All, Units: a.Packages, Others: a.Others, Reason: a.Reason}
+	}
 	if s.Narrower == nil || sel.All || len(sel.Units) == 0 || req.Base == "" || len(req.Step.Env) > 0 || req.Step.Isolate != "" || req.Step.Split == nil || req.Step.Split.By != Name {
 		return sel, nil
 	}
@@ -219,8 +251,12 @@ func parse(step port.Step) (options, error) {
 			if built := strings.Join(gotest.BuildFlags(o.flags), " "); !split && built != o.flags {
 				return options{}, fmt.Errorf("step %q has select flags %q, but only the build flags -tags, -race, -msan, -asan, -mod, -modfile and -overlay reach go list, written literally (fix: keep only those): %w", step.ID, o.flags, port.ErrInvalid)
 			}
+		case "engine":
+			if len(vals) != 1 || (vals[0] != GoList && vals[0] != VxC) {
+				return options{}, fmt.Errorf("step %q has select engine %q (fix: use %s or %s): %w", step.ID, strings.Join(vals, " "), GoList, VxC, port.ErrInvalid)
+			}
 		default:
-			return options{}, fmt.Errorf("step %q has the unknown gotest select option %q (fix: gotest takes packages and flags): %w", step.ID, key, port.ErrInvalid)
+			return options{}, fmt.Errorf("step %q has the unknown gotest select option %q (fix: gotest takes packages, flags and engine): %w", step.ID, key, port.ErrInvalid)
 		}
 	}
 	return o, nil

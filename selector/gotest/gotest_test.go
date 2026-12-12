@@ -155,3 +155,43 @@ func TestSelectFlagsThatGoListWouldNotSeeAreRefused(t *testing.T) {
 		}
 	}
 }
+
+type fakeEngine struct {
+	sel   port.Selection
+	ok    bool
+	calls int
+}
+
+func (f *fakeEngine) Select(context.Context, port.SelectRequest, string, []string, []string) (port.Selection, bool) {
+	f.calls++
+	return f.sel, f.ok
+}
+
+func TestSelectUsesTheEngineByDefaultAndGoListWhenAsked(t *testing.T) {
+	req := port.SelectRequest{Step: port.Step{ID: "test", Select: &port.Select{By: "gotest"}}, Root: "/repo", Changed: []string{"a/a.go"}}
+	r := &recorder{}
+	e := &fakeEngine{sel: port.Selection{Units: []string{"m/a"}, Reason: "engine"}, ok: true}
+	got, err := (gotest.Selector{Runner: r, Engine: e}).Select(t.Context(), req)
+	if err != nil || got.Reason != "engine" || e.calls != 1 || len(r.args) != 0 {
+		t.Fatalf("default engine: %+v %v, engine calls %d, go list ran %v", got, err, e.calls, r.args)
+	}
+	req.Step.Select.Options = map[string][]string{"engine": {"golist"}}
+	if _, err := (gotest.Selector{Runner: r, Engine: e}).Select(t.Context(), req); err != nil || e.calls != 1 || len(r.args) == 0 {
+		t.Fatalf("engine golist: %v, engine calls %d, go list ran %v", err, e.calls, r.args)
+	}
+}
+
+func TestSelectFallsBackToGoListWhenTheEngineDeclines(t *testing.T) {
+	req := port.SelectRequest{Step: port.Step{ID: "test", Select: &port.Select{By: "gotest"}}, Root: "/repo", Changed: []string{"a/a.go"}}
+	r := &recorder{}
+	if _, err := (gotest.Selector{Runner: r, Engine: &fakeEngine{}}).Select(t.Context(), req); err != nil || len(r.args) == 0 {
+		t.Fatalf("a declined request must be answered by go list: %v, ran %v", err, r.args)
+	}
+}
+
+func TestSelectRefusesAnUnknownEngine(t *testing.T) {
+	step := port.Step{ID: "test", Select: &port.Select{By: "gotest", Options: map[string][]string{"engine": {"magic"}}}}
+	if _, err := (gotest.Selector{Runner: &recorder{}}).Select(t.Context(), port.SelectRequest{Step: step}); !errors.Is(err, port.ErrInvalid) {
+		t.Fatalf("unknown engine: %v", err)
+	}
+}
