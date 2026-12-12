@@ -464,8 +464,43 @@ func TestBuildRefusesATitleATestListCannotName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 1)); !errors.Is(err, playwright.ErrInvalidInput) {
-		t.Fatalf("title with the separator: %v", err)
+	narrowed := buildInput(l, timesAll(l, time.Second), 1)
+	narrowed.Narrowed = true
+	if _, err := playwright.Build(narrowed); !errors.Is(err, playwright.ErrInvalidInput) {
+		t.Fatalf("title with the separator in a narrowed plan: %v", err)
+	}
+}
+
+func TestBuildNamesATestInsideAnAnonymousDescribeTheWayPlaywrightDoes(t *testing.T) {
+	raw := `{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","suites":[
+	  {"title":"outer","file":"a.spec.ts","suites":[{"title":"","file":"a.spec.ts","specs":[
+	    {"title":"inside","file":"a.spec.ts","line":4,"tests":[{"projectName":"p"}]}]}]}]}]}`
+	l, err := newTests(t, raw, "Version 1.56.1").List(context.Background(), "/repo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := buildInput(l, timesAll(l, time.Second), 1)
+	in.Narrowed = true
+	p, err := playwright.Build(in)
+	if err != nil || p.Mode != playwright.ModeList {
+		t.Fatalf("mode %s err %v", p.Mode, err)
+	}
+	if want := "[p] › a.spec.ts:4 › outer › inside"; len(p.Shards) != 1 || !slices.Equal(p.Shards[0].Lines, []string{want}) {
+		t.Fatalf("lines %v, want %q", p.Shards, want)
+	}
+}
+
+func TestBuildLeavesTheSplitToPlaywrightForATitleATestListCannotNameWhenNothingIsNarrowed(t *testing.T) {
+	raw := `{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[
+	  {"title":"left › right","file":"a.spec.ts","line":2,"tests":[{"projectName":"p"}]},
+	  {"title":"fine","file":"a.spec.ts","line":3,"tests":[{"projectName":"p"}]}]}]}`
+	l, err := newTests(t, raw, "Version 1.56.1").List(context.Background(), "/repo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 2))
+	if err != nil || p.Mode != playwright.ModeShard || !strings.Contains(p.Reason, "left › right") {
+		t.Fatalf("mode %s reason %q err %v", p.Mode, p.Reason, err)
 	}
 }
 
