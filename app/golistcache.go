@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -163,19 +164,30 @@ func relativePattern(p string) bool {
 func stampTree(dir string, files []string, stamp func(string) (string, time.Time, bool), since time.Time) (string, [][2]string, bool) {
 	var b strings.Builder
 	var racy [][2]string
-	add := func(path string) bool {
+	var quoted []byte
+	add := func(path string, data []byte) bool {
 		st, changed, ok := stamp(path)
 		if !ok {
 			return false
 		}
 		if !changed.Before(since) {
-			racy = append(racy, [2]string{path, contentOf(path)})
+			content := ""
+			if data != nil {
+				content = fileContent(data)
+			} else {
+				content = contentOf(path)
+			}
+			racy = append(racy, [2]string{path, content})
 		}
-		fmt.Fprintf(&b, "%q %s\n", path, st)
+		quoted = strconv.AppendQuote(quoted[:0], path)
+		quoted = append(quoted, ' ')
+		b.Write(quoted)
+		b.WriteString(st)
+		b.WriteByte('\n')
 		return true
 	}
 	for _, f := range files {
-		if f != "" && !add(f) {
+		if f != "" && !add(f, nil) {
 			return "", nil, false
 		}
 	}
@@ -187,18 +199,21 @@ func stampTree(dir string, files []string, stamp func(string) (string, time.Time
 			if path != dir && skippedByGo(d.Name()) {
 				return filepath.SkipDir
 			}
-			if !add(path) {
+			if !add(path, nil) {
 				return fs.ErrInvalid
 			}
 			return nil
 		}
 		if d.Name() == "go.mod" {
-			if !add(path) {
+			if !add(path, nil) {
 				return fs.ErrInvalid
 			}
 		}
-		if strings.HasSuffix(d.Name(), ".go") && (!add(path) || embeds(path)) {
-			return fs.ErrInvalid
+		if strings.HasSuffix(d.Name(), ".go") {
+			data, err := os.ReadFile(filepath.Clean(path))
+			if err != nil || embedsIn(data) || !add(path, data) {
+				return fs.ErrInvalid
+			}
 		}
 		return nil
 	})
@@ -209,10 +224,15 @@ func stampTree(dir string, files []string, stamp func(string) (string, time.Time
 }
 
 func contentOf(path string) string {
-	sum := sha256.New()
 	if entries, err := os.ReadDir(path); err == nil {
+		sum := sha256.New()
+		var line []byte
 		for _, e := range entries {
-			fmt.Fprintf(sum, "%q %o\n", e.Name(), uint32(e.Type()))
+			line = strconv.AppendQuote(line[:0], e.Name())
+			line = append(line, ' ')
+			line = strconv.AppendUint(line, uint64(e.Type()), 8)
+			line = append(line, '\n')
+			sum.Write(line)
 		}
 		return "dir " + hex.EncodeToString(sum.Sum(nil))
 	}
@@ -220,13 +240,16 @@ func contentOf(path string) string {
 	if err != nil {
 		return "absent"
 	}
-	sum.Write(data)
-	return "file " + hex.EncodeToString(sum.Sum(nil))
+	return fileContent(data)
 }
 
-func embeds(path string) bool {
-	data, err := os.ReadFile(filepath.Clean(path))
-	return err != nil || bytes.Contains(data, []byte(`"embed"`)) && bytes.Contains(data, []byte("//go:embed"))
+func fileContent(data []byte) string {
+	digest := sha256.Sum256(data)
+	return "file " + hex.EncodeToString(digest[:])
+}
+
+func embedsIn(data []byte) bool {
+	return bytes.Contains(data, []byte(`"embed"`)) && bytes.Contains(data, []byte("//go:embed"))
 }
 
 func skippedByGo(name string) bool {
