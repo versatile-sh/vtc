@@ -65,6 +65,8 @@ jobs:
             git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc"
             git -C "$RUNNER_TEMP/vtc" checkout -q "$VTC_REF"
             (cd "$RUNNER_TEMP/vtc" && GOCACHE="$RUNNER_TEMP/tool-cache" go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku)
+      - if: failure()
+        run: echo "::warning::the deps cache was not saved; the deps job failed under continue-on-error"
 
   shard:
     needs: plan
