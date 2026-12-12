@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	shinsoku "github.com/versatile-sh/shinsoku"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 )
@@ -50,7 +49,7 @@ func engineOf(s port.Step) string {
 }
 
 func vxcVersion() string {
-	return shinsoku.ModuleVersion(vxcModule)
+	return port.ModuleVersion(vxcModule)
 }
 
 // Ask asks the selector of step which of its units the files reach.

@@ -29,9 +29,8 @@ func Selector() string {
 	return "gotest/vxc " + moduleVersion()
 }
 
-// Select asks vxc which packages the change since req.Base reaches, under the step env and the process GOFLAGS as the
-// step runs them. It declines, with the reason, only a request vxc has no base or change for, or a step that isolates;
-// it answers All whenever it cannot prove, and when vxc panics.
+// Select asks vxc which packages the change since req.Base reaches, under the step env and the process GOFLAGS. It declines,
+// with the reason, a request with no base or change or a step that isolates; it answers All when it cannot prove.
 func (e PackageEngine) Select(ctx context.Context, req port.SelectRequest, dir string, packages, flags []string) (sel port.Selection, declined string) {
 	switch {
 	case req.Base == "":
@@ -55,7 +54,7 @@ func (e PackageEngine) Select(ctx context.Context, req port.SelectRequest, dir s
 	}
 	var out, errs bytes.Buffer
 	var code int
-	withEnv(req.Step.Env, func() {
+	withEnv(e.Environ, req.Step.Env, func() {
 		code = app.Test(ctx, dir, PackageArgs(packages, flags, req.Base), &out, &errs)
 	})
 	if code != 0 {
@@ -76,7 +75,7 @@ func (e PackageEngine) Select(ctx context.Context, req port.SelectRequest, dir s
 	return FromPlanPackages(plan, top, changed), ""
 }
 
-func withEnv(env map[string]string, run func()) {
+func withEnv(environ []string, env map[string]string, run func()) {
 	if len(env) == 0 {
 		run()
 		return
@@ -89,7 +88,7 @@ func withEnv(env map[string]string, run func()) {
 	}
 	var undo []saved
 	for k, v := range env {
-		old, set := os.LookupEnv(k)
+		old, set := lookupSet(environ, k)
 		undo = append(undo, saved{k, old, set})
 		_ = os.Setenv(k, v)
 	}
@@ -153,4 +152,14 @@ func FromPlanPackages(plan app.Plan, top string, changed []string) port.Selectio
 
 func all(reason string) port.Selection {
 	return port.Selection{All: true, Reason: reason, Selector: Selector()}
+}
+
+func lookupSet(environ []string, key string) (string, bool) {
+	value, found := "", false
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
+			value, found = v, true
+		}
+	}
+	return value, found
 }

@@ -7,8 +7,9 @@ import (
 
 func TestWithEnvSetsTheStepEnvDuringTheCallAndRestoresIt(t *testing.T) {
 	t.Setenv("VTC_ENGINE_KEPT", "before")
+	environ := []string{"VTC_ENGINE_KEPT=before"}
 	var kept, added string
-	withEnv(map[string]string{"VTC_ENGINE_KEPT": "step", "VTC_ENGINE_ADDED": "step"}, func() {
+	withEnv(environ, map[string]string{"VTC_ENGINE_KEPT": "step", "VTC_ENGINE_ADDED": "step"}, func() {
 		kept, added = os.Getenv("VTC_ENGINE_KEPT"), os.Getenv("VTC_ENGINE_ADDED")
 	})
 	if kept != "step" || added != "step" {

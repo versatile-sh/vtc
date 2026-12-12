@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	shinsoku "github.com/versatile-sh/shinsoku"
+	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/selector/gotest"
 	"github.com/versatile-sh/vxc/test/app"
 	"github.com/versatile-sh/vxc/test/selection"
@@ -99,7 +99,7 @@ func Engine() string {
 }
 
 func moduleVersion() string {
-	return shinsoku.ModuleVersion(module)
+	return port.ModuleVersion(module)
 }
 
 func toplevel(dir string) (string, error) {
