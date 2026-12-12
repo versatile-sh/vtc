@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,4 +132,57 @@ func TestCIStaleReportAtThePlanRootNeverMakesAShardRefuse(t *testing.T) {
 	if !strings.Contains(r.stderr, "tree:") {
 		t.Fatalf("a file the plan never saw must still be refused:\n%s", r.stderr)
 	}
+}
+
+func TestCIChangedPlannedUntrackedFileStillRefuses(t *testing.T) {
+	dir := skewRepo(t, skewProject, skewFiles)
+	env := newEnv(t, dir)
+	notes := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(notes, []byte("at plan time\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--junit", "junit.xml")
+	if err := os.WriteFile(notes, []byte("changed after the plan\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := mustCLI(t, env, app.ExitUsage, "test", "--shard", "1", "--junit", "junit.xml")
+	if !strings.Contains(r.stderr, "tree:") {
+		t.Fatalf("a planned untracked file that changed must still refuse:\n%s", r.stderr)
+	}
+}
+
+func TestCIPlanWithoutBaseKeepsTheStrictTreeComparison(t *testing.T) {
+	dir := skewRepo(t, skewProject, skewFiles)
+	env := newEnv(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, "junit.xml"), []byte("stale\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
+	planPath := filepath.Join(dir, ".shinsoku", "plan.json")
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(readText(t, planPath)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	identity := doc["identity"].(map[string]any)
+	if identity["base"] == nil || identity["untracked"] == nil {
+		t.Fatalf("the plan did not record its untracked files: %v", identity)
+	}
+	delete(identity, "base")
+	delete(identity, "untracked")
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(planPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := mustCLI(t, env, app.ExitUsage, "test", "--shard", "0", "--junit", "junit.xml")
+	if !strings.Contains(r.stderr, "tree:") {
+		t.Fatalf("an old plan must compare the whole tree:\n%s", r.stderr)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "junit.xml"), []byte("stale\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0")
 }

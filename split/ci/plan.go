@@ -52,7 +52,9 @@ type Identity struct {
 	Runner    string `json:"runner,omitempty"`
 	Timeout   string `json:"timeout,omitempty"`
 
-	Base      string            `json:"base,omitempty"`
+	// Base is the tree hash with every untracked file the plan saw left out; a shard compares it after leaving out its own report paths.
+	Base string `json:"base,omitempty"`
+	// Untracked maps each untracked, non-ignored file the plan saw (project-relative, slash-separated) to the SHA-256 of its content.
 	Untracked map[string]string `json:"untracked,omitempty"`
 }
 

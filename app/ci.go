@@ -844,21 +844,47 @@ func untrackedDigest(path string) string {
 	if err != nil {
 		return ""
 	}
-	var data []byte
+	h := sha256.New()
 	switch {
 	case fi.Mode()&os.ModeSymlink != 0:
 		target, err := os.Readlink(path)
 		if err != nil {
 			return ""
 		}
-		data = []byte(target)
+		h.Write([]byte(target))
 	case fi.Mode().IsRegular():
-		if data, err = os.ReadFile(filepath.Clean(path)); err != nil {
+		f, err := os.Open(filepath.Clean(path))
+		if err != nil {
+			return ""
+		}
+		_, err = io.Copy(h, f)
+		_ = f.Close()
+		if err != nil {
 			return ""
 		}
 	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func untrackedDigests(env Env, paths []string) map[string]string {
+	out := make(map[string]string, len(paths))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, max(1, runtime.GOMAXPROCS(0)))
+	for _, p := range paths {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			d := untrackedDigest(env.path(p))
+			<-slots
+			mu.Lock()
+			out[p] = d
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return out
 }
 
 func recordUntracked(ctx context.Context, env Env, id ci.Identity) ci.Identity {
@@ -870,10 +896,7 @@ func recordUntracked(ctx context.Context, env Env, id ci.Identity) ci.Identity {
 	if err != nil || len(paths) == 0 {
 		return id
 	}
-	files := make(map[string]string, len(paths))
-	for _, p := range paths {
-		files[p] = untrackedDigest(env.path(p))
-	}
+	files := untrackedDigests(env, paths)
 	repo.Omit = slices.Concat(repo.Omit, paths)
 	git, ok := repo.Head(ctx, env.Dir)
 	if !ok || git.Tree == "" {
@@ -894,9 +917,14 @@ func adoptPlannedTree(ctx context.Context, env Env, id, planned ci.Identity) ci.
 	if !ok || git.Tree != planned.Base {
 		return id
 	}
-	for p, want := range planned.Untracked {
-		covered := slices.ContainsFunc(own, func(o string) bool { return p == o || strings.HasPrefix(p, o+"/") })
-		if !covered && untrackedDigest(env.path(p)) != want {
+	var checked []string
+	for p := range planned.Untracked {
+		if !slices.ContainsFunc(own, func(o string) bool { return p == o || strings.HasPrefix(p, o+"/") }) {
+			checked = append(checked, p)
+		}
+	}
+	for p, got := range untrackedDigests(env, checked) {
+		if got != planned.Untracked[p] {
 			return id
 		}
 	}
