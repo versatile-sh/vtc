@@ -69,7 +69,8 @@ const (
 	noTimesReason = "no timings recorded yet, so Playwright's own --shard i/k splits the suite; run once and merge the timings to balance by time"
 )
 
-// Input is the listing, arguments, times and split shape; Mode is ModeList or ModeGrep, downgraded to ModeShard when it must, never when Narrowed.
+// Input is the listing, arguments, times and split shape; Mode is ModeList or ModeGrep, downgraded to ModeShard when it must, except for a title a test list cannot name when Narrowed.
+// A Narrowed plan whose --grep is longer than a command line allows is downgraded too, and Playwright's --shard then runs the whole suite.
 // Workers above 1 cuts files into tests and packs worker lanes, scheduled per file as Playwright does (per test when FullyParallel).
 type Input struct {
 	Listing       Listing
@@ -359,10 +360,22 @@ func (p *Plan) chooseMode(in Input) error {
 		p.Mode, p.Reason = ModeShard, noTimesReason
 		return nil
 	}
+	padded := ""
 	for _, t := range p.Tests {
-		if t.unlistable {
-			return fmt.Errorf("%w: %s cannot be named in a test list (a title or path has a blank end or holds ›): rename it", ErrInvalidInput, t.ID)
+		switch {
+		case !t.unlistable:
+		case !in.Narrowed:
+			p.Mode, p.Reason = ModeShard, "a test ("+t.ID+") has a title that holds › or a blank end, which a test list cannot name, so Playwright's own --shard i/k splits the suite; rename it to balance by time"
+			return nil
+		case t.padded:
+			padded = t.ID
+		default:
+			return fmt.Errorf("%w: %s cannot be named in a test list (a title or path holds › or is empty): rename it", ErrInvalidInput, t.ID)
 		}
+	}
+	if padded != "" && p.Mode == ModeList {
+		p.Mode = ModeGrep
+		p.Notes = append(p.Notes, "a test ("+padded+") has a title with a blank end, which a test list cannot name, so each shard selects its tests by an anchored --grep")
 	}
 	if p.Mode == ModeGrep {
 		for _, a := range in.Args {
