@@ -43,7 +43,7 @@ type result struct {
 
 func newEnv(t *testing.T, dir string, extra ...string) app.Env {
 	t.Helper()
-	environ := append(append(os.Environ(), "SHINSOKU_VXTEST=off"), extra...)
+	environ := append(append(os.Environ(), "SHINSOKU_VXTEST=off", "GITHUB_EVENT_NAME=", "GITHUB_REF=", "CI_PIPELINE_SOURCE=", "CI_COMMIT_BRANCH=", "CI_DEFAULT_BRANCH="), extra...)
 	return app.Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: 4, Registry: app.DefaultRegistry(environ), Temp: t.TempDir(), Cache: t.TempDir()}
 }
 
@@ -265,5 +265,22 @@ func TestOnlyRunsTheNamedStepsAndTheirNeeds(t *testing.T) {
 	rep := runReport(t, r)
 	if r.code != app.ExitOK || len(rep.Steps) != 2 || rep.Steps[0].ID != "build" || rep.Steps[1].ID != "unit" {
 		t.Fatalf("%d %+v", r.code, rep.Steps)
+	}
+}
+
+func TestNewEnvIgnoresTheCIEventOfTheRunner(t *testing.T) {
+	t.Setenv("GITHUB_EVENT_NAME", "schedule")
+	t.Setenv("CI_PIPELINE_SOURCE", "schedule")
+	env := newEnv(t, t.TempDir())
+	last := map[string]string{}
+	for _, kv := range env.Environ {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			last[k] = v
+		}
+	}
+	for _, k := range []string{"GITHUB_EVENT_NAME", "GITHUB_REF", "CI_PIPELINE_SOURCE", "CI_COMMIT_BRANCH", "CI_DEFAULT_BRANCH"} {
+		if last[k] != "" {
+			t.Errorf("%s = %q reaches the tests", k, last[k])
+		}
 	}
 }
