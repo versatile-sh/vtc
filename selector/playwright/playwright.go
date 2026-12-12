@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/versatile-sh/shinsoku/port"
 	pw "github.com/versatile-sh/shinsoku/split/playwright"
@@ -97,7 +98,15 @@ func (s Selector) choose(ctx context.Context, req port.SelectRequest, repo port.
 		return port.Selection{All: true, Reason: reach.Reason}, nil
 	}
 	units := reach.Listing.IDs()
-	return port.Selection{Units: units, Reason: fmt.Sprintf("%d tests %s", len(units), note)}, nil
+	reason := fmt.Sprintf("%d tests %s", len(units), note)
+	if len(reach.Skipped) > 0 {
+		left := make([]string, len(reach.Skipped))
+		for i, s := range reach.Skipped {
+			left[i] = fmt.Sprintf("%s (%s)", s.File, s.Reason)
+		}
+		reason += "; left out, no end-to-end run depends on it: " + strings.Join(left, "; ")
+	}
+	return port.Selection{Units: units, Reason: reason}, nil
 }
 
 // Validate refuses a step that is not split by playwright: the selection names the tests of that split.

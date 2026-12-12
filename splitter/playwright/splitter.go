@@ -202,7 +202,7 @@ func noteOf(p pw.Plan) string {
 		notes = append(notes, p.Reason)
 	}
 	if p.Mode == pw.ModeGrep {
-		notes = append(notes, "this Playwright has no --test-list (it has it from 1.56), so each shard selects its tests by an anchored --grep")
+		notes = append(notes, "each shard selects its tests by an anchored --grep (--test-list needs Playwright 1.56 and titles with no blank end)")
 	}
 	if p.Method != "" {
 		notes = append(notes, "partitioned by "+p.Method)
