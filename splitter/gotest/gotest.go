@@ -291,6 +291,19 @@ func (s Splitter) Plan(ctx context.Context, req port.SplitRequest) (port.SplitPl
 	return out, err
 }
 
+// Prefetch lists the packages Plan will list for req and drops the answer: a runner that remembers the call hands it to Plan, so the listing overlaps what runs before it.
+func (s Splitter) Prefetch(ctx context.Context, req port.SplitRequest) {
+	o, err := parse(req.Step)
+	if err != nil || o.wrapper {
+		return
+	}
+	g, err := s.gotest(o.flags, req.Step.Env)
+	if err != nil {
+		return
+	}
+	_, _ = packagesOf(ctx, g, filepath.Join(req.Root, req.Step.Dir), nil, patterns(o, req))
+}
+
 // Verify plans like Plan, then lists every package and test again and fails unless each runs in exactly one shard.
 func (s Splitter) Verify(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
 	g, inner, out, err := s.plan(ctx, req, false)

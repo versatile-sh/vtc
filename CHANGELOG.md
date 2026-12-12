@@ -18,6 +18,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `shinsoku run` and `plan` start the package listing of each split gotest step (`go list`) at start-up, while `go env` and the change selection run, and the plan takes that answer when the listing, directory and environment are the same and it is under 10 seconds old; otherwise it asks go again. On a cold machine the first test starts about 50 ms sooner (178-240 ms to 129-140 ms on four echo runs), the listing and the output of the tests unchanged.
+
 - The workflow to copy, `examples/workflows/go-matrix.yml`, warms and restores the compiled dependencies by default: a `deps` job runs `action/deps-cache` with `save`, every shard restores the key itself, and the repository variable `VTC_DEPS_CACHE=off` opts out. No shard waits for the deps job: a miss builds in the shard, as `go test` would, and the deps job (`continue-on-error`) fills the cache for the next run, off the critical path.
 - `action/deps-cache` with `save` only looks the key up (`lookup-only`) instead of downloading a cache it will not use, and its new `build` input builds shinsoku only on a miss, so a deps job whose key hits neither downloads nor compiles anything. The README says why a stale or colliding key can only cost a recompile, never change a verdict.
 - `shinsoku test --shard` runs a one-lane shard with the `TMPDIR` of the runner, as the unsplit run does, and creates, sets and removes nothing there; the short slot `TMPDIR`s stay for `--workers` above 1 and for `shinsoku run`, and are 4 hex characters long. A unix socket path under a 64-character test name now fits in 107 bytes, which the former 6 hex slot missed by one byte.
