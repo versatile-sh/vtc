@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/vxc/test/app"
@@ -20,36 +22,87 @@ type PackageEngine struct {
 	Environ []string
 }
 
-// Select asks vxc which packages the change since req.Base reaches. It declines (ok false) when vxc cannot see the step
-// as the steps run it: no base, step env or isolation, or GOFLAGS set; it answers All whenever it cannot prove.
-func (e PackageEngine) Select(ctx context.Context, req port.SelectRequest, dir string, packages, flags []string) (port.Selection, bool) {
-	if req.Base == "" || len(req.Changed) == 0 || len(req.Step.Env) > 0 || req.Step.Isolate != "" || lookup(e.Environ, "GOFLAGS") != "" {
-		return port.Selection{}, false
+var envMu sync.Mutex
+
+// Selector is the name the ledger records for a selection this engine answered: gotest with the vxc module version.
+func Selector() string {
+	return "gotest/vxc " + moduleVersion()
+}
+
+// Select asks vxc which packages the change since req.Base reaches, under the step env and the process GOFLAGS as the
+// step runs them. It declines, with the reason, only a request vxc has no base or change for, or a step that isolates;
+// it answers All whenever it cannot prove, and when vxc panics.
+func (e PackageEngine) Select(ctx context.Context, req port.SelectRequest, dir string, packages, flags []string) (sel port.Selection, declined string) {
+	switch {
+	case req.Base == "":
+		return port.Selection{}, "no git base to measure the change from"
+	case len(req.Changed) == 0:
+		return port.Selection{}, "no changed file"
+	case req.Step.Isolate != "":
+		return port.Selection{}, "the step isolates its run"
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			sel, declined = all(fmt.Sprintf("vxc panicked: %v", r)), ""
+		}
+	}()
 	if req.Strict {
 		for _, f := range req.Changed {
 			if !strings.HasSuffix(f, ".go") {
-				return all(f + " is no Go file, and a test of any package may read it"), true
+				return all(f + " is no Go file, and a test of any package may read it"), ""
 			}
 		}
 	}
 	var out, errs bytes.Buffer
-	if code := app.Test(ctx, dir, PackageArgs(packages, flags, req.Base), &out, &errs); code != 0 {
-		return all(fmt.Sprintf("vxc exit %d: %s", code, firstLine(errs.String()))), true
+	var code int
+	withEnv(req.Step.Env, func() {
+		code = app.Test(ctx, dir, PackageArgs(packages, flags, req.Base), &out, &errs)
+	})
+	if code != 0 {
+		return all(fmt.Sprintf("vxc exit %d: %s", code, firstLine(errs.String()))), ""
 	}
 	var plan app.Plan
 	if err := json.Unmarshal(out.Bytes(), &plan); err != nil {
-		return all("vxc output: " + err.Error()), true
+		return all("vxc output: " + err.Error()), ""
 	}
 	top, err := toplevel(dir)
 	if err != nil {
-		return all(err.Error()), true
+		return all(err.Error()), ""
 	}
 	changed := make([]string, len(req.Changed))
 	for i, f := range req.Changed {
 		changed[i] = filepath.Join(req.Root, filepath.FromSlash(f))
 	}
-	return FromPlanPackages(plan, top, changed), true
+	return FromPlanPackages(plan, top, changed), ""
+}
+
+func withEnv(env map[string]string, run func()) {
+	if len(env) == 0 {
+		run()
+		return
+	}
+	envMu.Lock()
+	defer envMu.Unlock()
+	type saved struct {
+		key, value string
+		set        bool
+	}
+	var undo []saved
+	for k, v := range env {
+		old, set := os.LookupEnv(k)
+		undo = append(undo, saved{k, old, set})
+		_ = os.Setenv(k, v)
+	}
+	defer func() {
+		for _, s := range undo {
+			if s.set {
+				_ = os.Setenv(s.key, s.value)
+			} else {
+				_ = os.Unsetenv(s.key)
+			}
+		}
+	}()
+	run()
 }
 
 // PackageArgs is the vxtest command line of a package-level selection: a JSON dry run against base, with no
@@ -65,17 +118,21 @@ func PackageArgs(packages, flags []string, base string) []string {
 func FromPlanPackages(plan app.Plan, top string, changed []string) port.Selection {
 	r := plan.Result
 	engine := Engine()
+	sel := func(s port.Selection) port.Selection {
+		s.Selector = Selector()
+		return s
+	}
 	switch {
 	case plan.Warning != "":
-		return all(engine + ": " + plan.Warning)
+		return sel(all(engine + ": " + plan.Warning))
 	case slices.ContainsFunc(r.Why, func(t selection.Trigger) bool { return t.Class == "fallback" }):
-		return all(engine + ": fell back to every package")
+		return sel(all(engine + ": fell back to every package"))
 	case r.All:
 		why := "every package"
 		if len(r.Why) > 0 {
 			why = fmt.Sprintf("%s file %s selects every package", r.Why[0].Class, r.Why[0].File)
 		}
-		return all(engine + ": " + why)
+		return sel(all(engine + ": " + why))
 	}
 	seen := map[string]bool{}
 	for _, f := range r.Files {
@@ -83,7 +140,7 @@ func FromPlanPackages(plan app.Plan, top string, changed []string) port.Selectio
 	}
 	for _, c := range changed {
 		if !seen[resolve(c)] {
-			return all(engine + ": did not see the changed file " + c)
+			return sel(all(engine + ": did not see the changed file " + c))
 		}
 	}
 	units := make([]string, 0, len(r.Selected))
@@ -91,9 +148,9 @@ func FromPlanPackages(plan app.Plan, top string, changed []string) port.Selectio
 		units = append(units, s.Package)
 	}
 	slices.Sort(units)
-	return port.Selection{Units: units, Reason: fmt.Sprintf("%s: %d of %d packages reached", engine, len(units), r.Total)}
+	return sel(port.Selection{Units: units, Reason: fmt.Sprintf("%s: %d of %d packages reached", engine, len(units), r.Total)})
 }
 
 func all(reason string) port.Selection {
-	return port.Selection{All: true, Reason: reason}
+	return port.Selection{All: true, Reason: reason, Selector: Selector()}
 }

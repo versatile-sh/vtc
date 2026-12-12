@@ -59,13 +59,15 @@ type SelectRequest struct {
 }
 
 // Selection is what a selector answers: All, or the affected Units (none means unaffected), the Others the change leaves
-// out and Reason in words; Tests narrows a unit to its listed tests (none: compile only; a unit not listed runs them all).
+// out and Reason in words; Tests narrows a unit to its listed tests (none: compile only; a unit not listed runs them all);
+// Selector names the engine that answered when it earns trust of its own, empty otherwise.
 type Selection struct {
-	All    bool
-	Units  []string
-	Others []string
-	Reason string
-	Tests  map[string][]string
+	All      bool
+	Units    []string
+	Others   []string
+	Reason   string
+	Tests    map[string][]string
+	Selector string
 }
 
 // Selector maps changed files to the units of a step they reach; it answers All whenever it cannot be sure.

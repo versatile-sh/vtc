@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/versatile-sh/shinsoku/core/affect"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/selector/gotest"
 	"github.com/versatile-sh/shinsoku/selector/vxc"
@@ -159,27 +160,30 @@ func TestEngineDeclinesWhatVxcCannotSeeAsTheStepRunsIt(t *testing.T) {
 	cases := map[string]func(*port.SelectRequest){
 		"no base":   func(r *port.SelectRequest) { r.Base = "" },
 		"no change": func(r *port.SelectRequest) { r.Changed = nil },
-		"step env":  func(r *port.SelectRequest) { r.Step.Env = map[string]string{"A": "b"} },
 		"isolation": func(r *port.SelectRequest) { r.Step.Isolate = "tmp" },
 	}
 	for name, edit := range cases {
 		t.Run(name, func(t *testing.T) {
 			req := base
 			edit(&req)
-			if _, ok := (vxc.PackageEngine{}).Select(t.Context(), req, "/r", nil, nil); ok {
-				t.Fatal("answered a request vxc cannot see as the step runs it")
+			if got, declined := (vxc.PackageEngine{}).Select(t.Context(), req, "/r", nil, nil); declined == "" {
+				t.Fatalf("answered a request vxc cannot see as the step runs it: %+v", got)
 			}
 		})
-	}
-	if _, ok := (vxc.PackageEngine{Environ: []string{"GOFLAGS=-tags=x"}}).Select(t.Context(), base, "/r", nil, nil); ok {
-		t.Fatal("answered with GOFLAGS set")
 	}
 }
 
 func TestEngineRunsEveryPackageWhenAChangedFileIsNoGoFileUnderStrict(t *testing.T) {
 	req := port.SelectRequest{Step: port.Step{ID: "t"}, Root: "/r", Changed: []string{"a.go", "data.json"}, Base: "abc", Strict: true}
-	got, ok := (vxc.PackageEngine{}).Select(t.Context(), req, "/r", nil, nil)
-	if !ok || !got.All {
-		t.Fatalf("selection %+v, answered %v", got, ok)
+	got, declined := (vxc.PackageEngine{}).Select(t.Context(), req, "/r", nil, nil)
+	if declined != "" || !got.All || got.Selector != vxc.Selector() {
+		t.Fatalf("selection %+v, declined %q", got, declined)
+	}
+}
+
+func TestTheSelectorNameMatchesTheStepOwnSelectorAndCarriesAVersion(t *testing.T) {
+	want := affect.OwnSelector(port.Step{Select: &port.Select{By: "gotest"}})
+	if vxc.Selector() != want || strings.HasSuffix(want, "unknown") {
+		t.Fatalf("engine %q, step %q", vxc.Selector(), want)
 	}
 }

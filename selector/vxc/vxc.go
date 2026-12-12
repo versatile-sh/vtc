@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
 
+	shinsoku "github.com/versatile-sh/shinsoku"
 	"github.com/versatile-sh/shinsoku/selector/gotest"
 	"github.com/versatile-sh/vxc/test/app"
 	"github.com/versatile-sh/vxc/test/selection"
@@ -95,14 +95,11 @@ func FromPlan(plan app.Plan, top string, changed []string) (gotest.Narrowing, er
 
 // Engine names the vxc test module this build links, with its version.
 func Engine() string {
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, d := range info.Deps {
-			if d.Path == module {
-				return "vxc/test " + d.Version
-			}
-		}
-	}
-	return "vxc/test"
+	return "vxc/test " + moduleVersion()
+}
+
+func moduleVersion() string {
+	return shinsoku.ModuleVersion(module)
 }
 
 func toplevel(dir string) (string, error) {

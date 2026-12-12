@@ -4,10 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"runtime/debug"
 	"slices"
 	"strings"
 
+	shinsoku "github.com/versatile-sh/shinsoku"
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 )
@@ -23,7 +23,7 @@ var DefaultAlways = []string{
 const CoverageSuffix = "-coverage"
 
 // OwnSelector is the selector a step's streak belongs to when that selector earns trust of its own, "" for the ones that share the
-// history recorded before selectors were named in the ledger; the vxc engine of gotest carries its module version, so a new one resets the streak.
+// history recorded before selectors were named in the ledger; the vxc engine of gotest carries its module version, so a new one resets the streak, and a step the vxc engine did not answer is recorded under no selector.
 func OwnSelector(s port.Step) string {
 	switch {
 	case s.Select == nil:
@@ -50,14 +50,7 @@ func engineOf(s port.Step) string {
 }
 
 func vxcVersion() string {
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, d := range info.Deps {
-			if d.Path == vxcModule {
-				return d.Version
-			}
-		}
-	}
-	return "unknown"
+	return shinsoku.ModuleVersion(vxcModule)
 }
 
 // Ask asks the selector of step which of its units the files reach.
@@ -131,6 +124,9 @@ func decide(s port.Step, files []string, ask Ask) (schema.StepSelection, error) 
 		}
 	}
 	a := ask(s, reached)
+	if s.Select.By == gotestSelector {
+		d.Selector = a.Selector
+	}
 	why := s.Select.By + ": " + a.Reason
 	switch {
 	case a.All:

@@ -13,16 +13,18 @@ import time
 FIXTURES, VTC, OUT = sys.argv[1:4]
 N_LIB = int(sys.argv[4]) if len(sys.argv) > 4 else 12
 N_TEST = int(sys.argv[5]) if len(sys.argv) > 5 else 6
-CORPORA = ["echo", "cobra", "readpath"]
+CORPORA = ["echo", "cobra", "readpath", "readpath-env", "readpath-goflags"]
+STEP_ENV = {"readpath-env": "        env:\n          VTC_PROOF: \"1\"\n"}
+PROCESS_ENV = {"readpath-goflags": {"GOFLAGS": "-vet=off"}}
 ENGINES = {"vxc": "gotest", "golist": "{by: gotest, engine: golist}"}
 ENV = dict(os.environ, GOFLAGS="", GIT_AUTHOR_NAME="m", GIT_AUTHOR_EMAIL="m@example.invalid", GIT_COMMITTER_NAME="m", GIT_COMMITTER_EMAIL="m@example.invalid")
 LIB = '\nfunc init() { panic("vtc-mutation") }\n'
 TEST = '\nfunc TestVtcMutation(t *testing.T) { t.Fatal("vtc-mutation") }\n'
 
 
-def run(args, cwd):
+def run(args, cwd, env=None):
     start = time.monotonic()
-    p = subprocess.run(args, cwd=cwd, env=ENV, capture_output=True, text=True)
+    p = subprocess.run(args, cwd=cwd, env=dict(ENV, **(env or {})), capture_output=True, text=True)
     return p.returncode, p.stdout + p.stderr, time.monotonic() - start
 
 
@@ -82,7 +84,7 @@ def readpath(cwd):
 
 
 def candidates(cwd):
-    if cwd.endswith("readpath"):
+    if os.path.basename(cwd).startswith("readpath"):
         return ["a/a.go"], []
     files = git(cwd, "ls-files", "*.go").split()
     files = [f for f in files if "testdata/" not in f and not f.startswith("vendor/") and f != "shinsoku.yml"]
@@ -93,7 +95,7 @@ def candidates(cwd):
 
 def mutate(cwd, rel):
     path = os.path.join(cwd, rel)
-    if cwd.endswith("readpath"):
+    if os.path.basename(cwd).startswith("readpath"):
         text = open(path).read().replace("v1", "v2")
         open(path, "w").write(text)
     else:
@@ -108,13 +110,15 @@ def undo(cwd):
 
 def main():
     rows = []
+    errors = []
     for corpus in CORPORA:
         cwd = os.path.join(FIXTURES, corpus)
-        if corpus == "readpath":
+        if corpus.startswith("readpath"):
             readpath(cwd)
-        _, listing, _ = run(["go", "list", "./..."], cwd)
+        penv = PROCESS_ENV.get(corpus)
+        _, listing, _ = run(["go", "list", "./..."], cwd, penv)
         packages = set(listing.split())
-        code, text, base_wall = run(["go", "test", "-count=1", "./..."], cwd)
+        code, text, base_wall = run(["go", "test", "-count=1", "./..."], cwd, penv)
         baseline = fails(text)
         lib, tests = candidates(cwd)
         truth = {}
@@ -122,24 +126,25 @@ def main():
             with open(os.path.join(cwd, "shinsoku.yml"), "w") as f:
                 f.write(
                     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n"
-                    "        select: %s\n        split:\n          by: gotest\n          shards: 2\n          tests: true\n          flags: \"-count=1\"\n" % select
+                    "%s        select: %s\n        split:\n          by: gotest\n          shards: 2\n          tests: true\n          flags: \"-count=1\"\n" % (STEP_ENV.get(corpus, ""), select)
                 )
             git(cwd, "add", "shinsoku.yml")
             git(cwd, "commit", "-qm", "config " + engine)
             for rel in lib + tests:
                 mutate(cwd, rel)
                 if rel not in truth:
-                    _, text, full_wall = run(["go", "test", "-count=1", "./..."], cwd)
+                    _, text, full_wall = run(["go", "test", "-count=1", "./..."], cwd, penv)
                     truth[rel] = (fails(text) - baseline, full_wall)
                 want, full_wall = truth[rel]
-                code, text, sel_wall = run([VTC, "plan", "--affected", "--since", "HEAD~1", "--force-selection", "--json", "--cwd", cwd], cwd)
+                code, text, sel_wall = run([VTC, "plan", "--affected", "--since", "HEAD~1", "--force-selection", "--json", "--cwd", cwd], cwd, penv)
                 row = {"corpus": corpus, "engine": engine, "file": rel, "kind": "test" if rel.endswith("_test.go") else "library", "truth": sorted(want), "full_wall": full_wall, "select_wall": sel_wall}
                 try:
                     d = decision(text)
                 except (ValueError, json.JSONDecodeError):
                     d = None
-                if d is None:
+                if code != 0 or d is None:
                     row.update(decision="error", selected=sorted(packages), error=text[-300:])
+                    errors.append(corpus + " " + engine + " " + rel + ": " + text[-200:])
                 else:
                     kind = d["decision"]
                     chosen = packages if kind == "affected" else set(d.get("units") or []) if kind == "narrowed" else set()
@@ -147,7 +152,7 @@ def main():
                 chosen = set(row["selected"])
                 row["false_negatives"] = sorted(want - chosen)
                 if chosen:
-                    _, text, row["run_wall"] = run(["go", "test", "-count=1", *sorted(chosen)], cwd)
+                    _, text, row["run_wall"] = run(["go", "test", "-count=1", *sorted(chosen)], cwd, penv)
                     row["run_failures"] = sorted(fails(text) - baseline)
                 else:
                     row["run_wall"], row["run_failures"] = 0.0, []
@@ -159,11 +164,20 @@ def main():
     with open(OUT, "w") as f:
         json.dump(rows, f, indent=1)
     summarize(rows)
-    bad = [r for r in rows if r.get("engine") == "vxc" and r.get("false_negatives")]
-    missed = [r for r in rows if r.get("corpus") == "readpath" and r.get("engine") == "golist" and r.get("false_negatives")]
-    if not missed:
-        print("readpath: go list was expected to miss the test that reads a sibling .go file, and did not")
-    sys.exit(1 if bad or not missed else 0)
+    failures = list(errors)
+    for r in rows:
+        if r.get("engine") == "vxc" and r.get("false_negatives"):
+            failures.append("false negative: %s %s %s" % (r["corpus"], r["file"], r["false_negatives"]))
+    totals = {r["corpus"]: r["packages"] for r in rows if r.get("engine") == "baseline"}
+    for corpus in ("echo", "cobra"):
+        if not any(len(r["selected"]) < totals[corpus] for r in rows if r.get("corpus") == corpus and r.get("engine") == "vxc"):
+            failures.append("vxc narrowed nothing on " + corpus)
+    for corpus in CORPORA:
+        if corpus.startswith("readpath") and not any(r["false_negatives"] for r in rows if r.get("corpus") == corpus and r.get("engine") == "golist"):
+            failures.append("go list was expected to miss the test that reads a sibling .go file in " + corpus)
+    for f in failures:
+        print("FAIL " + f)
+    sys.exit(1 if failures else 0)
 
 
 def summarize(rows):
