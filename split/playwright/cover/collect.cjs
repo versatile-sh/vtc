@@ -13,6 +13,8 @@ function install() {
   const path = require('path');
   const state = new Map();
   const watched = new WeakSet();
+  const appOrigins = new Set((process.env.SHINSOKU_PW_ORIGINS || '').split(',').filter(Boolean));
+  const visited = new Set();
   let seq = 0;
 
   function note(msg) {
@@ -139,6 +141,9 @@ function install() {
       st.partial = true;
       write({ spec: '', partial: true, scripts: [] });
     }
+    for (const origin of st.frames) {
+      if (appOrigins.size === 0 || appOrigins.has(origin) || visited.has(origin)) st.partial = true;
+    }
     const scripts = [];
     const real = entries.filter((e) => e.url && !/^(blob|data):/.test(e.url));
     if (real.length !== entries.filter((e) => e.url).length) st.partial = true;
@@ -153,13 +158,18 @@ function install() {
 
   function track(page) {
     if (state.has(page) || !page.coverage) return;
-    const st = { spec: specFile(), partial: false, done: false };
+    const st = { spec: specFile(), partial: false, done: false, frames: new Set() };
     state.set(page, st);
     page.on('worker', () => (st.partial = true));
     page.on('framenavigated', (frame) => {
       try {
         const top = page.mainFrame();
-        if (frame !== top && /^https?:/.test(frame.url()) && new URL(frame.url()).origin !== new URL(top.url()).origin) st.partial = true;
+        const origin = /^https?:/.test(frame.url()) ? new URL(frame.url()).origin : '';
+        if (frame === top) {
+          if (origin) visited.add(origin);
+        } else if (origin && origin !== new URL(top.url()).origin) {
+          st.frames.add(origin);
+        }
       } catch (e) {
         st.partial = true;
       }

@@ -107,6 +107,11 @@ func browserProject(t *testing.T) string {
 
 func collect(t *testing.T, dir string, specs ...string) cover.Learned {
 	t.Helper()
+	return collectFrom(t, dir, nil, specs...)
+}
+
+func collectFrom(t *testing.T, dir string, origins []string, specs ...string) cover.Learned {
+	t.Helper()
 	script, err := cover.Preload(filepath.Join(t.TempDir(), "state"))
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +119,7 @@ func collect(t *testing.T, dir string, specs ...string) cover.Learned {
 	raw := filepath.Join(t.TempDir(), "raw")
 	args := append([]string{"playwright", "test", "--project=alpha", "--workers=1"}, specs...)
 	run := exec.CommandContext(t.Context(), "npx", args...)
-	run.Dir, run.Env = dir, cover.Environ(os.Environ(), script, raw)
+	run.Dir, run.Env = dir, cover.Environ(os.Environ(), script, raw, origins...)
 	if out, err := run.CombinedOutput(); err != nil {
 		t.Fatalf("playwright test: %v\n%s", err, out)
 	}
@@ -200,5 +205,27 @@ test('closes', async () => {
 	got := collect(t, dir, "tests/a-open.spec.ts", "tests/b-close.spec.ts")
 	if got.Reason == "" || len(got.Specs) != 0 {
 		t.Fatalf("a page used by two specs must leave nothing to learn: %+v", got)
+	}
+}
+
+func TestCollectorTreatsAFrameOutsideTheApplicationOriginsAsForeignInARealBrowser(t *testing.T) {
+	if testing.Short() || os.Getenv("SHINSOKU_PLAYWRIGHT_E2E") != "1" {
+		t.Skip("SHINSOKU_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
+	}
+	dir := browserProject(t)
+	good := "//# sourceMappingURL=data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(`{"version":3,"sources":["../src/one.ts"],"mappings":"AAAA"}`))
+	for _, name := range []string{"foreign", "app"} {
+		body := fmt.Sprintf(routedSpec, name, good, `<script src="/main.js"></script><iframe src="http://other.test/"></iframe>`)
+		if err := os.WriteFile(filepath.Join(dir, "tests", name+".spec.ts"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	foreign := collectFrom(t, dir, []string{"http://app.test"}, "tests/foreign.spec.ts")
+	if _, ok := foreign.Specs[filepath.Join(dir, "tests", "foreign.spec.ts")]; !ok {
+		t.Errorf("a frame outside the application origins left no clean record: %+v", foreign)
+	}
+	app := collectFrom(t, dir, []string{"http://app.test", "http://other.test"}, "tests/app.spec.ts")
+	if ids, ok := app.Specs[filepath.Join(dir, "tests", "app.spec.ts")]; ok {
+		t.Errorf("a frame on an application origin was recorded as clean with %v", ids)
 	}
 }

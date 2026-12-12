@@ -167,7 +167,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 			}
 		}
 	}
-	prefix := collection(req)
+	prefix := collection(req, listing.Origins)
 	for _, sh := range p.Shards {
 		run, err := shardRun(p, sh, prefix)
 		if err != nil {
@@ -210,7 +210,7 @@ func noteOf(p pw.Plan) string {
 	return strings.Join(slices.Concat(notes, p.Notes), "; ")
 }
 
-func collection(req port.SplitRequest) string {
+func collection(req port.SplitRequest, origins []string) string {
 	if req.Step.Select == nil || req.Step.Select.By != CoverageName || len(req.Only) > 0 || len(req.OnlyTests) > 0 {
 		return ""
 	}
@@ -218,7 +218,7 @@ func collection(req port.SplitRequest) string {
 	if err != nil {
 		return ""
 	}
-	return cover.ShellPrefix(script, `"$SHINSOKU_RESULTS`+RawSuffix+`"`) + " "
+	return cover.ShellPrefix(script, `"$SHINSOKU_RESULTS`+RawSuffix+`"`, origins...) + " "
 }
 
 func shardRun(p pw.Plan, sh pw.Shard, prefix string) (string, error) {
