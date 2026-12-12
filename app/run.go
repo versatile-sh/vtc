@@ -279,8 +279,14 @@ type filterLine struct {
 
 func narrow(ctx context.Context, env Env, g port.Gate, cfg port.Config, o runOptions) (narrowed, error) {
 	out := narrowed{gate: g}
-	if o.all && !o.affected {
+	switch {
+	case o.affected:
+	case o.all:
 		out.allWhy = "--all"
+	case o.force:
+		out.allWhy = "--force"
+	case o.serial:
+		out.allWhy = "--serial, the reference run"
 	}
 	var filterOnly map[string][]string
 	if len(o.filters) > 0 {

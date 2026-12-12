@@ -411,6 +411,12 @@ func TestACiPushToTheDefaultBranchOrAScheduleRunsEveryPackageAndSaysWhy(t *testi
 			t.Fatalf("%s runs every package: %d %v\n%s", c.name, r.code, r.packages, r.out)
 		}
 	}
+	for flag, why := range map[string]string{"--force": "--force", "--serial": "--serial, the reference run"} {
+		r := lastPassCLI(t, plain, flag)
+		if r.code != app.ExitOK || !strings.Contains(r.out, "scope    all: "+why) {
+			t.Fatalf("%s: %d\n%s", flag, r.code, r.out)
+		}
+	}
 	forced := lastPassCLI(t, plain, "--all")
 	if forced.code != app.ExitOK || !slices.Equal(forced.packages, lp("", "/a", "/b", "/c")) || !strings.Contains(forced.out, "scope    all: --all") {
 		t.Fatalf("--all: %d %v\n%s", forced.code, forced.packages, forced.out)
