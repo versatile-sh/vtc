@@ -60,8 +60,8 @@ func TestTheEngineRunsInProcessWhenThereIsNoBinaryAndOnlyThen(t *testing.T) {
 	if _, ok := vxengine.Args(r); !ok {
 		t.Fatal("a request allowed in process was refused")
 	}
-	if vxengine.InProcessAllowed(nil) {
-		t.Fatal("in process is allowed before the pinned vxc recovers goroutine panics and with no opt-in")
+	if got, want := vxengine.InProcessAllowed(nil), runtime.GOOS != "windows"; got != want {
+		t.Fatalf("in process by default is %v on %s, want %v: the pinned vxc recovers goroutine panics", got, runtime.GOOS, want)
 	}
 	if got, want := vxengine.InProcessAllowed([]string{vxengine.InProcessVar + "=on"}), runtime.GOOS != "windows"; got != want {
 		t.Fatalf("in process with %s=on is %v on %s, want %v", vxengine.InProcessVar, got, runtime.GOOS, want)

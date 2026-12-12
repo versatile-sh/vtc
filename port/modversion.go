@@ -4,7 +4,7 @@ import "runtime/debug"
 
 // GoModVersions are the versions of go.mod for the modules whose version names a selector, used when the build information lacks them.
 var GoModVersions = map[string]string{
-	"github.com/versatile-sh/vxc/test": "v0.4.1-0.20261212103856-e0c5768eb805",
+	"github.com/versatile-sh/vxc/test": "v0.4.1-0.20261212160149-0054ce950e38",
 }
 
 // ModuleVersion is the version of the module at path that this build links: from the build information, else GoModVersions,

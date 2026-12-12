@@ -143,3 +143,33 @@ func TestARealInProcessRunPassesAndFailsAsGoTestDoes(t *testing.T) {
 		}
 	}
 }
+
+type panickingWriter struct {
+	on  string
+	buf bytes.Buffer
+}
+
+func (w *panickingWriter) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), w.on) {
+		panic("injected in a writer")
+	}
+	return w.buf.Write(p)
+}
+
+func TestAPanicInAGoroutineOfTheRealEngineIsExitThreeAndNotACrash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the in-process engine does not run on Windows")
+	}
+	dir := module(t, suite())
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "GOCACHE=" + t.TempDir(), "GOWORK=off", "GOTOOLCHAIN=local"}
+	stdout, stderr := &panickingWriter{on: "no test files"}, &bytes.Buffer{}
+	r := vxengine.Request{InProcess: true, Dir: dir, Args: []string{"-json", "-count=1", "m/a", "m/c"}, Environ: environ, Stdout: stdout, Stderr: stderr, Cache: t.TempDir()}
+	fellBack := false
+	code := vxengine.Run(t.Context(), r, func() int {
+		fellBack = true
+		return 99
+	})
+	if code != 3 || fellBack || !strings.Contains(stderr.String(), "injected in a writer") || !strings.Contains(stderr.String(), "created by github.com/versatile-sh/vxc/test/app.cachedTest") {
+		t.Fatalf("code %d fellBack %v, want exit 3 and the panic of a goroutine vxc started on stderr\nstderr %s", code, fellBack, stderr.String())
+	}
+}
