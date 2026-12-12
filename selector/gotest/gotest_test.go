@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -157,20 +158,20 @@ func TestSelectFlagsThatGoListWouldNotSeeAreRefused(t *testing.T) {
 }
 
 type fakeEngine struct {
-	sel   port.Selection
-	ok    bool
-	calls int
+	sel      port.Selection
+	declined string
+	calls    int
 }
 
-func (f *fakeEngine) Select(context.Context, port.SelectRequest, string, []string, []string) (port.Selection, bool) {
+func (f *fakeEngine) Select(context.Context, port.SelectRequest, string, []string, []string) (port.Selection, string) {
 	f.calls++
-	return f.sel, f.ok
+	return f.sel, f.declined
 }
 
 func TestSelectUsesTheEngineByDefaultAndGoListWhenAsked(t *testing.T) {
 	req := port.SelectRequest{Step: port.Step{ID: "test", Select: &port.Select{By: "gotest"}}, Root: "/repo", Changed: []string{"a/a.go"}}
 	r := &recorder{}
-	e := &fakeEngine{sel: port.Selection{Units: []string{"m/a"}, Reason: "engine"}, ok: true}
+	e := &fakeEngine{sel: port.Selection{Units: []string{"m/a"}, Reason: "engine"}}
 	got, err := (gotest.Selector{Runner: r, Engine: e}).Select(t.Context(), req)
 	if err != nil || got.Reason != "engine" || e.calls != 1 || len(r.args) != 0 {
 		t.Fatalf("default engine: %+v %v, engine calls %d, go list ran %v", got, err, e.calls, r.args)
@@ -184,8 +185,9 @@ func TestSelectUsesTheEngineByDefaultAndGoListWhenAsked(t *testing.T) {
 func TestSelectFallsBackToGoListWhenTheEngineDeclines(t *testing.T) {
 	req := port.SelectRequest{Step: port.Step{ID: "test", Select: &port.Select{By: "gotest"}}, Root: "/repo", Changed: []string{"a/a.go"}}
 	r := &recorder{}
-	if _, err := (gotest.Selector{Runner: r, Engine: &fakeEngine{}}).Select(t.Context(), req); err != nil || len(r.args) == 0 {
-		t.Fatalf("a declined request must be answered by go list: %v, ran %v", err, r.args)
+	got, err := (gotest.Selector{Runner: r, Engine: &fakeEngine{declined: "the step isolates its run"}}).Select(t.Context(), req)
+	if err != nil || len(r.args) == 0 || !strings.Contains(got.Reason, "go list answered, vxc declined: the step isolates its run") || got.Selector != "" {
+		t.Fatalf("a declined request must be answered by go list and say why: %+v %v, ran %v", got, err, r.args)
 	}
 }
 

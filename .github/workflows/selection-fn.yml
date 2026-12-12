@@ -10,7 +10,7 @@ on:
         description: Test-file mutations per corpus
         default: "6"
   push:
-    branches: ["bench/**", "feat/196-vxc-selector-default-v4"]
+    branches: ["bench/**", "fix/443-selector-follow-ups-v2"]
 
 permissions:
   contents: read

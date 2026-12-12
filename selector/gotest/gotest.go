@@ -31,10 +31,10 @@ const (
 	VxC    = "vxc"
 )
 
-// Engine answers a package-level selection in place of go list; ok false means it does not apply to the request and the
-// go list answer holds, while any other doubt must come back as All.
+// Engine answers a package-level selection in place of go list. A non-empty declined says why the request does not apply
+// and the go list answer holds, with that reason added; any other doubt must come back as All.
 type Engine interface {
-	Select(ctx context.Context, req port.SelectRequest, dir string, packages, flags []string) (sel port.Selection, ok bool)
+	Select(ctx context.Context, req port.SelectRequest, dir string, packages, flags []string) (sel port.Selection, declined string)
 }
 
 // EngineOf is the engine a step selects with: its select option engine, vxc when unset.
@@ -90,17 +90,21 @@ func (s Selector) Select(ctx context.Context, req port.SelectRequest) (port.Sele
 	}
 	dir := filepath.Join(req.Root, req.Step.Dir)
 	var sel port.Selection
-	engined := false
-	if s.Engine != nil && EngineOf(req.Step) == VxC {
-		sel, engined = s.Engine.Select(ctx, req, dir, o.packages, strings.Fields(o.flags))
+	declined := ""
+	engine := s.Engine != nil && EngineOf(req.Step) == VxC
+	if engine {
+		sel, declined = s.Engine.Select(ctx, req, dir, o.packages, strings.Fields(o.flags))
 	}
-	if !engined {
+	if !engine || declined != "" {
 		g, err := s.lister(req.Step, o)
 		if err != nil {
 			return port.Selection{}, err
 		}
 		a := g.Affected(ctx, req.Root, dir, o.packages, req.Changed, req.Strict)
 		sel = port.Selection{All: a.All, Units: a.Packages, Others: a.Others, Reason: a.Reason}
+		if declined != "" {
+			sel.Reason += "; go list answered, vxc declined: " + declined
+		}
 	}
 	if s.Narrower == nil || sel.All || len(sel.Units) == 0 || req.Base == "" || len(req.Step.Env) > 0 || req.Step.Isolate != "" || req.Step.Split == nil || req.Step.Split.By != Name {
 		return sel, nil
@@ -121,7 +125,7 @@ func Narrow(sel port.Selection, n Narrowing, err error) port.Selection {
 		sel.Reason += "; test level skipped: " + err.Error()
 		return sel
 	case n.All:
-		return port.Selection{All: true, Reason: n.Engine + ": " + n.Reason}
+		return port.Selection{All: true, Reason: n.Engine + ": " + n.Reason, Selector: sel.Selector}
 	}
 	tests := map[string][]string{}
 	whole, count, build := 0, 0, 0

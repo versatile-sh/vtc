@@ -23,7 +23,7 @@ var tinyModule = map[string]string{
 
 var selectModule = map[string]string{
 	"go.mod":       "module example.com/sel\n\ngo 1.21\n",
-	"shinsoku.yml": "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n        inputs: [\"**/*.go\"]\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 100ms, flags: \"-count=1\"}\n",
+	"shinsoku.yml": "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n        inputs: [\"**/*.go\"]\n      - id: test\n        run: go test -count=1 ./...\n        select: {by: gotest, engine: golist}\n        split: {by: gotest, local: shards, target: 100ms, flags: \"-count=1\"}\n",
 	".gitignore":   ".shinsoku/\n",
 	"a/a.go":       "package a\n\nfunc A() int { return 1 }\n",
 	"b/b.go":       "package b\n\nimport \"example.com/sel/a\"\n\nfunc B() int { return a.A() + 1 }\n",
