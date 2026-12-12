@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -188,6 +190,93 @@ func proveReplay(ctx context.Context, env Env, lp *lastPass, s port.Step, runDir
 		return nil
 	}
 	return out
+}
+
+func proveReads(ctx context.Context, env Env, s port.Step, runDir string) map[string]map[string]string {
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(runDir, "steps", s.ID+replaySuffix)))
+	var c replayCapture
+	if err != nil || json.Unmarshal(data, &c) != nil || len(c.Calls) == 0 {
+		return nil
+	}
+	ge, why := goEnvForReplay(ctx, env, s)
+	if why != "" {
+		return nil
+	}
+	cache, err := gocache.Open(ge.cache, ge.version)
+	if err != nil {
+		return nil
+	}
+	lookup := testEnv(env, s)
+	out := map[string]map[string]string{}
+	for _, call := range c.Calls {
+		parsed, err := gocache.ParseCall(call.Words, ge.goflags)
+		if err != nil {
+			return nil
+		}
+		links, err := readLinks(call.Graph)
+		if err != nil {
+			return nil
+		}
+		for p, link := range links {
+			if link == "" {
+				continue
+			}
+			names, err := cache.Reads(gocache.Package{LinkID: link}, parsed.TestArgs)
+			if err != nil {
+				return nil
+			}
+			if out[p] == nil {
+				out[p] = map[string]string{}
+			}
+			for _, name := range names {
+				if !runnerSets(name) {
+					out[p][name] = envDigest(lookup, name)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func readsChanged(env Env, s port.Step, reads map[string]map[string]string) string {
+	if len(reads) == 0 {
+		return "the last pass did not record the variables its tests read"
+	}
+	lookup := testEnv(env, s)
+	for _, p := range slices.Sorted(maps.Keys(reads)) {
+		for _, name := range slices.Sorted(maps.Keys(reads[p])) {
+			if reads[p][name] != envDigest(lookup, name) {
+				return p + " reads " + name + ", which changed since the last pass of " + s.ID + ", so go test decides what runs again"
+			}
+		}
+	}
+	return ""
+}
+
+func runnerSets(name string) bool { return name == "TMPDIR" || name == "PWD" }
+
+func testEnv(env Env, s port.Step) func(string) (string, bool) {
+	vars := map[string]string{}
+	for _, kv := range env.Environ {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			vars[k] = v
+		}
+	}
+	maps.Copy(vars, s.Env)
+	return func(name string) (string, bool) {
+		v, ok := vars[name]
+		return v, ok
+	}
+}
+
+func envDigest(lookup func(string) (string, bool), name string) string {
+	v, ok := lookup(name)
+	prefix := "unset:"
+	if ok {
+		prefix = "set:"
+	}
+	sum := sha256.Sum256([]byte(prefix + v))
+	return hex.EncodeToString(sum[:])
 }
 
 func listReplay(ctx context.Context, env Env, s port.Step, build, pkgs []string) (map[string]gotest.Package, bool) {

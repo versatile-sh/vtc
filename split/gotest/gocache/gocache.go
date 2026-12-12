@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -149,6 +151,29 @@ func (c Cache) testID(linkID string, cacheArgs []string) id {
 	h := c.newHash()
 	fmt.Fprintf(h, "test binary %s args %q execcmd %q", linkID, cacheArgs, []string(nil))
 	return sum(h)
+}
+
+// Reads returns the sorted names of the environment variables the cached last run of p's test binary read, GODEBUG
+// included; it fails when the cache holds no list of what that run read.
+func (c Cache) Reads(p Package, args []string) ([]string, error) {
+	cacheArgs, ok := CacheArgs(args)
+	if !ok {
+		return nil, errors.New("an argument makes the run uncacheable")
+	}
+	if p.LinkID == "" {
+		return nil, errNoLog
+	}
+	log, _, ok := c.bytes(c.testID(p.LinkID, cacheArgs))
+	if !ok || !bytes.HasPrefix(log, testlogMagic) || log[len(log)-1] != '\n' {
+		return nil, errNoLog
+	}
+	names := map[string]bool{"GODEBUG": true}
+	for _, line := range bytes.Split(bytes.TrimPrefix(log, testlogMagic), []byte("\n")) {
+		if op, name, found := strings.Cut(string(line), " "); found && op == "getenv" {
+			names[name] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(names)), nil
 }
 
 // Replays returns nil when go test, run now with env and the test binary arguments args, would print the cached pass of
