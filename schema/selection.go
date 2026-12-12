@@ -41,17 +41,20 @@ type StepSelection struct {
 // PassSchema is the version of a task's last pass record.
 const PassSchema = 1
 
-// Pass is .shinsoku/passed/<gate>/<task>.json: the tree a task last passed on in full on this machine, as a digest per
-// file relative to the project root, and the Key of its definition, environment and toolchain then.
+// Pass is .shinsoku/passed/<gate>/<task>.json: the tree a task last passed on in full here, the Key of its definition and
+// toolchain then, Reads (the digest of each variable each package's tests read), Env (the inherited environment) and Blind (-count=1).
 type Pass struct {
-	Schema int               `json:"schema"`
-	Gate   string            `json:"gate"`
-	Step   string            `json:"step"`
-	Run    string            `json:"run"`
-	Tree   string            `json:"tree"`
-	Key    string            `json:"key"`
-	Files  map[string]string `json:"files"`
-	Replay *Replay           `json:"replay,omitempty"`
+	Schema int                          `json:"schema"`
+	Gate   string                       `json:"gate"`
+	Step   string                       `json:"step"`
+	Run    string                       `json:"run"`
+	Tree   string                       `json:"tree"`
+	Key    string                       `json:"key"`
+	Files  map[string]string            `json:"files"`
+	Replay *Replay                      `json:"replay,omitempty"`
+	Reads  map[string]map[string]string `json:"reads,omitempty"`
+	Env    string                       `json:"env,omitempty"`
+	Blind  bool                         `json:"blind,omitempty"`
 }
 
 // Replay is what go test's cache keyed the pass on: the go version, cache and GOFLAGS, each go test call, and a stamp of every

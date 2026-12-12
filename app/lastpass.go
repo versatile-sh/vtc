@@ -19,7 +19,6 @@ import (
 	"github.com/versatile-sh/shinsoku/port"
 	"github.com/versatile-sh/shinsoku/schema"
 	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
-	"github.com/versatile-sh/shinsoku/split/gotest/gocache"
 	"github.com/versatile-sh/shinsoku/store/fs"
 )
 
@@ -28,12 +27,13 @@ type snapshotter interface {
 }
 
 type lastPass struct {
-	gate  string
-	git   schema.Git
-	files map[string]string
-	keys  map[string]string
-	steps map[string]port.Step
-	start time.Time
+	gate      string
+	git       schema.Git
+	files     map[string]string
+	keys      map[string]string
+	inherited map[string]string
+	steps     map[string]port.Step
+	start     time.Time
 }
 
 func (env Env) passes() fs.Passes {
@@ -60,10 +60,11 @@ func snapshotFor(ctx context.Context, env Env, g port.Gate) *lastPass {
 	if !ok || git.Tree == "" || files == nil {
 		return nil
 	}
-	lp := &lastPass{gate: g.Name, git: git, files: files, keys: map[string]string{}, steps: map[string]port.Step{}, start: start}
+	lp := &lastPass{gate: g.Name, git: git, files: files, keys: map[string]string{}, inherited: map[string]string{}, steps: map[string]port.Step{}, start: start}
 	for _, s := range g.Steps {
 		if lastPassTask(s) {
 			lp.keys[s.ID] = passKey(ctx, env, g, s)
+			lp.inherited[s.ID] = inheritedSum(env, g, s)
 			lp.steps[s.ID] = s
 		}
 	}
@@ -71,7 +72,7 @@ func snapshotFor(ctx context.Context, env Env, g port.Gate) *lastPass {
 }
 
 func (lp *lastPass) capture() map[string]bool {
-	if lp == nil || !gocache.Supported {
+	if lp == nil {
 		return nil
 	}
 	out := map[string]bool{}
@@ -84,7 +85,7 @@ func (lp *lastPass) capture() map[string]bool {
 func passKey(ctx context.Context, env Env, g port.Gate, s port.Step) string {
 	sum := sha256.New()
 	fmt.Fprintf(sum, "definition %s\n%s\n", fingerprint.Definition(s), inputsHash(ctx, env, port.Gate{Steps: []port.Step{s}}))
-	for _, kv := range fingerprint.Inherited(env.Environ, s.Env, g.IgnoreEnv) {
+	for _, kv := range fingerprint.Toolchain(env.Environ, s.Env, g.IgnoreEnv) {
 		fmt.Fprintf(sum, "env %q\n", kv)
 	}
 	return "sha256-" + hex.EncodeToString(sum.Sum(nil))
@@ -148,6 +149,8 @@ func selectSinceLastPass(ctx context.Context, env Env, g port.Gate, lp *lastPass
 				if why := replayFails(ctx, env, s, rec.Replay); why != "" {
 					ch.Unknown = "nothing changed since the last pass of " + s.ID + ", but go test's cache cannot be shown to replay it (" + why + "), so go test decides what runs again"
 				}
+			} else if why := readsChanged(env, g, s, rec); why != "" {
+				ch.Unknown = why
 			}
 			for _, f := range ch.Files {
 				changed[f] = true
@@ -219,7 +222,8 @@ func (lp *lastPass) record(ctx context.Context, env Env, r schema.Report, runDir
 			continue
 		}
 		rec := schema.Pass{Gate: lp.gate, Step: id, Run: r.Name, Tree: lp.git.Tree, Key: lp.keys[id], Files: lp.files,
-			Replay: proveReplay(ctx, env, lp, lp.steps[id], runDir)}
+			Replay: proveReplay(ctx, env, lp, lp.steps[id], runDir), Env: lp.inherited[id]}
+		rec.Reads, rec.Blind = proveReads(ctx, env, lp.steps[id], runDir)
 		if err := passes.Save(rec); err != nil {
 			fmt.Fprintf(live, "warning: %v; its next run takes every package\n", err)
 			continue

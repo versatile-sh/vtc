@@ -325,6 +325,24 @@ func Inherited(environ []string, env map[string]string, ignore []string) []strin
 	return out
 }
 
+var toolchain = []string{"GO*", "CGO_*", "CC", "CXX", "FC", "AR", "PKG_CONFIG*", "PATH", "LD_*", "DYLD_*", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET"}
+
+// Toolchain returns the variables of environ that the go command and its C toolchain read, as KEY=VALUE, less the ones
+// the step sets or ignore names. The variables a test reads are keyed per package, not here.
+func Toolchain(environ []string, env map[string]string, ignore []string) []string {
+	var out []string
+	for _, kv := range Inherited(environ, env, ignore) {
+		name, _, _ := strings.Cut(kv, "=")
+		if slices.ContainsFunc(toolchain, func(p string) bool {
+			m, err := path.Match(p, name)
+			return err == nil && m
+		}) {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 type definition struct {
 	ID      string            `json:"id"`
 	Run     []string          `json:"run"`

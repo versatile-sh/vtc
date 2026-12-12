@@ -85,6 +85,12 @@ func TestATrustedUnchangedRunGivesWhatGoTestGives(t *testing.T) {
 			r.env.Environ = append(slices.Clone(r.env.Environ), "TERM=dumb-parity")
 			r.env.Registry = app.DefaultRegistry(r.env.Environ)
 		}},
+		"a terminal variable the test reads, with another package changed": {mutate: func(t *testing.T, r *trustedRepo, outside string) {
+			t.Helper()
+			appendTo(t, filepath.Join(r.dir, "a", "a.go"), "\nconst Changed = 1\n")
+			r.env.Environ = append(slices.Clone(r.env.Environ), "TERM=dumb-parity")
+			r.env.Registry = app.DefaultRegistry(r.env.Environ)
+		}},
 		"GOFLAGS asks for -count=1": {goflags: "GOFLAGS=-count=1", mutate: func(t *testing.T, r *trustedRepo, outside string) {
 			t.Helper()
 			writeFiles(t, filepath.Dir(outside), map[string]string{filepath.Base(outside): "bad"})
@@ -97,11 +103,11 @@ func TestATrustedUnchangedRunGivesWhatGoTestGives(t *testing.T) {
 			t.Setenv("TERM", "xterm-parity")
 			log := spawnLog(t)
 			dir := t.TempDir()
-			test := "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestReads(t *testing.T) {\n\tdata, err := os.ReadFile(" + strconv.Quote(outside) + ")\n\tif err != nil || string(data) != \"ok\" {\n\t\tt.Fatalf(\"fixture %q %v\", data, err)\n\t}\n\tif os.Getenv(\"TERM\") != \"xterm-parity\" {\n\t\tt.Fatal(os.Getenv(\"TERM\"))\n\t}\n}\n"
+			test := "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestReads(t *testing.T) {\n\tdata, err := os.ReadFile(" + strconv.Quote(outside) + ")\n\tif err != nil || string(data) != \"ok\" {\n\t\tt.Fatalf(\"fixture %q %v\", data, err)\n\t}\n}\n"
 			writeFiles(t, dir, map[string]string{
 				"go.mod": "module example.com/parity\n\ngo 1.21\n", "shinsoku.yml": trustedProject,
 				"a/a.go": "package a\n", "a/a_test.go": test,
-				"b/b.go": "package b\n", "b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+				"b/b.go": "package b\n", "b/b_test.go": "package b\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestB(t *testing.T) {\n\tif os.Getenv(\"TERM\") != \"xterm-parity\" {\n\t\tt.Fatal(os.Getenv(\"TERM\"))\n\t}\n}\n",
 			})
 			commitAll(t, dir, ".shinsoku/\n")
 			env := goCacheEnv(t, dir)
@@ -171,6 +177,18 @@ func TestEachInputClassEndsTheTrustedSkip(t *testing.T) {
 				t.Fatalf("changing %s must end the skip and run go test: %q\n%s", name, starts, out)
 			}
 		})
+	}
+}
+
+func TestAChangedVariableNoTestReadsStillNarrowsTheRun(t *testing.T) {
+	r := newTrustedRepo(t)
+	appendTo(t, filepath.Join(r.dir, "a", "a.go"), "\nconst Changed = 1\n")
+	r.env.Environ = append(slices.Clone(r.env.Environ), "GITHUB_RUN_ID=424242", "SHLVL=9")
+	r.env.Registry = app.DefaultRegistry(r.env.Environ)
+	_, starts := r.rerun(t)
+	calls := strings.Join(starts, "\n")
+	if !strings.Contains(calls, "example.com/gocache/a") || strings.Contains(calls, "example.com/gocache/b") {
+		t.Fatalf("a variable no test reads must leave the run narrowed to package a: %q", starts)
 	}
 }
 
