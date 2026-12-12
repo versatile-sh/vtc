@@ -31,6 +31,7 @@ func TestTheShardsRunThroughVxtestWhenItIsOnHand(t *testing.T) {
 	}{
 		"on hand":                    {vxtest: onHand, prefix: "/opt/shinsoku go-test " + gotest.EngineWord + " -json "},
 		"on hand with reuse":         {binaries: "reuse", vxtest: onHand, prefix: "/opt/shinsoku go-test " + gotest.EngineWord + " " + gotest.ReuseWord + " -json "},
+		"binaries: build":            {binaries: "build", vxtest: onHand, prefix: "go test -json "},
 		"missing":                    {vxtest: missing, prefix: "go test -json "},
 		"no lookup":                  {prefix: "go test -json "},
 		"missing with reuse":         {binaries: "reuse", vxtest: missing, prefix: "/opt/shinsoku go-test -json "},
