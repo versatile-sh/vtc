@@ -214,7 +214,7 @@ jobs:
           retention-days: 3
 
   race-plan:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || contains(github.event.pull_request.labels.*.name, 'race') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -222,6 +222,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -239,11 +240,19 @@ jobs:
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
       - name: Plan the race tests
         id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          FULL: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || contains(github.event.pull_request.labels.*.name, 'race') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          scope=(--all)
+          if [ "$EVENT" = pull_request ] && [ "$FULL" != true ]; then
+            scope=(--affected --force-selection --base "$BASE_SHA")
+          fi
           n=$(yq '.gates.race.steps[] | select(.id == "race") | .split.shards' shinsoku.yml)
           [[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "::error::no shards count for race in shinsoku.yml"; exit 1; }
           echo "shards=$(seq -s, 0 $((n - 1)) | sed 's/.*/[&]/')" >> "$GITHUB_OUTPUT"
-          "$RUNNER_TEMP/bin/shinsoku" plan race --gate race --shards "$n" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/bin/shinsoku" plan race --gate race --shards "$n" "${scope[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           cp "$RUNNER_TEMP/bin/shinsoku" .shinsoku/shinsoku
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -324,8 +333,16 @@ jobs:
           pattern: race-shard-*
           path: ${{ runner.temp }}/shards
       - name: Every package with tests passed in go test's own output
+        env:
+          EVENT: ${{ github.event_name }}
+          FULL: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || contains(github.event.pull_request.labels.*.name, 'full') || contains(github.event.pull_request.labels.*.name, 'race') }}
         run: |
           want=$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... | sed '/^$/d' | sort -u)
+          if [ "$EVENT" = pull_request ] && [ "$FULL" != true ]; then
+            planned=$(jq -r '.shards[].units[] | split(" ")[0]' "$RUNNER_TEMP/race-plan/plan.json" | sort -u)
+            want=$(comm -12 <(printf '%s\n' "$want") <(printf '%s\n' "$planned"))
+            [ -n "$want" ] || { echo "the change reaches no package with race tests"; exit 0; }
+          fi
           streams=$(find "$RUNNER_TEMP/shards" -type f -name test.json)
           [ -n "$streams" ] || { echo "::error::no go test -json stream in any shard"; exit 1; }
           got=$(cat $streams | jq -rR 'fromjson? | select(.Action == "pass" and .Test == null) | .Package' | sort -u)
