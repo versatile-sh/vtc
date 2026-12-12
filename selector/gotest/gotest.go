@@ -24,8 +24,8 @@ type Selector struct {
 	Narrower Narrower
 }
 
-// The values of the select option engine: GoList is the go list closure of this package, the default, and VxC the vxc
-// selection, answered by the Engine field.
+// The values of the select option engine: GoList is the go list closure of this package, and VxC the default, the vxc
+// selection answered by the Engine field.
 const (
 	GoList = "golist"
 	VxC    = "vxc"
@@ -37,14 +37,14 @@ type Engine interface {
 	Select(ctx context.Context, req port.SelectRequest, dir string, packages, flags []string) (sel port.Selection, ok bool)
 }
 
-// EngineOf is the engine a step selects with: its select option engine, go list when unset.
+// EngineOf is the engine a step selects with: its select option engine, vxc when unset.
 func EngineOf(step port.Step) string {
 	if step.Select != nil {
 		if v := step.Select.Options["engine"]; len(v) == 1 {
 			return v[0]
 		}
 	}
-	return GoList
+	return VxC
 }
 
 // NarrowRequest is one test-level question: the step's folder, its package patterns and go test flags, the git revision

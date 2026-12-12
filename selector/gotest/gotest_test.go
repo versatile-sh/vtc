@@ -167,23 +167,22 @@ func (f *fakeEngine) Select(context.Context, port.SelectRequest, string, []strin
 	return f.sel, f.ok
 }
 
-func TestSelectUsesGoListByDefaultAndTheEngineWhenAsked(t *testing.T) {
+func TestSelectUsesTheEngineByDefaultAndGoListWhenAsked(t *testing.T) {
 	req := port.SelectRequest{Step: port.Step{ID: "test", Select: &port.Select{By: "gotest"}}, Root: "/repo", Changed: []string{"a/a.go"}}
 	r := &recorder{}
 	e := &fakeEngine{sel: port.Selection{Units: []string{"m/a"}, Reason: "engine"}, ok: true}
-	if _, err := (gotest.Selector{Runner: r, Engine: e}).Select(t.Context(), req); err != nil || e.calls != 0 || len(r.args) == 0 {
-		t.Fatalf("default engine: %v, engine calls %d, go list ran %v", err, e.calls, r.args)
-	}
-	r.args = nil
-	req.Step.Select.Options = map[string][]string{"engine": {"vxc"}}
 	got, err := (gotest.Selector{Runner: r, Engine: e}).Select(t.Context(), req)
 	if err != nil || got.Reason != "engine" || e.calls != 1 || len(r.args) != 0 {
-		t.Fatalf("engine vxc: %+v %v, engine calls %d, go list ran %v", got, err, e.calls, r.args)
+		t.Fatalf("default engine: %+v %v, engine calls %d, go list ran %v", got, err, e.calls, r.args)
+	}
+	req.Step.Select.Options = map[string][]string{"engine": {"golist"}}
+	if _, err := (gotest.Selector{Runner: r, Engine: e}).Select(t.Context(), req); err != nil || e.calls != 1 || len(r.args) == 0 {
+		t.Fatalf("engine golist: %v, engine calls %d, go list ran %v", err, e.calls, r.args)
 	}
 }
 
 func TestSelectFallsBackToGoListWhenTheEngineDeclines(t *testing.T) {
-	req := port.SelectRequest{Step: port.Step{ID: "test", Select: &port.Select{By: "gotest", Options: map[string][]string{"engine": {"vxc"}}}}, Root: "/repo", Changed: []string{"a/a.go"}}
+	req := port.SelectRequest{Step: port.Step{ID: "test", Select: &port.Select{By: "gotest"}}, Root: "/repo", Changed: []string{"a/a.go"}}
 	r := &recorder{}
 	if _, err := (gotest.Selector{Runner: r, Engine: &fakeEngine{}}).Select(t.Context(), req); err != nil || len(r.args) == 0 {
 		t.Fatalf("a declined request must be answered by go list: %v, ran %v", err, r.args)

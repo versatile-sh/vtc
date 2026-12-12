@@ -253,11 +253,11 @@ func TestDecideNarrowsAPlaywrightStepSelectedByCoverageAndNamesItsOwnStreak(t *t
 }
 
 func TestOwnSelectorNamesTheVxcEngineOfGotestAndNotGoList(t *testing.T) {
-	vxc := affect.OwnSelector(port.Step{Select: &port.Select{By: "gotest", Options: map[string][]string{"engine": {"vxc"}}}})
+	vxc := affect.OwnSelector(port.Step{Select: &port.Select{By: "gotest"}})
 	if !strings.HasPrefix(vxc, "gotest/vxc ") {
-		t.Fatalf("the vxc engine earns trust of its own: %q", vxc)
+		t.Fatalf("the default engine earns trust of its own: %q", vxc)
 	}
-	if got := affect.OwnSelector(port.Step{Select: &port.Select{By: "gotest"}}); got != "" {
+	if got := affect.OwnSelector(port.Step{Select: &port.Select{By: "gotest", Options: map[string][]string{"engine": {"golist"}}}}); got != "" {
 		t.Fatalf("go list shares the history recorded before engines: %q", got)
 	}
 	if got := affect.OwnSelector(port.Step{}); got != "" {

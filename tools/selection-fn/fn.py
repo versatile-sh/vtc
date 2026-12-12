@@ -13,8 +13,8 @@ import time
 FIXTURES, VTC, OUT = sys.argv[1:4]
 N_LIB = int(sys.argv[4]) if len(sys.argv) > 4 else 12
 N_TEST = int(sys.argv[5]) if len(sys.argv) > 5 else 6
-CORPORA = ["echo", "cobra"]
-ENGINES = {"vxc": "{by: gotest, engine: vxc}", "golist": "gotest"}
+CORPORA = ["echo", "cobra", "readpath"]
+ENGINES = {"vxc": "gotest", "golist": "{by: gotest, engine: golist}"}
 ENV = dict(os.environ, GOFLAGS="", GIT_AUTHOR_NAME="m", GIT_AUTHOR_EMAIL="m@example.invalid", GIT_COMMITTER_NAME="m", GIT_COMMITTER_EMAIL="m@example.invalid")
 LIB = '\nfunc init() { panic("vtc-mutation") }\n'
 TEST = '\nfunc TestVtcMutation(t *testing.T) { t.Fatal("vtc-mutation") }\n'
@@ -60,7 +60,30 @@ def decision(text):
     return found[0] if found else None
 
 
+READPATH = {
+    "go.mod": "module readpath\n\ngo 1.22\n",
+    "a/a.go": 'package a\n\nconst Marker = "v1"\n',
+    "b/b.go": "package b\n",
+    "b/b_test.go": 'package b\n\nimport (\n\t"os"\n\t"strings"\n\t"testing"\n)\n\nfunc TestSiblingSource(t *testing.T) {\n\tdata, err := os.ReadFile("../a/a.go")\n\tif err != nil || !strings.Contains(string(data), `"v1"`) {\n\t\tt.Fatal("a/a.go no longer holds v1")\n\t}\n}\n',
+}
+
+
+def readpath(cwd):
+    os.makedirs(cwd, exist_ok=True)
+    git(cwd, "init", "-q")
+    for rel, text in READPATH.items():
+        os.makedirs(os.path.dirname(os.path.join(cwd, rel)) or cwd, exist_ok=True)
+        with open(os.path.join(cwd, rel), "w") as f:
+            f.write(text)
+    with open(os.path.join(cwd, ".git", "info", "exclude"), "a") as f:
+        f.write(".shinsoku\n")
+    git(cwd, "add", "-A")
+    git(cwd, "commit", "-qm", "readpath")
+
+
 def candidates(cwd):
+    if cwd.endswith("readpath"):
+        return ["a/a.go"], []
     files = git(cwd, "ls-files", "*.go").split()
     files = [f for f in files if "testdata/" not in f and not f.startswith("vendor/") and f != "shinsoku.yml"]
     lib = [f for f in files if not f.endswith("_test.go")]
@@ -69,8 +92,13 @@ def candidates(cwd):
 
 
 def mutate(cwd, rel):
-    with open(os.path.join(cwd, rel), "a") as f:
-        f.write(TEST if rel.endswith("_test.go") else LIB)
+    path = os.path.join(cwd, rel)
+    if cwd.endswith("readpath"):
+        text = open(path).read().replace("v1", "v2")
+        open(path, "w").write(text)
+    else:
+        with open(path, "a") as f:
+            f.write(TEST if rel.endswith("_test.go") else LIB)
     git(cwd, "commit", "-qam", "mutation " + rel)
 
 
@@ -82,6 +110,8 @@ def main():
     rows = []
     for corpus in CORPORA:
         cwd = os.path.join(FIXTURES, corpus)
+        if corpus == "readpath":
+            readpath(cwd)
         _, listing, _ = run(["go", "list", "./..."], cwd)
         packages = set(listing.split())
         code, text, base_wall = run(["go", "test", "-count=1", "./..."], cwd)
@@ -130,7 +160,10 @@ def main():
         json.dump(rows, f, indent=1)
     summarize(rows)
     bad = [r for r in rows if r.get("engine") == "vxc" and r.get("false_negatives")]
-    sys.exit(1 if bad else 0)
+    missed = [r for r in rows if r.get("corpus") == "readpath" and r.get("engine") == "golist" and r.get("false_negatives")]
+    if not missed:
+        print("readpath: go list was expected to miss the test that reads a sibling .go file, and did not")
+    sys.exit(1 if bad or not missed else 0)
 
 
 def summarize(rows):

@@ -23,14 +23,14 @@ var DefaultAlways = []string{
 const CoverageSuffix = "-coverage"
 
 // OwnSelector is the selector a step's streak belongs to when that selector earns trust of its own, "" for the ones that share the
-// history recorded before selectors were named in the ledger; the vxc engine of gotest, when asked for, carries its module version, so a new one resets the streak.
+// history recorded before selectors were named in the ledger; the vxc engine of gotest carries its module version, so a new one resets the streak.
 func OwnSelector(s port.Step) string {
 	switch {
 	case s.Select == nil:
 		return ""
 	case strings.HasSuffix(s.Select.By, CoverageSuffix):
 		return s.Select.By
-	case s.Select.By == gotestSelector && engineOf(s) == vxcEngine:
+	case s.Select.By == gotestSelector && engineOf(s) != golistEngine:
 		return gotestSelector + "/vxc " + vxcVersion()
 	}
 	return ""
@@ -38,7 +38,7 @@ func OwnSelector(s port.Step) string {
 
 const (
 	gotestSelector = "gotest"
-	vxcEngine      = "vxc"
+	golistEngine   = "golist"
 	vxcModule      = "github.com/versatile-sh/vxc/test"
 )
 
@@ -46,7 +46,7 @@ func engineOf(s port.Step) string {
 	if v := s.Select.Options["engine"]; len(v) == 1 {
 		return v[0]
 	}
-	return "golist"
+	return "vxc"
 }
 
 func vxcVersion() string {
