@@ -60,7 +60,8 @@ var (
 		{[]string{"out"}, "<dir>", "where to write shard records (default " + jestShardDir + "/<i>)"},
 		{[]string{"junit"}, "<file>", "merge jest-junit XML here; the project must have jest-junit installed"},
 		{[]string{"summary"}, "<file>", "write a Markdown summary"},
-		{[]string{"affected"}, "", "run only the test files the change since --base reaches through their imports (one Jest process per shard)"},
+		{[]string{"all"}, "", "run every test file: without it, only the files the change since the default branch reaches run, and everything runs when that cannot be proved"},
+		{[]string{"affected"}, "", "require the narrowed run: refuse instead of running everything when it cannot narrow"},
 		baseOption, sinceOption,
 		cwdOption,
 	}}
@@ -126,8 +127,9 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	junitOut := fs.String("junit", "", "")
 	summaryOut := fs.String("summary", "", "")
 	cwd := fs.String("cwd", "", "")
-	var affected bool
+	var affected, all bool
 	var base string
+	fs.BoolVar(&all, "all", false, "")
 	fs.BoolVar(&affected, "affected", false, "")
 	fs.StringVar(&base, "base", "", "")
 	fs.Var(sinceValue{base: &base, affected: &affected}, "since", "")
@@ -144,8 +146,22 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	if base != "" && !affected {
 		return badUsage("jest run --base needs --affected")
 	}
+	if all && affected {
+		return badUsage("jest run --all runs every test file: drop --affected, --since or --base")
+	}
 	if affected && *workersText != "" {
 		return badUsage("jest run --affected runs one Jest process per shard: use --shard i/n, or neither")
+	}
+	explicit := affected
+	if env, err = env.at(*cwd); err != nil {
+		return err
+	}
+	if !explicit {
+		if why := jestFullRunReason(ctx, env, all, *workersText, *level, jestArgs); why != "" {
+			fmt.Fprintf(stdout, "scope    all: %s\n", why)
+		} else {
+			affected = true
+		}
 	}
 	if affected && *shardText == "" {
 		*shardText = "1/1"
@@ -167,9 +183,6 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 		return badUsage("jest run --junit sets --reporters itself; drop --reporters")
 	}
 	if err := screenJestArgs(jestArgs); err != nil {
-		return err
-	}
-	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
 	times, source, err := loadJestTimes(env, *timesPath)
@@ -201,7 +214,10 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 		change := jestChange{affected: affected}
 		if affected {
 			if change.changed, change.unknown, err = jestChanges(ctx, env, base); err != nil {
-				return err
+				if explicit {
+					return err
+				}
+				change.changed, change.unknown = nil, "the changed files cannot be read: "+err.Error()
 			}
 		}
 		fmt.Fprintf(stdout, "times    %s\n", source)
@@ -1305,4 +1321,23 @@ func jestChanges(ctx context.Context, env Env, base string) ([]string, string, e
 		}
 	}
 	return files, "", nil
+}
+
+func jestFullRunReason(ctx context.Context, env Env, all bool, workers, level string, args []string) string {
+	switch {
+	case all:
+		return "--all"
+	case workers != "":
+		return "--workers plans a full listing (use --shard i/n to narrow)"
+	case level != "" && level != jest.LevelFile:
+		return "--level " + level + " cuts files across shards, which the narrowed run does not"
+	case env.Exe == "":
+		return "no shinsoku executable to act as the Jest sequencer"
+	case jestHasFlag(args, "--testSequencer") || jest.ConfiguresSequencer(env.Dir, args):
+		return "a testSequencer is configured, which the narrowed run cannot replace"
+	}
+	if scope := changedScope(ctx, env, false); scope.all {
+		return scope.why
+	}
+	return ""
 }
