@@ -29,9 +29,13 @@ const Splitter = "gotest"
 
 const minCutGain = 0.10
 
+const minCutPayback = 0.35
+
 func beats(try, best layout) bool {
 	if len(try.cut) > len(best.cut) {
-		return float64(try.predicted) < float64(best.predicted)*(1-minCutGain)
+		saved := best.predicted - try.predicted
+		paid := try.extra - best.extra
+		return float64(try.predicted) < float64(best.predicted)*(1-minCutGain) && float64(saved) >= float64(paid)*minCutPayback
 	}
 	return try.predicted < best.predicted
 }
@@ -140,7 +144,7 @@ type Input struct {
 }
 
 // Build assigns the units of in to in.Shards shards, minimizing the slowest one with each package's overhead counted
-// once per shard it runs in. A package is cut by test only when that lowers the predicted slowest shard by minCutGain.
+// once per shard it runs in. A package is cut by test only when that gains minCutGain and repays over a third of the builds it adds.
 func Build(in Input) (Plan, error) {
 	if in.Shards < 1 {
 		return Plan{}, fmt.Errorf("%w: the shard count must be at least 1", ErrInvalid)
@@ -241,13 +245,19 @@ func wholeTests(flags string) bool {
 
 func shardCost(units []string, weights map[string]time.Duration, overhead time.Duration) time.Duration {
 	var sum time.Duration
-	pkgs := map[string]bool{}
 	for _, u := range units {
 		sum += weights[u]
+	}
+	return sum + overhead*time.Duration(len(packagesOf(units)))
+}
+
+func packagesOf(units []string) map[string]bool {
+	pkgs := map[string]bool{}
+	for _, u := range units {
 		pkg, _, _ := strings.Cut(u, " ")
 		pkgs[pkg] = true
 	}
-	return sum + overhead*time.Duration(len(pkgs))
+	return pkgs
 }
 
 type layouter struct {
@@ -267,6 +277,7 @@ type layout struct {
 	bins      [][]string
 	method    string
 	predicted time.Duration
+	extra     time.Duration
 }
 
 func (l layouter) final(whole, cut layout) (layout, error) {
@@ -402,9 +413,12 @@ func (l layouter) layout(cut []string, exact bool) (layout, error) {
 		}
 	}
 	out.bins, out.method = bins, method
+	runs := 0
 	for _, b := range bins {
 		out.predicted = max(out.predicted, shardCost(b, out.weights, l.overhead))
+		runs += len(packagesOf(b))
 	}
+	out.extra = l.overhead * time.Duration(max(runs-len(l.pkgs), 0))
 	return out, nil
 }
 
