@@ -3,6 +3,7 @@ package playwright_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -302,6 +303,61 @@ func TestBuildCutsOnlyAFileHeavierThanAnEvenShare(t *testing.T) {
 		if test.File == "a.spec.ts" && test.Project == "alpha" && shardOf(whole, test.ID) != shardOf(whole, find(t, l, "alpha", "a.spec.ts", "adds").ID) {
 			t.Fatal("level file cut a file")
 		}
+	}
+}
+
+func TestBuildLeavesAShardEmptyWhenItWouldNotShortenTheSlowest(t *testing.T) {
+	l := serialListing(t)
+	times := timesAll(l, 100*time.Millisecond)
+	times[find(t, l, "alpha", "a.spec.ts", "adds").ID] = 3 * time.Second
+	p, err := playwright.Build(buildInput(l, times, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Shards) != 4 {
+		t.Fatalf("shards %d", len(p.Shards))
+	}
+	busy := 0
+	var slowest time.Duration
+	for i, s := range p.Shards {
+		if s.Index != i+1 || s.Count != 4 {
+			t.Fatalf("shard %d is %d of %d", i+1, s.Index, s.Count)
+		}
+		if len(s.IDs) > 0 {
+			busy++
+		}
+		slowest = max(slowest, s.Cost)
+	}
+	if busy != 2 || slowest != 3*time.Second {
+		t.Fatalf("%d busy shards, slowest %s: one shard holds the 3s test, one the rest, and two more would not make it shorter", busy, slowest)
+	}
+}
+
+func TestBuildDropsAShardThatSavesLessThanHalfItsStartCost(t *testing.T) {
+	var tests []playwright.Test
+	times := playwright.Times{}
+	for i := range 20 {
+		file := fmt.Sprintf("f%02d.spec.ts", i)
+		id := fmt.Sprintf("p%sf%02d.spec.ts:1%st", sep, i, sep)
+		tests = append(tests, playwright.Test{ID: id, Project: "p", File: file, Line: 1, Title: "t"})
+		times[id] = time.Second
+	}
+	in := buildInput(playwright.Listing{Tests: tests}, times, 4)
+	in.Overhead = playwright.Overhead{Worker: 4 * time.Second}
+	p, err := playwright.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy := 0
+	var slowest time.Duration
+	for _, s := range p.Shards {
+		if len(s.IDs) > 0 {
+			busy++
+		}
+		slowest = max(slowest, s.Cost)
+	}
+	if len(p.Shards) != 4 || busy != 3 || slowest != 11*time.Second {
+		t.Fatalf("%d shards, %d busy, slowest %s: dropping the fourth costs 2s, half its 4s start, dropping a third would cost 3s", len(p.Shards), busy, slowest)
 	}
 }
 

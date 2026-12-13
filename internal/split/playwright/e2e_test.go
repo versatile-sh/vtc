@@ -35,7 +35,7 @@ func TestPlaywrightEndToEnd(t *testing.T) {
 	for _, test := range listing.Tests {
 		times[test.ID] = 10 * time.Millisecond
 	}
-	plan, err := pw.Plan(context.Background(), playwright.Options{Dir: dir, Count: 2, Level: playwright.LevelFile, Times: times})
+	plan, err := pw.Plan(context.Background(), playwright.Options{Dir: dir, Count: 2, Level: playwright.LevelFile, Times: times, Overhead: &playwright.Overhead{}})
 	if err != nil {
 		t.Fatal(err)
 	}
