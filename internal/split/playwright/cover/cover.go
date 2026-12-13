@@ -114,9 +114,11 @@ type Served struct {
 	SHA string
 }
 
-// Learned is what a full run exercised: the sources of each clean spec, by absolute spec path, the scripts its pages loaded, and why nothing may be recorded, when so.
+// Learned is what a full run exercised: the sources of each clean spec, by absolute spec path, the URLs of the scripts its pages loaded,
+// the scripts all pages loaded with their digests, and why nothing may be recorded, when so.
 type Learned struct {
 	Specs  map[string][]string
+	Loaded map[string][]string
 	Left   map[string]string
 	Served []Served
 	Reason string
@@ -125,8 +127,9 @@ type Learned struct {
 // Learn reads the raw directories of one full run. A spec with a partial record, a record with no spec, or no record at all is left out
 // (Reason set only when no record can be trusted); sources are placed relative to root.
 func Learn(root string, raws []string) (Learned, error) {
-	out := Learned{Specs: map[string][]string{}, Left: map[string]string{}}
+	out := Learned{Specs: map[string][]string{}, Loaded: map[string][]string{}, Left: map[string]string{}}
 	sources := map[string]map[string]bool{}
+	urls := map[string]map[string]bool{}
 	partial := map[string]bool{}
 	read := 0
 	files := &tree{root: root, memo: map[string][]string{}}
@@ -155,8 +158,12 @@ func Learn(root string, raws []string) (Learned, error) {
 				set = map[string]bool{}
 				sources[rec.Spec] = set
 			}
+			if urls[rec.Spec] == nil {
+				urls[rec.Spec] = map[string]bool{}
+			}
 			for _, s := range rec.Scripts {
 				served[Served{URL: s.URL, SHA: s.SHA}] = true
+				urls[rec.Spec][s.URL] = true
 				ids, rel := scriptIDs(root, s)
 				for _, id := range ids {
 					set[id] = true
@@ -190,6 +197,10 @@ func Learn(root string, raws []string) (Learned, error) {
 			ids = append(ids, id)
 		}
 		out.Specs[spec] = files.settle(ids)
+		for u := range urls[spec] {
+			out.Loaded[spec] = append(out.Loaded[spec], u)
+		}
+		sort.Strings(out.Loaded[spec])
 	}
 	return out, nil
 }

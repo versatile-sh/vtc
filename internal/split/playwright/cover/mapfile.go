@@ -14,7 +14,8 @@ import (
 const Schema = 1
 
 // Map is the coverage of one full run of a step: the sources each clean spec exercised and the tests it skipped, with the commit it ran on, the files
-// that were already changed then (Dirty), Facts, a digest of what else its result depends on, and the served Build when the step names one.
+// that were already changed then (Dirty), Facts, a digest of what else its result depends on, and the served Build when the step names one,
+// with the scripts of it each spec's pages loaded (Loads).
 type Map struct {
 	Schema int                 `json:"schema"`
 	Step   string              `json:"step"`
@@ -24,6 +25,7 @@ type Map struct {
 	Specs  map[string][]string `json:"specs"`
 	Skips  map[string][]string `json:"skips,omitempty"`
 	Build  *Build              `json:"build,omitempty"`
+	Loads  map[string][]string `json:"loads,omitempty"`
 }
 
 // Path is where the map of step lives under the state directory.
@@ -144,6 +146,12 @@ func (m Map) Merge(changed []string, ranFull map[string]bool, fresh Map) Map {
 		fresh.Specs[spec] = ids
 		if names := m.Skips[spec]; len(names) > 0 {
 			fresh.Skips[spec] = names
+		}
+		if loads := m.Loads[spec]; len(loads) > 0 {
+			if fresh.Loads == nil {
+				fresh.Loads = map[string][]string{}
+			}
+			fresh.Loads[spec] = loads
 		}
 	}
 	return fresh
