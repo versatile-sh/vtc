@@ -61,6 +61,9 @@ func vitestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer)
 	if len(positional) > 0 {
 		return badUsage("vitest run takes no arguments; pass Vitest flags after --")
 	}
+	if *all && *base != "" {
+		return badUsage("vitest run --all runs every test file: drop --base")
+	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
