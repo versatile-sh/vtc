@@ -27,6 +27,7 @@ func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		fmt.Fprintln(stderr, "shinsoku: go-test needs the words of a go test command\n(see shinsoku --help)")
 		return ExitUsage
 	}
+	args = expArgs(env.Environ, args)
 	root := ""
 	if dir := userCacheDir(env.Environ); dir != "" {
 		root = filepath.Join(dir, "shinsoku")
