@@ -184,21 +184,21 @@ func (c *collector) wholeSpecs(ctx context.Context, w *coverWatch, tests map[str
 	if err != nil {
 		return nil, err
 	}
-	total := map[string]int{}
+	listed := map[string][]string{}
 	for _, test := range listing.Tests {
-		total[test.File]++
+		listed[test.File] = append(listed[test.File], test.ID)
 	}
-	return wholeOf(tests, total), nil
+	return wholeOf(tests, listed), nil
 }
 
-func wholeOf(tests map[string][]string, total map[string]int) map[string]bool {
+func wholeOf(tests, listed map[string][]string) map[string]bool {
 	whole := make(map[string]bool, len(tests))
 	for file, names := range tests {
-		distinct := map[string]bool{}
+		ran := make(map[string]bool, len(names))
 		for _, name := range names {
-			distinct[name] = true
+			ran[name] = true
 		}
-		whole[file] = total[file] > 0 && len(distinct) >= total[file]
+		whole[file] = len(listed[file]) > 0 && !slices.ContainsFunc(listed[file], func(id string) bool { return !ran[id] })
 	}
 	return whole
 }

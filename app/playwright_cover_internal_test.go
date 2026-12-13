@@ -178,8 +178,8 @@ func fileURL(dir, name string) string {
 
 func TestWholeOfCountsASpecWholeOnlyWhenEveryListedTestRan(t *testing.T) {
 	tests := map[string][]string{"a.spec.ts": {"a#1", "a#2"}, "b.spec.ts": {"b#1"}, "gone.spec.ts": {"g#1"}}
-	total := map[string]int{"a.spec.ts": 2, "b.spec.ts": 3}
-	got := wholeOf(tests, total)
+	listed := map[string][]string{"a.spec.ts": {"a#1", "a#2"}, "b.spec.ts": {"b#1", "b#2", "b#3"}}
+	got := wholeOf(tests, listed)
 	if !got["a.spec.ts"] || got["b.spec.ts"] || got["gone.spec.ts"] {
 		t.Fatalf("a ran in full, b only in part, and a spec the listing no longer holds is never whole: %v", got)
 	}
@@ -198,9 +198,17 @@ func TestRanInFullNamesTheRecordedSpecsThatRanWhole(t *testing.T) {
 
 func TestWholeOfCountsTheDuplicateResultsOfOneTestOnce(t *testing.T) {
 	tests := map[string][]string{"a.spec.ts": {"a#1", "a#1", "a#1"}, "b.spec.ts": {"b#1", "b#2", "b#2"}}
-	total := map[string]int{"a.spec.ts": 2, "b.spec.ts": 2}
-	got := wholeOf(tests, total)
+	listed := map[string][]string{"a.spec.ts": {"a#1", "a#2"}, "b.spec.ts": {"b#1", "b#2"}}
+	got := wholeOf(tests, listed)
 	if got["a.spec.ts"] || !got["b.spec.ts"] {
 		t.Fatalf("a ran one of its two tests three times and is not whole; b ran both: %v", got)
+	}
+}
+
+func TestWholeOfIgnoresAResultTheListingDoesNotHold(t *testing.T) {
+	tests := map[string][]string{"a.spec.ts": {"a#1", "a#unlisted"}}
+	listed := map[string][]string{"a.spec.ts": {"a#1", "a#2"}}
+	if got := wholeOf(tests, listed); got["a.spec.ts"] {
+		t.Fatalf("an unlisted result cannot stand in for the listed test a#2 that never ran: %v", got)
 	}
 }
