@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+First stable release: everything listed below ships in it.
+
 ### Added
 
 - README and AGENTS.md document "Changed by default": the default and `--all` per stack, the cases that run everything, and that task graphs need no separate selector (#201).
@@ -45,6 +49,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The adapter and helper packages moved under `internal/`; `app/`, `core/`, `port/`, `schema/` and `cmd/` stay at the module root, as the go-lint folder layout asks. The lint configs moved to `.config/lint/` (`vlint golangci -out .config/lint`, vlint 0.4.1); `shinsoku.yml` stays at the root because shinsoku reads it from the project folder (#516).
 - The Go module path is `github.com/versatile-sh/vtc` (was `github.com/versatile-sh/shinsoku`, the module path of the separate task-runner repository), in `go.mod`, every import, the `-ldflags -X` example and the docs (#199). The command stays `shinsoku`; the older entries below keep the old path as history.
 
 - `plan` cuts a package into per-test units only when the predicted wall gain also repays over a third of the extra builds the cut adds, so a 25% swing in the recorded overhead no longer flips the layout and makes a package compile on two shards (#446).
