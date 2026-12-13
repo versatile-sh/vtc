@@ -78,6 +78,7 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 	var app, shared, loose []string
 	var skipped []Skip
 	var judged *judge
+	servedLeft := false
 	if cov != nil {
 		moved := slices.Concat(changed, cov.abs(cov.Changed))
 		if why := l.reach.hard(moved); why != "" {
@@ -101,8 +102,10 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 			skipped = append(skipped, more...)
 			switch {
 			case len(app) > 0 && cov.Build.usable():
+				before := len(app)
 				app, more = judged.leaveOutServed(app)
 				skipped = append(skipped, more...)
+				servedLeft = len(app) < before
 			case len(app) > 0 && cov.Build != nil:
 				judged.refused = append(judged.refused, "build identity: "+cov.Build.Why)
 			}
@@ -182,6 +185,19 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 				pick(sp, "no clean coverage record")
 			case by.Specs[rel[i]]:
 				pick(sp, "its record exercised a changed application file")
+			}
+		}
+	}
+	if servedLeft && cov.Build.Scripts {
+		for _, sp := range specs {
+			rel, ok := cov.rel(sp)
+			if !ok {
+				return all("a spec lies outside the project root: " + sp)
+			}
+			if loads := cov.Map.Loads[rel]; len(loads) == 0 {
+				pick(sp, "no record of the scripts its pages loaded")
+			} else if cov.Build.loaded(loads) {
+				pick(sp, "its pages loaded a script of the build that changed")
 			}
 		}
 	}

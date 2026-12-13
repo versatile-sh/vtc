@@ -31,12 +31,14 @@ type ServedBuild struct {
 	Path string
 }
 
-// BuildState compares the served build with the one the coverage was recorded on: Same when no file differs, Why when it cannot be
-// trusted or differs, Oldest the oldest modification time among its files.
+// BuildState compares the served build with the one the coverage was recorded on: Same when no file differs, Scripts when only scripts
+// differ, Changed which, Why when it cannot be trusted or differs, Oldest the oldest modification time among its files.
 type BuildState struct {
-	Same   bool
-	Why    string
-	Oldest time.Time
+	Same    bool
+	Scripts bool
+	Changed []string
+	Why     string
+	Oldest  time.Time
 }
 
 func buildStateOf(m cover.Map, served ServedBuild) *BuildState {
@@ -54,10 +56,21 @@ func buildStateOf(m cover.Map, served ServedBuild) *BuildState {
 		return &BuildState{Why: "the build directory " + served.Dir + " does not exist: build the application first"}
 	case err != nil:
 		return &BuildState{Why: "the build directory cannot be compared: " + err.Error()}
-	case !snap.Build.Same(*m.Build):
-		return &BuildState{Oldest: snap.Oldest, Why: "the build differs from the one the coverage was recorded on in " + strings.Join(m.Build.Changed(snap.Build, 3), ", ")}
+	case snap.Build.Same(*m.Build):
+		return &BuildState{Same: true, Oldest: snap.Oldest}
 	}
-	return &BuildState{Same: true, Oldest: snap.Oldest}
+	changed := m.Build.Changed(snap.Build, 0)
+	st := &BuildState{Oldest: snap.Oldest, Changed: changed}
+	switch {
+	case len(m.Loads) == 0:
+		st.Why = "the coverage records no scripts per spec, and the build differs in " + strings.Join(shorten(changed, 3), ", ")
+	case !slices.ContainsFunc(changed, func(p string) bool { return !cover.IsScript(p) }):
+		st.Scripts = true
+	default:
+		i := slices.IndexFunc(changed, func(p string) bool { return !cover.IsScript(p) })
+		st.Why = "the build differs in " + changed[i] + ", which is not a script"
+	}
+	return st
 }
 
 // Facts digests what a run's result depends on besides the files: the Playwright and Node versions, this machine's OS and architecture,
@@ -112,6 +125,13 @@ func OpenCoverage(ctx context.Context, repo port.Repo, root, state, step, facts 
 		}
 	}
 	return &Coverage{Map: m, Root: root, Changed: changed, Build: buildStateOf(m, served)}, ""
+}
+
+func shorten(items []string, limit int) []string {
+	if len(items) > limit {
+		return items[:limit]
+	}
+	return items
 }
 
 func (c *Coverage) rel(abs string) (string, bool) {
