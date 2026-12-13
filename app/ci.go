@@ -1664,7 +1664,6 @@ func checkMarkdown(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 
 const coldShardFactor = 2
 
-// oversubscribe lets the one go test of a cold shard run coldShardFactor times GOMAXPROCS packages at once, since -p also caps builds.
 func oversubscribe(lanes []ci.Lane, workers, procs int) {
 	if workers != 1 || len(lanes) != 1 || len(lanes[0].Invocations) == 0 {
 		return
