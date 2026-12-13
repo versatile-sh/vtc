@@ -740,6 +740,9 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return badUsage(err.Error())
 	}
+	if !readBuildMark(ctx, env).warm {
+		oversubscribe(lanes, *workers, runtime.GOMAXPROCS(0))
+	}
 	reported := false
 	defer func() {
 		if err == nil || errors.Is(err, errFailed) || reported {
@@ -1657,4 +1660,16 @@ func checkMarkdown(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 		}
 	}
 	return b.String()
+}
+
+const coldShardFactor = 2
+
+// oversubscribe lets the one go test of a cold shard run coldShardFactor times GOMAXPROCS packages at once, since -p also caps builds.
+func oversubscribe(lanes []ci.Lane, workers, procs int) {
+	if workers != 1 || len(lanes) != 1 || len(lanes[0].Invocations) == 0 {
+		return
+	}
+	if inv := &lanes[0].Invocations[0]; inv.Run == "" && inv.P == 0 {
+		inv.P = coldShardFactor * procs
+	}
 }
