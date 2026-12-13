@@ -143,3 +143,10 @@ func TestVitestRunNamesFilesRelativeToTheRealProjectFolderWhenItIsReachedThrough
 		t.Fatalf("through a symlink: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 }
+
+func TestVitestRunRefusesAllTogetherWithABase(t *testing.T) {
+	r := cli(t, newEnv(t, t.TempDir()), "vitest", "run", "--all", "--base", "HEAD")
+	if r.code != app.ExitUsage || !strings.Contains(r.stderr, "--all") || !strings.Contains(r.stderr, "--base") {
+		t.Fatalf("--all with --base: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}

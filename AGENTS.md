@@ -72,7 +72,7 @@ A name that is a task of the gate explains the task; `./name` always names a pac
 
 ## Changed by default
 
-`run`, `jest run`, `playwright plan` and `vitest run` run only what a change reaches and run everything, printing `scope    all: <why>` on stdout (stderr with `run --json`), when they cannot prove less. `--all` forces the full run. Naming a base (`--affected`, `--since`, `--base`) behaves differently per command: `run` and `jest run` and `playwright plan` refuse `--all` with it, `vitest run --base` does not (`--all` wins), and none of them stops widening on an unmappable change or a missing merge base. The table is in the README, "Changed by default".
+`run`, `jest run`, `playwright plan` and `vitest run` run only what a change reaches and run everything, printing `scope    all: <why>` on stdout (stderr with `run --json`), when they cannot prove less. `--all` forces the full run. Naming a base (`--affected`, `--since`, `--base`) behaves differently per command: `run`, `jest run`, `playwright plan` and `vitest run` refuse `--all` with it, and none of them stops widening on an unmappable change or a missing merge base. The table is in the README, "Changed by default".
 
 ## Making the tests faster
 

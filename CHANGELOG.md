@@ -30,6 +30,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `shinsoku vitest run --all --base <rev>` is refused, as `run`, `jest run` and `playwright plan` refuse `--all` with a base (#201); it used to run everything and ignore the base.
+
 - The `ci` workflow retries each plan, shard and portability artifact upload once, so a transient `ETIMEDOUT` no longer fails a push to `main` whose tests passed (#490). A retry that also fails still fails the job, so a lost record never passes the check.
 
 - The `test-plan` and `race-plan` jobs of a full or dispatched run no longer pass `--all` to `shinsoku plan <task>`, which has no such flag and failed the plan; an empty scope plans every test.
