@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/versatile-sh/vtc/report/term"
+	"github.com/versatile-sh/vtc/internal/report/term"
 	"github.com/versatile-sh/vtc/schema"
 )
 

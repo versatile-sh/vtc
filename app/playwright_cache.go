@@ -12,10 +12,10 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/versatile-sh/vtc/jsgraph"
+	"github.com/versatile-sh/vtc/internal/jsgraph"
+	"github.com/versatile-sh/vtc/internal/resultcache"
+	"github.com/versatile-sh/vtc/internal/split/playwright"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/resultcache"
-	"github.com/versatile-sh/vtc/split/playwright"
 )
 
 // JSImports returns what the absolute file under root imports, transitively, plus the closures of the root-relative global files.

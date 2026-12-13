@@ -55,14 +55,14 @@ jobs:
             while IFS= read -r f; do
               case "$f" in
                 go.mod|go.sum|mise.toml|shinsoku.yml|.github/workflows/ci.yml) e2e=true ;;
-                split/playwright/*|split/jest/*|split/partition/*|balance/*|timing/*) e2e=true ;;
+                internal/split/playwright/*|internal/split/jest/*|internal/split/partition/*|internal/balance/*|internal/timing/*) e2e=true ;;
               esac
               case "$EVENT:$f" in
                 pull_request:go.mod|pull_request:.github/workflows/ci.yml) portability=true ;;
                 pull_request:*_unix.go|pull_request:*_unix_test.go|pull_request:*_windows.go|pull_request:*_windows_test.go) portability=true ;;
                 pull_request:*_darwin.go|pull_request:*_darwin_test.go|pull_request:*_other.go|pull_request:*_other_test.go) portability=true ;;
-                pull_request:app/*.go|pull_request:prebuilt/*.go|pull_request:resultcache/*.go|pull_request:exec/*.go|pull_request:tmpslot/*.go) portability=true ;;
-                pull_request:split/gotest/*.go|pull_request:splitter/gotest/*.go|pull_request:gitrepo/*.go|pull_request:fingerprint/*.go) portability=true ;;
+                pull_request:app/*.go|pull_request:internal/prebuilt/*.go|pull_request:internal/resultcache/*.go|pull_request:internal/exec/*.go|pull_request:internal/tmpslot/*.go) portability=true ;;
+                pull_request:internal/split/gotest/*.go|pull_request:internal/splitter/gotest/*.go|pull_request:internal/gitrepo/*.go|pull_request:internal/fingerprint/*.go) portability=true ;;
               esac
             done <<< "$files"
           fi
@@ -90,9 +90,9 @@ jobs:
             ~/.cache/go-build
             ~/go/pkg/mod
             ~/.cache/golangci-lint
-          key: lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', '.golangci.yml') }}-${{ github.sha }}
+          key: lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', '.config/lint/.golangci.yml') }}-${{ github.sha }}
           restore-keys: |
-            lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', '.golangci.yml') }}-
+            lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', '.config/lint/.golangci.yml') }}-
             lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
       - id: vxlint
         run: echo "rev=$(sed -n 's/^VXLINT_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
@@ -689,12 +689,12 @@ jobs:
         with:
           node-version: 22
       - name: Install Playwright browsers
-        working-directory: split/playwright/testdata/project
+        working-directory: internal/split/playwright/testdata/project
         run: |
           npm ci --no-fund --no-audit
           npx playwright install --with-deps chromium
       - name: Jest fixture
-        working-directory: split/jest/testdata/project
+        working-directory: internal/split/jest/testdata/project
         run: npm ci --no-fund --no-audit --ignore-scripts
       - name: Build vtc from this commit
         run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku

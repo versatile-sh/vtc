@@ -16,10 +16,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/versatile-sh/vtc/gitrepo"
+	"github.com/versatile-sh/vtc/internal/gitrepo"
+	"github.com/versatile-sh/vtc/internal/trace"
+	"github.com/versatile-sh/vtc/internal/tui/term"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/trace"
-	"github.com/versatile-sh/vtc/tui/term"
 )
 
 // Version is the shinsoku version written into every report.

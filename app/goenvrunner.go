@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	gotestselect "github.com/versatile-sh/vtc/selector/gotest"
-	"github.com/versatile-sh/vtc/split/gotest"
-	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
+	gotestselect "github.com/versatile-sh/vtc/internal/selector/gotest"
+	"github.com/versatile-sh/vtc/internal/split/gotest"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 )
 
 type goCLI struct {

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/split/ci"
-	"github.com/versatile-sh/vtc/timing"
+	"github.com/versatile-sh/vtc/internal/split/ci"
+	"github.com/versatile-sh/vtc/internal/timing"
 )
 
 func guardRepo(t *testing.T, tests bool, files map[string]string) string {

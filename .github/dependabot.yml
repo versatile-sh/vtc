@@ -20,8 +20,8 @@ updates:
         update-types: ["minor", "patch"]
   - package-ecosystem: npm
     directories:
-      - "/split/jest/testdata/project"
-      - "/split/playwright/testdata/project"
+      - "/internal/split/jest/testdata/project"
+      - "/internal/split/playwright/testdata/project"
       - "/examples/jest"
       - "/examples/playwright"
       - "/examples/monorepo/packages/shared"

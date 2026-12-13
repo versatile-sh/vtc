@@ -22,11 +22,11 @@ import (
 
 	"github.com/versatile-sh/vtc/core/affect"
 	"github.com/versatile-sh/vtc/core/cache"
-	"github.com/versatile-sh/vtc/fingerprint"
-	"github.com/versatile-sh/vtc/golist"
+	"github.com/versatile-sh/vtc/internal/fingerprint"
+	"github.com/versatile-sh/vtc/internal/golist"
+	"github.com/versatile-sh/vtc/internal/split/gotest"
+	"github.com/versatile-sh/vtc/internal/trace"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/split/gotest"
-	"github.com/versatile-sh/vtc/trace"
 )
 
 const inputsSchema = "vtc-inputs 1"

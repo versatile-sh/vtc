@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/versatile-sh/vtc/internal/report/term"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/report/term"
 )
 
 const shownUnits = 3

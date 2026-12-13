@@ -15,11 +15,11 @@ import (
 
 	"github.com/versatile-sh/vtc/core/sched"
 	"github.com/versatile-sh/vtc/core/shard"
+	"github.com/versatile-sh/vtc/internal/split/gotest"
+	"github.com/versatile-sh/vtc/internal/tmpslot"
+	"github.com/versatile-sh/vtc/internal/trace"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/split/gotest"
-	"github.com/versatile-sh/vtc/tmpslot"
-	"github.com/versatile-sh/vtc/trace"
 )
 
 const exitNotFound = 127

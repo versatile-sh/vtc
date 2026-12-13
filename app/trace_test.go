@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/trace"
+	"github.com/versatile-sh/vtc/internal/trace"
 )
 
 func TestTraceRecordsEveryPhaseAndEveryStepSpawn(t *testing.T) {

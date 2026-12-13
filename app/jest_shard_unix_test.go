@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/split/jest"
-	"github.com/versatile-sh/vtc/timing"
+	"github.com/versatile-sh/vtc/internal/split/jest"
+	"github.com/versatile-sh/vtc/internal/timing"
 )
 
 func countingNode(t *testing.T) (string, string) {

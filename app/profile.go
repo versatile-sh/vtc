@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/versatile-sh/vtc/insight"
+	"github.com/versatile-sh/vtc/internal/insight"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
 )

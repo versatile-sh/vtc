@@ -14,10 +14,10 @@ import (
 
 	"github.com/versatile-sh/vtc/core/compare"
 	"github.com/versatile-sh/vtc/core/shard"
+	"github.com/versatile-sh/vtc/internal/store/fs"
+	"github.com/versatile-sh/vtc/internal/trace"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/store/fs"
-	"github.com/versatile-sh/vtc/trace"
 )
 
 func (env Env) times() fs.Times {

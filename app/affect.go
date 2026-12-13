@@ -10,9 +10,9 @@ import (
 
 	"github.com/versatile-sh/vtc/core/affect"
 	"github.com/versatile-sh/vtc/core/shadow"
+	"github.com/versatile-sh/vtc/internal/store/fs"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/store/fs"
 )
 
 const stateDir = ".shinsoku"

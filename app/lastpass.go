@@ -15,11 +15,11 @@ import (
 
 	"github.com/versatile-sh/vtc/core/affect"
 	"github.com/versatile-sh/vtc/core/shadow"
-	"github.com/versatile-sh/vtc/fingerprint"
+	"github.com/versatile-sh/vtc/internal/fingerprint"
+	gotestselect "github.com/versatile-sh/vtc/internal/selector/gotest"
+	"github.com/versatile-sh/vtc/internal/store/fs"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
-	gotestselect "github.com/versatile-sh/vtc/selector/gotest"
-	"github.com/versatile-sh/vtc/store/fs"
 )
 
 type snapshotter interface {
