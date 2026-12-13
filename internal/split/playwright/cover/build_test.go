@@ -3,6 +3,7 @@ package cover_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -115,8 +116,11 @@ func TestReadBuildRefusesASymbolicLinkAndAMissingDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.js"), []byte("1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if runtime.GOOS == "windows" {
+		t.Skip("a symbolic link needs a privilege on Windows")
+	}
 	if err := os.Symlink(filepath.Join(dir, "a.js"), filepath.Join(dir, "b.js")); err != nil {
-		t.Skip("no symbolic links here")
+		t.Fatal(err)
 	}
 	if _, err := cover.ReadBuild(dir, "dist"); err == nil {
 		t.Fatal("a symbolic link in the build directory must be refused")
@@ -164,6 +168,34 @@ func TestServesTellsTheBuildTheBrowserRan(t *testing.T) {
 		got := snap.Serves(c.scripts)
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLoadsNamesTheScriptsOfTheBuildAPageLoaded(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"index.html": "<html>", "assets/main-AbCd1234.js": "run()", "assets/main-AbCd1234.css": "body{}"} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap, err := cover.ReadBuild(dir, "dist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := snap.Loads([]string{
+		"http://localhost:4000/assets/main-AbCd1234.js?v=1", "http://localhost:4000/assets/main-AbCd1234.css", "http://localhost:4000/",
+		"https://www.youtube-nocookie.com/embed/x", "data:text/javascript,1", "http://localhost:4000/assets/main-AbCd1234.js",
+	})
+	if !slices.Equal(got, []string{"assets/main.js"}) {
+		t.Fatalf("only the script of the build, once: %v", got)
+	}
+	for p, want := range map[string]bool{"assets/main.js": true, "esm/index.mjs": true, "assets/typescript.js~ab12cd": true, "assets/a.cjs#2": true, "assets/main.css": false, "index.html": false} {
+		if cover.IsScript(p) != want {
+			t.Errorf("IsScript(%q) = %v", p, !want)
 		}
 	}
 }

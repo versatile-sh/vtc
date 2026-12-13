@@ -2,6 +2,7 @@ package playwright
 
 import (
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -9,9 +10,15 @@ import (
 
 const servedSkip = "the served build is the one the coverage was recorded on"
 
+var compiledExts = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".css", ".scss", ".sass", ".less"}
+
 var builders = []string{"tsc", "webpack", "rollup", "esbuild", "rspack", "parcel", "turbo", "nx", "gulp", "grunt", "make", "swc", "babel", "tsup", "unbuild"}
 
-func (b *BuildState) usable() bool { return b != nil && b.Same }
+func (b *BuildState) usable() bool { return b != nil && (b.Same || b.Scripts) }
+
+func (b *BuildState) loaded(loads []string) bool {
+	return slices.ContainsFunc(b.Changed, func(p string) bool { return slices.Contains(loads, p) })
+}
 
 func (j *judge) leaveOutServed(app []string) (rest []string, skipped []Skip) {
 	refusal := j.servedRefusal()
@@ -41,6 +48,9 @@ func (j *judge) servedKeeps(rel, abs, refusal string) string {
 	if buildInput(rel) {
 		return "a build input"
 	}
+	if !compiled(rel) {
+		return "it is not code or a style the build compiles, so a spec can read it from disk"
+	}
 	rt, _ := j.runtimeOf()
 	if slices.Contains(rt.served, rel) {
 		return "a script the web server runs"
@@ -53,6 +63,10 @@ func (j *judge) servedKeeps(rel, abs, refusal string) string {
 		return "it changed after the build was written, so the build may not hold the change"
 	}
 	return ""
+}
+
+func compiled(rel string) bool {
+	return slices.Contains(compiledExts, strings.ToLower(path.Ext(rel)))
 }
 
 func (j *judge) servedRefusal() string {
