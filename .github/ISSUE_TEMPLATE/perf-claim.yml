@@ -1,0 +1,79 @@
+name: Performance claim
+description: A measured speed or memory improvement (or regression), with the evidence
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One issue per claim. Search open and closed issues first; related claims are merged into one tracking issue.
+        A pull request for this claim starts only after a maintainer labels the issue `status: ready`.
+  - type: input
+    id: tool
+    attributes:
+      label: Tool and version
+      description: Output of `shinsoku version`, plus the peer and its version if you compare.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: "One sentence with numbers: X is N% faster or uses M MB less than Y on Z."
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where
+      description: Package, function, profile excerpt (pprof top) or command where the time or memory goes.
+    validations:
+      required: true
+  - type: textarea
+    id: how-found
+    attributes:
+      label: How you found it
+      description: What led you to this spot (a profile, a regression, a peer behaving differently, a code read), and the decision you took.
+    validations:
+      required: true
+  - type: textarea
+    id: why-looking
+    attributes:
+      label: Why you were looking there
+      description: The question you were trying to answer when you found it.
+    validations:
+      required: true
+  - type: textarea
+    id: numbers
+    attributes:
+      label: Measured numbers
+      description: Before numbers as CONTRIBUTING describes (benchstat output, wall, CPU and peak memory, at least 10 runs).
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduce command
+      description: Corpus (repository and commit), exact command and machine.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: peers
+    attributes:
+      label: Peers
+      description: Same corpus and command on the closest peers (the most famous and the fastest), with versions and numbers.
+  - type: textarea
+    id: options
+    attributes:
+      label: Alternatives considered
+      description: Other ways to get the gain, expected gain and risk (does the output change?).
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: Checks
+      options:
+        - label: I searched open and closed issues; this is not a duplicate.
+          required: true
+        - label: I wrote Where, How you found it and Why myself; any AI use is disclosed here.
+          required: true
+        - label: The output stays identical except where I say otherwise.

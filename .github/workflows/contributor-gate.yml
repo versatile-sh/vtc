@@ -1,0 +1,84 @@
+name: contributor-gate
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contributor-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-body:
+    if: >-
+      github.event.pull_request.user.type != 'Bot'
+      && !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_COMMITS: ${{ github.event.pull_request.commits }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          issue=$(printf '%s\n' "$PR_BODY" | sed -nE 's/^Closes #([0-9]+)[[:space:]]*$/\1/p' | head -n1)
+          if [ -n "$issue" ]; then
+            ISSUE_LABELS=$(gh api "repos/$REPO/issues/$issue" --jq '.labels[].name' || true)
+            export ISSUE_LABELS
+          fi
+          CHANGED_FILES=$(git diff --name-only "$BASE...$HEAD")
+          export CHANGED_FILES
+          export PR_BODY PR_TITLE PR_COMMITS
+          tools/pr-body-check.sh
+
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          if git diff --name-only "$BASE...$HEAD" | grep -q '^\.github/'; then
+            echo "touched=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "touched=false" >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.scope.outputs.touched == 'true'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: GOBIN="$RUNNER_TEMP/bin" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - if: steps.scope.outputs.touched == 'true'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          PATH="$RUNNER_TEMP/bin:$PATH" tools/actionlint-new.sh "$BASE"
+      - if: steps.scope.outputs.touched == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          pipx install zizmor==1.33.1
+          tools/zizmor-new.sh "$BASE"
