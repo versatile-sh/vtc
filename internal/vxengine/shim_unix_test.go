@@ -139,26 +139,34 @@ func TestFindTakesTheOverrideThenPath(t *testing.T) {
 
 func TestTheEngineIsOnByDefaultAndGoOptsOut(t *testing.T) {
 	f := newFake(t)
+	cache := t.TempDir()
+	if err := os.MkdirAll(vxengine.CacheDir([]string{"XDG_CACHE_HOME=" + cache}), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vxengine.CacheDir([]string{"XDG_CACHE_HOME=" + cache}), "entry"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	xdg := "XDG_CACHE_HOME=" + cache
 	path := "PATH=" + filepath.Dir(f.bin)
-	if !vxengine.Selected([]string{path}) {
+	if !vxengine.Selected([]string{path, xdg}) {
 		t.Fatalf("Selected is false with a vxtest on PATH and no %s, want the engine on by default", vxengine.EngineVar)
 	}
-	if !vxengine.Selected([]string{path, vxengine.EngineVar + "=vxtest"}) {
+	if !vxengine.Selected([]string{path, xdg, vxengine.EngineVar + "=vxtest"}) {
 		t.Fatalf("Selected is false with %s=vxtest and a vxtest on PATH", vxengine.EngineVar)
 	}
-	if vxengine.Selected([]string{path, vxengine.EngineVar + "=go"}) {
+	if vxengine.Selected([]string{path, xdg, vxengine.EngineVar + "=go"}) {
 		t.Fatalf("Selected is true with %s=go", vxengine.EngineVar)
 	}
-	if vxengine.Selected([]string{path, vxengine.Override + "=off"}) {
+	if vxengine.Selected([]string{path, xdg, vxengine.Override + "=off"}) {
 		t.Fatalf("Selected is true with %s=off", vxengine.Override)
 	}
-	if !vxengine.Selected([]string{"PATH=" + t.TempDir()}) {
+	if !vxengine.Selected([]string{"PATH=" + t.TempDir(), xdg}) {
 		t.Fatal("Selected is false with no vxtest binary although the pinned vxc recovers goroutine panics")
 	}
-	if !vxengine.Selected([]string{"PATH=" + t.TempDir(), vxengine.InProcessVar + "=on"}) {
+	if !vxengine.Selected([]string{"PATH=" + t.TempDir(), xdg, vxengine.InProcessVar + "=on"}) {
 		t.Fatalf("Selected is false with no binary and %s=on", vxengine.InProcessVar)
 	}
-	if vxengine.Selected([]string{"PATH=" + t.TempDir(), vxengine.InProcessVar + "=on", vxengine.Override + "=off"}) {
+	if vxengine.Selected([]string{"PATH=" + t.TempDir(), xdg, vxengine.InProcessVar + "=on", vxengine.Override + "=off"}) {
 		t.Fatalf("Selected is true with no binary and %s=off", vxengine.Override)
 	}
 }
