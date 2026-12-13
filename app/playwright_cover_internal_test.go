@@ -175,3 +175,23 @@ func fileURL(dir, name string) string {
 	}
 	return (&url.URL{Scheme: "file", Path: p}).String()
 }
+
+func TestWholeOfCountsASpecWholeOnlyWhenEveryListedTestRan(t *testing.T) {
+	tests := map[string][]string{"a.spec.ts": {"a#1", "a#2"}, "b.spec.ts": {"b#1"}, "gone.spec.ts": {"g#1"}}
+	total := map[string]int{"a.spec.ts": 2, "b.spec.ts": 3}
+	got := wholeOf(tests, total)
+	if !got["a.spec.ts"] || got["b.spec.ts"] || got["gone.spec.ts"] {
+		t.Fatalf("a ran in full, b only in part, and a spec the listing no longer holds is never whole: %v", got)
+	}
+}
+
+func TestRanInFullNamesTheRecordedSpecsThatRanWhole(t *testing.T) {
+	dir := t.TempDir()
+	recorded := map[string][]string{"tests/a.spec.ts": nil, "tests/b.spec.ts": nil, "tests/c.spec.ts": nil}
+	outcome := map[string]bool{"tests/a.spec.ts": true, "tests/b.spec.ts": true}
+	whole := map[string]bool{"tests/a.spec.ts": true, "tests/b.spec.ts": false}
+	got := ranInFull(recorded, dir, outcome, whole)
+	if len(got) != 1 || !got["tests/a.spec.ts"] {
+		t.Fatalf("only a ran in full: b ran in part and c did not run: %v", got)
+	}
+}

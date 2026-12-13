@@ -126,13 +126,9 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 	if err != nil {
 		return err.Error()
 	}
-	ranFull := map[string]bool{}
+	var ranFull map[string]bool
 	if old != nil {
-		for spec := range old.Map.Specs {
-			if file, ok := specOutcome(filepath.Join(c.env.Dir, filepath.FromSlash(spec)), outcome); ok && whole[file] {
-				ranFull[spec] = true
-			}
-		}
+		ranFull = ranInFull(old.Map.Specs, c.env.Dir, outcome, whole)
 	}
 	specs := map[string][]string{}
 	skips := map[string][]string{}
@@ -192,10 +188,25 @@ func (c *collector) wholeSpecs(ctx context.Context, w *coverWatch, tests map[str
 	for _, test := range listing.Tests {
 		total[test.File]++
 	}
+	return wholeOf(tests, total), nil
+}
+
+func wholeOf(tests map[string][]string, total map[string]int) map[string]bool {
+	whole := make(map[string]bool, len(tests))
 	for file, names := range tests {
-		whole[file] = len(names) >= total[file]
+		whole[file] = total[file] > 0 && len(names) >= total[file]
 	}
-	return whole, nil
+	return whole
+}
+
+func ranInFull(recorded map[string][]string, dir string, outcome, whole map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for spec := range recorded {
+		if file, ok := specOutcome(filepath.Join(dir, filepath.FromSlash(spec)), outcome); ok && whole[file] {
+			out[spec] = true
+		}
+	}
+	return out
 }
 
 func specOutcome(abs string, outcome map[string]bool) (string, bool) {
