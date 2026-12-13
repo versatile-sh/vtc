@@ -145,6 +145,8 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 	}
 	specs := map[string][]string{}
 	skips := map[string][]string{}
+	loads := map[string][]string{}
+	build, loaded := c.buildOf(w, learned)
 	for abs, why := range learned.Left {
 		w.left = append(w.left, c.relative(abs)+": "+why)
 	}
@@ -159,6 +161,9 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 			continue
 		}
 		specs[rel] = ids
+		if l := loaded[abs]; len(l) > 0 {
+			loads[rel] = l
+		}
 		if names := skipped[file]; len(names) > 0 {
 			slices.Sort(names)
 			skips[rel] = names
@@ -168,7 +173,7 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 	if !ok || head != w.head || !slices.Equal(dirty, w.dirty) {
 		return "the tree changed while the suite ran"
 	}
-	m := cover.Map{Step: w.step.ID, Commit: head, Dirty: dirty, Facts: facts, Specs: specs, Skips: skips, Build: c.buildOf(w, learned.Served)}
+	m := cover.Map{Step: w.step.ID, Commit: head, Dirty: dirty, Facts: facts, Specs: specs, Skips: skips, Build: build, Loads: loads}
 	if old != nil {
 		m = old.Map.Merge(old.Changed, ranFull, m)
 	}
@@ -181,9 +186,9 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 	return ""
 }
 
-func (c *collector) buildOf(w *coverWatch, scripts []cover.Served) *cover.Build {
+func (c *collector) buildOf(w *coverWatch, learned cover.Learned) (*cover.Build, map[string][]string) {
 	if w.served.Dir == "" {
-		return nil
+		return nil, nil
 	}
 	snap, err := cover.ReadBuild(w.served.Path, w.served.Dir)
 	why := ""
@@ -193,13 +198,17 @@ func (c *collector) buildOf(w *coverWatch, scripts []cover.Served) *cover.Build 
 	case w.start != "" && w.start != snap.Build.Digest:
 		why = "the build directory changed while the suite ran"
 	default:
-		why = snap.Serves(scripts)
+		why = snap.Serves(learned.Served)
 	}
 	if why != "" {
 		w.notes = append(w.notes, why)
-		return nil
+		return nil, nil
 	}
-	return &snap.Build
+	loaded := make(map[string][]string, len(learned.Loaded))
+	for spec, urls := range learned.Loaded {
+		loaded[spec] = snap.Loads(urls)
+	}
+	return &snap.Build, loaded
 }
 
 func (c *collector) wholeSpecs(ctx context.Context, w *coverWatch, tests map[string][]string) (map[string]bool, error) {

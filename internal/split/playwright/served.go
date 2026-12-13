@@ -11,7 +11,11 @@ const servedSkip = "the served build is the one the coverage was recorded on"
 
 var builders = []string{"tsc", "webpack", "rollup", "esbuild", "rspack", "parcel", "turbo", "nx", "gulp", "grunt", "make", "swc", "babel", "tsup", "unbuild"}
 
-func (b *BuildState) usable() bool { return b != nil && b.Same }
+func (b *BuildState) usable() bool { return b != nil && (b.Same || b.Scripts) }
+
+func (b *BuildState) loaded(loads []string) bool {
+	return slices.ContainsFunc(b.Changed, func(p string) bool { return slices.Contains(loads, p) })
+}
 
 func (j *judge) leaveOutServed(app []string) (rest []string, skipped []Skip) {
 	refusal := j.servedRefusal()
