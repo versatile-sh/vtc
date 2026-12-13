@@ -1046,10 +1046,14 @@ func shardCommand(t ciTarget, inv ci.Invocation, extra []string) string {
 		return inv.WrapperCommand(t.wrapper, t.flags, extra...)
 	}
 	command := inv.Command(t.flags, extra...)
-	if t.built == "" && !pinnedToGo(t.step) && vxengine.Selected(t.environ) {
+	if t.built == "" && !pinnedToGo(t.step) && !writesCoverProfile(extra) && vxengine.Selected(t.environ) {
 		return engineCommand(command)
 	}
 	return builtCommand(command, t.built)
+}
+
+func writesCoverProfile(extra []string) bool {
+	return slices.ContainsFunc(extra, func(w string) bool { return strings.HasPrefix(w, "-coverprofile=") })
 }
 
 func engineCommand(command string) string {

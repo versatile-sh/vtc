@@ -41,3 +41,10 @@ func TestShardCommandStaysOnGoTestWhenTheEngineIsOffOrPinned(t *testing.T) {
 		})
 	}
 }
+
+func TestACoverageShardStaysOnGoTestBecauseTheEngineIsSlowerThere(t *testing.T) {
+	got := shardCommand(engineTarget(), oneInvocation(), []string{"-coverprofile=/t/cover-0.out"})
+	if strings.Contains(got, "-engine=vxtest") || !strings.HasPrefix(got, "go test -json ") || !strings.Contains(got, " -coverprofile=/t/cover-0.out ") {
+		t.Fatalf("command %q must run the coverage shard through go test with its profile", got)
+	}
+}
