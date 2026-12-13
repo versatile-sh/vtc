@@ -210,6 +210,14 @@ func Build(in Input) (Plan, error) {
 		}
 		return p, nil
 	}
+	best, err := p.arrange(in, level, costs)
+	if err != nil {
+		return best, err
+	}
+	return p.fewest(in, level, costs, best), nil
+}
+
+func (p Plan) arrange(in Input, level string, costs map[string]time.Duration) (Plan, error) {
 	best, err := p.layout(in, level, costs)
 	if err != nil || level != LevelAuto || in.Workers > 1 {
 		return best, err
@@ -219,6 +227,34 @@ func Build(in Input) (Plan, error) {
 		return fine, nil
 	}
 	return best, nil
+}
+
+func (p Plan) fewest(in Input, level string, costs map[string]time.Duration, best Plan) Plan {
+	want := best.slowest()
+	for n := in.Count - 1; n >= 1; n-- {
+		fewer := in
+		fewer.Count = n
+		try, err := p.arrange(fewer, level, costs)
+		if err != nil || try.slowest() > want {
+			break
+		}
+		best = try
+	}
+	return best.padded(in.Count)
+}
+
+func (p Plan) padded(count int) Plan {
+	used := len(p.Shards)
+	if used == count {
+		return p
+	}
+	shards := emptyShards(count)
+	copy(shards, p.Shards)
+	for i := range shards[:used] {
+		shards[i].Count = count
+	}
+	p.Shards = shards
+	return p
 }
 
 func emptyShards(n int) []Shard {

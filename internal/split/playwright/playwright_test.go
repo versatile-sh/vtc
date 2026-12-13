@@ -305,6 +305,33 @@ func TestBuildCutsOnlyAFileHeavierThanAnEvenShare(t *testing.T) {
 	}
 }
 
+func TestBuildLeavesAShardEmptyWhenItWouldNotShortenTheSlowest(t *testing.T) {
+	l := serialListing(t)
+	times := timesAll(l, 100*time.Millisecond)
+	times[find(t, l, "alpha", "a.spec.ts", "adds").ID] = 3 * time.Second
+	p, err := playwright.Build(buildInput(l, times, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Shards) != 4 {
+		t.Fatalf("shards %d", len(p.Shards))
+	}
+	busy := 0
+	var slowest time.Duration
+	for i, s := range p.Shards {
+		if s.Index != i+1 || s.Count != 4 {
+			t.Fatalf("shard %d is %d of %d", i+1, s.Index, s.Count)
+		}
+		if len(s.IDs) > 0 {
+			busy++
+		}
+		slowest = max(slowest, s.Cost)
+	}
+	if busy != 2 || slowest != 3*time.Second {
+		t.Fatalf("%d busy shards, slowest %s: one shard holds the 3s test, one the rest, and two more would not make it shorter", busy, slowest)
+	}
+}
+
 func TestBuildChargesOverheadPerFileAndPerShard(t *testing.T) {
 	l := serialListing(t)
 	times := timesAll(l, time.Second)
