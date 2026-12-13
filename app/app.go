@@ -84,6 +84,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	}
 	traced, environ := trace.Take(os.Environ())
 	profile, environ := takeEnv(environ, profileVar)
+	arm, environ := gcArm(environ)
+	gcSelf(environ, arm)
+	environ = gcSpawned(environ, arm)
 	hints, _ := lookupEnv(environ, hintsVar)
 	env := Env{Stdin: os.Stdin, Now: time.Now, Dir: dir, Environ: environ, CPUs: runtime.NumCPU(), Hints: hints != "0", Profile: profile, Trace: traced}
 	if exe, err := os.Executable(); err == nil {
