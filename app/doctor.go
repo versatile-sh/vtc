@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/report/term"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/report/term"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 const (

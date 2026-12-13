@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/vtc/store/fs"
 )
 
 func TestOverheadIsTheP75OfTheLatestSamplesAndSurvivesUnitMerges(t *testing.T) {

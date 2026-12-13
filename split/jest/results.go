@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 // Test statuses of a Jest assertion result.

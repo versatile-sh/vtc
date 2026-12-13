@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/ci"
+	"github.com/versatile-sh/vtc/split/ci"
 )
 
 const validSelection = `{"schema":"vtc.selection/1","task":"test","splitter":"gotest","head":"aaaa","base":"bbbbbbbbbbbbbbbb","all":false,` +

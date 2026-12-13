@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 // Window is how many of the latest passed runs of a step an estimate reads.

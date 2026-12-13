@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/runrec"
+	"github.com/versatile-sh/vtc/runrec"
 )
 
 func trendRecord(commit, tree string, dirty bool, tests ...runrec.Unit) runrec.Record {

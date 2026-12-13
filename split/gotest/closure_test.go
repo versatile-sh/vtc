@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/vtc/split/gotest"
 )
 
 func TestClosureForUnitsHoldsTheirTestVariantsAndDependencies(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/ci"
+	"github.com/versatile-sh/vtc/split/ci"
 )
 
 func TestInvocationsStartTheLongestPackageFirst(t *testing.T) {

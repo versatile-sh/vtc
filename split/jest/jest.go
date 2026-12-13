@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/balance"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/balance"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 // Sep joins a test file and a test name inside a test-level unit id.

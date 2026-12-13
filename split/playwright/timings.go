@@ -3,7 +3,7 @@ package playwright
 import (
 	"time"
 
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 // Splitter is the name timing files of this package carry.

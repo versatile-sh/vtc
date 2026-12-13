@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/core/affect"
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/core/affect"
+	"github.com/versatile-sh/vtc/port"
 )
 
 const globFix = "write a path relative to the project root, such as src/** or **/*.go, with every [ closed"

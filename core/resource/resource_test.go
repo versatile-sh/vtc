@@ -3,8 +3,8 @@ package resource_test
 import (
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/core/resource"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/core/resource"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 func run(steps ...schema.StepRun) schema.Report { return schema.Report{Steps: steps} }

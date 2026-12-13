@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/depwarm"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/depwarm"
 )
 
 const depsModulePath = "example.com/depwarm"

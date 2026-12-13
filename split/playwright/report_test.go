@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/balance"
-	"github.com/versatile-sh/shinsoku/split/playwright"
+	"github.com/versatile-sh/vtc/balance"
+	"github.com/versatile-sh/vtc/split/playwright"
 )
 
 func plannedTwo(t *testing.T) (playwright.Plan, playwright.Listing) {

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/split/ci"
-	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/schema"
+	"github.com/versatile-sh/vtc/split/ci"
+	"github.com/versatile-sh/vtc/store/fs"
 )
 
 var inspectNow = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)

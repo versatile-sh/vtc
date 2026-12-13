@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/vtc/split/gotest"
 )
 
 func noisyInput(r *rand.Rand, previous [][]string) gotest.AssignInput {

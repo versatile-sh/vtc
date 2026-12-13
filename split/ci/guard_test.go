@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/flaky"
-	"github.com/versatile-sh/shinsoku/split/ci"
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/flaky"
+	"github.com/versatile-sh/vtc/split/ci"
+	"github.com/versatile-sh/vtc/split/gotest"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 func wholePlan(t *testing.T, tests map[string][]string, testMain ...string) ci.Plan {

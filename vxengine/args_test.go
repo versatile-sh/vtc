@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/vxengine"
+	"github.com/versatile-sh/vtc/vxengine"
 )
 
 func TestTheEngineTakesOnlyWhatItCanRunAsGoTestWould(t *testing.T) {

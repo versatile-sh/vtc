@@ -18,8 +18,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/split/gotest/impact"
+	"github.com/versatile-sh/vtc/split/gotest"
+	"github.com/versatile-sh/vtc/split/gotest/impact"
 )
 
 func TestLearnSelectsCoveringTests(t *testing.T) {

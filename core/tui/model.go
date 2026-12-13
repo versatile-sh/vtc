@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 // The statuses the view shows besides those of schema: a task waiting, running, served from a cache or left out of the run.

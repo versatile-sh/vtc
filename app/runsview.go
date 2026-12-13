@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/report/term"
-	"github.com/versatile-sh/shinsoku/runrec"
+	"github.com/versatile-sh/vtc/report/term"
+	"github.com/versatile-sh/vtc/runrec"
 )
 
 const (

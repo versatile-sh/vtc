@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/split/ci"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
+	"github.com/versatile-sh/vtc/split/ci"
 )
 
 type callExec func(context.Context, port.Invocation) port.Outcome

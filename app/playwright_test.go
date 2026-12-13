@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/split/playwright"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/split/playwright"
 )
 
 const fakeNpxEnv = "SHINSOKU_FAKE_NPX"

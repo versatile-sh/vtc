@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/playwright"
+	"github.com/versatile-sh/vtc/split/playwright"
 )
 
 func TestFindFixedPortServer(t *testing.T) {

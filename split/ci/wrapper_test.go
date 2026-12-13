@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/ci"
+	"github.com/versatile-sh/vtc/split/ci"
 )
 
 func TestWrapperCommandPassesTheSameWordsAsGoTestAfterTheSeparator(t *testing.T) {

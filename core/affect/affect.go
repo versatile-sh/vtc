@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 // DefaultAlways are the files that reach every step whatever the gate says: the configuration, the task runners and the tool versions.

@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 // Schema is the version of the manifest format.

@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/split/jest"
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/split/jest"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 func countingNode(t *testing.T) (string, string) {
@@ -89,7 +89,7 @@ func TestJestShardRunsInOneNodeProcessAndStillProvesExactlyOnce(t *testing.T) {
 func builtShinsoku(t *testing.T) string {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "shinsoku")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "github.com/versatile-sh/shinsoku/cmd/shinsoku")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "github.com/versatile-sh/vtc/cmd/shinsoku")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}

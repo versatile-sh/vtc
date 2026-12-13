@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/vtc/split/gotest"
 )
 
 func ms(n int) time.Duration { return time.Duration(n) * time.Millisecond }

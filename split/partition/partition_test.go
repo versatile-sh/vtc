@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/partition"
+	"github.com/versatile-sh/vtc/split/partition"
 )
 
 func item(id string, seconds int) partition.Item {

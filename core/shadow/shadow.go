@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/core/compare"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/core/compare"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 const listed = 5

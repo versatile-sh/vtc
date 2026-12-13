@@ -21,17 +21,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/flaky"
-	"github.com/versatile-sh/shinsoku/gitrepo"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/report/cover"
-	"github.com/versatile-sh/shinsoku/report/junit"
-	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/split/ci"
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
-	"github.com/versatile-sh/shinsoku/timing"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/flaky"
+	"github.com/versatile-sh/vtc/gitrepo"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/report/cover"
+	"github.com/versatile-sh/vtc/report/junit"
+	"github.com/versatile-sh/vtc/schema"
+	"github.com/versatile-sh/vtc/split/ci"
+	"github.com/versatile-sh/vtc/split/gotest"
+	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
+	"github.com/versatile-sh/vtc/timing"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 const (

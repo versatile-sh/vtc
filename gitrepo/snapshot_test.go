@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/gitrepo"
+	"github.com/versatile-sh/vtc/gitrepo"
 )
 
 func TestSnapshotDigestsEveryFileTheTreeHashReadsRelativeToTheProject(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/core/plan"
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/core/plan"
+	"github.com/versatile-sh/vtc/port"
 )
 
 func initCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) error {

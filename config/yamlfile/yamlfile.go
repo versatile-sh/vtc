@@ -13,9 +13,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/versatile-sh/shinsoku/core/plan"
-	"github.com/versatile-sh/shinsoku/core/resource"
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/core/plan"
+	"github.com/versatile-sh/vtc/core/resource"
+	"github.com/versatile-sh/vtc/port"
 )
 
 // Name is the file name of this format at the project root.

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/selector/gotest"
-	gosplit "github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/selector/gotest"
+	gosplit "github.com/versatile-sh/vtc/split/gotest"
 )
 
 type recorder struct {

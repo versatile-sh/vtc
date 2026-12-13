@@ -19,10 +19,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/exec/local"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/split/jest"
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/exec/local"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/split/jest"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 const (

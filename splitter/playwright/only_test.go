@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	pw "github.com/versatile-sh/shinsoku/split/playwright"
+	pw "github.com/versatile-sh/vtc/split/playwright"
 )
 
 func TestPlanRunsOnlyTheSelectedTestsEvenWithNoTimeRecorded(t *testing.T) {

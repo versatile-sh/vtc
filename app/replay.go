@@ -15,13 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/fingerprint"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/split/gotest/gocache"
-	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
-	"github.com/versatile-sh/shinsoku/tmpslot"
+	"github.com/versatile-sh/vtc/fingerprint"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
+	"github.com/versatile-sh/vtc/split/gotest"
+	"github.com/versatile-sh/vtc/split/gotest/gocache"
+	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
+	"github.com/versatile-sh/vtc/tmpslot"
 )
 
 const (

@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 // MergePaths reads text profiles and coverage directories and merges them.

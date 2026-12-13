@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/port"
 )
 
 func TestErrorCodesAreUniqueWellFormedAndDocumented(t *testing.T) {

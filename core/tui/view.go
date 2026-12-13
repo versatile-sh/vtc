@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 // The smallest terminal the view draws in; below it the view shows one line saying so.

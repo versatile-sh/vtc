@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 const planted = "s3cr3t-planted-value"

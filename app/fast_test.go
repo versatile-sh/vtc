@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 )
 
 const twoPackages = "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, local: shards, shards: 2}\n"

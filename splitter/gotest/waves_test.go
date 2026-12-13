@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 type spawns struct {

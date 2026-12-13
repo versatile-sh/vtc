@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/resultcache"
-	"github.com/versatile-sh/shinsoku/split/jest"
+	"github.com/versatile-sh/vtc/resultcache"
+	"github.com/versatile-sh/vtc/split/jest"
 )
 
 func TestFactArgsDropsSelectionAndOutputFlagsAndKeepsRunShapingOnes(t *testing.T) {

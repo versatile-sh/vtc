@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/core/affect"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/core/affect"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 func TestGlobs(t *testing.T) {

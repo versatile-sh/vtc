@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/jest"
+	"github.com/versatile-sh/vtc/split/jest"
 )
 
 func TestLaunchRunsTheJestScriptUnderNodeWithNoNpxProcess(t *testing.T) {

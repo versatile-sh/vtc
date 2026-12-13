@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 func TestGoRunThroughASymlinkReportsTheSymlinkedPath(t *testing.T) {

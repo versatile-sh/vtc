@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/split/playwright"
-	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/split/playwright"
+	"github.com/versatile-sh/vtc/split/playwright/cover"
 )
 
 func coverageTree(t *testing.T) string {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/vtc/split/gotest"
 )
 
 const redirect = ` > "$SHINSOKU_RESULTS"`

@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/balance"
-	"github.com/versatile-sh/shinsoku/port"
-	pw "github.com/versatile-sh/shinsoku/split/playwright"
-	"github.com/versatile-sh/shinsoku/splitter/playwright"
+	"github.com/versatile-sh/vtc/balance"
+	"github.com/versatile-sh/vtc/port"
+	pw "github.com/versatile-sh/vtc/split/playwright"
+	"github.com/versatile-sh/vtc/splitter/playwright"
 )
 
 type fake struct {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 )
 
 func learnHook(t *testing.T, env *app.Env) {

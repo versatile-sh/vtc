@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/config/yamlfile"
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/config/yamlfile"
+	"github.com/versatile-sh/vtc/port"
 )
 
 var configCommand = command{

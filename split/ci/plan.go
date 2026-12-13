@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/split/partition"
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/split/gotest"
+	"github.com/versatile-sh/vtc/split/partition"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 // Schema is the version of the plan and record files this package writes.

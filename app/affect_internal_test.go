@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
-	vxcselect "github.com/versatile-sh/shinsoku/selector/vxc"
+	gotestselect "github.com/versatile-sh/vtc/selector/gotest"
+	vxcselect "github.com/versatile-sh/vtc/selector/vxc"
 )
 
 func TestOnlyTheProcessRegistryNarrowsToTestLevelAndOnlyWhenAskedFor(t *testing.T) {

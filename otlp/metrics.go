@@ -3,7 +3,7 @@ package otlp
 import (
 	"strconv"
 
-	"github.com/versatile-sh/shinsoku/runrec"
+	"github.com/versatile-sh/vtc/runrec"
 )
 
 type dataPoint struct {

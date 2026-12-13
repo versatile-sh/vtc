@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/insight"
+	"github.com/versatile-sh/vtc/insight"
 )
 
 func TestPromptIsACompactBriefWithFindingsAndPaths(t *testing.T) {

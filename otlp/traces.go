@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/runrec"
+	"github.com/versatile-sh/vtc/runrec"
 )
 
 const (

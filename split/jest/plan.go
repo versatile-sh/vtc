@@ -8,8 +8,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/versatile-sh/shinsoku/split/partition"
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/split/partition"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 // LevelFile keeps every test file whole on one shard.

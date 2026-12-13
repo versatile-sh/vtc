@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/ci"
+	"github.com/versatile-sh/vtc/split/ci"
 )
 
 func mustStream(t *testing.T, lines ...string) ci.Stream {

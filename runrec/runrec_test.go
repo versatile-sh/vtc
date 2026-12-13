@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/flaky"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/runrec"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/flaky"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/runrec"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 const planted = "pl4nted-s3cret-value"

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/report/junit"
+	"github.com/versatile-sh/vtc/report/junit"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")

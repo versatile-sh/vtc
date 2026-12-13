@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/ci"
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/split/ci"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 func TestBuildEstimatesANewUnitFromItsSiblingsThenTheMedianOfItsKind(t *testing.T) {

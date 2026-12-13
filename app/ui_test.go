@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/tui/term"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/tui/term"
 )
 
 var (

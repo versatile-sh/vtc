@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/core/sched"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/core/sched"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 type event struct {

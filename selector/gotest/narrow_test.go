@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/selector/gotest"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/selector/gotest"
 )
 
 func packageLevel() port.Selection {

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/flaky"
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/flaky"
+	"github.com/versatile-sh/vtc/split/gotest"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 // Files a shard writes next to its record.

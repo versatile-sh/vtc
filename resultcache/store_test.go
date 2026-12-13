@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/resultcache"
+	"github.com/versatile-sh/vtc/resultcache"
 )
 
 const keyA = "aa00000000000000000000000000000000000000000000000000000000000001"

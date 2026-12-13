@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/playwright"
+	"github.com/versatile-sh/vtc/split/playwright"
 )
 
 func TestWithLockSerializesTwoShards(t *testing.T) {

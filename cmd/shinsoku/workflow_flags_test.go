@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 	"go.yaml.in/yaml/v3"
 )
 

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 )
 
 const recordingVxtest = "#!/bin/sh\nset -e\nprintf '%s\\n' \"$*\" >> \"$VXTEST_LOG\"\nall=\nif [ \"$1\" = --all ] || [ \"$1\" = -all ]; then all=1; shift; fi\n[ -n \"$all\" ] || exit 64\npkgs=\nwhile [ \"$1\" != -- ]; do pkgs=\"$pkgs $1\"; shift; done\nshift\nexec go test \"$@\" $pkgs\n"

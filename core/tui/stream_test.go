@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 const sample = `{"Action":"start","Package":"m/a"}

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 func TestTracingOffAllocatesNothingOnTheHotPath(t *testing.T) {

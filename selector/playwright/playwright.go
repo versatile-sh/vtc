@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
-	pw "github.com/versatile-sh/shinsoku/split/playwright"
-	splitter "github.com/versatile-sh/shinsoku/splitter/playwright"
+	"github.com/versatile-sh/vtc/port"
+	pw "github.com/versatile-sh/vtc/split/playwright"
+	splitter "github.com/versatile-sh/vtc/splitter/playwright"
 )
 
 // Name is the name the selector is registered under: select.by in shinsoku.yml.

@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/balance"
+	"github.com/versatile-sh/vtc/balance"
 )
 
 // Sep joins the project, the file:line location and the title path inside an ID.

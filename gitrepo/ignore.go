@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 const notIgnored = 1

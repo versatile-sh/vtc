@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/balance"
+	"github.com/versatile-sh/vtc/balance"
 )
 
 // Verdict is the result of checking the records of every shard against their plan. Complete is false when a

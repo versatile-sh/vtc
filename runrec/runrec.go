@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/flaky"
-	"github.com/versatile-sh/shinsoku/insight"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/flaky"
+	"github.com/versatile-sh/vtc/insight"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 // Name, Version and Schema identify the document; File is its name inside a run folder.

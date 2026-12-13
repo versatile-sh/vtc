@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 type mergeCost struct {

@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/jsgraph"
-	"github.com/versatile-sh/shinsoku/resultcache"
-	"github.com/versatile-sh/shinsoku/split/jest"
+	"github.com/versatile-sh/vtc/jsgraph"
+	"github.com/versatile-sh/vtc/resultcache"
+	"github.com/versatile-sh/vtc/split/jest"
 )
 
 const jestReplayName = "replay.json"

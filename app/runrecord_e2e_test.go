@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/runrec"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/runrec"
 )
 
 const recordSecret = "rec0rd-s3cret-value"

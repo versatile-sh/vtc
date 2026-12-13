@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/tmpslot"
+	"github.com/versatile-sh/vtc/tmpslot"
 )
 
 func acquire(t *testing.T, base string) *tmpslot.Slot {

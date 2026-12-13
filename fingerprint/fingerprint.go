@@ -16,10 +16,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/core/affect"
-	"github.com/versatile-sh/shinsoku/core/cache"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/vtc/core/affect"
+	"github.com/versatile-sh/vtc/core/cache"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/split/gotest"
 )
 
 // ErrUnhashable wraps every reason a step's inputs cannot be hashed: an unreadable file, a path outside the project, a file

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/report/cover"
+	"github.com/versatile-sh/vtc/report/cover"
 )
 
 func TestParseAndFormatSortsByFileThenPosition(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/vtc/schema"
+	"github.com/versatile-sh/vtc/store/fs"
 )
 
 func TestLedgerAppendsWholeLines(t *testing.T) {

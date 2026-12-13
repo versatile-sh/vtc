@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/partition"
+	"github.com/versatile-sh/vtc/split/partition"
 )
 
 const (

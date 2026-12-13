@@ -3,7 +3,7 @@ package term
 import (
 	"unicode/utf8"
 
-	"github.com/versatile-sh/shinsoku/core/tui"
+	"github.com/versatile-sh/vtc/core/tui"
 )
 
 // Decoder turns terminal input bytes into keys, keeping an escape sequence or rune split across reads.

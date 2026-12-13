@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 func history(t *testing.T, ms ...int64) timing.File {

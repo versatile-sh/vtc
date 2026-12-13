@@ -1,4 +1,4 @@
-module github.com/versatile-sh/shinsoku
+module github.com/versatile-sh/vtc
 
 go 1.27.3
 

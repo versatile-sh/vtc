@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/resultcache"
+	"github.com/versatile-sh/vtc/resultcache"
 )
 
 func jestFacts() resultcache.Facts {

@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/runrec"
+	"github.com/versatile-sh/vtc/runrec"
 )
 
 // DefaultTimeout bounds each export request when OTEL_EXPORTER_OTLP_TIMEOUT is not set.
@@ -27,7 +27,7 @@ const DefaultTimeout = 10 * time.Second
 // BatchSize is the most spans or data points one request carries.
 const BatchSize = 1000
 
-const scopeName = "github.com/versatile-sh/shinsoku/otlp"
+const scopeName = "github.com/versatile-sh/vtc/otlp"
 
 // Config is where and how records are sent: an empty endpoint turns that signal off.
 type Config struct {

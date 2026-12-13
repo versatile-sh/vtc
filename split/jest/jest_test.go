@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/jest"
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/split/jest"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 type fakeRunner struct {

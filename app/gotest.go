@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/gobin"
-	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
-	"github.com/versatile-sh/shinsoku/vxengine"
+	"github.com/versatile-sh/vtc/gobin"
+	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
+	"github.com/versatile-sh/vtc/vxengine"
 )
 
 func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {

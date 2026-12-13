@@ -10,15 +10,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/core/plan"
-	"github.com/versatile-sh/shinsoku/core/resource"
-	"github.com/versatile-sh/shinsoku/core/shard"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/report/term"
-	"github.com/versatile-sh/shinsoku/schema"
-	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
-	"github.com/versatile-sh/shinsoku/trace"
-	uiterm "github.com/versatile-sh/shinsoku/tui/term"
+	"github.com/versatile-sh/vtc/core/plan"
+	"github.com/versatile-sh/vtc/core/resource"
+	"github.com/versatile-sh/vtc/core/shard"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/report/term"
+	"github.com/versatile-sh/vtc/schema"
+	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
+	"github.com/versatile-sh/vtc/trace"
+	uiterm "github.com/versatile-sh/vtc/tui/term"
 )
 
 type runOptions struct {

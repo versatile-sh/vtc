@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/port"
 )
 
 // ErrorCode names a class of user-facing error; a released code never changes its meaning.

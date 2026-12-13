@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/port"
-	pw "github.com/versatile-sh/shinsoku/split/playwright"
-	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+	"github.com/versatile-sh/vtc/port"
+	pw "github.com/versatile-sh/vtc/split/playwright"
+	"github.com/versatile-sh/vtc/split/playwright/cover"
 )
 
 // Name is the name the splitter is registered under: split.by in shinsoku.yml.
