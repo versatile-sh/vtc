@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/report/cover"
-	"github.com/versatile-sh/vtc/split/ci"
-	"github.com/versatile-sh/vtc/timing"
+	"github.com/versatile-sh/vtc/internal/report/cover"
+	"github.com/versatile-sh/vtc/internal/split/ci"
+	"github.com/versatile-sh/vtc/internal/timing"
 )
 
 const laneMod = "example.com/lane"

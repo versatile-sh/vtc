@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/versatile-sh/vtc/internal/split/playwright"
+	playwrightsplit "github.com/versatile-sh/vtc/internal/splitter/playwright"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/split/playwright"
-	playwrightsplit "github.com/versatile-sh/vtc/splitter/playwright"
 )
 
 const webServerLock = "playwright-webserver"

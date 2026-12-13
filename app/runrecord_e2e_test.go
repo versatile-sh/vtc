@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/runrec"
+	"github.com/versatile-sh/vtc/internal/runrec"
 )
 
 const recordSecret = "rec0rd-s3cret-value"

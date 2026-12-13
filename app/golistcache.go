@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/vtc/split/gotest/gocache"
+	"github.com/versatile-sh/vtc/internal/split/gotest/gocache"
 )
 
 const listSettled = 2 * time.Second

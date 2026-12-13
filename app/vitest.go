@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/vtc/exec/local"
+	"github.com/versatile-sh/vtc/internal/exec/local"
 	"github.com/versatile-sh/vtc/port"
 )
 

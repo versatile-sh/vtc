@@ -17,7 +17,7 @@ import (
 func cachedPlaywrightEnv(t *testing.T, log string) app.Env {
 	t.Helper()
 	env := playwrightEnv(t, "FAKE_NPX_LOG="+log)
-	raw, err := os.ReadFile(filepath.Join("..", "split", "playwright", "testdata", "list-serial.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "internal", "split", "playwright", "testdata", "list-serial.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

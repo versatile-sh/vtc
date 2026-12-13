@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/flaky"
+	"github.com/versatile-sh/vtc/internal/flaky"
+	"github.com/versatile-sh/vtc/internal/split/ci"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/split/ci"
 )
 
 type listingSelector struct{ fakeSelector }

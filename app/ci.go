@@ -21,17 +21,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/vtc/flaky"
-	"github.com/versatile-sh/vtc/gitrepo"
+	"github.com/versatile-sh/vtc/internal/flaky"
+	"github.com/versatile-sh/vtc/internal/gitrepo"
+	"github.com/versatile-sh/vtc/internal/report/cover"
+	"github.com/versatile-sh/vtc/internal/report/junit"
+	"github.com/versatile-sh/vtc/internal/split/ci"
+	"github.com/versatile-sh/vtc/internal/split/gotest"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
+	"github.com/versatile-sh/vtc/internal/timing"
+	"github.com/versatile-sh/vtc/internal/trace"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/report/cover"
-	"github.com/versatile-sh/vtc/report/junit"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/split/ci"
-	"github.com/versatile-sh/vtc/split/gotest"
-	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
-	"github.com/versatile-sh/vtc/timing"
-	"github.com/versatile-sh/vtc/trace"
 )
 
 const (

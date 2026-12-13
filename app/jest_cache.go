@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/vtc/jsgraph"
-	"github.com/versatile-sh/vtc/resultcache"
-	"github.com/versatile-sh/vtc/split/jest"
+	"github.com/versatile-sh/vtc/internal/jsgraph"
+	"github.com/versatile-sh/vtc/internal/resultcache"
+	"github.com/versatile-sh/vtc/internal/split/jest"
 )
 
 const jestReplayName = "replay.json"

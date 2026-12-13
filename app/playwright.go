@@ -16,10 +16,10 @@ import (
 
 	"github.com/versatile-sh/vtc/core/affect"
 	"github.com/versatile-sh/vtc/core/shadow"
+	"github.com/versatile-sh/vtc/internal/split/playwright"
+	playwrightsplit "github.com/versatile-sh/vtc/internal/splitter/playwright"
+	"github.com/versatile-sh/vtc/internal/timing"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/split/playwright"
-	playwrightsplit "github.com/versatile-sh/vtc/splitter/playwright"
-	"github.com/versatile-sh/vtc/timing"
 )
 
 const (

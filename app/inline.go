@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/vtc/exec/local"
-	splitgotest "github.com/versatile-sh/vtc/split/gotest"
-	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
-	"github.com/versatile-sh/vtc/vxengine"
+	"github.com/versatile-sh/vtc/internal/exec/local"
+	splitgotest "github.com/versatile-sh/vtc/internal/split/gotest"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
+	"github.com/versatile-sh/vtc/internal/vxengine"
 )
 
 func inlineGoTest(exe string) local.Inliner {

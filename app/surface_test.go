@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
+	gotestselect "github.com/versatile-sh/vtc/internal/selector/gotest"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
-	gotestselect "github.com/versatile-sh/vtc/selector/gotest"
 )
 
 func TestHelpAndVersionGoToStdoutAndExitZero(t *testing.T) {

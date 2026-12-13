@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/split/playwright"
+	"github.com/versatile-sh/vtc/internal/split/playwright"
 )
 
 const fakeNpxEnv = "SHINSOKU_FAKE_NPX"
@@ -202,7 +202,7 @@ func playwrightEnv(t *testing.T, extra ...string) app.Env {
 	if err := writeNpxCmd(bin, self); err != nil {
 		t.Fatal(err)
 	}
-	list, err := filepath.Abs(filepath.Join("..", "split", "playwright", "testdata", "list-serial.json"))
+	list, err := filepath.Abs(filepath.Join("..", "internal", "split", "playwright", "testdata", "list-serial.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +356,7 @@ func TestPlaywrightShardRefusesAPlanThatAddedTestsOutdated(t *testing.T) {
 	if r := cli(t, env, "playwright", "plan", "e2e", "--shards", "2"); r.code != app.ExitOK {
 		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "split", "playwright", "testdata", "list-serial.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "internal", "split", "playwright", "testdata", "list-serial.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/split/ci"
-	"github.com/versatile-sh/vtc/store/fs"
+	"github.com/versatile-sh/vtc/internal/split/ci"
+	"github.com/versatile-sh/vtc/internal/store/fs"
 )
 
 const cacheSleepMS = 400

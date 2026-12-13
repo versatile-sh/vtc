@@ -14,9 +14,9 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/report/cover"
-	"github.com/versatile-sh/vtc/report/junit"
-	"github.com/versatile-sh/vtc/split/ci"
+	"github.com/versatile-sh/vtc/internal/report/cover"
+	"github.com/versatile-sh/vtc/internal/report/junit"
+	"github.com/versatile-sh/vtc/internal/split/ci"
 )
 
 const skewProject = `version: 1
