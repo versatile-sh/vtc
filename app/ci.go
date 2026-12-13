@@ -30,6 +30,7 @@ import (
 	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 	"github.com/versatile-sh/vtc/internal/timing"
 	"github.com/versatile-sh/vtc/internal/trace"
+	"github.com/versatile-sh/vtc/internal/vxengine"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
 )
@@ -1044,7 +1045,19 @@ func shardCommand(t ciTarget, inv ci.Invocation, extra []string) string {
 	if t.wrapper != nil {
 		return inv.WrapperCommand(t.wrapper, t.flags, extra...)
 	}
-	return builtCommand(inv.Command(t.flags, extra...), t.built)
+	command := inv.Command(t.flags, extra...)
+	if t.built == "" && !pinnedToGo(t.step) && vxengine.Selected(t.environ) {
+		return engineCommand(command)
+	}
+	return builtCommand(command, t.built)
+}
+
+func engineCommand(command string) string {
+	rest, ok := strings.CutPrefix(command, "go test ")
+	if !ok {
+		return command
+	}
+	return ci.Quote(self()) + " go-test " + gotestsplit.EngineWord + " " + rest
 }
 
 func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir string, shard int, withCover bool, rec *ci.Record, use *shardUse) ([]byte, []string, error) {
@@ -1678,4 +1691,8 @@ func oversubscribe(lanes []ci.Lane, workers, procs int, goflags string) {
 	if inv := &lanes[0].Invocations[0]; inv.Run == "" && inv.P == 0 {
 		inv.P = shardPackageFactor * procs
 	}
+}
+
+func pinnedToGo(s port.Step) bool {
+	return s.Split != nil && slices.Equal(s.Split.Options["engine"], []string{"go"})
 }
