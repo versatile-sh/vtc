@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/core/compare"
-	"github.com/versatile-sh/shinsoku/core/shadow"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/core/compare"
+	"github.com/versatile-sh/vtc/core/shadow"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 func rec(id, splitOf string, st schema.Status, wall int64) schema.StepRun {

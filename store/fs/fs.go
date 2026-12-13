@@ -13,8 +13,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 // ReportFile is the name of the run record inside a run folder.

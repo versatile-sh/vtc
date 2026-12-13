@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 func markEnv(t *testing.T, module string, extra ...string) Env {

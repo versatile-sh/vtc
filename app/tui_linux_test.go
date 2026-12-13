@@ -11,7 +11,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 )
 
 type screen struct {

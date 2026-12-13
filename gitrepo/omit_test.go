@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/gitrepo"
+	"github.com/versatile-sh/vtc/gitrepo"
 )
 
 func TestOmitKeepsReportPathsOutOfTheTreeHashAndTheDirtyMark(t *testing.T) {

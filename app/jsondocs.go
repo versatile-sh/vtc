@@ -5,8 +5,8 @@ import (
 	"io"
 	"slices"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/split/ci"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/split/ci"
 )
 
 type checkShardDoc struct {

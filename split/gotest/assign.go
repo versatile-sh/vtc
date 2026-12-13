@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/partition"
+	"github.com/versatile-sh/vtc/split/partition"
 )
 
 // DefaultOverhead is the cost of one go test package invocation (load, link, start) assumed until a shard records one.

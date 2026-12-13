@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/core/plan"
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/core/plan"
+	"github.com/versatile-sh/vtc/port"
 )
 
 // Steps returns the split steps of g, in file order.

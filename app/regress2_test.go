@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/app"
-	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/vtc/app"
+	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 const sharedState = "package p\n\nimport \"testing\"\n\nvar touched bool\n\nfunc TestA(t *testing.T) { touched = true }\n\nfunc TestB(t *testing.T) {\n\tif touched {\n\t\tt.Fatal(\"TestA ran first in this process\")\n\t}\n}\n"

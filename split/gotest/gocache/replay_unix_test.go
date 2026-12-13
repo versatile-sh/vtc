@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/gotest/gocache"
+	"github.com/versatile-sh/vtc/split/gotest/gocache"
 )
 
 type goModule struct {

@@ -3,7 +3,7 @@ package gotest
 import (
 	"slices"
 
-	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/vtc/split/gotest"
 )
 
 func units(sh gotest.Shard) []string {

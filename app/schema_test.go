@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 )
 
 func TestJSONDocumentShapesMatchTheGolden(t *testing.T) {

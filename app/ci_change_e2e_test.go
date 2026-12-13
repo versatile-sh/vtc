@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/split/ci"
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/split/ci"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 const changeShards = 2

@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/insight"
-	"github.com/versatile-sh/shinsoku/schema"
-	gotestlist "github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/vtc/insight"
+	"github.com/versatile-sh/vtc/schema"
+	gotestlist "github.com/versatile-sh/vtc/split/gotest"
 )
 
 const (

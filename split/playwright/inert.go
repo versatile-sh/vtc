@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/jsgraph"
-	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+	"github.com/versatile-sh/vtc/jsgraph"
+	"github.com/versatile-sh/vtc/split/playwright/cover"
 )
 
 // Skip is a changed file the selection leaves out, with the proof that no end-to-end run depends on it.

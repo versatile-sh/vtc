@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 // ErrNotFound is returned when a run, a gate or a task does not exist.

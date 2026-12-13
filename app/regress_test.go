@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 func writeTree(t *testing.T, dir string, files map[string]string) {

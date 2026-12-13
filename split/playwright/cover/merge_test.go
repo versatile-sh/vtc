@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+	"github.com/versatile-sh/vtc/split/playwright/cover"
 )
 
 func oldMap() cover.Map {

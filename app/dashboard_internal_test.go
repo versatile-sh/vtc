@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 func TestReportHTMLWritesAnOfflinePageAndASummary(t *testing.T) {

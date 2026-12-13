@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/report/cover"
+	"github.com/versatile-sh/vtc/report/cover"
 )
 
 func TestShardProfilesMatchTheUnsplitRun(t *testing.T) {

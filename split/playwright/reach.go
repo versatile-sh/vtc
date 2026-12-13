@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/jsgraph"
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/jsgraph"
+	"github.com/versatile-sh/vtc/port"
 )
 
 type reachConfig struct {

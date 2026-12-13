@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/depwarm"
-	"github.com/versatile-sh/shinsoku/golist"
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/depwarm"
+	"github.com/versatile-sh/vtc/golist"
+	"github.com/versatile-sh/vtc/port"
 )
 
 const depsPackage = "vtcdepwarm"

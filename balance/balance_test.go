@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/balance"
+	"github.com/versatile-sh/vtc/balance"
 )
 
 func known(id string, d time.Duration) balance.Unit {

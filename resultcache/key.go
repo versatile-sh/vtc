@@ -17,8 +17,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/versatile-sh/shinsoku/core/cache"
-	"github.com/versatile-sh/shinsoku/fingerprint"
+	"github.com/versatile-sh/vtc/core/cache"
+	"github.com/versatile-sh/vtc/fingerprint"
 )
 
 // Tool is the test runner whose files a key, an entry or a report belongs to.

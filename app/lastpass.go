@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/core/affect"
-	"github.com/versatile-sh/shinsoku/core/shadow"
-	"github.com/versatile-sh/shinsoku/fingerprint"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
-	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
-	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/vtc/core/affect"
+	"github.com/versatile-sh/vtc/core/shadow"
+	"github.com/versatile-sh/vtc/fingerprint"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
+	gotestselect "github.com/versatile-sh/vtc/selector/gotest"
+	"github.com/versatile-sh/vtc/store/fs"
 )
 
 type snapshotter interface {

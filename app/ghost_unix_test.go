@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 )
 
 const helperDir = "SHINSOKU_TEST_HELPER_DIR"

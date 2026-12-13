@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/partition"
+	"github.com/versatile-sh/vtc/split/partition"
 )
 
 func TestExactSearchIsBoundedByNodesAndKeepsItsBestPacking(t *testing.T) {

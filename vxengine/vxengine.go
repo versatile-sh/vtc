@@ -19,8 +19,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/gobin"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/gobin"
+	"github.com/versatile-sh/vtc/trace"
 	"github.com/versatile-sh/vxc/test/app"
 )
 

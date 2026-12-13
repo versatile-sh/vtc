@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/core/affect"
-	"github.com/versatile-sh/shinsoku/core/shadow"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/split/playwright"
-	playwrightsplit "github.com/versatile-sh/shinsoku/splitter/playwright"
-	"github.com/versatile-sh/shinsoku/timing"
+	"github.com/versatile-sh/vtc/core/affect"
+	"github.com/versatile-sh/vtc/core/shadow"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/split/playwright"
+	playwrightsplit "github.com/versatile-sh/vtc/splitter/playwright"
+	"github.com/versatile-sh/vtc/timing"
 )
 
 const (

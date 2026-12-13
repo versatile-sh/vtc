@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/gobin"
+	"github.com/versatile-sh/vtc/gobin"
 )
 
 func module(t *testing.T, files map[string]string) string {

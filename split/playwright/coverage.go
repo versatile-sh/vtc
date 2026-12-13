@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/split/playwright/cover"
 )
 
 // Coverage is a coverage map that may narrow a selection, and the files changed since the run that made it, relative to Root.

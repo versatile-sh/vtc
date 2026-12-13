@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/core/tui"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/core/tui"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 var t0 = time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)

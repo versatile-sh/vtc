@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 func ledgerOf(t *testing.T, env app.Env) []schema.ShadowEntry {

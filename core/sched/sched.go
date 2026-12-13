@@ -8,10 +8,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/core/plan"
-	"github.com/versatile-sh/shinsoku/core/resource"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/core/plan"
+	"github.com/versatile-sh/vtc/core/resource"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 // Options says how many steps may run at once and what a failure does. A non-nil Rank picks which ready step starts first,

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/split/gotest/impact"
+	"github.com/versatile-sh/vtc/split/gotest"
+	"github.com/versatile-sh/vtc/split/gotest/impact"
 )
 
 func TestLearningSeesTheBranchesTheStepsTestFlagsTake(t *testing.T) {

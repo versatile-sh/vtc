@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/balance"
+	"github.com/versatile-sh/vtc/balance"
 )
 
 // DefaultCommand is the shard command template used when Options.Command is empty.

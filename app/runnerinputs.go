@@ -20,13 +20,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/versatile-sh/shinsoku/core/affect"
-	"github.com/versatile-sh/shinsoku/core/cache"
-	"github.com/versatile-sh/shinsoku/fingerprint"
-	"github.com/versatile-sh/shinsoku/golist"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/core/affect"
+	"github.com/versatile-sh/vtc/core/cache"
+	"github.com/versatile-sh/vtc/fingerprint"
+	"github.com/versatile-sh/vtc/golist"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/split/gotest"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 const inputsSchema = "vtc-inputs 1"

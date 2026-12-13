@@ -20,7 +20,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-vtc, the Versatile Test Coordinator, plans, runs and proves the tests of a project. It cuts a Go test step into shards balanced by recorded time, runs only what a change reaches, shards Playwright suites across the machines of a CI matrix, keeps a run inside a CPU and memory budget, and compares every faster run with the serial run, test by test. It is for teams whose test step is the slowest part of the check. **It is new: read [Status](#status) before you rely on it.** The task-runner features that are still in this repository (the result cache, `graph`, `watch` and `prune`) are moving to [versatile-sh/shinsoku](https://github.com/versatile-sh/shinsoku) and are not documented here.
+vtc, the Versatile Test Coordinator, plans, runs and proves the tests of a project. It cuts a Go test step into shards balanced by recorded time, runs only what a change reaches, shards Playwright suites across the machines of a CI matrix, keeps a run inside a CPU and memory budget, and compares every faster run with the serial run, test by test. It is for teams whose test step is the slowest part of the check. **It is new: read [Status](#status) before you rely on it.** The task-runner features that are still in this repository (the result cache, `graph`, `watch` and `prune`) are moving to [versatile-sh/shinsoku](https://github.com/versatile-sh/vtc) and are not documented here.
 
 <a id="what-it-is"></a>
 
@@ -40,7 +40,7 @@ A faster path is only worth having if it fails and passes exactly where the full
 | **A team that wants to run only what a change reaches** | Selection by Go imports, earned in shadow runs before it narrows anything | [Selection and trust](#selection-and-how-it-earns-trust) |
 | **A team with a Jest suite** | `shinsoku jest run` shards a Jest suite by recorded time across workers on one machine or as a CI shard, merges JUnit and checks that every test file ran exactly once | [Split steps](#split-steps) |
 
-It does not build, lint or test anything itself: a step is a shell command run with `sh -c`, and the splitters and selectors understand test runners. Caching results and scheduling a whole repository are the work of a task runner, which is being moved to [versatile-sh/shinsoku](https://github.com/versatile-sh/shinsoku).
+It does not build, lint or test anything itself: a step is a shell command run with `sh -c`, and the splitters and selectors understand test runners. Caching results and scheduling a whole repository are the work of a task runner, which is being moved to [versatile-sh/shinsoku](https://github.com/versatile-sh/vtc).
 
 <a id="status"></a>
 
@@ -97,7 +97,7 @@ Each feature has one state:
 Needs Go 1.27 or later and [mise](https://mise.jdx.dev) for `--from mise`. Linux, macOS and Windows are tested in CI; on Windows `--ui=tui` is not available and falls back to the stream. The command is `vtc` (today still installed as `shinsoku`; the rename is a later change), so every command below is written as it runs today. Install from source:
 
 ```sh
-git clone https://github.com/versatile-sh/shinsoku.git && cd shinsoku
+git clone https://github.com/versatile-sh/vtc.git && cd vtc
 go build -o ~/.local/bin/shinsoku ./cmd/shinsoku
 ```
 
@@ -230,7 +230,7 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `shinsoku doctor` | Go, `GOFLAGS`, `GOCACHE`, `TMPDIR`, the state folder, cgroup limits, CPUs, the configuration and git, each ok, warn or fail with a fix line; exit 1 when a check fails. It runs `go` in the project with its environment and writes nothing: a folder that does not exist yet is checked through its nearest parent |
 | `shinsoku history [-n <count>]` | The past runs and CI shard records, newest first: when, commit (`+` when the tree was dirty), mode, shards, wall, CPU, largest peak memory of a step, verdict (a CI shard accepted by `--flaky-pass` reads `passed by flaky-pass`, or `flaky-pass unchecked` when its plan is gone), tests run and failed tests; a package that failed with no failing test shows only in the verdict |
 | `shinsoku runs [run \| trends] [-n <count>] [--runs <n>] [--top <n>]` | Reads the [run records](#run-record): with no argument the newest records (when, run, commit, branch, status, wall, CPU, largest peak memory, tests, failed tests, cache hit rate); with a run name that record, its steps, slowest tests and hints; `trends` the slowest tests over the last `--runs` records (default 20) by their median, with their series, and the flaky tests: a test that failed and passed in records of the same tree hash (or the same commit on a clean tree), the same OS and architecture and the same kind and mode of run, or that a shard rerun labelled; a test is its package and name, so tests of one name in two packages stay apart. `-n` and `--runs` read at most 1000 records. A dirty tree with no hash never counts, so a test fixed between two runs of an edited tree is not flaky. Only a run name as `runs` lists it is accepted, never a path; a record that cannot be read is skipped with one warning on stderr `history`, `times` and `flaky` read the run folders and shard records as before |
-| `shinsoku version` | The version, commit, build date, Go version and platform; set the commit and date with `-ldflags "-X github.com/versatile-sh/shinsoku/app.Commit=<sha> -X github.com/versatile-sh/shinsoku/app.Date=<UTC time>"`, or let a `go build` inside the repository stamp the commit, its dirty mark and its time (`committed`); the build date stays `unknown` without `-ldflags` |
+| `shinsoku version` | The version, commit, build date, Go version and platform; set the commit and date with `-ldflags "-X github.com/versatile-sh/vtc/app.Commit=<sha> -X github.com/versatile-sh/vtc/app.Date=<UTC time>"`, or let a `go build` inside the repository stamp the commit, its dirty mark and its time (`committed`); the build date stays `unknown` without `-ldflags` |
 | `shinsoku schema [name] [--json]` | The name, version and key paths with their types of every JSON document shinsoku prints, or of the one named; a shape never changes within a version ([AGENTS.md](AGENTS.md#json-schemas)) |
 | `shinsoku --version` | Prints one line, the version |
 | `shinsoku help <command>` | The flags of a command and an example of it |

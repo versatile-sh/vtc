@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
+	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 const listingGoSource = `package main

@@ -6,9 +6,9 @@ import (
 	"cmp"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/runrec"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/runrec"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 // Window is how many recent records of the gate count; the newest weighs Window, the oldest 1.

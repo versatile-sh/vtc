@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
-	gotestselect "github.com/versatile-sh/shinsoku/selector/gotest"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
+	gotestselect "github.com/versatile-sh/vtc/selector/gotest"
 )
 
 func TestHelpAndVersionGoToStdoutAndExitZero(t *testing.T) {

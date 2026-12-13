@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/gitrepo"
+	"github.com/versatile-sh/vtc/gitrepo"
 )
 
 func TestBranchReadsHEADWithoutGit(t *testing.T) {

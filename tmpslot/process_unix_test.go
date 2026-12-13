@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/tmpslot"
+	"github.com/versatile-sh/vtc/tmpslot"
 )
 
 const holderEnv = "TMPSLOT_TEST_HOLD"

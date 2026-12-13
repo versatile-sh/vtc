@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/split/gotest"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 // Name is the name the splitter is registered under: split.by in shinsoku.yml.

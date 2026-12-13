@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/report/cover"
-	"github.com/versatile-sh/shinsoku/report/junit"
-	"github.com/versatile-sh/shinsoku/split/ci"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/report/cover"
+	"github.com/versatile-sh/vtc/report/junit"
+	"github.com/versatile-sh/vtc/split/ci"
 )
 
 const skewProject = `version: 1

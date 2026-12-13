@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/split/partition"
+	"github.com/versatile-sh/vtc/split/partition"
 )
 
 // Times maps a test id to a recorded duration. An absent id is unknown and takes a file-level estimate.

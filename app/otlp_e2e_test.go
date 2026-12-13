@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 )
 
 const exportSecret = "exp0rt-s3cret-value"

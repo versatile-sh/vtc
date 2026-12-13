@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/exec/local"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/exec/local"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 const noShell = "/nonexistent/sh"

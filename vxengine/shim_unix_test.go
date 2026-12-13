@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/vxengine"
+	"github.com/versatile-sh/vtc/vxengine"
 )
 
 const shim = `#!/bin/sh

@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/tmpslot"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
+	"github.com/versatile-sh/vtc/tmpslot"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 const killGrace = 2 * time.Second

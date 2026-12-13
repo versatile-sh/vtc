@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/port"
 )
 
 // Config holds the settings of one project in root-relative slash paths; empty AppRoots means the whole root, so a

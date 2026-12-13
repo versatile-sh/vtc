@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/golist"
+	"github.com/versatile-sh/vtc/golist"
 )
 
 var boolFlags = map[string]bool{"race": true, "msan": true, "asan": true, "cover": true, "trimpath": true, "linkshared": true}

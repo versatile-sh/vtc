@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/versatile-sh/shinsoku/order"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/runrec"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/order"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/runrec"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 type switchFlag struct{ set, on bool }

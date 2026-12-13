@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 )
 
 const pFlagProject = "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 -p 1 ./...\n        split: {by: gotest, shards: 2, flags: \"-count=1 -p 1\"}\n"

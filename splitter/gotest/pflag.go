@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/port"
 )
 
 // CIStep returns step without the -p of its flags and that -p value, "" when there is none, so a CI shard, one go test

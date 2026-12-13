@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/versatile-sh/shinsoku/insight"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/insight"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 const (

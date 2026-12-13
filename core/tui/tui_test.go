@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")

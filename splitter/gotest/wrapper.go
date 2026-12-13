@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/port"
 )
 
 // VxtestProgram is the base name of the only wrapper a shard on another machine may run, as vxtest -all.

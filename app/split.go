@@ -12,12 +12,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/core/compare"
-	"github.com/versatile-sh/shinsoku/core/shard"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/store/fs"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/core/compare"
+	"github.com/versatile-sh/vtc/core/shard"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
+	"github.com/versatile-sh/vtc/store/fs"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 func (env Env) times() fs.Times {

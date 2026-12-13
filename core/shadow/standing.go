@@ -1,6 +1,6 @@
 package shadow
 
-import "github.com/versatile-sh/shinsoku/schema"
+import "github.com/versatile-sh/vtc/schema"
 
 // Standing is the record of one step across the ledger of a gate: the agreements in a row since the last miss, the totals and the wall saved.
 type Standing struct {

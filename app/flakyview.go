@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/flaky"
-	"github.com/versatile-sh/shinsoku/report/term"
-	"github.com/versatile-sh/shinsoku/split/ci"
+	"github.com/versatile-sh/vtc/flaky"
+	"github.com/versatile-sh/vtc/report/term"
+	"github.com/versatile-sh/vtc/split/ci"
 )
 
 var flakyCommand = command{

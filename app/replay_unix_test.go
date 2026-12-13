@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 )
 
 func TestATrustedUnchangedRunStartsNoGoTest(t *testing.T) {

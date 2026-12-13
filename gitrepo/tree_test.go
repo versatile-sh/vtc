@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/gitrepo"
+	"github.com/versatile-sh/vtc/gitrepo"
 )
 
 func treeOf(t *testing.T, dir string) string {

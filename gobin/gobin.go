@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 // Request is one go test invocation: the directory it runs in, the words after go test, the process environment, the

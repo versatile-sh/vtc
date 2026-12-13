@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/exec/local"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
-	gotestsplit "github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/vtc/exec/local"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
+	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 const fakeExe = "/opt/shinsoku"

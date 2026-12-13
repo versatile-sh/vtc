@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 const makesAPackage = `package a

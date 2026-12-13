@@ -7,7 +7,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 func TestReadDecodesResultLinesWithinAnAllocationBudget(t *testing.T) {

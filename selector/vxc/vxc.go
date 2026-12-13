@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/selector/gotest"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/selector/gotest"
 	"github.com/versatile-sh/vxc/test/app"
 	"github.com/versatile-sh/vxc/test/selection"
 )

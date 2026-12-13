@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/selector/playwright"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/selector/playwright"
 )
 
 type noRun struct{}

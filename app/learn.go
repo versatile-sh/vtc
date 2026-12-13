@@ -10,11 +10,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/split/gotest/impact"
-	splitter "github.com/versatile-sh/shinsoku/splitter/gotest"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/split/gotest"
+	"github.com/versatile-sh/vtc/split/gotest/impact"
+	splitter "github.com/versatile-sh/vtc/splitter/gotest"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 const learnLockTTL = 2 * time.Hour

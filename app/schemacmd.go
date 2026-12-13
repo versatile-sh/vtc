@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	jsonreport "github.com/versatile-sh/shinsoku/report/json"
-	"github.com/versatile-sh/shinsoku/runrec"
-	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/split/ci"
+	jsonreport "github.com/versatile-sh/vtc/report/json"
+	"github.com/versatile-sh/vtc/runrec"
+	"github.com/versatile-sh/vtc/schema"
+	"github.com/versatile-sh/vtc/split/ci"
 )
 
 var schemaCommand = command{

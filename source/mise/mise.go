@@ -14,8 +14,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 // Info returns the JSON of `mise tasks info <task> --json` run in root.

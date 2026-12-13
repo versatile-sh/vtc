@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/gitrepo"
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/gitrepo"
+	"github.com/versatile-sh/vtc/port"
 )
 
 func git(t *testing.T, dir string, args ...string) string {

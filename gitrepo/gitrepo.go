@@ -21,9 +21,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 // Repo implements port.Repo with the git found on PATH; with Now set, a hash made by one call spares later calls, and

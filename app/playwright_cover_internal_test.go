@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/gitrepo"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
-	"github.com/versatile-sh/shinsoku/split/playwright/cover"
-	playwrightsplit "github.com/versatile-sh/shinsoku/splitter/playwright"
+	"github.com/versatile-sh/vtc/gitrepo"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
+	"github.com/versatile-sh/vtc/split/playwright/cover"
+	playwrightsplit "github.com/versatile-sh/vtc/splitter/playwright"
 )
 
 type coverRepo struct {

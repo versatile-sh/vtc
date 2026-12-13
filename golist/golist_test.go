@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/golist"
+	"github.com/versatile-sh/vtc/golist"
 )
 
 type goRunner struct{}

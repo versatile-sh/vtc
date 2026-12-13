@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+	"github.com/versatile-sh/vtc/split/playwright/cover"
 )
 
 func writeRaw(t *testing.T, dir, name string, rec map[string]any) {

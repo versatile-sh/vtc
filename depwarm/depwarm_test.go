@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/depwarm"
-	"github.com/versatile-sh/shinsoku/golist"
+	"github.com/versatile-sh/vtc/depwarm"
+	"github.com/versatile-sh/vtc/golist"
 )
 
 func TestBuildFlagsKeepOnlyWhatChangesTheBuild(t *testing.T) {

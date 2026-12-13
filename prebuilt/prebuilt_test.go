@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/prebuilt"
+	"github.com/versatile-sh/vtc/prebuilt"
 )
 
 func module(t *testing.T, files map[string]string) string {

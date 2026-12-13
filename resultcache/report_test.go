@@ -9,9 +9,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/resultcache"
-	"github.com/versatile-sh/shinsoku/split/jest"
-	"github.com/versatile-sh/shinsoku/split/playwright"
+	"github.com/versatile-sh/vtc/resultcache"
+	"github.com/versatile-sh/vtc/split/jest"
+	"github.com/versatile-sh/vtc/split/playwright"
 )
 
 type pwTest struct {

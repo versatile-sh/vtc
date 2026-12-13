@@ -3,7 +3,7 @@ package jest_test
 import (
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/jest"
+	"github.com/versatile-sh/vtc/split/jest"
 )
 
 func TestFoldReportsACutFileOnceWithTheStatusOfTheGroupThatRanEachTest(t *testing.T) {

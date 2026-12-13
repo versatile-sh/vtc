@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/split/gotest"
-	splitter "github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/split/gotest"
+	splitter "github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 // Name is the name the selector is registered under: select.by in shinsoku.yml.

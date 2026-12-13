@@ -12,11 +12,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/core/cache"
-	"github.com/versatile-sh/shinsoku/fingerprint"
-	"github.com/versatile-sh/shinsoku/jsgraph"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/resultcache"
+	"github.com/versatile-sh/vtc/core/cache"
+	"github.com/versatile-sh/vtc/fingerprint"
+	"github.com/versatile-sh/vtc/jsgraph"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/resultcache"
 )
 
 // Listing is what the shinsoku sequencer sends from inside Jest: the tests, the resolved project configs, the global

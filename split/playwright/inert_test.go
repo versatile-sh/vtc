@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/playwright"
-	"github.com/versatile-sh/shinsoku/split/playwright/cover"
+	"github.com/versatile-sh/vtc/split/playwright"
+	"github.com/versatile-sh/vtc/split/playwright/cover"
 )
 
 func plant(t *testing.T, root string, files map[string]string) {

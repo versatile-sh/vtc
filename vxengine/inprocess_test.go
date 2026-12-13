@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/vxengine"
+	"github.com/versatile-sh/vtc/vxengine"
 )
 
 type inProcessResult struct {

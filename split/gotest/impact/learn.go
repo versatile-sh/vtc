@@ -17,7 +17,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/versatile-sh/shinsoku/split/gotest"
+	"github.com/versatile-sh/vtc/split/gotest"
 )
 
 // LearnOptions configures Learn.

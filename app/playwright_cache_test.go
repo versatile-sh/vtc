@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
+	"github.com/versatile-sh/vtc/app"
 )
 
 func cachedPlaywrightEnv(t *testing.T, log string) app.Env {

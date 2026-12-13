@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/port"
-	listing "github.com/versatile-sh/shinsoku/split/gotest"
-	"github.com/versatile-sh/shinsoku/splitter/gotest"
+	"github.com/versatile-sh/vtc/port"
+	listing "github.com/versatile-sh/vtc/split/gotest"
+	"github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 type fakeRunner map[string]string

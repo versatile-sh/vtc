@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/config/yamlfile"
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/config/yamlfile"
+	"github.com/versatile-sh/vtc/port"
 )
 
 const selection = `version: 1

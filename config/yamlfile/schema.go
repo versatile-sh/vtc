@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/port"
 )
 
 // SchemaURL is where the published schema is served; init writes it into the starter file.

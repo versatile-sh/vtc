@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/prebuilt"
+	"github.com/versatile-sh/vtc/prebuilt"
 )
 
 func countingGo(t *testing.T) string {

@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/versatile-sh/shinsoku/balance"
+	"github.com/versatile-sh/vtc/balance"
 )
 
 // Check proves every file ran once per project that lists it, every group of a cut file reported and no test ran twice; a crashed group is an empty Results.

@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/insight"
+	"github.com/versatile-sh/vtc/insight"
 )
 
 func uv(x uint64) []byte { return binary.AppendUvarint(nil, x) }

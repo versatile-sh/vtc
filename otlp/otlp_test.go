@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/otlp"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/runrec"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/otlp"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/runrec"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 const planted = "0tlp-s3cret-value"

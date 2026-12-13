@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/playwright"
+	"github.com/versatile-sh/vtc/split/playwright"
 )
 
 type reachRunner struct {

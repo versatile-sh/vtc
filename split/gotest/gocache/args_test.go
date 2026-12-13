@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/split/gotest/gocache"
+	"github.com/versatile-sh/vtc/split/gotest/gocache"
 )
 
 func TestParseCallRendersTheTestArgumentsAsGoTestDoes(t *testing.T) {

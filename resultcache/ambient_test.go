@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/resultcache"
+	"github.com/versatile-sh/vtc/resultcache"
 )
 
 func put(t *testing.T, p, body string) {

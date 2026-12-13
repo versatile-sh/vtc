@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/split/ci"
-	"github.com/versatile-sh/shinsoku/store/fs"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/split/ci"
+	"github.com/versatile-sh/vtc/store/fs"
 )
 
 const cacheSleepMS = 400

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/report/term"
+	"github.com/versatile-sh/vtc/report/term"
 )
 
 func TestDurRendersHumanUnits(t *testing.T) {

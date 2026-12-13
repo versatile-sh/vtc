@@ -4,9 +4,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/versatile-sh/shinsoku/core/resource"
-	"github.com/versatile-sh/shinsoku/port"
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/core/resource"
+	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 const budgetRuns = 32

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/trace"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/trace"
 )
 
 func TestTraceRecordsEveryPhaseAndEveryStepSpawn(t *testing.T) {

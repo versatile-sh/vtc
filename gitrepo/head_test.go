@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/gitrepo"
+	"github.com/versatile-sh/vtc/gitrepo"
 )
 
 func TestAHeadBeforeTheFirstCommitHasNoCommitButStillHasATree(t *testing.T) {

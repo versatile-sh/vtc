@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/core/cache"
+	"github.com/versatile-sh/vtc/core/cache"
 )
 
 func base() cache.Ingredients {

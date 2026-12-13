@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/port"
+	"github.com/versatile-sh/vtc/port"
 )
 
 func warmed(t *testing.T, f *listFixture, args ...string) {

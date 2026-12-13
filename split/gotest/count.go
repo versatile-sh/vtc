@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/shinsoku/balance"
+	"github.com/versatile-sh/vtc/balance"
 )
 
 func (g *Go) planCount(ctx context.Context, opts Options, tmpl string, pkgs []string) (Plan, error) {

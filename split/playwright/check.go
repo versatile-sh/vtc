@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/versatile-sh/shinsoku/balance"
+	"github.com/versatile-sh/vtc/balance"
 )
 
 // CheckRan fails unless each planned test ran exactly once and nothing unplanned ran.

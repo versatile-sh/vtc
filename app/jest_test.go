@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/versatile-sh/shinsoku/app"
-	"github.com/versatile-sh/shinsoku/split/jest"
+	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/split/jest"
 )
 
 func TestJestUsage(t *testing.T) {

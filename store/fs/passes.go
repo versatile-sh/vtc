@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/versatile-sh/shinsoku/schema"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 // Passes keeps the last pass of each task in Root, normally .shinsoku/passed, one <gate>/<task>.json per task.
