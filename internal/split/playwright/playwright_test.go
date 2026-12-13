@@ -333,7 +333,7 @@ func TestBuildLeavesAShardEmptyWhenItWouldNotShortenTheSlowest(t *testing.T) {
 	}
 }
 
-func TestBuildDropsAShardThatSavesLessThanHalfItsStartCost(t *testing.T) {
+func TestBuildKeepsEveryShardWhenDroppingOneRaisesTheSlowest(t *testing.T) {
 	var tests []playwright.Test
 	times := playwright.Times{}
 	for i := range 20 {
@@ -356,8 +356,8 @@ func TestBuildDropsAShardThatSavesLessThanHalfItsStartCost(t *testing.T) {
 		}
 		slowest = max(slowest, s.Cost)
 	}
-	if len(p.Shards) != 4 || busy != 3 || slowest != 11*time.Second {
-		t.Fatalf("%d shards, %d busy, slowest %s: dropping the fourth costs 2s, half its 4s start, dropping a third would cost 3s", len(p.Shards), busy, slowest)
+	if len(p.Shards) != 4 || busy != 4 || slowest != 9*time.Second {
+		t.Fatalf("%d shards, %d busy, slowest %s: dropping one shard would raise the slowest from 9s to 11s, and wall time comes first", len(p.Shards), busy, slowest)
 	}
 }
 
