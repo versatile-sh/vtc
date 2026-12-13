@@ -230,12 +230,12 @@ func (p Plan) arrange(in Input, level string, costs map[string]time.Duration) (P
 }
 
 func (p Plan) fewest(in Input, level string, costs map[string]time.Duration, best Plan) Plan {
-	want := best.slowest()
+	allowed := in.Overhead.Worker / 2
 	for n := in.Count - 1; n >= 1; n-- {
 		fewer := in
 		fewer.Count = n
 		try, err := p.arrange(fewer, level, costs)
-		if err != nil || try.slowest() > want {
+		if err != nil || try.slowest() > best.slowest()+allowed {
 			break
 		}
 		best = try
