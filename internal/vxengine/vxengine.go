@@ -337,6 +337,29 @@ func Selected(environ []string) bool {
 	return false
 }
 
+// Auto is Selected for a run that may start the engine: when the engine is available and only an empty cache keeps it off,
+// the run leaves a marker in the cache (Note), so the next run starts the engine instead of go test again.
+func Auto(environ []string) bool {
+	if Selected(environ) {
+		return true
+	}
+	if lookup(environ, EngineVar) == "" && (Find(environ) != "" || InProcessAllowed(environ)) {
+		Note(CacheDir(environ))
+	}
+	return false
+}
+
+// Note leaves the marker that makes Warm true in dir; it is best effort and costs one small file.
+func Note(dir string) {
+	if dir == "" {
+		return
+	}
+	if os.MkdirAll(dir, 0o750) != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(dir, "seen"), nil, 0o600)
+}
+
 // UserCacheDir returns the user cache directory environ names: XDG_CACHE_HOME, or $HOME/.cache on Linux, or the system default.
 func UserCacheDir(environ []string) string {
 	if dir := lookup(environ, "XDG_CACHE_HOME"); filepath.IsAbs(dir) {

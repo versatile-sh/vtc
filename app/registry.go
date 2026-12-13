@@ -47,7 +47,7 @@ func DefaultRegistry(environ []string) Registry {
 		Sources:   map[string]port.StepSource{"mise": mise.Source{}},
 		Executors: map[string]port.Executor{"local": local.Executor{Environ: environ, Inline: inliner()}},
 		Splitters: map[string]port.Splitter{
-			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self(), Vxtest: func() bool { return vxengine.Selected(environ) }},
+			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self(), Vxtest: func() bool { return vxengine.Auto(environ) }},
 			playwrightsplit.Name: playwrightsplit.Splitter{Runner: playwright.ExecEnv(environ)},
 		},
 		Selectors: map[string]port.Selector{

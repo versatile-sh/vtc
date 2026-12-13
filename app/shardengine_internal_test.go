@@ -86,3 +86,15 @@ func TestAShardOnAnEmptyEngineCacheRunsGoTestUnlessTheEngineIsAsked(t *testing.T
 		})
 	}
 }
+
+func TestAShardSequenceOnAFreshRunnerStartsTheEngineFromTheSecondRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the in-process engine is off on Windows")
+	}
+	target := engineTarget("XDG_CACHE_HOME=" + t.TempDir())
+	for run, engine := range []bool{false, true, true} {
+		if got := strings.Contains(shardCommand(target, oneInvocation(), nil), "-engine=vxtest"); got != engine {
+			t.Fatalf("run %d: engine %v, want %v", run+1, got, engine)
+		}
+	}
+}
