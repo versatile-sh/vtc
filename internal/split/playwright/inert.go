@@ -166,6 +166,8 @@ type judge struct {
 	servingOf   bool
 	texts       map[string]string
 	refused     []string
+	testText    string
+	testTextOK  bool
 }
 
 type serverRuntime struct {
