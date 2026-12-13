@@ -50,7 +50,12 @@ func gcSpawned(environ []string, arm string) []string {
 	}
 	switch arm {
 	case "b":
-		return append(environ, "GOGC=200")
+		ram := memoryBytes()
+		if ram == 0 {
+			return environ
+		}
+		per := ram * 6 / 10 / uint64(2*runtime.NumCPU())
+		return append(environ, "GOGC=200", "GOMEMLIMIT="+strconv.FormatUint(per, 10))
 	case "c":
 		ram := memoryBytes()
 		if ram == 0 {
