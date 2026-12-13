@@ -142,6 +142,7 @@ function install() {
     if (!st || st.done) return;
     st.done = true;
     let entries = [];
+    const t0 = process.hrtime.bigint();
     try {
       entries = await Promise.race([
         page.coverage.stopJSCoverage(),
@@ -150,6 +151,7 @@ function install() {
     } catch (e) {
       st.partial = true;
     }
+    const t1 = process.hrtime.bigint();
     if (specFile() !== st.spec) {
       st.partial = true;
       write({ spec: '', partial: true, scripts: [] });
@@ -160,13 +162,19 @@ function install() {
     const scripts = [];
     const real = entries.filter((e) => e.url && !/^(blob|data):/.test(e.url));
     if (real.length !== entries.filter((e) => e.url).length) st.partial = true;
+    const t2 = process.hrtime.bigint();
     const maps = await Promise.allSettled(real.map((e) => mapOf(e)));
+    const t3 = process.hrtime.bigint();
     real.forEach((e, i) => {
       if (maps[i].status === 'rejected') st.partial = true;
       const mapped = maps[i].status === 'fulfilled' ? maps[i].value : null;
       scripts.push({ url: e.url, sources: mapped || regionSources(e) });
     });
+    const t4 = process.hrtime.bigint();
     write({ spec: st.spec, partial: st.partial, scripts });
+    let bytes = 0;
+    for (const e of entries) bytes += (e.source || '').length;
+    note('timing stop=' + Number(t1 - t0) / 1e6 + ' map=' + Number(t3 - t2) / 1e6 + ' regions=' + Number(t4 - t3) / 1e6 + ' bytes=' + bytes + ' scripts=' + entries.length);
   }
 
   function track(page) {
