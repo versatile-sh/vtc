@@ -194,7 +194,11 @@ func (c *collector) wholeSpecs(ctx context.Context, w *coverWatch, tests map[str
 func wholeOf(tests map[string][]string, total map[string]int) map[string]bool {
 	whole := make(map[string]bool, len(tests))
 	for file, names := range tests {
-		whole[file] = total[file] > 0 && len(names) >= total[file]
+		distinct := map[string]bool{}
+		for _, name := range names {
+			distinct[name] = true
+		}
+		whole[file] = total[file] > 0 && len(distinct) >= total[file]
 	}
 	return whole
 }

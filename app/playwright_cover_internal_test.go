@@ -195,3 +195,12 @@ func TestRanInFullNamesTheRecordedSpecsThatRanWhole(t *testing.T) {
 		t.Fatalf("only a ran in full: b ran in part and c did not run: %v", got)
 	}
 }
+
+func TestWholeOfCountsTheDuplicateResultsOfOneTestOnce(t *testing.T) {
+	tests := map[string][]string{"a.spec.ts": {"a#1", "a#1", "a#1"}, "b.spec.ts": {"b#1", "b#2", "b#2"}}
+	total := map[string]int{"a.spec.ts": 2, "b.spec.ts": 2}
+	got := wholeOf(tests, total)
+	if got["a.spec.ts"] || !got["b.spec.ts"] {
+		t.Fatalf("a ran one of its two tests three times and is not whole; b ran both: %v", got)
+	}
+}
