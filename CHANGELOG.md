@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- README and AGENTS.md document "Changed by default": the default and `--all` per stack, the cases that run everything, and that task graphs need no separate selector (#201).
+
 - `shinsoku run --force` and `--serial` print `scope    all: <why>` like `--all` does (#201).
 - `shinsoku vitest run` runs only the test files that `vitest list --changed` names for the change since the default branch, and `--all` runs everything (#201). It runs everything and prints `scope    all: <why>` with no base revision, on a push to the default branch or a schedule, on a changed lockfile, manifest, runner config, tsconfig, CI workflow, `setupFiles` or `globalSetup` file, fixture folder file, deleted or renamed file or non-script file, and when the listing fails, is not JSON or names a file outside the project.
 
