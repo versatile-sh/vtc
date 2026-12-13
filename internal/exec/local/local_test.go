@@ -156,11 +156,8 @@ func TestBackgroundProcessesDieWithTheirStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond)
-	if err := syscall.Kill(pid, 0); err == nil {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-		t.Fatalf("background process %d outlived its passing step", pid)
-	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	waitDead(t, pid)
 }
 
 func TestAStepDiesWhenGateIsKilled(t *testing.T) {
