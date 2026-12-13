@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/versatile-sh/vtc/depwarm"
-	"github.com/versatile-sh/vtc/golist"
+	"github.com/versatile-sh/vtc/internal/depwarm"
+	"github.com/versatile-sh/vtc/internal/golist"
 	"github.com/versatile-sh/vtc/port"
 )
 

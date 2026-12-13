@@ -13,12 +13,12 @@ import (
 	"github.com/versatile-sh/vtc/core/plan"
 	"github.com/versatile-sh/vtc/core/resource"
 	"github.com/versatile-sh/vtc/core/shard"
+	"github.com/versatile-sh/vtc/internal/report/term"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
+	"github.com/versatile-sh/vtc/internal/trace"
+	uiterm "github.com/versatile-sh/vtc/internal/tui/term"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/report/term"
 	"github.com/versatile-sh/vtc/schema"
-	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
-	"github.com/versatile-sh/vtc/trace"
-	uiterm "github.com/versatile-sh/vtc/tui/term"
 )
 
 type runOptions struct {

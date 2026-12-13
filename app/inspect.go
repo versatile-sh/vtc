@@ -5,8 +5,8 @@ import (
 	"io"
 	"path/filepath"
 
+	"github.com/versatile-sh/vtc/internal/report/term"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/report/term"
 	"github.com/versatile-sh/vtc/schema"
 )
 

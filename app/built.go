@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/versatile-sh/vtc/prebuilt"
-	"github.com/versatile-sh/vtc/split/ci"
+	"github.com/versatile-sh/vtc/internal/prebuilt"
+	"github.com/versatile-sh/vtc/internal/split/ci"
 )
 
 const (

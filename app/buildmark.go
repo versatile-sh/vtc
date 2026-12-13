@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 	"github.com/versatile-sh/vtc/schema"
-	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 const builtMarkFile = "shinsoku-built.txt"

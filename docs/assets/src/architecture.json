@@ -18,9 +18,9 @@
     {"id": "shard", "cat": "plan", "title": "Shard planner", "sub": "balance, recorded time", "at": [1, 2]},
     {"id": "times", "cat": "store", "title": "Unit times", "sub": "from passing runs", "at": [3, 2]},
 
-    {"id": "go", "cat": "run", "title": "go test", "sub": "split/gotest, gobin", "at": [0, 3]},
-    {"id": "jest", "cat": "run", "title": "Jest", "sub": "split/jest, resultcache", "at": [1, 3]},
-    {"id": "pw", "cat": "run", "title": "Playwright", "sub": "split/playwright", "at": [2, 3]},
+    {"id": "go", "cat": "run", "title": "go test", "sub": "internal/split/gotest", "at": [0, 3]},
+    {"id": "jest", "cat": "run", "title": "Jest", "sub": "internal/split/jest", "at": [1, 3]},
+    {"id": "pw", "cat": "run", "title": "Playwright", "sub": "internal/split/playwright", "at": [2, 3]},
 
     {"id": "check", "cat": "proof", "title": "Completeness", "sub": "no unit lost or doubled", "at": [0, 4]},
     {"id": "rec", "cat": "store", "title": "Run record", "sub": "report.json, logs, times", "at": [1, 4]},

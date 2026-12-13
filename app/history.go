@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/versatile-sh/vtc/internal/report/term"
+	"github.com/versatile-sh/vtc/internal/split/ci"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/report/term"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/split/ci"
 )
 
 const defaultHistory = 10

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/tui/term"
+	"github.com/versatile-sh/vtc/internal/tui/term"
 )
 
 var (

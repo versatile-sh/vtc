@@ -19,10 +19,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/vtc/exec/local"
+	"github.com/versatile-sh/vtc/internal/exec/local"
+	"github.com/versatile-sh/vtc/internal/split/jest"
+	"github.com/versatile-sh/vtc/internal/timing"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/split/jest"
-	"github.com/versatile-sh/vtc/timing"
 )
 
 const (

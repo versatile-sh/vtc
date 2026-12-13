@@ -8,9 +8,9 @@ import (
 	"sync"
 
 	"github.com/versatile-sh/vtc/core/cache"
-	"github.com/versatile-sh/vtc/fingerprint"
+	"github.com/versatile-sh/vtc/internal/fingerprint"
+	"github.com/versatile-sh/vtc/internal/split/gotest"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/split/gotest"
 )
 
 const gotestName = "gotest"

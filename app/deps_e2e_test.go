@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/depwarm"
+	"github.com/versatile-sh/vtc/internal/depwarm"
 )
 
 const depsModulePath = "example.com/depwarm"

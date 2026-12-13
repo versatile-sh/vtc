@@ -14,11 +14,11 @@ import (
 
 	"github.com/versatile-sh/vtc/app"
 	"github.com/versatile-sh/vtc/core/affect"
-	"github.com/versatile-sh/vtc/gitrepo"
+	"github.com/versatile-sh/vtc/internal/gitrepo"
+	gotestselect "github.com/versatile-sh/vtc/internal/selector/gotest"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
-	gotestselect "github.com/versatile-sh/vtc/selector/gotest"
-	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 const selectProject = `version: 1

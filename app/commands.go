@@ -17,12 +17,12 @@ import (
 	"github.com/versatile-sh/vtc/core/resource"
 	"github.com/versatile-sh/vtc/core/sched"
 	"github.com/versatile-sh/vtc/core/shard"
+	textreport "github.com/versatile-sh/vtc/internal/report/text"
+	"github.com/versatile-sh/vtc/internal/store/fs"
+	"github.com/versatile-sh/vtc/internal/trace"
+	"github.com/versatile-sh/vtc/internal/tui/term"
 	"github.com/versatile-sh/vtc/port"
-	textreport "github.com/versatile-sh/vtc/report/text"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/store/fs"
-	"github.com/versatile-sh/vtc/trace"
-	"github.com/versatile-sh/vtc/tui/term"
 )
 
 const defaultGate = "check"

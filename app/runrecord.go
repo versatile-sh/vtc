@@ -13,12 +13,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/versatile-sh/vtc/gitrepo"
-	"github.com/versatile-sh/vtc/otlp"
+	"github.com/versatile-sh/vtc/internal/gitrepo"
+	"github.com/versatile-sh/vtc/internal/otlp"
+	"github.com/versatile-sh/vtc/internal/runrec"
+	"github.com/versatile-sh/vtc/internal/split/ci"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/runrec"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/split/ci"
 )
 
 const recordsVar = "VTC_RUN_RECORDS"

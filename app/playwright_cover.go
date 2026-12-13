@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/versatile-sh/vtc/internal/split/playwright"
+	"github.com/versatile-sh/vtc/internal/split/playwright/cover"
+	playwrightsplit "github.com/versatile-sh/vtc/internal/splitter/playwright"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/split/playwright"
-	"github.com/versatile-sh/vtc/split/playwright/cover"
-	playwrightsplit "github.com/versatile-sh/vtc/splitter/playwright"
 )
 
 type coverWatch struct {

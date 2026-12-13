@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
-	"github.com/versatile-sh/vtc/vxengine"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
+	"github.com/versatile-sh/vtc/internal/vxengine"
 )
 
 func TestGoTestRunsTheEngineWordsThroughVxtestWithoutTheSelectorWords(t *testing.T) {

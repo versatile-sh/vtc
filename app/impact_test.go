@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/internal/split/gotest/impact"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/split/gotest/impact"
-	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 var impactModule = map[string]string{

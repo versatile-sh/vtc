@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/versatile-sh/vtc/insight"
+	"github.com/versatile-sh/vtc/internal/insight"
 	"github.com/versatile-sh/vtc/schema"
 )
 

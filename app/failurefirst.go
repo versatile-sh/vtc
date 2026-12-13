@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/versatile-sh/vtc/order"
+	"github.com/versatile-sh/vtc/internal/order"
+	"github.com/versatile-sh/vtc/internal/runrec"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/runrec"
 	"github.com/versatile-sh/vtc/schema"
 )
 
