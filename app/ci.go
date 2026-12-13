@@ -740,6 +740,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return badUsage(err.Error())
 	}
+	oversubscribe(lanes, *workers, runtime.GOMAXPROCS(0), plan.Identity.GOFLAGS)
 	reported := false
 	defer func() {
 		if err == nil || errors.Is(err, errFailed) || reported {
@@ -1657,4 +1658,24 @@ func checkMarkdown(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 		}
 	}
 	return b.String()
+}
+
+const shardPackageFactor = 2
+
+func goflagsSetP(goflags string) bool {
+	for _, w := range strings.Fields(goflags) {
+		if name, _, _ := strings.Cut(strings.TrimLeft(w, "-"), "="); strings.HasPrefix(w, "-") && name == "p" {
+			return true
+		}
+	}
+	return false
+}
+
+func oversubscribe(lanes []ci.Lane, workers, procs int, goflags string) {
+	if workers != 1 || len(lanes) != 1 || len(lanes[0].Invocations) == 0 || goflagsSetP(goflags) {
+		return
+	}
+	if inv := &lanes[0].Invocations[0]; inv.Run == "" && inv.P == 0 {
+		inv.P = shardPackageFactor * procs
+	}
 }
