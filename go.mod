@@ -3,7 +3,7 @@ module github.com/versatile-sh/vtc
 go 1.27.3
 
 require (
-	github.com/versatile-sh/vxc/test v0.4.1-0.20261212183443-9141b09f0726
+	github.com/versatile-sh/vxc/test v0.4.1-0.20261213230752-ec7ac240abde
 	go.yaml.in/yaml/v3 v3.0.6
 )
 
