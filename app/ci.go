@@ -1046,7 +1046,7 @@ func shardCommand(t ciTarget, inv ci.Invocation, extra []string) string {
 		return inv.WrapperCommand(t.wrapper, t.flags, extra...)
 	}
 	command := inv.Command(t.flags, extra...)
-	if t.built == "" && !pinnedToGo(t.step) && !writesCoverProfile(extra) && vxengine.Selected(t.environ) {
+	if t.built == "" && !pinnedToGo(t.step) && !writesCoverProfile(extra) && (pinnedToEngine(t.step) || vxengine.Selected(t.environ)) {
 		return engineCommand(command)
 	}
 	return builtCommand(command, t.built)
@@ -1695,6 +1695,10 @@ func oversubscribe(lanes []ci.Lane, workers, procs int, goflags string) {
 	if inv := &lanes[0].Invocations[0]; inv.Run == "" && inv.P == 0 {
 		inv.P = shardPackageFactor * procs
 	}
+}
+
+func pinnedToEngine(s port.Step) bool {
+	return s.Split != nil && slices.Equal(s.Split.Options["engine"], []string{"vxtest"})
 }
 
 func pinnedToGo(s port.Step) bool {

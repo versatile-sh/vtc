@@ -13,6 +13,7 @@ import (
 
 	"github.com/versatile-sh/vtc/internal/exec/local"
 	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
+	"github.com/versatile-sh/vtc/internal/vxengine"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
 )
@@ -219,7 +220,7 @@ func TestTheStepCacheDirectoryComesFromTheStepEnvironment(t *testing.T) {
 		"the last assignment wins":   {[]string{"XDG_CACHE_HOME=/a", "XDG_CACHE_HOME=/b"}, "/b"},
 	}
 	for name, c := range cases {
-		if got := userCacheDir(c.environ); got != c.want {
+		if got := vxengine.UserCacheDir(c.environ); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
