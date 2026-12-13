@@ -1,0 +1,93 @@
+package playwright
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+const servedSkip = "the served build is the one the coverage was recorded on"
+
+var builders = []string{"tsc", "webpack", "rollup", "esbuild", "rspack", "parcel", "turbo", "nx", "gulp", "grunt", "make", "swc", "babel", "tsup", "unbuild"}
+
+func (b *BuildState) usable() bool { return b != nil && b.Same }
+
+func (j *judge) leaveOutServed(app []string) (rest []string, skipped []Skip) {
+	refusal := j.servedRefusal()
+	for _, f := range app {
+		rel, ok := j.cov.rel(f)
+		if !ok {
+			rest = append(rest, f)
+			continue
+		}
+		if why := j.servedKeeps(rel, f, refusal); why != "" {
+			j.keep(rel, why)
+			rest = append(rest, f)
+			continue
+		}
+		skipped = append(skipped, Skip{File: rel, Reason: servedSkip})
+	}
+	return rest, skipped
+}
+
+func (j *judge) servedKeeps(rel, abs, refusal string) string {
+	if refusal != "" {
+		return refusal
+	}
+	if slices.ContainsFunc(j.testDirs, func(d string) bool { return inside(d, rel) }) {
+		return "it lies in a test directory, where a spec can read it without the build"
+	}
+	if buildInput(rel) {
+		return "a build input"
+	}
+	rt, _ := j.runtimeOf()
+	if slices.Contains(rt.served, rel) {
+		return "a script the web server runs"
+	}
+	info, err := os.Lstat(abs)
+	switch {
+	case err != nil:
+		return "it is gone, and the build cannot say what it was for"
+	case info.ModTime().After(j.cov.Build.Oldest):
+		return "it changed after the build was written, so the build may not hold the change"
+	}
+	return ""
+}
+
+func (j *judge) servedRefusal() string {
+	if !j.server.known {
+		return "the web server is not known, so the build may not be what the tests use"
+	}
+	rt, ok := j.runtimeOf()
+	switch {
+	case !ok:
+		return "the web server's scripts could not be followed"
+	case rt.opaque || rt.servedOpaque:
+		return "a module the web server runs computes an import"
+	case !rt.exact:
+		return "a script of the web server could not be followed"
+	case mayBuild(rt.scripts):
+		return "the web server's command may build the application, so the build read now may not be the one the tests use"
+	}
+	return ""
+}
+
+func mayBuild(texts []string) bool {
+	for _, text := range texts {
+		words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+			return !(r == '-' || r == ':' || r == '_' || r == '.' || unicode.IsLetter(r) || unicode.IsDigit(r))
+		})
+		for _, w := range words {
+			for _, p := range []string{"build", "prebuild", "prepare", "compile", "bundle"} {
+				if strings.HasPrefix(w, p) {
+					return true
+				}
+			}
+			if strings.HasSuffix(w, ":build") || slices.Contains(builders, w) {
+				return true
+			}
+		}
+	}
+	return false
+}

@@ -59,3 +59,28 @@ func TestCoverageSelectorValidatesAndRunsEveryTestWithoutABase(t *testing.T) {
 		t.Fatalf("no base: %+v %v", got, err)
 	}
 }
+
+func TestCoverageSelectorTakesTheBuildOptionAndNothingElse(t *testing.T) {
+	sel := playwright.Coverage{Selector: playwright.Selector{Runner: noRun{}}}
+	step := split()
+	step.Select = &port.Select{By: playwright.CoverageName, Options: map[string][]string{"build": {"dist"}}}
+	if err := sel.Validate(step); err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	for name, opts := range map[string]map[string][]string{
+		"unknown":  {"dist": {"dist"}},
+		"absolute": {"build": {"/srv/dist"}},
+		"outside":  {"build": {"../dist"}},
+		"two":      {"build": {"a", "b"}},
+		"empty":    {"build": {""}},
+	} {
+		step.Select = &port.Select{By: playwright.CoverageName, Options: opts}
+		if err := sel.Validate(step); !errors.Is(err, port.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	step.Select = &port.Select{By: playwright.Name, Options: map[string][]string{"build": {"dist"}}}
+	if err := (playwright.Selector{}).Validate(step); !errors.Is(err, port.ErrInvalid) {
+		t.Fatalf("the plain selector takes no build: %v", err)
+	}
+}

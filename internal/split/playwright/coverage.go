@@ -4,21 +4,60 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/versatile-sh/vtc/internal/split/playwright/cover"
 	"github.com/versatile-sh/vtc/port"
 )
 
 // Coverage is a coverage map that may narrow a selection, and the files changed since the run that made it, relative to Root.
+// Build is what the served build says, when the step names one.
 type Coverage struct {
 	Map     cover.Map
 	Root    string
 	Changed []string
+	Build   *BuildState
+}
+
+// ServedBuild is the build directory a step serves: Dir as the step spells it and Path, absolute.
+type ServedBuild struct {
+	Dir  string
+	Path string
+}
+
+// BuildState compares the served build with the one the coverage was recorded on: Same when no file differs, Why when it cannot be
+// trusted or differs, Oldest the oldest modification time among its files.
+type BuildState struct {
+	Same   bool
+	Why    string
+	Oldest time.Time
+}
+
+func buildStateOf(m cover.Map, served ServedBuild) *BuildState {
+	switch {
+	case served.Dir == "":
+		return nil
+	case m.Build == nil:
+		return &BuildState{Why: "the coverage was recorded without a build"}
+	case m.Build.Dir != served.Dir:
+		return &BuildState{Why: "the build directory is not the one the coverage was recorded on"}
+	}
+	snap, err := cover.ReadBuild(served.Path, served.Dir)
+	switch {
+	case errors.Is(err, cover.ErrNoBuild):
+		return &BuildState{Why: "the build directory " + served.Dir + " does not exist: build the application first"}
+	case err != nil:
+		return &BuildState{Why: "the build directory cannot be compared: " + err.Error()}
+	case !snap.Build.Same(*m.Build):
+		return &BuildState{Oldest: snap.Oldest, Why: "the build differs from the one the coverage was recorded on in " + strings.Join(m.Build.Changed(snap.Build, 3), ", ")}
+	}
+	return &BuildState{Same: true, Oldest: snap.Oldest}
 }
 
 // Facts digests what a run's result depends on besides the files: the Playwright and Node versions, this machine's OS and architecture,
@@ -47,7 +86,7 @@ func (t *Tests) Facts(ctx context.Context, dir string, args []string, env map[st
 
 // OpenCoverage loads the map of step from state and makes it usable: it must have been recorded on a commit this tree descends from,
 // with the same facts. Otherwise it returns nil and the reason, and the selection falls back to what it does without coverage.
-func OpenCoverage(ctx context.Context, repo port.Repo, root, state, step, facts string) (*Coverage, string) {
+func OpenCoverage(ctx context.Context, repo port.Repo, root, state, step, facts string, served ServedBuild) (*Coverage, string) {
 	m, ok, err := cover.Read(cover.Path(state, step))
 	switch {
 	case err != nil:
@@ -72,7 +111,7 @@ func OpenCoverage(ctx context.Context, repo port.Repo, root, state, step, facts 
 			changed = append(changed, f)
 		}
 	}
-	return &Coverage{Map: m, Root: root, Changed: changed}, ""
+	return &Coverage{Map: m, Root: root, Changed: changed, Build: buildStateOf(m, served)}, ""
 }
 
 func (c *Coverage) rel(abs string) (string, bool) {

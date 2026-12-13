@@ -305,3 +305,19 @@ func TestReadKeepsTheFinalAttemptTimeLabelsFlakyTestsAndLogsFailures(t *testing.
 		t.Fatalf("log %q", log.String())
 	}
 }
+
+func TestServedBuildIsTheBuildFolderUnderTheStepDirectory(t *testing.T) {
+	step := port.Step{ID: "e2e", Dir: "web", Select: &port.Select{By: playwright.CoverageName, Options: map[string][]string{"build": {"./out/../dist"}}}}
+	got, err := playwright.ServedBuild("/repo", step)
+	if err != nil || got.Dir != "dist" || got.Path != filepath.Join("/repo", "web", "dist") {
+		t.Fatalf("%+v %v", got, err)
+	}
+	step.Select = &port.Select{By: playwright.CoverageName}
+	if got, err := playwright.ServedBuild("/repo", step); err != nil || got.Dir != "" {
+		t.Fatalf("no build option: %+v %v", got, err)
+	}
+	step.Select = nil
+	if got, err := playwright.ServedBuild("/repo", step); err != nil || got.Dir != "" {
+		t.Fatalf("no select: %+v %v", got, err)
+	}
+}

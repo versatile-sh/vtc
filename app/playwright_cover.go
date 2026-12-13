@@ -22,6 +22,9 @@ type coverWatch struct {
 	raws     []string
 	left     []string
 	narrowed bool
+	served   playwright.ServedBuild
+	start    string
+	notes    []string
 }
 
 func (env Env) repoState(ctx context.Context) (string, []string, bool) {
@@ -51,9 +54,16 @@ func (c *collector) watching(ctx context.Context, step string, req port.SplitReq
 	if !ok {
 		return
 	}
+	w := &coverWatch{step: req.Step, units: slices.Clone(p.Units.All), head: head, dirty: dirty, narrowed: len(req.Only) > 0 || len(req.OnlyTests) > 0}
+	if served, err := playwrightsplit.ServedBuild(c.env.Dir, req.Step); err == nil && served.Dir != "" {
+		w.served = served
+		if snap, err := cover.ReadBuild(served.Path, served.Dir); err == nil {
+			w.start = snap.Build.Digest
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.cover[step] = &coverWatch{step: req.Step, units: slices.Clone(p.Units.All), head: head, dirty: dirty, narrowed: len(req.Only) > 0 || len(req.OnlyTests) > 0}
+	c.cover[step] = w
 }
 
 func (c *collector) raw(step port.Step, results string) {
@@ -81,6 +91,9 @@ func (c *collector) learn(ctx context.Context, live io.Writer, step string, shar
 	slices.Sort(w.left)
 	for _, l := range w.left {
 		fmt.Fprintf(live, "coverage %s  no clean record: %s\n", step, l)
+	}
+	for _, n := range w.notes {
+		fmt.Fprintf(live, "coverage %s  build not recorded: %s\n", step, n)
 	}
 }
 
@@ -121,7 +134,7 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 	if err != nil {
 		return err.Error()
 	}
-	old, _ := playwright.OpenCoverage(ctx, c.env.Registry.Repo, c.env.Dir, filepath.Join(c.env.Dir, stateDir), w.step.ID, facts)
+	old, _ := playwright.OpenCoverage(ctx, c.env.Registry.Repo, c.env.Dir, filepath.Join(c.env.Dir, stateDir), w.step.ID, facts, playwright.ServedBuild{})
 	whole, err := c.wholeSpecs(ctx, w, tests)
 	if err != nil {
 		return err.Error()
@@ -155,7 +168,7 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 	if !ok || head != w.head || !slices.Equal(dirty, w.dirty) {
 		return "the tree changed while the suite ran"
 	}
-	m := cover.Map{Step: w.step.ID, Commit: head, Dirty: dirty, Facts: facts, Specs: specs, Skips: skips}
+	m := cover.Map{Step: w.step.ID, Commit: head, Dirty: dirty, Facts: facts, Specs: specs, Skips: skips, Build: c.buildOf(w, learned.Served)}
 	if old != nil {
 		m = old.Map.Merge(old.Changed, ranFull, m)
 	}
@@ -166,6 +179,27 @@ func (c *collector) store(ctx context.Context, w *coverWatch, shards map[string]
 		return err.Error()
 	}
 	return ""
+}
+
+func (c *collector) buildOf(w *coverWatch, scripts []cover.Served) *cover.Build {
+	if w.served.Dir == "" {
+		return nil
+	}
+	snap, err := cover.ReadBuild(w.served.Path, w.served.Dir)
+	why := ""
+	switch {
+	case err != nil:
+		why = err.Error()
+	case w.start != "" && w.start != snap.Build.Digest:
+		why = "the build directory changed while the suite ran"
+	default:
+		why = snap.Serves(scripts)
+	}
+	if why != "" {
+		w.notes = append(w.notes, why)
+		return nil
+	}
+	return &snap.Build
 }
 
 func (c *collector) wholeSpecs(ctx context.Context, w *coverWatch, tests map[string][]string) (map[string]bool, error) {

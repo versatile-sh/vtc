@@ -347,6 +347,36 @@ func quoteAll(words []string) []string {
 	return out
 }
 
+// BuildOption returns the build directory a playwright-coverage selection names with build, as the step spells it relative to its dir, or "" for none.
+// It refuses another option, a value that is not one local path, and a step that does not select by playwright-coverage.
+func BuildOption(step port.Step) (string, error) {
+	if step.Select == nil || len(step.Select.Options) == 0 {
+		return "", nil
+	}
+	if step.Select.By != CoverageName {
+		return "", invalid(step.ID, fmt.Sprintf("selects by %s, which takes no options", step.Select.By), "remove the options, or select by "+CoverageName)
+	}
+	for key := range step.Select.Options {
+		if key != "build" {
+			return "", invalid(step.ID, fmt.Sprintf("has the unknown %s option %q", CoverageName, key), "select takes by and build")
+		}
+	}
+	vals := step.Select.Options["build"]
+	if len(vals) != 1 || vals[0] == "" || !filepath.IsLocal(filepath.FromSlash(vals[0])) {
+		return "", invalid(step.ID, "has a build that is not one folder inside the step's directory", "set build: dist, the folder the web server serves")
+	}
+	return filepath.ToSlash(filepath.Clean(filepath.FromSlash(vals[0]))), nil
+}
+
+// ServedBuild is the build directory a step names with select build, under the step's directory in root, or the zero value for none.
+func ServedBuild(root string, step port.Step) (pw.ServedBuild, error) {
+	dir, err := BuildOption(step)
+	if err != nil || dir == "" {
+		return pw.ServedBuild{}, err
+	}
+	return pw.ServedBuild{Dir: dir, Path: filepath.Join(root, filepath.FromSlash(step.Dir), filepath.FromSlash(dir))}, nil
+}
+
 func invalid(step, problem, fix string) error {
 	return fmt.Errorf("step %q %s (fix: %s): %w", step, problem, fix, port.ErrInvalid)
 }

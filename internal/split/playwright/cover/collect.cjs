@@ -11,6 +11,7 @@ if (dir) {
 function install() {
   const fs = require('fs');
   const path = require('path');
+  const crypto = require('crypto');
   const state = new Map();
   const watched = new WeakSet();
   const appOrigins = new Set((process.env.SHINSOKU_PW_ORIGINS || '').split(',').filter(Boolean));
@@ -164,7 +165,7 @@ function install() {
     real.forEach((e, i) => {
       if (maps[i].status === 'rejected') st.partial = true;
       const mapped = maps[i].status === 'fulfilled' ? maps[i].value : null;
-      scripts.push({ url: e.url, sources: mapped || regionSources(e) });
+      scripts.push({ url: e.url, sources: mapped || regionSources(e), sha: crypto.createHash('sha256').update(e.source || '', 'utf8').digest('hex') });
     });
     write({ spec: st.spec, partial: st.partial, scripts });
   }

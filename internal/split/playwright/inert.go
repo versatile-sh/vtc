@@ -169,10 +169,12 @@ type judge struct {
 }
 
 type serverRuntime struct {
-	scripts []string
-	exact   bool
-	files   []string
-	opaque  bool
+	scripts      []string
+	exact        bool
+	files        []string
+	opaque       bool
+	served       []string
+	servedOpaque bool
 }
 
 func newJudge(cov *Coverage, r reachConfig, graph func() (*jsgraph.Graph, error), dir string, specs []string) *judge {
@@ -342,7 +344,16 @@ func (j *judge) runtimeOf() (serverRuntime, bool) {
 		roots = append(roots, filepath.Join(j.root, filepath.FromSlash(a)))
 	}
 	files, opaque := g.Reachable(roots)
-	j.serving, j.servingOK = serverRuntime{scripts: texts, exact: exact, files: files, opaque: opaque}, true
+	var served []string
+	servedOpaque := false
+	if len(args) > 0 {
+		own := make([]string, len(args))
+		for i, a := range args {
+			own[i] = filepath.Join(j.root, filepath.FromSlash(a))
+		}
+		served, servedOpaque = g.Reachable(own)
+	}
+	j.serving, j.servingOK = serverRuntime{scripts: texts, exact: exact, files: files, opaque: opaque, served: served, servedOpaque: servedOpaque}, true
 	return j.serving, true
 }
 

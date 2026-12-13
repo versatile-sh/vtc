@@ -57,3 +57,24 @@ func TestMergeMatchesADirectoryIdAgainstAChangedFile(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestMergeKeepsTheRecordOfAnExercisedFileOnlyWhenTheBuildIsTheSame(t *testing.T) {
+	was := oldMap()
+	was.Build = &cover.Build{Dir: "dist", Digest: "d1"}
+	same := was.Merge([]string{"src/core.ts"}, map[string]bool{}, cover.Map{Commit: "c2", Build: &cover.Build{Dir: "dist", Digest: "d1"}})
+	if _, ok := same.Specs["tests/a.spec.ts"]; !ok {
+		t.Fatalf("the build did not change, so what a exercised still stands: %+v", same)
+	}
+	other := was.Merge([]string{"src/core.ts"}, map[string]bool{}, cover.Map{Commit: "c2", Build: &cover.Build{Dir: "dist", Digest: "d2"}})
+	if _, ok := other.Specs["tests/a.spec.ts"]; ok {
+		t.Fatalf("another build keeps the file-level rule: %+v", other)
+	}
+	none := oldMap().Merge([]string{"src/core.ts"}, map[string]bool{}, cover.Map{Commit: "c2", Build: &cover.Build{Dir: "dist", Digest: "d1"}})
+	if _, ok := none.Specs["tests/a.spec.ts"]; ok {
+		t.Fatalf("a map recorded without a build cannot vouch for the same build: %+v", none)
+	}
+	moved := was.Merge([]string{"tests/a.spec.ts"}, map[string]bool{}, cover.Map{Commit: "c2", Build: &cover.Build{Dir: "dist", Digest: "d1"}})
+	if _, ok := moved.Specs["tests/a.spec.ts"]; ok {
+		t.Fatalf("a spec that changed loses its record whatever the build: %+v", moved)
+	}
+}

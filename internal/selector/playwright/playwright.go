@@ -84,7 +84,11 @@ func (s Selector) choose(ctx context.Context, req port.SelectRequest, repo port.
 			return port.Selection{}, fmt.Errorf("playwright selector: %w", err)
 		}
 		var why string
-		if cov, why = pw.OpenCoverage(ctx, repo, req.Root, filepath.Join(req.Root, ".shinsoku"), req.Step.ID, facts); cov == nil {
+		build, err := splitter.ServedBuild(req.Root, req.Step)
+		if err != nil {
+			return port.Selection{}, err
+		}
+		if cov, why = pw.OpenCoverage(ctx, repo, req.Root, filepath.Join(req.Root, ".shinsoku"), req.Step.ID, facts, build); cov == nil {
 			note = "import a changed file (coverage not used: " + why + ")"
 		} else {
 			note = "import a changed file or exercised changed application source"
@@ -120,7 +124,12 @@ func options(step port.Step) (splitter.Options, error) {
 		return splitter.Options{}, fmt.Errorf("step %q selects by %s but is not split by playwright (fix: add split: {by: playwright}): %w", step.ID, selectName(step), port.ErrInvalid)
 	}
 	if step.Select != nil && len(step.Select.Options) > 0 {
-		return splitter.Options{}, fmt.Errorf("step %q: the %s selector takes no options; it uses the split's args: %w", step.ID, selectName(step), port.ErrInvalid)
+		if step.Select.By != CoverageName {
+			return splitter.Options{}, fmt.Errorf("step %q: the %s selector takes no options; it uses the split's args: %w", step.ID, selectName(step), port.ErrInvalid)
+		}
+		if _, err := splitter.BuildOption(step); err != nil {
+			return splitter.Options{}, err
+		}
 	}
 	return splitter.ParseOptions(step)
 }

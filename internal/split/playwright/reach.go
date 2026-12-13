@@ -99,6 +99,13 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 			var more []Skip
 			app, more = judged.leaveOut(app, rel)
 			skipped = append(skipped, more...)
+			switch {
+			case len(app) > 0 && cov.Build.usable():
+				app, more = judged.leaveOutServed(app)
+				skipped = append(skipped, more...)
+			case len(app) > 0 && cov.Build != nil:
+				judged.refused = append(judged.refused, "build identity: "+cov.Build.Why)
+			}
 		}
 		shared = cov.appFiles(graphed)
 		changed = graphed

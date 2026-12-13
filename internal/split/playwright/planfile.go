@@ -4,14 +4,24 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path/filepath"
+
+	"github.com/versatile-sh/vtc/internal/split/playwright/cover"
 )
 
 // PlanSchema is the plan file version.
 const PlanSchema = 1
 
-// File is a plan on disk: the plan, the task it came from, the Playwright version that listed it, the tree it listed and the
-// roots the result cache keys on.
+// BuildStamp is the served build a plan was made on: its directory as the step spells it and the digest of its files.
+type BuildStamp struct {
+	Dir    string `json:"dir"`
+	Digest string `json:"digest"`
+}
+
+// File is a plan on disk: the plan, the task it came from, the Playwright version that listed it, the tree it listed, the
+// roots the result cache keys on and the served build, when the step names one.
 type File struct {
 	Schema  int         `json:"schema"`
 	Gate    string      `json:"gate,omitempty"`
@@ -19,7 +29,25 @@ type File struct {
 	Version string      `json:"version,omitempty"`
 	Tree    *Tree       `json:"tree,omitempty"`
 	Cache   *CacheRoots `json:"cache,omitempty"`
+	Build   *BuildStamp `json:"build,omitempty"`
 	Plan    Plan        `json:"plan"`
+}
+
+// BuildMoved returns an error when the build under stepDir is missing, unreadable or holds other files than the build the plan was made on.
+func (f File) BuildMoved(stepDir string) error {
+	if f.Build == nil {
+		return nil
+	}
+	snap, err := cover.ReadBuild(filepath.Join(stepDir, filepath.FromSlash(f.Build.Dir)), f.Build.Dir)
+	switch {
+	case errors.Is(err, cover.ErrNoBuild):
+		return fmt.Errorf("the build directory %s is missing", f.Build.Dir)
+	case err != nil:
+		return fmt.Errorf("the build directory %s cannot be read: %w", f.Build.Dir, err)
+	case snap.Build.Digest != f.Build.Digest:
+		return fmt.Errorf("the build in %s changed", f.Build.Dir)
+	}
+	return nil
 }
 
 // Bytes encodes the file as indented JSON ending in a newline.

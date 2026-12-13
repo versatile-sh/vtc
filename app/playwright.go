@@ -17,6 +17,7 @@ import (
 	"github.com/versatile-sh/vtc/core/affect"
 	"github.com/versatile-sh/vtc/core/shadow"
 	"github.com/versatile-sh/vtc/internal/split/playwright"
+	"github.com/versatile-sh/vtc/internal/split/playwright/cover"
 	playwrightsplit "github.com/versatile-sh/vtc/internal/splitter/playwright"
 	"github.com/versatile-sh/vtc/internal/timing"
 	"github.com/versatile-sh/vtc/port"
@@ -245,7 +246,11 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	plan.Dir = t.step.Dir
 	plan.Changed = base
-	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Tree: &tree, Cache: playwright.CacheRootsOf(t.dir, listing), Plan: plan}.Bytes()
+	stamp, stampNote, err := stampBuild(env, t)
+	if err != nil {
+		return err
+	}
+	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Tree: &tree, Cache: playwright.CacheRootsOf(t.dir, listing), Build: stamp, Plan: plan}.Bytes()
 	if err != nil {
 		return err
 	}
@@ -260,6 +265,12 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	if why != "" {
 		fmt.Fprintf(stdout, "changed  %s\n", why)
+	}
+	if stamp != nil {
+		fmt.Fprintf(stdout, "build    %s %s\n", stamp.Dir, stamp.Digest[:12])
+	}
+	if stampNote != "" {
+		fmt.Fprintf(stdout, "build    %s\n", stampNote)
 	}
 	if plan.Mode == playwright.ModeShard {
 		fmt.Fprintf(stdout, "note     %s\n", plan.Reason)
@@ -349,7 +360,11 @@ func trustedCoverage(ctx context.Context, env Env, t playwrightTarget) (*playwri
 	if err != nil {
 		return nil, "", err
 	}
-	cov, why := playwright.OpenCoverage(ctx, env.Registry.Repo, env.Dir, filepath.Join(env.Dir, stateDir), t.step.ID, facts)
+	served, err := playwrightsplit.ServedBuild(env.Dir, t.step)
+	if err != nil {
+		return nil, "", err
+	}
+	cov, why := playwright.OpenCoverage(ctx, env.Registry.Repo, env.Dir, filepath.Join(env.Dir, stateDir), t.step.ID, facts, served)
 	if cov == nil {
 		return nil, " (coverage not used: " + why + ")", nil
 	}
@@ -434,6 +449,9 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 		return err
 	}
 	if err := refuseStalePlan(ctx, t, file, stdout); err != nil {
+		return fmt.Errorf("shard %d refused: %w", shard, err)
+	}
+	if err := refuseChangedBuild(t, file, len(plan.Shards[shard].IDs) > 0); err != nil {
 		return fmt.Errorf("shard %d refused: %w", shard, err)
 	}
 	dir := *outDir
@@ -596,6 +614,31 @@ func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.Fi
 	}
 	slices.Sort(gone)
 	return fmt.Errorf("this tree lists other tests than the plan: %d added%s, %d gone%s (fix: plan again on this tree)", len(added), firstOf(added), len(gone), firstOf(gone))
+}
+
+func stampBuild(env Env, t playwrightTarget) (*playwright.BuildStamp, string, error) {
+	served, err := playwrightsplit.ServedBuild(env.Dir, t.step)
+	if err != nil || served.Dir == "" {
+		return nil, "", err
+	}
+	snap, err := cover.ReadBuild(served.Path, served.Dir)
+	switch {
+	case errors.Is(err, cover.ErrNoBuild):
+		return nil, "the directory " + served.Dir + " does not exist, so the plan carries no build: build the application before planning", nil
+	case err != nil:
+		return nil, "the directory " + served.Dir + " cannot be read: " + err.Error(), nil
+	}
+	return &playwright.BuildStamp{Dir: served.Dir, Digest: snap.Build.Digest}, "", nil
+}
+
+func refuseChangedBuild(t playwrightTarget, file playwright.File, runs bool) error {
+	if file.Plan.Changed == "" || !runs {
+		return nil
+	}
+	if err := file.BuildMoved(t.dir); err != nil {
+		return fmt.Errorf("%w since the plan narrowed to the change since %s, which judged the build it held (fix: plan again on this build, or build the same way: a hash in a name does not count)", err, short(file.Plan.Changed))
+	}
+	return nil
 }
 
 func firstOf(ids []string) string {

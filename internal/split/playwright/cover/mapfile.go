@@ -14,7 +14,7 @@ import (
 const Schema = 1
 
 // Map is the coverage of one full run of a step: the sources each clean spec exercised and the tests it skipped, with the commit it ran on, the files
-// that were already changed then (Dirty) and Facts, a digest of what else its result depends on.
+// that were already changed then (Dirty), Facts, a digest of what else its result depends on, and the served Build when the step names one.
 type Map struct {
 	Schema int                 `json:"schema"`
 	Step   string              `json:"step"`
@@ -23,6 +23,7 @@ type Map struct {
 	Facts  string              `json:"facts"`
 	Specs  map[string][]string `json:"specs"`
 	Skips  map[string][]string `json:"skips,omitempty"`
+	Build  *Build              `json:"build,omitempty"`
 }
 
 // Path is where the map of step lives under the state directory.
@@ -122,8 +123,9 @@ func (m Map) Exercised(changed, specs []string) map[string]bool {
 }
 
 // Merge returns the map of the tree a run left: the fresh records, plus the records of m for the specs that did not run in full,
-// unless a file they exercised is among changed (files changed since m was recorded); a spec that ran in full without a fresh record loses its old one.
+// unless a file they exercised is among changed and the build differs; a spec that ran in full without a fresh record loses its old one.
 func (m Map) Merge(changed []string, ranFull map[string]bool, fresh Map) Map {
+	sameBuild := m.Build != nil && fresh.Build != nil && m.Build.Same(*fresh.Build)
 	if fresh.Specs == nil {
 		fresh.Specs = map[string][]string{}
 	}
@@ -134,7 +136,7 @@ func (m Map) Merge(changed []string, ranFull map[string]bool, fresh Map) Map {
 		if _, ok := fresh.Specs[spec]; ok || ranFull[spec] || slices.Contains(changed, spec) {
 			continue
 		}
-		if slices.ContainsFunc(ids, func(id string) bool {
+		if !sameBuild && slices.ContainsFunc(ids, func(id string) bool {
 			return slices.ContainsFunc(changed, func(c string) bool { return Matches(id, c) })
 		}) {
 			continue

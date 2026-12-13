@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -104,12 +105,20 @@ type rawRecord struct {
 type rawScript struct {
 	URL     string   `json:"url"`
 	Sources []string `json:"sources"`
+	SHA     string   `json:"sha"`
 }
 
-// Learned is what a full run exercised: the sources of each clean spec, by absolute spec path, and why nothing may be recorded, when so.
+// Served is a script a page loaded: its URL and the SHA-256 of its source.
+type Served struct {
+	URL string
+	SHA string
+}
+
+// Learned is what a full run exercised: the sources of each clean spec, by absolute spec path, the scripts its pages loaded, and why nothing may be recorded, when so.
 type Learned struct {
 	Specs  map[string][]string
 	Left   map[string]string
+	Served []Served
 	Reason string
 }
 
@@ -122,6 +131,7 @@ func Learn(root string, raws []string) (Learned, error) {
 	read := 0
 	files := &tree{root: root, memo: map[string][]string{}}
 	inside := map[string]bool{}
+	served := map[Served]bool{}
 	for _, dir := range raws {
 		files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 		if err != nil {
@@ -146,6 +156,7 @@ func Learn(root string, raws []string) (Learned, error) {
 				sources[rec.Spec] = set
 			}
 			for _, s := range rec.Scripts {
+				served[Served{URL: s.URL, SHA: s.SHA}] = true
 				ids, rel := scriptIDs(root, s)
 				for _, id := range ids {
 					set[id] = true
@@ -160,6 +171,12 @@ func Learn(root string, raws []string) (Learned, error) {
 		return Learned{Reason: "the run left no coverage record: the collector did not start in a Playwright worker"}, nil
 	}
 	files.bundlerDir(inside)
+	for s := range served {
+		out.Served = append(out.Served, s)
+	}
+	sort.Slice(out.Served, func(i, j int) bool {
+		return out.Served[i].URL+out.Served[i].SHA < out.Served[j].URL+out.Served[j].SHA
+	})
 	for spec, set := range sources {
 		if partial[spec] || len(set) == 0 {
 			out.Left[spec] = "partial record: a worker, a service worker or a page the collector could not follow"

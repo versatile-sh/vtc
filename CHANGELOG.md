@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `select: {by: playwright-coverage, build: <dir>}` names the folder the web server serves. The coverage map then stores a snapshot of it with the hash taken out of every file name and every reference to one, and a change to application source that leaves the served build identical selects no spec (#523). Not used when the web server may build, runs the changed file, when the file is a build input, lies in a test directory, is gone, or changed after the build was written. A plan made on a build records its digest, and a shard of a plan narrowed to a change refuses to run when the build changed after planning. A map merge keeps the record of a spec that did not run, whatever it exercised, only when the build is the same.
+
 ## [1.0.0] - 2026-12-13
 
 First stable release: everything listed below ships in it.

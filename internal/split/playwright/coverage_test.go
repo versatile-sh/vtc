@@ -157,11 +157,11 @@ func TestOpenCoverageAcceptsAMapMadeOnAnAbbreviatedCommit(t *testing.T) {
 	if err := cover.Write(cover.Path(state, "e2e"), m); err != nil {
 		t.Fatal(err)
 	}
-	cov, why := playwright.OpenCoverage(context.Background(), changesRepo{base: "8f4213298b09753bac56f469a2c6bda1017e3feb"}, root, state, "e2e", "f")
+	cov, why := playwright.OpenCoverage(context.Background(), changesRepo{base: "8f4213298b09753bac56f469a2c6bda1017e3feb"}, root, state, "e2e", "f", playwright.ServedBuild{})
 	if cov == nil || !slices.Equal(cov.Changed, []string{"src/app.ts"}) {
 		t.Fatalf("got %+v, %q", cov, why)
 	}
-	cov, why = playwright.OpenCoverage(context.Background(), changesRepo{base: "aaaaaaaaaaaa"}, root, state, "e2e", "f")
+	cov, why = playwright.OpenCoverage(context.Background(), changesRepo{base: "aaaaaaaaaaaa"}, root, state, "e2e", "f", playwright.ServedBuild{})
 	if cov != nil || !strings.Contains(why, "does not descend") {
 		t.Fatalf("got %+v, %q", cov, why)
 	}
