@@ -78,3 +78,16 @@ func TestMergeKeepsTheRecordOfAnExercisedFileOnlyWhenTheBuildIsTheSame(t *testin
 		t.Fatalf("a spec that changed loses its record whatever the build: %+v", moved)
 	}
 }
+
+func TestMergeCarriesTheScriptsASpecLoadedWithItsRecord(t *testing.T) {
+	was := oldMap()
+	was.Loads = map[string][]string{"tests/a.spec.ts": {"assets/main.js"}, "tests/c.spec.ts": {"assets/c.js"}}
+	fresh := cover.Map{Commit: "c2", Specs: map[string][]string{"tests/a.spec.ts": {"src/a.ts"}}, Loads: map[string][]string{"tests/a.spec.ts": {"assets/main.js", "assets/x.js"}}}
+	got := was.Merge([]string{"src/core.ts"}, map[string]bool{"tests/a.spec.ts": true}, fresh)
+	if !slices.Equal(got.Loads["tests/a.spec.ts"], []string{"assets/main.js", "assets/x.js"}) || !slices.Equal(got.Loads["tests/c.spec.ts"], []string{"assets/c.js"}) {
+		t.Fatalf("c did not run and keeps its scripts, a has its fresh ones: %+v", got.Loads)
+	}
+	if _, ok := got.Loads["tests/b.spec.ts"]; ok {
+		t.Fatalf("b was never loaded: %+v", got.Loads)
+	}
+}

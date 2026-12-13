@@ -40,10 +40,12 @@ type Build struct {
 	Files  map[string]string `json:"files"`
 }
 
-// Snapshot is a build directory read for comparison: its Build, the digest of each file's bytes by path and the oldest modification time.
+// Snapshot is a build directory read for comparison: its Build, the digest of each file's bytes by path, the normalised name of each path
+// and the oldest modification time.
 type Snapshot struct {
 	Build  Build
 	Raw    map[string]string
+	Names  map[string]string
 	Oldest time.Time
 }
 
@@ -121,18 +123,16 @@ func ReadBuild(dir, declared string) (Snapshot, error) {
 	if len(files) == 0 {
 		return Snapshot{}, errors.New("the build directory holds no file")
 	}
-	sums, err := Normalise(files)
+	sums, names, err := Normalise(files)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return Snapshot{Build: Build{Dir: declared, Digest: digestOf(sums), Files: sums}, Raw: raw, Oldest: oldest}, nil
+	return Snapshot{Build: Build{Dir: declared, Digest: digestOf(sums), Files: sums}, Raw: raw, Names: names, Oldest: oldest}, nil
 }
 
-// Normalise returns the digest of each file's content by normalised path. A bundler hash, the last eight characters of a name between a
-// dash or a dot and the extension, is left out of a name and of every reference to it in a text file. Two files that keep the same name
-// without their hashes are told apart by the digest of their own content, which a reference to either carries, so two chunks that swap
-// places change the file that imports them.
-func Normalise(files map[string][]byte) (map[string]string, error) {
+// Normalise returns the digest of each file by normalised path, and each path's normalised path: a bundler hash is left out of a name
+// and of every reference to it, and files that share a name without it are told apart by their own content.
+func Normalise(files map[string][]byte) (sums, names map[string]string, err error) {
 	paths := make([]string, 0, len(files))
 	for p := range files {
 		paths = append(paths, p)
@@ -141,56 +141,54 @@ func Normalise(files map[string][]byte) (map[string]string, error) {
 	type entry struct {
 		rel, stable, key string
 		ambiguous        bool
-		index            int
 	}
 	entries := make([]entry, len(paths))
 	groups := map[string]int{}
-	hashed := map[string]string{}
+	hashed := map[string]int{}
 	for i, p := range paths {
 		base := path.Base(p)
 		stable := stableName(base)
 		key := path.Join(path.Dir(p), stable)
-		entries[i] = entry{rel: p, stable: stable, key: key, index: i}
+		entries[i] = entry{rel: p, stable: stable, key: key}
 		groups[key]++
 		if stable != base {
 			if prev, dup := hashed[base]; dup {
-				return nil, fmt.Errorf("%s and %s have the same name", prev, p)
+				return nil, nil, fmt.Errorf("%s and %s have the same name", paths[prev], p)
 			}
-			hashed[base] = p
+			hashed[base] = i
 		}
 	}
-	var pairs []string
-	names := make([]string, 0, len(hashed))
+	hashedNames := make([]string, 0, len(hashed))
 	for base := range hashed {
-		names = append(names, base)
+		hashedNames = append(hashedNames, base)
 	}
-	sort.Slice(names, func(a, b int) bool {
-		if len(names[a]) != len(names[b]) {
-			return len(names[a]) > len(names[b])
+	sort.Slice(hashedNames, func(a, b int) bool {
+		if len(hashedNames[a]) != len(hashedNames[b]) {
+			return len(hashedNames[a]) > len(hashedNames[b])
 		}
-		return names[a] < names[b]
+		return hashedNames[a] < hashedNames[b]
 	})
-	for _, base := range names {
-		i := slices.IndexFunc(entries, func(e entry) bool { return e.rel == hashed[base] })
+	var pairs []string
+	for _, base := range hashedNames {
+		i := hashed[base]
 		e := &entries[i]
 		e.ambiguous = groups[e.key] > 1
 		to := e.stable
 		if e.ambiguous {
-			to += markOpen + strconv.Itoa(e.index) + markClose
+			to += markOpen + strconv.Itoa(i) + markClose
 		}
 		pairs = append(pairs, base, to)
 	}
 	replacer := strings.NewReplacer(pairs...)
 	first := make([]string, len(entries))
 	for i, e := range entries {
-		data := files[e.rel]
 		if !isText(e.rel) {
 			continue
 		}
-		if bytes.Contains(data, []byte(markOpen)) {
-			return nil, fmt.Errorf("%s holds a byte sequence that normalisation reserves", e.rel)
+		if bytes.Contains(files[e.rel], []byte(markOpen)) {
+			return nil, nil, fmt.Errorf("%s holds a byte sequence that normalisation reserves", e.rel)
 		}
-		first[i] = replacer.Replace(string(data))
+		first[i] = replacer.Replace(string(files[e.rel]))
 	}
 	labels := make([]string, len(entries))
 	for i, e := range entries {
@@ -199,7 +197,8 @@ func Normalise(files map[string][]byte) (map[string]string, error) {
 			labels[i] = hex.EncodeToString(sum[:labelBytes])
 		}
 	}
-	sums := make(map[string]string, len(entries))
+	sums = make(map[string]string, len(entries))
+	names = make(map[string]string, len(entries))
 	taken := map[string]int{}
 	for i, e := range entries {
 		var sum [sha256.Size]byte
@@ -216,8 +215,9 @@ func Normalise(files map[string][]byte) (map[string]string, error) {
 			name += "#" + strconv.Itoa(taken[name])
 		}
 		sums[name] = hex.EncodeToString(sum[:])
+		names[e.rel] = name
 	}
-	return sums, nil
+	return sums, names, nil
 }
 
 func digestOf(sums map[string]string) string {
@@ -345,6 +345,34 @@ func (s Snapshot) Serves(scripts []Served) string {
 		}
 	}
 	return ""
+}
+
+// Loads returns the normalised paths of the scripts of the build among the URLs a page loaded, sorted and without repeats.
+func (s Snapshot) Loads(urls []string) []string {
+	seen := map[string]bool{}
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			continue
+		}
+		if rel, html := s.fileOf(u.Path); rel != "" && !html && IsScript(rel) {
+			seen[s.Names[rel]] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// IsScript reports whether a path of a build, normalised or not, names a script a page loads.
+func IsScript(p string) bool {
+	if i := strings.IndexAny(p, "~#"); i >= 0 {
+		p = p[:i]
+	}
+	return slices.Contains([]string{".js", ".mjs", ".cjs"}, strings.ToLower(path.Ext(p)))
 }
 
 func (s Snapshot) fileOf(urlPath string) (rel string, html bool) {
