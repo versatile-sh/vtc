@@ -56,4 +56,14 @@ expect_ok "PR_BODY=$good" "PR_TITLE=docs: x" PR_COMMITS=1 "ISSUE_LABELS=type: pe
 status: ready"
 expect_fail "PR_BODY=$good" "PR_TITLE=docs: x" PR_COMMITS=1 "ISSUE_LABELS=status: needs-decision"
 expect_ok "PR_BODY=$good" "PR_TITLE=docs: x" PR_COMMITS=1 "CHANGED_FILES=mise.toml"
+
+warns() {
+  local out
+  out=$(env "PR_BODY=$good" "PR_TITLE=docs: x" PR_COMMITS=1 "CHANGED_FILES=$1" "$check" 2>&1 || true)
+  case $out in *'::warning::protected area touched'*) return 0 ;; *) return 1 ;; esac
+}
+warns ".config/lint/.golangci.yml" || { echo "FAIL: .config/lint/ must be a protected area" >&2; exit 1; }
+warns ".config/lint/golangci.local.yml" || { echo "FAIL: .config/lint/ must be a protected area" >&2; exit 1; }
+if warns ".golangci.yml"; then echo "FAIL: the old root lint config is not a protected path" >&2; exit 1; fi
+if warns "internal/app/x.go"; then echo "FAIL: internal/ is not a protected area" >&2; exit 1; fi
 echo ok

@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/split/jest"
+	"github.com/versatile-sh/vtc/internal/split/jest"
 )
 
 func TestJestUsage(t *testing.T) {
@@ -57,7 +57,7 @@ func jestReady(t *testing.T) {
 }
 
 func jestFixture() string {
-	return filepath.Join("..", "split", "jest", "testdata", "project")
+	return filepath.Join("..", "internal", "split", "jest", "testdata", "project")
 }
 
 func copyJestFixture(dst string) error {

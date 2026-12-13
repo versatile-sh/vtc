@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/split/ci"
-	"github.com/versatile-sh/vtc/timing"
+	"github.com/versatile-sh/vtc/internal/split/ci"
+	"github.com/versatile-sh/vtc/internal/timing"
 )
 
 const changeShards = 2

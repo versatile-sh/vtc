@@ -13,9 +13,9 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
-	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
 )
 
 const splitProject = `version: 1

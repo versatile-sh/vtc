@@ -15,10 +15,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/versatile-sh/vtc/golist"
+	"github.com/versatile-sh/vtc/internal/golist"
+	"github.com/versatile-sh/vtc/internal/split/gotest/impact"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/split/gotest/impact"
 )
 
 func impactPath(dir, gate, step string) string {

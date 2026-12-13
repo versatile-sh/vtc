@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vtc/internal/split/ci"
+	"github.com/versatile-sh/vtc/internal/store/fs"
 	"github.com/versatile-sh/vtc/schema"
-	"github.com/versatile-sh/vtc/split/ci"
-	"github.com/versatile-sh/vtc/store/fs"
 )
 
 var inspectNow = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)

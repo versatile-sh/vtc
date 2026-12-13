@@ -33,12 +33,12 @@ gates:
   e2e:
     steps:
       - id: playwright
-        run: go test -count=1 -v -run TestPlaywrightEndToEnd ./split/playwright/
+        run: go test -count=1 -v -run TestPlaywrightEndToEnd ./internal/split/playwright/
         env:
           SHINSOKU_PLAYWRIGHT_E2E: "1"
       - id: playwright-coverage
-        run: go test -count=1 -v -run TestCollectorRecords ./split/playwright/cover/
+        run: go test -count=1 -v -run TestCollectorRecords ./internal/split/playwright/cover/
         env:
           SHINSOKU_PLAYWRIGHT_E2E: "1"
       - id: jest
-        run: go test -count=1 -v ./split/jest/
+        run: go test -count=1 -v ./internal/split/jest/

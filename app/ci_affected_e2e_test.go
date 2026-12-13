@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vtc/split/ci"
+	"github.com/versatile-sh/vtc/internal/split/ci"
 )
 
 const affectedProject = "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, target: 1m, flags: \"-count=1\"}\n"

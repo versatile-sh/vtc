@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	gotestselect "github.com/versatile-sh/vtc/selector/gotest"
-	gotestsplit "github.com/versatile-sh/vtc/splitter/gotest"
+	gotestselect "github.com/versatile-sh/vtc/internal/selector/gotest"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 )
 
 func TestGoEnvQueriesAreAnsweredFromOneGoEnvJSON(t *testing.T) {

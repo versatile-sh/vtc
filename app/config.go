@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/versatile-sh/vtc/config/yamlfile"
+	"github.com/versatile-sh/vtc/internal/config/yamlfile"
 	"github.com/versatile-sh/vtc/port"
 )
 

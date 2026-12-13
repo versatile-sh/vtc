@@ -15,8 +15,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/versatile-sh/vtc/internal/trace"
 	"github.com/versatile-sh/vtc/port"
-	"github.com/versatile-sh/vtc/trace"
 )
 
 var perRunGoEnv = map[string]string{
