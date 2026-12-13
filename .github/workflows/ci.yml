@@ -243,7 +243,7 @@ jobs:
           bin="$(tools/vxtest.sh)"
           test -x "$bin"
           echo "SHINSOKU_VXTEST_PARITY=$bin" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: test-plan
           path: ${{ runner.temp }}/test-plan
@@ -311,11 +311,11 @@ jobs:
           path: .shinsoku/times.json
           key: shinsoku-times-pr-${{ github.run_id }}
           restore-keys: shinsoku-times-pr-
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: test-plan
           path: ${{ runner.temp }}/test-plan
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-shard-*
           path: ${{ runner.temp }}/shards
@@ -436,7 +436,7 @@ jobs:
         with:
           race: "true"
           modules: "false"
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: race-plan
           path: ${{ runner.temp }}/race-plan
@@ -490,11 +490,11 @@ jobs:
           path: .shinsoku/times.json
           key: shinsoku-times-race-${{ github.run_id }}
           restore-keys: shinsoku-times-race-
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: race-plan
           path: ${{ runner.temp }}/race-plan
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: race-shard-*
           path: ${{ runner.temp }}/shards
@@ -638,7 +638,7 @@ jobs:
           key: shinsoku-times-portability-${{ matrix.goos }}-${{ github.run_id }}
           restore-keys: shinsoku-times-portability-${{ matrix.goos }}-
           enableCrossOsArchive: true
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: portability-${{ matrix.goos }}-*
           path: ${{ runner.temp }}/shards
