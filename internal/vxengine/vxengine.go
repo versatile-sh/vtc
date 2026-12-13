@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -325,11 +326,43 @@ func lookup(environ []string, key string) string {
 const EngineVar = "SHINSOKU_ENGINE"
 
 // Selected reports whether the vxtest engine runs by default: a vxtest binary is found or vxtest may run in process, and
-// EngineVar is not go.
+// EngineVar is not go and, unless it is vxtest, the cache is kept (Warm): an empty one measured slower than go test.
 func Selected(environ []string) bool {
 	switch lookup(environ, EngineVar) {
-	case "", "vxtest":
+	case "vxtest":
 		return Find(environ) != "" || InProcessAllowed(environ)
+	case "":
+		return (Find(environ) != "" || InProcessAllowed(environ)) && Warm(CacheDir(environ))
 	}
 	return false
+}
+
+// UserCacheDir returns the user cache directory environ names: XDG_CACHE_HOME, or $HOME/.cache on Linux, or the system default.
+func UserCacheDir(environ []string) string {
+	if dir := lookup(environ, "XDG_CACHE_HOME"); filepath.IsAbs(dir) {
+		return dir
+	}
+	if home := lookup(environ, "HOME"); filepath.IsAbs(home) && runtime.GOOS == "linux" {
+		return filepath.Join(home, ".cache")
+	}
+	dir, _ := os.UserCacheDir()
+	return dir
+}
+
+// CacheDir returns the directory where the engine keeps its binaries and results, or "" when there is no user cache directory.
+func CacheDir(environ []string) string {
+	dir := UserCacheDir(environ)
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "shinsoku", "vxtest")
+}
+
+// Warm reports whether dir holds at least one entry, which is what an earlier engine run leaves.
+func Warm(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	return err == nil && len(entries) > 0
 }
