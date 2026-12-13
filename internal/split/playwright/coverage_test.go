@@ -197,3 +197,59 @@ func TestAnEditSequenceSelectsOnlyTheLastEditOnceTheEarlierOnesAreRecorded(t *te
 		t.Fatalf("with the earlier edit recorded only the specs that exercised app.ts run: %v", files(fresh))
 	}
 }
+
+func writeServed(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	writeBuild(t, dir, files)
+}
+
+func TestOpenCoverageJudgesTheServedBuildAgainstTheOneTheMapWasRecordedOn(t *testing.T) {
+	root := t.TempDir()
+	state := filepath.Join(root, ".shinsoku")
+	dist := filepath.Join(root, "dist")
+	writeServed(t, dist, map[string]string{"index.html": `<script src="/assets/main-AbCd1234.js">`, "assets/main-AbCd1234.js": "run()", "esm/lib.js": "lib()"})
+	snap, err := cover.ReadBuild(dist, "dist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := cover.Map{Step: "e2e", Commit: "8f42132", Facts: "f", Specs: map[string][]string{"tests/a.spec.ts": {"src/app.ts"}}, Build: &snap.Build,
+		Loads: map[string][]string{"tests/a.spec.ts": {"assets/main.js"}}}
+	if err := cover.Write(cover.Path(state, "e2e"), m); err != nil {
+		t.Fatal(err)
+	}
+	repo := changesRepo{base: "8f4213298b09753bac56f469a2c6bda1017e3feb"}
+	open := func(declared string) *playwright.BuildState {
+		cov, why := playwright.OpenCoverage(context.Background(), repo, root, state, "e2e", "f", playwright.ServedBuild{Dir: declared, Path: dist})
+		if cov == nil {
+			t.Fatalf("not usable: %s", why)
+		}
+		return cov.Build
+	}
+	if got := open("dist"); got == nil || !got.Same {
+		t.Fatalf("the same build: %+v", got)
+	}
+	writeServed(t, dist, map[string]string{"index.html": `<script src="/assets/main-WxYz5678.js">`, "assets/main-WxYz5678.js": "run()", "esm/lib.js": "lib()"})
+	if got := open("dist"); got == nil || !got.Same {
+		t.Fatalf("a rebuild that only renamed the hash: %+v", got)
+	}
+	writeServed(t, dist, map[string]string{"index.html": `<script src="/assets/main-WxYz5678.js">`, "assets/main-WxYz5678.js": "run()", "esm/lib.js": "lib(2)"})
+	if got := open("dist"); got == nil || got.Same || !got.Scripts || !slices.Equal(got.Changed, []string{"esm/lib.js"}) {
+		t.Fatalf("one script differs: %+v", got)
+	}
+	writeServed(t, dist, map[string]string{"index.html": `<script src="/assets/main-WxYz5678.js"><p>`, "assets/main-WxYz5678.js": "run()", "esm/lib.js": "lib()"})
+	if got := open("dist"); got == nil || got.Same || got.Scripts || !strings.Contains(got.Why, "index.html") {
+		t.Fatalf("a document differs: %+v", got)
+	}
+	if got := open("out"); got == nil || got.Same || !strings.Contains(got.Why, "not the one") {
+		t.Fatalf("another directory: %+v", got)
+	}
+	if err := os.RemoveAll(dist); err != nil {
+		t.Fatal(err)
+	}
+	if got := open("dist"); got == nil || got.Same || !strings.Contains(got.Why, "does not exist") {
+		t.Fatalf("no build: %+v", got)
+	}
+}

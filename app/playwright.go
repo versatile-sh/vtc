@@ -622,13 +622,17 @@ func stampBuild(env Env, t playwrightTarget) (*playwright.BuildStamp, string, er
 		return nil, "", err
 	}
 	snap, err := cover.ReadBuild(served.Path, served.Dir)
-	switch {
-	case errors.Is(err, cover.ErrNoBuild):
-		return nil, "the directory " + served.Dir + " does not exist, so the plan carries no build: build the application before planning", nil
-	case err != nil:
-		return nil, "the directory " + served.Dir + " cannot be read: " + err.Error(), nil
+	if err != nil {
+		return nil, noStampNote(served.Dir, err), nil
 	}
 	return &playwright.BuildStamp{Dir: served.Dir, Digest: snap.Build.Digest}, "", nil
+}
+
+func noStampNote(dir string, err error) string {
+	if errors.Is(err, cover.ErrNoBuild) {
+		return "the directory " + dir + " does not exist, so the plan carries no build: build the application before planning"
+	}
+	return "the directory " + dir + " cannot be read: " + err.Error()
 }
 
 func refuseChangedBuild(t playwrightTarget, file playwright.File, runs bool) error {

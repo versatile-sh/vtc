@@ -78,3 +78,21 @@ func TestMergeKeepsTheRecordOfAnExercisedFileOnlyWhenTheBuildIsTheSame(t *testin
 		t.Fatalf("a spec that changed loses its record whatever the build: %+v", moved)
 	}
 }
+
+func TestMergeCarriesTheScriptsASpecLoadedOnlyWhenTheBuildIsTheSame(t *testing.T) {
+	build := func(digest string) *cover.Build {
+		return &cover.Build{Dir: "dist", Digest: digest, Files: map[string]string{"assets/main.js": digest}}
+	}
+	was := oldMap()
+	was.Build = build("d1")
+	was.Loads = map[string][]string{"tests/a.spec.ts": {"assets/main.js"}, "tests/c.spec.ts": {"assets/c.js"}}
+	ran := map[string]bool{"tests/a.spec.ts": true}
+	same := was.Merge([]string{"src/core.ts"}, ran, cover.Map{Commit: "c2", Build: build("d1"), Specs: map[string][]string{"tests/a.spec.ts": {"src/a.ts"}}, Loads: map[string][]string{"tests/a.spec.ts": {"assets/main.js", "assets/x.js"}}})
+	if !slices.Equal(same.Loads["tests/a.spec.ts"], []string{"assets/main.js", "assets/x.js"}) || !slices.Equal(same.Loads["tests/c.spec.ts"], []string{"assets/c.js"}) {
+		t.Fatalf("c did not run and keeps its scripts, a has its fresh ones: %+v", same.Loads)
+	}
+	moved := was.Merge([]string{"src/core.ts"}, ran, cover.Map{Commit: "c2", Build: build("d2"), Specs: map[string][]string{"tests/a.spec.ts": {"src/a.ts"}}, Loads: map[string][]string{"tests/a.spec.ts": {"assets/main.js"}}})
+	if _, ok := moved.Loads["tests/c.spec.ts"]; ok {
+		t.Fatalf("a spec that did not run must not keep scripts recorded on another build: %+v", moved.Loads)
+	}
+}
