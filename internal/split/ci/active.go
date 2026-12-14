@@ -28,6 +28,10 @@ type topClock struct {
 	last     time.Time
 	parallel bool
 	sub      []string
+	paused   bool
+	began    time.Time
+	resumed  time.Time
+	ended    time.Time
 }
 
 type clocks struct {
@@ -55,6 +59,9 @@ func (c *clocks) observe(e event) {
 		return
 	}
 	n := strings.Count(e.Test, "/")
+	if n == 0 {
+		c.observeTop(c.top(e.Package+" "+e.Test), e)
+	}
 	if n == 0 && (e.Action == "run" || e.Action == "cont") {
 		c.top(e.Package + " " + e.Test).ranAt = e.Time
 		return
@@ -134,4 +141,66 @@ func (c *clocks) setup(top string, elapsed, sum time.Duration) time.Duration {
 		return max(t.first.Sub(t.ranAt), 0)
 	}
 	return max(elapsed-sum, 0)
+}
+
+func (c *clocks) observeTop(t *topClock, e event) {
+	switch e.Action {
+	case "run":
+		if t.began.IsZero() || e.Time.Before(t.began) {
+			t.began = e.Time
+		}
+	case "pause":
+		t.paused = true
+	case "cont":
+		if t.resumed.IsZero() || e.Time.Before(t.resumed) {
+			t.resumed = e.Time
+		}
+	case "pass", "fail", "skip":
+		if e.Time.After(t.ended) {
+			t.ended = e.Time
+		}
+	}
+}
+
+func (t *topClock) start() time.Time {
+	if !t.resumed.IsZero() {
+		return t.resumed
+	}
+	return t.began
+}
+
+func (c *clocks) topShares(times map[string]time.Duration) map[string]time.Duration {
+	groups := map[string][]string{}
+	for key, t := range c.tops {
+		if _, timed := times[key]; timed && t.paused && !t.ended.IsZero() && !t.start().IsZero() {
+			pkg, _, _ := strings.Cut(key, " ")
+			groups[pkg] = append(groups[pkg], key)
+		}
+	}
+	out := map[string]time.Duration{}
+	for _, keys := range groups {
+		if len(keys) < 2 {
+			continue
+		}
+		first, last := c.tops[keys[0]].start(), c.tops[keys[0]].ended
+		var sum time.Duration
+		for _, k := range keys {
+			t := c.tops[k]
+			if t.start().Before(first) {
+				first = t.start()
+			}
+			if t.ended.After(last) {
+				last = t.ended
+			}
+			sum += times[k]
+		}
+		span := last.Sub(first)
+		if span <= 0 || sum <= span {
+			continue
+		}
+		for _, k := range keys {
+			out[k] = time.Duration(float64(times[k]) * float64(span) / float64(sum))
+		}
+	}
+	return out
 }
