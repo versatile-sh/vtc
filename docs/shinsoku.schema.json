@@ -365,6 +365,22 @@
                       "minimum": 1,
                       "type": "integer"
                     },
+                    "subtests": {
+                      "description": "gotest: false keeps a test whole although its subtests are known; with tests: true a dominant test is cut by its first-level subtests.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "target": {
                       "description": "A duration each shard should take, such as 2m.",
                       "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",

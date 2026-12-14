@@ -95,26 +95,27 @@ type Shard struct {
 	EstimateMS int64    `json:"estimate_ms"`
 }
 
-// Plan is the frozen listing of a task, its identity, and the units of each shard. A unit is an import path, or
-// "path Test" for a top-level test of a package cut by test.
+// Plan is the frozen listing of a task, its identity, and the units of each shard. A unit is an import path, "path Test"
+// for a top-level test of a package cut by test, or "path Test/sub" and "path Test/" for a test cut by subtest.
 type Plan struct {
-	Schema      int              `json:"schema"`
-	Gate        string           `json:"gate"`
-	Task        string           `json:"task"`
-	Dir         string           `json:"dir,omitempty"`
-	Patterns    []string         `json:"patterns"`
-	Identity    Identity         `json:"identity"`
-	Generation  int              `json:"generation"`
-	Listing     Listing          `json:"listing"`
-	TestMain    []string         `json:"testmain,omitempty"`
-	WholeTests  bool             `json:"whole_tests"`
-	Cut         []string         `json:"cut,omitempty"`
-	Digest      string           `json:"listing_digest"`
-	Method      string           `json:"method"`
-	Even        bool             `json:"even,omitempty"`
-	Unknown     []string         `json:"unknown,omitempty"`
-	OverheadMS  int64            `json:"overhead_ms"`
-	EstimatesMS map[string]int64 `json:"estimates_ms,omitempty"`
+	Schema      int                            `json:"schema"`
+	Gate        string                         `json:"gate"`
+	Task        string                         `json:"task"`
+	Dir         string                         `json:"dir,omitempty"`
+	Patterns    []string                       `json:"patterns"`
+	Identity    Identity                       `json:"identity"`
+	Generation  int                            `json:"generation"`
+	Listing     Listing                        `json:"listing"`
+	TestMain    []string                       `json:"testmain,omitempty"`
+	WholeTests  bool                           `json:"whole_tests"`
+	Cut         []string                       `json:"cut,omitempty"`
+	Subtests    map[string]map[string][]string `json:"subtests,omitempty"`
+	Digest      string                         `json:"listing_digest"`
+	Method      string                         `json:"method"`
+	Even        bool                           `json:"even,omitempty"`
+	Unknown     []string                       `json:"unknown,omitempty"`
+	OverheadMS  int64                          `json:"overhead_ms"`
+	EstimatesMS map[string]int64               `json:"estimates_ms,omitempty"`
 	// TestEstimatesMS is the estimated milliseconds of each top-level test of a package the plan left whole.
 	TestEstimatesMS map[string]map[string]int64 `json:"test_estimates_ms,omitempty"`
 	PredictedMS     int64                       `json:"predicted_ms"`
@@ -134,6 +135,7 @@ type Input struct {
 	Packages []string
 	Declared map[string]Declared
 	CutTests bool
+	Subtests bool
 	Times    timing.File
 	Shards   int
 	Overhead time.Duration
@@ -167,6 +169,9 @@ func Build(in Input) (Plan, error) {
 	est := newEstimator(in.Times, listing.Tests, pkgs)
 	overhead := overheadOf(in)
 	l := layouter{in: in, pkgs: pkgs, tests: listing.Tests, est: est, overhead: overhead, even: est.none()}
+	if in.Subtests && in.CutTests && in.Shards > 1 && !l.even {
+		l.subs = l.freeze()
+	}
 	whole, err := l.layout(nil, false)
 	if err != nil {
 		return Plan{}, err
@@ -188,7 +193,7 @@ func Build(in Input) (Plan, error) {
 	}
 	p := Plan{Schema: Schema, Gate: in.Gate, Task: in.Task, Dir: in.Dir, Patterns: slices.Clone(in.Patterns), Identity: in.Identity,
 		Generation: in.Times.Plans + 1, Listing: listing, TestMain: testMain, WholeTests: wholeTests(in.Identity.Flags), Cut: best.cut,
-		Method: best.method, Even: l.even, Selection: in.Selection}
+		Subtests: l.subtestsOf(best.cut), Method: best.method, Even: l.even, Selection: in.Selection}
 	p.Digest = digest(p)
 	for i, b := range best.bins {
 		p.Shards = append(p.Shards, Shard{Index: i, Units: b})
@@ -261,6 +266,7 @@ func packagesOf(units []string) map[string]bool {
 }
 
 type layouter struct {
+	subs     map[string]map[string][]string
 	in       Input
 	pkgs     []string
 	tests    map[string][]string
@@ -344,7 +350,7 @@ func (l layouter) candidates() []string {
 		d, timed := l.est.estimate(p)
 		total += d + l.overhead
 		tests := l.tests[p]
-		if slices.Contains(l.in.ForceCut, p) || !timed || len(tests) < 2 || len(gotest.RunPattern(tests)) > gotest.PatternBudget {
+		if slices.Contains(l.in.ForceCut, p) || !timed || (len(tests) < 2 && len(l.subs[p]) == 0) || len(gotest.RunPattern(tests)) > gotest.PatternBudget {
 			continue
 		}
 		all = append(all, cand{p, d + l.overhead})
@@ -375,8 +381,13 @@ func (l layouter) layout(cut []string, exact bool) (layout, error) {
 			continue
 		}
 		for _, t := range l.tests[p] {
-			out.units = append(out.units, p+" "+t)
+			out.units = append(out.units, testUnits(p, t, l.subs[p][t])...)
 		}
+	}
+	pieces := map[string]int{}
+	for _, u := range out.units {
+		pkg, _, _ := strings.Cut(u, " ")
+		pieces[pkg]++
 	}
 	for _, u := range out.units {
 		d, timed := l.est.estimate(u)
@@ -392,8 +403,8 @@ func (l layouter) layout(cut []string, exact bool) (layout, error) {
 		switch {
 		case l.even:
 		case isTest:
-			n := len(l.tests[pkg])
-			w = max(d+l.overhead*time.Duration(min(n, l.in.Shards))/time.Duration(n), time.Millisecond)
+			n := pieces[pkg]
+			w = max(d+(l.overhead+l.setup(u))*time.Duration(min(n, l.in.Shards))/time.Duration(n), time.Millisecond)
 		default:
 			w = d + l.overhead
 		}
@@ -489,6 +500,9 @@ func (e *estimator) estimate(u string) (time.Duration, bool) {
 		return d, true
 	}
 	if isTest {
+		if _, test, _ := strings.Cut(u, " "); strings.Contains(test, "/") {
+			return 0, true
+		}
 		return e.test(pkg), false
 	}
 	s := e.sib[pkg]
@@ -545,6 +559,13 @@ func digest(p Plan) string {
 	}
 	for _, pkg := range p.Cut {
 		fmt.Fprintf(h, "c %s\n", pkg)
+	}
+	for _, pkg := range slices.Sorted(maps.Keys(p.Subtests)) {
+		for _, t := range slices.Sorted(maps.Keys(p.Subtests[pkg])) {
+			for _, sub := range p.Subtests[pkg][t] {
+				fmt.Fprintf(h, "u %s %s %s\n", pkg, t, sub)
+			}
+		}
 	}
 	for _, pkg := range p.TestMain {
 		fmt.Fprintf(h, "m %s\n", pkg)
@@ -613,7 +634,7 @@ func (p Plan) units() []string {
 			continue
 		}
 		for _, t := range p.Listing.Tests[pkg] {
-			out = append(out, pkg+" "+t)
+			out = append(out, p.testUnits(pkg, t)...)
 		}
 	}
 	return out
@@ -623,6 +644,7 @@ func (p Plan) units() []string {
 type Invocation struct {
 	Packages []string
 	Run      string
+	Skip     string
 	Tests    []string
 	P        int
 }
@@ -641,8 +663,12 @@ func (p Plan) Invocations(i int) ([]Invocation, error) {
 			whole = append(whole, pkg)
 			continue
 		}
+		if _, _, _, isSub := splitUnit(u); isSub {
+			continue
+		}
 		tests[pkg] = append(tests[pkg], test)
 	}
+	parents := p.splitParents(i)
 	var out []Invocation
 	if len(whole) > 0 {
 		slices.SortStableFunc(whole, func(a, b string) int { return cmp.Compare(p.EstimatesMS[b], p.EstimatesMS[a]) })
@@ -650,6 +676,9 @@ func (p Plan) Invocations(i int) ([]Invocation, error) {
 	}
 	for _, pkg := range slices.Sorted(maps.Keys(tests)) {
 		out = append(out, Invocation{Packages: []string{pkg}, Run: gotest.RunPattern(tests[pkg]), Tests: tests[pkg]})
+	}
+	for _, pkg := range slices.Sorted(maps.Keys(parents)) {
+		out = append(out, p.subtestInvocations(i, pkg, parents[pkg])...)
 	}
 	return out, nil
 }
@@ -677,6 +706,9 @@ func (inv Invocation) testWords(flags string, extra []string) []string {
 	}
 	if inv.Run != "" {
 		words = append(words, "-run", inv.Run)
+	}
+	if inv.Skip != "" {
+		words = append(words, "-skip", inv.Skip)
 	}
 	return append(words, extra...)
 }

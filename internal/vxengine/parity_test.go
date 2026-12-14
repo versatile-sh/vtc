@@ -53,7 +53,7 @@ func module(t *testing.T, files map[string]string) string {
 func suite() map[string]string {
 	return map[string]string{
 		"a/a.go":         "package a\n\nfunc V() int { return 1 }\n",
-		"a/a_test.go":    "package a\n\nimport \"testing\"\n\nfunc TestPass(t *testing.T) { t.Log(\"hi\") }\n\nfunc TestSkip(t *testing.T) { t.Skip(\"later\") }\n\nfunc TestSub(t *testing.T) { t.Run(\"x\", func(t *testing.T) {}) }\n",
+		"a/a_test.go":    "package a\n\nimport \"testing\"\n\nfunc TestPass(t *testing.T) { t.Log(\"hi\") }\n\nfunc TestSkip(t *testing.T) { t.Skip(\"later\") }\n\nfunc TestSub(t *testing.T) {\n\tt.Run(\"x\", func(t *testing.T) {})\n\tt.Run(\"y z\", func(t *testing.T) {})\n}\n",
 		"b/b.go":         "package b\n",
 		"b/b_test.go":    "package b\n\nimport \"testing\"\n\nfunc TestFail(t *testing.T) { t.Fatal(\"no\") }\n\nfunc TestOK(t *testing.T) {}\n",
 		"c/c.go":         "package c\n",
@@ -158,6 +158,8 @@ func TestTheEngineGivesGoTestsEventsStderrAndExitCodeOnEveryRun(t *testing.T) {
 		{[]string{"-json", "-count=1", "-p", "1"}, true},
 		{[]string{"-json", "-count=1", "-run", "^(TestPass|TestOK)$"}, true},
 		{[]string{"-json", "-count=1", "-skip", "^TestFail$", "-short"}, true},
+		{[]string{"-json", "-count=1", "-run", "^TestSub$/^(x)$"}, true},
+		{[]string{"-json", "-count=1", "-run", "^(TestSub)$", "-skip", "^TestSub$/^(x)$"}, true},
 		{[]string{"-json", "-count=1", "-shuffle=7"}, true},
 		{[]string{"-json"}, true},
 		{[]string{"-json", "-count=1", "-cover"}, false},

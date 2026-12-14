@@ -47,6 +47,7 @@ type Record struct {
 	StreamSHA string              `json:"stream_sha256"`
 	Packages  []Result            `json:"packages"`
 	Tests     map[string][]Result `json:"tests"`
+	Subtests  map[string][]Result `json:"subtests,omitempty"`
 	Failed    []string            `json:"failed,omitempty"`
 	Cover     bool                `json:"cover,omitempty"`
 	Flaky     *flaky.Report       `json:"flaky,omitempty"`
@@ -129,6 +130,7 @@ type event struct {
 type Stream struct {
 	Packages []Result
 	Tests    map[string][]Result
+	Subtests map[string][]Result
 	Failed   []string
 	Died     []string
 	times    map[string]time.Duration
@@ -137,7 +139,8 @@ type Stream struct {
 // ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
 // A package reported by several processes is kept once, at its worst result, in the order first seen.
 func ReadStream(data []byte) (Stream, error) {
-	s := Stream{Tests: map[string][]Result{}, times: map[string]time.Duration{}}
+	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Result{}, times: map[string]time.Duration{}}
+	subSum := map[string]time.Duration{}
 	running := map[string]map[string]bool{}
 	died := map[string]bool{}
 	pkgAt := map[string]int{}
@@ -193,6 +196,11 @@ func ReadStream(data []byte) (Stream, error) {
 					s.Failed = append(s.Failed, e.Package)
 				}
 			}
+		case strings.Count(e.Test, "/") == 1:
+			top, _, _ := strings.Cut(e.Test, "/")
+			s.Subtests[e.Package] = append(s.Subtests[e.Package], Result{Name: e.Test, Result: e.Action})
+			s.times[e.Package+" "+e.Test] += elapsed
+			subSum[e.Package+" "+top] += elapsed
 		case !strings.Contains(e.Test, "/"):
 			s.Tests[e.Package] = append(s.Tests[e.Package], Result{Name: e.Test, Result: e.Action})
 			s.times[e.Package+" "+e.Test] += elapsed
@@ -205,6 +213,9 @@ func ReadStream(data []byte) (Stream, error) {
 		return Stream{}, fmt.Errorf("read test stream: %w", err)
 	}
 	s.Died = slices.Sorted(maps.Keys(died))
+	for top, sum := range subSum {
+		s.times[top+remainderSep] = max(s.times[top]-sum, 0)
+	}
 	return s, nil
 }
 
@@ -252,6 +263,11 @@ func (s Stream) Timing(p Plan, i int, at time.Time, tests bool) timing.Run {
 		}
 		run.Units = append(run.Units, timing.Result{Unit: u, Milliseconds: d.Milliseconds(), Pass: pass[u]})
 	}
+	for pkg, rs := range s.Subtests {
+		for _, r := range rs {
+			pass[pkg+" "+r.Name] = r.Result != "fail"
+		}
+	}
 	for _, u := range p.Shards[i].Units {
 		add(u)
 		if pkg, _, isTest := strings.Cut(u, " "); !isTest && tests {
@@ -259,6 +275,9 @@ func (s Stream) Timing(p Plan, i int, at time.Time, tests bool) timing.Run {
 				add(pkg + " " + t)
 			}
 		}
+	}
+	if tests {
+		s.heavySubtests(p, i, add)
 	}
 	return run
 }
@@ -280,7 +299,12 @@ func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Du
 	if err := f.Record(run); err != nil {
 		return timing.File{}, err
 	}
-	seen := p.units()
+	var seen []string
+	for _, u := range p.units() {
+		if _, _, sub, isSub := splitUnit(u); !isSub || sub == "" {
+			seen = append(seen, u)
+		}
+	}
 	for _, r := range run.Units {
 		seen = append(seen, r.Unit)
 	}
@@ -316,4 +340,46 @@ func (s Stream) laneOverhead(units []string, wall time.Duration) (time.Duration,
 		pkgs[pkg] = true
 	}
 	return max(wall-spent, 0), len(pkgs)
+}
+
+func (s Stream) heavySubtests(p Plan, shard int, add func(string)) {
+	held := p.splitParents(shard)
+	for pkg, rs := range s.Subtests {
+		heavy := map[string]bool{}
+		for _, r := range rs {
+			test, sub, _ := strings.Cut(r.Name, "/")
+			switch frozen := p.Subtests[pkg][test]; {
+			case len(frozen) == 0:
+				if s.times[pkg+" "+test] >= SubtestFloor {
+					heavy[test] = true
+				}
+			case slices.Contains(held[pkg][test], "") && !slices.Contains(frozen, sub):
+				add(pkg + " " + r.Name)
+			}
+		}
+		for _, test := range slices.Sorted(maps.Keys(heavy)) {
+			add(pkg + " " + test + remainderSep)
+		}
+		for _, r := range rs {
+			if test, _, _ := strings.Cut(r.Name, "/"); heavy[test] {
+				add(pkg + " " + r.Name)
+			}
+		}
+	}
+}
+
+// PlannedSubtests returns the first-level subtests of the tests plan p cuts by subtest, the only ones a record keeps.
+func (s Stream) PlannedSubtests(p Plan) map[string][]Result {
+	var out map[string][]Result
+	for pkg, rs := range s.Subtests {
+		for _, r := range rs {
+			if test, _, _ := strings.Cut(r.Name, "/"); len(p.Subtests[pkg][test]) > 0 {
+				if out == nil {
+					out = map[string][]Result{}
+				}
+				out[pkg] = append(out[pkg], r)
+			}
+		}
+	}
+	return out
 }

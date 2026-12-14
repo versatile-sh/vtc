@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `plan --shards N` cuts a dominant test by its first-level subtests (#569). A shard records the subtest times of a test over 5s, the next plan freezes them and packs the subtests by their learned times, each shard runs `-run '^Test$/^(a|b)$'` and one shard runs the test with `-skip` of the others, so a subtest the history did not know still runs once. With no history the test stays whole. `subtests: false` on the split step turns it off. `check` counts every subtest once and reports the planned ones that no longer exist as `gone`.
+
 ### Changed
 
 - Go test shards run the vxtest engine from the first run, cold or warm; `SHINSOKU_ENGINE=go` and `SHINSOKU_VXTEST=off` keep `go test`. Coverage shards, `-v` and `GOFLAGS` stay on `go test`.
