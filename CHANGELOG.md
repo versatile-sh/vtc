@@ -7,7 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - Go test shards run the vxtest engine from the first run, cold or warm; `SHINSOKU_ENGINE=go` and `SHINSOKU_VXTEST=off` keep `go test`. Coverage shards, `-v` and `GOFLAGS` stay on `go test`.
-- The vxtest engine builds its test binaries through `go test -c` (`-build go`) instead of its native builder: the cold first run is 0.94 of `go test`'s time (n=5) instead of 1.10, with the same peak memory and the same warm results (#562).
+- The vxtest engine builds its test binaries through `go test -c` (`-build go`) instead of its native builder: the cold first run is 0.94 of `go test`'s time (n=5) instead of 1.10, with the same cold peak memory (256 to 275 MB against 258 to 280 MB for `go test`); with kept caches runs 2 to 4 took 9.2 s against 9.5 s for `go test` (#562).
 
 ## [1.0.0] - 2026-12-13
 
