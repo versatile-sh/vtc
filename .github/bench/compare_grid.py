@@ -25,6 +25,8 @@ def cell(rows, tool):
     out = f"{statistics.median(w):.1f}s [{min(w):.1f}-{max(w):.1f}]"
     if tool in ("gonaive", "vtc", "vtc-aff"):
         out += f"<br>runner {statistics.median(r['runner'] for r in rs):.0f}s"
+        if rs[0].get("jobs"):
+            out += f" ({rs[0]['jobs']} runners)"
     pk = statistics.median(r["pkgs"] for r in rs)
     ca = statistics.median(r["cached"] for r in rs)
     ts = statistics.median(r["tests"] for r in rs)
@@ -49,12 +51,57 @@ def cell(rows, tool):
     return out
 
 
+SHARDED = ("gonaive", "vtc", "vtc-aff")
+
+
+def combine(files):
+    docs = [json.load(open(f)) for f in files]
+    docs.sort(key=lambda d: d.get("shard_job", -1))
+    if all(d.get("shard_job", -1) < 0 for d in docs):
+        return docs[0]
+    base = dict(docs[0])
+    rows = []
+    ref = {r["rep"]: r for r in docs[0]["rows"] if r["tool"] == "gotest"}
+    for r in docs[0]["rows"]:
+        if r["tool"] not in SHARDED and r["tool"] != "gotest":
+            rows.append(r)
+    for r in ref.values():
+        rows.append({k: v for k, v in r.items() if k not in ("verdict", "tests_map")} | {"parity": "ref"})
+    groups = {}
+    for d in docs:
+        for r in d["rows"]:
+            if r["tool"] in SHARDED:
+                groups.setdefault((r["rep"], r["tool"]), []).append(r)
+    for (rep, tool), rs in sorted(groups.items()):
+        v, t = {}, {}
+        for r in rs:
+            v.update(r["verdict"])
+            t.update(r["tests_map"])
+        out = {"tool": tool, "rep": rep, "wall": max(r["wall"] for r in rs), "runner": sum(r["runner"] for r in rs),
+               "rc": max(r["rc"] for r in rs), "pkgs": len(v), "tests": len(t), "cached": sum(r["cached"] for r in rs), "jobs": len(rs)}
+        g = ref.get(rep)
+        if g is None or len(rs) < len(docs):
+            out["parity"] = "incomplete"
+        elif v == g["verdict"] and (g["rc"] == 0) == (out["rc"] == 0):
+            out["parity"] = "same" if t == g["tests_map"] else "same-pkgs-tests-differ"
+        elif tool.endswith("-aff") and v and all(g["verdict"].get(k) == x for k, x in v.items()):
+            out["parity"] = "subset"
+        else:
+            out["parity"] = "DIFF"
+            out["diff"] = sorted(k for k in set(v) | set(g["verdict"]) if v.get(k) != g["verdict"].get(k))[:12]
+        rows.append(out)
+    base["rows"] = rows
+    base["shard_jobs"] = len(docs)
+    return base
+
+
 def main(src):
-    data = {}
+    files = {}
     for f in glob.glob(os.path.join(src, "**", "*.json"), recursive=True):
         d = json.load(open(f))
         if "rows" in d:
-            data[(d["case"], d["repo"])] = d
+            files.setdefault((d["case"], d["repo"]), []).append(f)
+    data = {k: combine(v) for k, v in files.items()}
     lines = []
     for case, title in CASES:
         repos = sorted(r for c, r in data if c == case)

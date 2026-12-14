@@ -112,6 +112,9 @@ class Bench:
         os.makedirs(self.logs, exist_ok=True)
         self.base = {}
         self.proj = None
+        self.sj = a.shard_job
+        self.nx_projects = []
+        self.picked = {}
 
     def env(self, tool, sub=None, extra=None):
         d = os.path.join(self.cache, tool, str(sub) if sub is not None else "x")
@@ -137,8 +140,11 @@ class Bench:
             with open(os.path.join(self.tree(t), ".git/info/exclude"), "a") as f:
                 f.write(".vtc/\n.nx/\nnode_modules/\n")
         must(["go", "mod", "download"], self.src)
-        self.pick_edits()
         self.setup_vtc()
+        if a.train_only:
+            shutil.copy(os.path.join(self.tree("vtc"), ".vtc/times.json"), os.path.join(a.out, f"times-{a.name}.json"))
+            return
+        self.pick_edits()
         self.setup_nx()
         for t in TREES:
             self.base[t] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.tree(t), text=True).strip()
@@ -179,6 +185,10 @@ class Bench:
             f.write(f"version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split:\n          by: gotest\n          shards: {SHARDS}\n          tests: true\n")
         git(tr, "add", "-A")
         git(tr, "commit", "-q", "-m", "bench vtc config")
+        if self.a.times:
+            os.makedirs(os.path.join(tr, ".vtc"), exist_ok=True)
+            shutil.copy(self.a.times, os.path.join(tr, ".vtc/times.json"))
+            return
         e = self.env("vtc", "train")
         must([self.a.vtc, "plan", "test", "--shards", str(SHARDS)], tr, e)
         dirs = []
@@ -257,7 +267,7 @@ class Bench:
             lw, _ = run(["go", "list", "./..."], tr, self.env("gonaive", "plan"), log + "/list.txt")
             pk = open(log + "/list.txt").read().split()
             ws, rcs, files = [], [], []
-            for i in range(SHARDS):
+            for i in self.shard_ids():
                 part = pk[i::SHARDS]
                 if not part:
                     continue
@@ -273,7 +283,7 @@ class Bench:
                 plan += ["--affected", "--base", "HEAD~1"]
             pw, prc = run(plan, tr, self.env(tool, "plan"), log + "/plan.txt")
             ws, rcs, files = [], [prc], []
-            for i in range(SHARDS):
+            for i in self.shard_ids():
                 x = f"{log}/j{i}.xml"
                 w, rc = run([a.vtc, "test", "--shard", str(i), "--out", f".vtc/{tag}-{i}", "--junit", x], tr, self.env(tool, i), f"{log}/s{i}.txt")
                 ws.append(w), rcs.append(rc)
@@ -297,7 +307,12 @@ class Bench:
         if edit:
             t.append("vtc-aff")
         t.append("nx-aff" if edit else "nx")
+        if self.sj > 0:
+            t = [x for x in t if x in SHARDED]
         return t
+
+    def shard_ids(self):
+        return [self.sj] if self.sj >= 0 else list(range(SHARDS))
 
     def cell(self, tool, case, tag, rep):
         r = self.exec(tool, case, tag)
@@ -310,10 +325,15 @@ class Bench:
         return r
 
     def judge(self, rows):
-        g = next(r for r in rows if r["tool"] == "gotest")
+        g = next((r for r in rows if r["tool"] == "gotest"), None)
+        if g is None:
+            return
         gv = g["verdict"]
         for r in rows:
             rv = r["verdict"]
+            if self.sj >= 0 and (r["tool"] in SHARDED or r["tool"] == "gotest"):
+                r["parity"] = "pending"
+                continue
             if r["tool"] == "gotest":
                 r["parity"] = "ref"
             elif rv == gv and (g["rc"] == 0) == (r["rc"] == 0):
@@ -324,13 +344,14 @@ class Bench:
                 r["parity"] = "DIFF"
                 r["diff"] = sorted(p for p in set(gv) | set(rv) if gv.get(p) != rv.get(p))[:12]
         for r in rows:
-            r.pop("verdict")
-            r.pop("tests_map")
+            if r["parity"] != "pending":
+                r.pop("verdict")
+                r.pop("tests_map")
 
     def checkpoint(self, rows):
         os.makedirs(self.a.out, exist_ok=True)
-        with open(os.path.join(self.a.out, f"{self.a.name}-{self.a.case}.json"), "w") as f:
-            json.dump({"repo": self.a.name, "case": self.a.case, "sha": self.a.sha, "n": self.a.n, "reps_done": max(r["rep"] for r in rows) + 1,
+        with open(os.path.join(self.a.out, f"{self.a.name}-{self.a.case}" + (f"-s{self.sj}" if self.sj >= 0 else "") + ".json"), "w") as f:
+            json.dump({"shard_job": self.sj, "repo": self.a.name, "case": self.a.case, "sha": self.a.sha, "n": self.a.n, "reps_done": max(r["rep"] for r in rows) + 1,
                        "shards": SHARDS, "picked": self.picked, "nx_projects": self.nx_projects, "nx_project_used": self.proj, "rows": rows}, f, indent=1)
 
     def case(self, case):
@@ -357,6 +378,7 @@ class Bench:
         return rows
 
 
+SHARDED = ("gonaive", "vtc", "vtc-aff")
 TOOLS = ["gotest", "gonaive", "vxtest", "vtc", "vtc-aff", "nx", "nx-aff"]
 TREES = ["gotest", "gonaive", "vxtest", "vtc", "nx"]
 TREE_OF = {"vtc-aff": "vtc", "nx-aff": "nx"}
@@ -375,11 +397,17 @@ def main():
     ap.add_argument("--vxtest", required=True)
     ap.add_argument("--nx", required=True)
     ap.add_argument("--nxgo", required=True)
+    ap.add_argument("--shard-job", type=int, default=-1)
+    ap.add_argument("--times", default="")
+    ap.add_argument("--train-only", action="store_true")
     a = ap.parse_args()
     b = Bench(a)
+    os.makedirs(a.out, exist_ok=True)
     b.setup()
+    if a.train_only:
+        return
     rows = b.case(a.case)
-    bad = [r for r in rows if r["parity"] == "DIFF"]
+    bad = [r for r in rows if r.get("parity") == "DIFF"]
     sys.stdout.write(f"parity DIFF cells: {len(bad)} of {len(rows)}\n")
 
 
