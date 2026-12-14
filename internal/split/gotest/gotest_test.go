@@ -459,3 +459,14 @@ func TestPlanOfAnEmptyListingHasNoShard(t *testing.T) {
 		t.Fatalf("plan %+v err %v, want no shard", plan, err)
 	}
 }
+
+func TestSubtestPatternMatchesEachLevelOfASharedParent(t *testing.T) {
+	got := gotest.SubtestPattern("TestA", []string{"x/y/a", "x/y/b"})
+	want := "^TestA$/^x$/^y$/^(a|b)$"
+	if got != want {
+		t.Fatalf("pattern = %q, want %q", got, want)
+	}
+	if got := gotest.SubtestPattern("TestA", []string{"x"}); got != "^TestA$/^(x)$" {
+		t.Fatalf("first-level pattern = %q", got)
+	}
+}
