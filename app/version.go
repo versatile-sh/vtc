@@ -6,7 +6,11 @@ import (
 	"io"
 	"runtime"
 	"runtime/debug"
+	"strings"
 )
+
+// Version is the build's module version, else devel with the short commit and +dirty, written into every report.
+var Version = versionOf(readBuildInfo())
 
 // Commit and Date are the build commit and UTC build time, set with -ldflags "-X"; the VCS stamp fills Commit when unset.
 var (
@@ -31,6 +35,36 @@ var versionCommand = command{
 	summary: "Print the version, commit, build date, Go version and platform.",
 	example: "vtc version --json",
 	options: []option{jsonOption},
+}
+
+func readBuildInfo() *debug.BuildInfo {
+	info, _ := debug.ReadBuildInfo()
+	return info
+}
+
+func versionOf(info *debug.BuildInfo) string {
+	if info == nil {
+		return "devel"
+	}
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+	out := "devel"
+	var dirty bool
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			if s.Value != "" {
+				out += "+" + s.Value[:min(len(s.Value), 12)]
+			}
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if dirty && strings.Contains(out, "+") {
+		out += "+dirty"
+	}
+	return out
 }
 
 func (env Env) buildInfo() BuildInfo {
