@@ -94,7 +94,7 @@ Each feature has one state:
   <img src="docs/assets/section-quick-start-light.svg" alt="Quick start" width="100%">
 </picture>
 
-Needs [mise](https://mise.jdx.dev) for `--from mise`. Linux, macOS and Windows are tested in CI; on Windows `--ui=tui` is not available and falls back to the stream. The command is `vtc`. `shinsoku`, its former name, stays as an alias for one release and runs the same program, so every command below runs under either name. Pick one way to install it.
+Needs [mise](https://mise.jdx.dev) for `--from mise`. Linux, macOS and Windows are tested in CI; on Windows `--ui=tui` is not available and falls back to the stream. The command is `vtc`. `shinsoku`, its former name, stays as an alias for one release and runs the same program, so a command written `shinsoku` anywhere in this README runs the same under `vtc`; the Homebrew cask installs both names, the other ways install `vtc` only. Pick one way to install it.
 
 **Homebrew** (macOS), once a release is published:
 
@@ -102,10 +102,10 @@ Needs [mise](https://mise.jdx.dev) for `--from mise`. Linux, macOS and Windows a
 brew install versatile-sh/tap/vtc
 ```
 
-**Release archive** (Linux, macOS and Windows, amd64 and arm64): download `vtc_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) from the [releases page](https://github.com/versatile-sh/vtc/releases), check it against `checksums.txt` and put `vtc` on your `PATH`. The release also carries `THIRD_PARTY_NOTICES.txt`, and each archive has a build provenance attestation that `gh attestation verify <archive> --repo versatile-sh/vtc` checks.
+**Release archive** (Linux, macOS and Windows, amd64 and arm64): download `vtc_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) from the [releases page](https://github.com/versatile-sh/vtc/releases), check it against `checksums.txt` and put `vtc` on your `PATH` (on Windows, unzip `vtc.exe` into a folder on `PATH`). The release also carries `THIRD_PARTY_NOTICES.txt`, and each archive has a build provenance attestation that `gh attestation verify <archive> --repo versatile-sh/vtc` checks.
 
 ```sh
-sha256sum --check --ignore-missing checksums.txt
+sha256sum --check --ignore-missing checksums.txt   # on macOS: shasum -a 256 -c --ignore-missing checksums.txt
 tar -xzf vtc_<version>_linux_amd64.tar.gz vtc && install vtc ~/.local/bin/vtc
 ```
 
@@ -125,11 +125,11 @@ go build -o ~/.local/bin/vtc ./cmd/vtc
 In a Go project that has a mise step named `check`:
 
 ```sh
-shinsoku init --from mise:check            # writes shinsoku.yml from the mise step
-shinsoku plan                              # the steps in waves: what can run together
-shinsoku run --serial --label reference    # the reference run: one step at a time, in file order
-shinsoku run                               # the parallel run
-shinsoku compare                           # the reference against the parallel run: SAME or DIFF per step
+vtc init --from mise:check            # writes shinsoku.yml from the mise step
+vtc plan                              # the steps in waves: what can run together
+vtc run --serial --label reference    # the reference run: one step at a time, in file order
+vtc run                               # the parallel run
+vtc compare                           # the reference against the parallel run: SAME or DIFF per step
 ```
 
 It ends with:
@@ -180,9 +180,9 @@ Every one of them runs everything, and says why, when there is no base revision 
 Three things to do after the first run:
 
 ```sh
-shinsoku run --filter ./internal/...       # only the Go packages that match; a split step is still checked for completeness
-shinsoku plan --affected                   # what a change since the default branch reaches, and the rule for each step
-shinsoku verify                            # every package and test of a split step is in exactly one shard
+vtc run --filter ./internal/...       # only the Go packages that match; a split step is still checked for completeness
+vtc plan --affected                   # what a change since the default branch reaches, and the rule for each step
+vtc verify                            # every package and test of a split step is in exactly one shard
 ```
 
 `shinsoku run` without a flag runs a trusted `go test` step only on the packages that changed since that step last passed on this machine; `--all` runs every package. `--affected` narrows a step only when its selection is trusted. Trust is earned by `shinsoku shadow`, which runs the selection and the full check on one tree and compares them (see [Selection and trust](#selection-and-how-it-earns-trust)). Until then `--affected` says why a step still runs whole.
@@ -331,7 +331,7 @@ Then it reruns the `--rerun` slowest Go packages (default 3, `0` for none) once 
 ```
 $ shinsoku profile --last --prompt
 Speed up the tests of this repository without changing what they check.
-shinsoku profiled run 20261201T100000Z-c3d4e5f-parallel of gate check (passed): wall 41.2s, CPU 2m3s, test time 1m20s, compared with 12 earlier runs.
+vtc profiled run 20261201T100000Z-c3d4e5f-parallel of gate check (passed): wall 41.2s, CPU 2m3s, test time 1m20s, compared with 12 earlier runs.
 Full report: .shinsoku/profile/20261201T100000Z-c3d4e5f-parallel/report.md; machine-readable: .../report.json (schema 1).
 
 Findings, largest time at stake first:
@@ -600,11 +600,11 @@ Not available in `main` yet. The names of commands, options and variables below 
 A long test step finishes when its slowest package finishes. `split` cuts it into shards that each take about `target`, or into exactly `shards` shards, run in parallel like any other step, and finish together.
 
 ```sh
-shinsoku run --serial --label reference    # the unsplit reference; records the time of every package and test
-shinsoku plan                              # the shards, their estimates and the balance
-shinsoku verify                            # every package and test is in exactly one shard
-shinsoku run                               # the shards run in parallel; times are recorded again
-shinsoku compare                           # SAME: the same tests ran, with the same results
+vtc run --serial --label reference    # the unsplit reference; records the time of every package and test
+vtc plan                              # the shards, their estimates and the balance
+vtc verify                            # every package and test is in exactly one shard
+vtc run                               # the shards run in parallel; times are recorded again
+vtc compare                           # SAME: the same tests ran, with the same results
 ```
 
 ```text
@@ -662,10 +662,10 @@ Across machines (`shinsoku plan <task> --shards n`, `shinsoku test --shard i`, `
 **CI sharding.** `shinsoku run` splits a step on one machine. To spread it over the jobs of a CI matrix, one job plans, each job runs one shard, and a last job checks that together they ran the plan exactly once:
 
 ```sh
-shinsoku plan test --shards 4                    # .shinsoku/plan.json: the frozen listing, the tree hash, the flags, the shards
-shinsoku test --shard 2 --cover                  # on job 2: exactly shard 2; writes .shinsoku/shards/2/
-shinsoku check .shinsoku/plan.json .shinsoku/shards/* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY" --cover cover.out
-shinsoku times merge .shinsoku/times.json .shinsoku/shards/*  # one timing file for the next plan, kept in the CI cache
+vtc plan test --shards 4                    # .shinsoku/plan.json: the frozen listing, the tree hash, the flags, the shards
+vtc test --shard 2 --cover                  # on job 2: exactly shard 2; writes .shinsoku/shards/2/
+vtc check .shinsoku/plan.json .shinsoku/shards/* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY" --cover cover.out
+vtc times merge .shinsoku/times.json .shinsoku/shards/*  # one timing file for the next plan, kept in the CI cache
 ```
 
 - **The plan.** `plan` lists the step's packages and the top-level tests of each once, with one `go list` and a parse of the `_test.go` files, and packs them into `n` shards that minimize the slowest one: longest-processing-time first, improved by moving and swapping units, then, for up to 64 units, the exact search of `internal/split/partition` bounded by a fixed count of units of search work (never the clock), which keeps the lightest packing it found when that count runs out; the plan keeps whichever of the packings with and without cuts predicts the lighter slowest shard, a packing with more cuts only when its slowest shard is at least 10% lighter. With `tests: true` a package heavier than an even share is cut by test only when that lowers the predicted slowest shard by at least 10%, since every shard that runs part of it pays its compile, link and start again. For the same reason the plan then moves every test of a cut package out of a shard into the other shards that already run that package whenever the slowest shard does not grow, so a cut package runs in as few shards as its tests need and a shard left with nothing runs no `go test` (`check` reports it as empty on purpose); a cut package that ends in one shard is planned whole. A unit's time comes from its last recorded runs in `--times` (default `.shinsoku/times.json`, else the times of local runs under `.shinsoku/times`), by the rules in [What happens when tests change](#what-happens-when-tests-change). Each package a shard runs also costs its compile, link and start: the plan adds a per-package overhead: the step's `overhead` option when set, else the one learned from the shard records (the shard's wall time minus the test time of its units, per package, 75th percentile of the last 5 shards), else the one `shinsoku run` learned on this machine, else 0.3 s, so the predicted slowest shard tracks the real one. With no time at all the units are spread by the size of their test files, and the plan says so. The plan keeps each unit's estimate (`estimates_ms`) and the units never timed (`unknown`). The same tree and timings always give the same plan, byte for byte, on any machine and under any load; `plan` prints the method it used. A timing file that cannot be read, or that holds the timings of another step, is ignored with a warning, and the plan is made as with no timings.
@@ -886,10 +886,10 @@ check:
 **Playwright across CI machines.** `shinsoku playwright` is the CI flow of a split `playwright` step, in three jobs:
 
 ```sh
-shinsoku playwright plan e2e --shards 4              # one job: lists, packs, writes .shinsoku/playwright-plan.json
-shinsoku playwright test --shard 2                   # one job per shard, from 0: refuses a changed tree, runs, writes its record
-shinsoku playwright check .shinsoku/playwright-plan.json .shinsoku/playwright/*   # one job: exactly-once proof, JUnit, Markdown summary
-shinsoku playwright times merge .shinsoku/playwright/* --out .shinsoku/playwright-times.json   # cache this file for the next plan
+vtc playwright plan e2e --shards 4              # one job: lists, packs, writes .shinsoku/playwright-plan.json
+vtc playwright test --shard 2                   # one job per shard, from 0: refuses a changed tree, runs, writes its record
+vtc playwright check .shinsoku/playwright-plan.json .shinsoku/playwright/*   # one job: exactly-once proof, JUnit, Markdown summary
+vtc playwright times merge .shinsoku/playwright/* --out .shinsoku/playwright-times.json   # cache this file for the next plan
 ```
 
 `test` refuses to run when the tree lists other tests than the plan (a test added or moved since) or the Playwright version differs, because `--test-list` rows would then select nothing. The plan records a fingerprint of the step directory, the project test directories and the config file (output directories, `node_modules` and dot directories left out), and the installed version is read from `@playwright/test`'s `package.json`: a shard on the same tree starts Playwright once, for its run, and only a changed tree lists the suite again to name the tests added or gone. Both `plan` and `test` start the project's `node_modules/.bin/playwright` directly, found from the step directory upward, and fall back to `npx playwright` without one, which saves the Node process of `npx` on every call. It writes `report.json` and `junit.xml` (Playwright's JSON and JUnit reporters, written to files), `log.txt`, `record.json` and `times.json` in the shard's record directory. `check` exits 1 when a test is missing or doubled, a shard has no record or another plan's, a test failed, or a shard exited non-zero; a flaky test passes and is listed. `--junit <file>` and `--summary <file>` write the merged JUnit and the Markdown summary, for example to `$GITHUB_STEP_SUMMARY`.
@@ -952,11 +952,11 @@ jobs:
 **Jest.** `shinsoku jest` shards a Jest suite by recorded time, on one machine or across CI jobs:
 
 ```sh
-shinsoku jest run --junit junit.xml --summary summary.md -- --ci   # one machine: one Jest process, then the report check, JUnit merge and times
-shinsoku jest run --workers 4                                      # one machine, 4 shards at once (each with cores/4 Jest workers): only when it measures faster
-shinsoku jest run --shard 2/4                                                  # one CI job per shard, from 1: writes .shinsoku/jest/2
-shinsoku jest check .shinsoku/jest/* --junit junit.xml --summary summary.md    # one job: exactly-once proof, merged JUnit, Markdown summary
-shinsoku jest times merge .shinsoku/jest/* --out .shinsoku/jest-times.json     # cache this file for the next plan
+vtc jest run --junit junit.xml --summary summary.md -- --ci   # one machine: one Jest process, then the report check, JUnit merge and times
+vtc jest run --workers 4                                      # one machine, 4 shards at once (each with cores/4 Jest workers): only when it measures faster
+vtc jest run --shard 2/4                                                  # one CI job per shard, from 1: writes .shinsoku/jest/2
+vtc jest check .shinsoku/jest/* --junit junit.xml --summary summary.md    # one job: exactly-once proof, merged JUnit, Markdown summary
+vtc jest times merge .shinsoku/jest/* --out .shinsoku/jest-times.json     # cache this file for the next plan
 ```
 
 **Changed by default.** `shinsoku jest run` runs only the test files the change since the default branch reaches (the `--affected` run below, as shard 1/1 when you pass no `--shard`); `--all` runs every file. It runs every file, and prints `scope    all: <why>`, whenever it cannot prove a narrower set: no base revision (no repository, no default branch, a shallow clone that does not reach the merge base), `--workers`, `--level test`, a configured `testSequencer`, a push to the default branch or a scheduled run in CI (`GITHUB_EVENT_NAME` `push` on the `GITHUB_REF` of the default branch, or `schedule`; on GitLab `CI_PIPELINE_SOURCE=schedule`, or `CI_COMMIT_BRANCH` equal to `CI_DEFAULT_BRANCH`), and every unmappable change the selector already widens on (lockfile, manifest, runner or tsconfig change, a file outside the graph). `--affected`, `--since` and `--base` refuse `--all`, and refuse the run when it cannot be narrowed at all (`--workers`, `--level test`, a configured `testSequencer`); a change the selector cannot map still runs every file, with the reason.
@@ -1021,8 +1021,8 @@ Trust is per engine: the ledger names a selection `gotest/vxc <version>` only wh
 **Running only what a change reaches.**
 
 ```sh
-shinsoku plan --affected          # each step's decision and its rule; what forced every step
-shinsoku run --affected          # only trusted selections narrow; every other step runs in full and says why
+vtc plan --affected          # each step's decision and its rule; what forced every step
+vtc run --affected          # only trusted selections narrow; every other step runs in full and says why
 ```
 
 ```text
@@ -1037,8 +1037,8 @@ A step that does not run is recorded with the status `unaffected` and the rule a
 **Since the last pass (the default).**
 
 ```sh
-shinsoku run          # a trusted go test task runs what changed since its last pass; every other task runs whole
-shinsoku run --all    # every package of every task
+vtc run          # a trusted go test task runs what changed since its last pass; every other task runs whole
+vtc run --all    # every package of every task
 ```
 
 ```text
@@ -1063,8 +1063,8 @@ An untrusted step runs every package, still records its passes, and keeps earnin
 **Shadow: earning trust.**
 
 ```sh
-shinsoku shadow                   # the selection against the default branch, then the full run, then the comparison
-shinsoku shadow status            # streaks, misses, flakes, time saved
+vtc shadow                   # the selection against the default branch, then the full run, then the comparison
+vtc shadow status            # streaks, misses, flakes, time saved
 ```
 
 `shinsoku shadow` runs the selection as it is, trusted or not, then the full gate on the same tree, with every `go test` split step forced fresh (`-count=1`, go test's cache bypassed) except a wrapper `command`, which runs as written, so a selection that replays from the cache is still checked against tests that really ran. Both runs record the tree hash of the files they saw (`git` in `report.json`), and shadow hashes the tree again when the full run ends; when a head or a tree differs, because a step wrote a file that is not ignored (or an ignored Go file) or the tree was edited meanwhile, shadow stops, exits 1 and writes nothing, since two runs of different files prove nothing about the selection. A full-run step whose command, folder and isolation are identical to one the selection already ran reuses its result and is marked `reused_from` in the full run's `report.json` (`--independent-full` reruns it); a reused shard's results still feed the completeness check. Then, for each step of the file, by status, exit code, package result and test result:
@@ -1121,7 +1121,7 @@ Use a `lock` instead when two steps share one resource that cannot be copied (a 
 A nested task with many commands becomes one long serial step. `--expand lint` turns each command of the task `lint` into its own step; `--expand all` does it for every task step. The ids are `lint-<tool>` when the command starts with a tool name (`lint-go-vet`, `lint-golangci-lint`, or `lint-<nested task>` for a command of a nested task) and `lint-01`, `lint-02` … otherwise. By default each command step needs the one before it, in file order, so the behaviour is unchanged, and a step that needed `lint` needs its last command. `--independent lint` (or `all`) also expands the task but drops that chain: declare it only for commands that do not depend on each other; a step that needed `lint` then needs every command step.
 
 ```sh
-shinsoku init --from mise:check --expand lint --independent test
+vtc init --from mise:check --expand lint --independent test
 ```
 
 **Under mise.**
