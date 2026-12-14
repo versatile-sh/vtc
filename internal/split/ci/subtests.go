@@ -3,6 +3,7 @@ package ci
 import (
 	"cmp"
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -75,7 +76,7 @@ func (l layouter) freeze() map[string]map[string][]string {
 	for _, pkg := range l.pkgs {
 		for _, test := range l.tests[pkg] {
 			subs := found[pkg][test]
-			if len(subs) < minSubtests {
+			if l.noCut(pkg, test) || len(subs) < minSubtests {
 				continue
 			}
 			if subs = cutSet(subs); len(subs) < minSubtests {
@@ -97,6 +98,17 @@ func (l layouter) freeze() map[string]map[string][]string {
 		}
 	}
 	return out
+}
+
+func (l layouter) noCut(pkg, test string) bool {
+	if l.in.Times.Units[pkg+" "+test].NoCut {
+		return true
+	}
+	return slices.ContainsFunc(l.in.NoCut, func(pat string) bool {
+		a, _ := path.Match(pat, pkg+" "+test)
+		b, _ := path.Match(pat, test)
+		return a || b
+	})
 }
 
 func (l layouter) subtestsOf(cut []string) map[string]map[string][]string {

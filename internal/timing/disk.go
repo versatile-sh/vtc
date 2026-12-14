@@ -319,13 +319,13 @@ func canonUnit(unit Unit, keep int) (Unit, bool) {
 		samples[i].At = samples[i].At.UTC()
 	}
 	samples = trimSamples(samples, keep)
-	if len(samples) == 0 && unit.Seen == 0 {
+	if len(samples) == 0 && unit.Seen == 0 && !unit.NoCut {
 		return Unit{}, false
 	}
 	if samples == nil {
 		samples = []Sample{}
 	}
-	return Unit{Samples: samples, Seen: unit.Seen}, true
+	return Unit{Samples: samples, Seen: unit.Seen, NoCut: unit.NoCut}, true
 }
 
 func (f File) canonHead() File {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -153,6 +154,12 @@ func parseOptions(step port.Step) (options, string, error) {
 			if key == "tests" {
 				o.cutTests = vals[0] == "true"
 			}
+		case "nocut":
+			for _, pat := range vals {
+				if _, err := path.Match(pat, ""); err != nil || pat == "" {
+					return options{}, "", invalid(step.ID, fmt.Sprintf("has a nocut pattern %q that is not valid", pat), "list test names or \"<package> <Test>\" patterns, for example nocut: [TestCompareAll]")
+				}
+			}
 		case "timeout-scope":
 			if len(vals) != 1 || vals[0] != "process" {
 				return options{}, "", invalid(step.ID, "has a timeout-scope that is not process", "set timeout-scope: process, which says -timeout bounds each process of a package cut by test, or remove it")
@@ -202,7 +209,7 @@ func parseOptions(step port.Step) (options, string, error) {
 		case "package-env":
 			envRules = vals
 		default:
-			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, subtests, min, overhead, binaries, local, engine, timeout-scope, allow-cached, modules, package-flags and package-env")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, subtests, nocut, min, overhead, binaries, local, engine, timeout-scope, allow-cached, modules, package-flags and package-env")
 		}
 	}
 	if o.processTime && !o.cutTests {

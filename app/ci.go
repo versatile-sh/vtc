@@ -245,7 +245,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	_, building := trace.Start(ctx, "plan", "build")
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
-		Packages: pkgs, Declared: declared, Modules: res.modules, CutTests: t.cutTests, Subtests: t.subtests, Times: times, Shards: *shards,
+		Packages: pkgs, Declared: declared, Modules: res.modules, CutTests: t.cutTests, Subtests: t.subtests, NoCut: t.nocut, Times: times, Shards: *shards,
 		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, ForceCut: forceCut})
 	building.End()
 	if err != nil {
@@ -460,6 +460,7 @@ type ciTarget struct {
 	flags    string
 	cutTests bool
 	subtests bool
+	nocut    []string
 	overhead time.Duration
 	runner   gotest.Runner
 	identity ci.Identity
@@ -549,6 +550,7 @@ func ciTaskBase(ctx context.Context, env Env, gateName, id string) (ciTarget, er
 	}
 	t.cutTests = slices.Equal(s.Split.Options["tests"], []string{"true"})
 	t.subtests = t.cutTests && !slices.Equal(s.Split.Options["subtests"], []string{"false"})
+	t.nocut = s.Split.Options["nocut"]
 	if v := s.Split.Options["overhead"]; len(v) == 1 {
 		t.overhead, _ = time.ParseDuration(v[0])
 	}
@@ -819,6 +821,16 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
+	reportStream := stream
+	if hits := parsed.ParentOnlyFailures(plan); len(hits) > 0 {
+		passed, err := rerunWhole(ctx, env, t, hits, dir, shard, stderr)
+		if err != nil {
+			return err
+		}
+		parsed.Resolve(passed)
+		clearNoCutExits(&rec, stepPackages(t, lanes), parsed, passed)
+		reportStream = parsed.Released(stream)
+	}
 	rec.Packages, rec.Tests, rec.Failed, rec.Died = parsed.Packages, parsed.Tests, parsed.Failed, parsed.Died
 	rec.Passed = len(parsed.Failed) == 0 && !slices.ContainsFunc(rec.ExitCodes, func(c int) bool { return c != 0 })
 	if *withCover {
@@ -877,7 +889,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		fmt.Fprintf(stdout, "log      %s\n", filepath.Join(dir, ci.LogFile))
 	}
 	reported = true
-	reportErr := writeShardReports(plan, rec, stream, verdict, shardOptions(plan, rec, accepted), reports)
+	reportErr := writeShardReports(plan, rec, reportStream, verdict, shardOptions(plan, rec, accepted), reports)
 	if !accepted {
 		if reportErr != nil {
 			fmt.Fprintf(stderr, "vtc: shard %d: report: %v\n", shard, reportErr)
@@ -1049,8 +1061,10 @@ func cleanRecord(dir string) error {
 	stale, _ := filepath.Glob(filepath.Join(dir, "cover-*.out"))
 	parts, _ := filepath.Glob(filepath.Join(dir, "test-*.json"))
 	laneLogs, _ := filepath.Glob(filepath.Join(dir, "test-lane-*.log"))
+	reruns, _ := filepath.Glob(filepath.Join(dir, "nocut-*"))
 	stale = append(stale, parts...)
 	stale = append(stale, laneLogs...)
+	stale = append(stale, reruns...)
 	for _, f := range append(stale, ci.RecordFile, ci.StreamFile, ci.CoverFile, ci.TimesFile, ci.LogFile) {
 		if !filepath.IsAbs(f) {
 			f = filepath.Join(dir, f)
