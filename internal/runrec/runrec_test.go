@@ -179,6 +179,21 @@ func TestLoadRefusesAnotherSchema(t *testing.T) {
 	}
 }
 
+func TestLoadReadsARecordOfTheFormerSchemaAsTheCurrentOne(t *testing.T) {
+	root := t.TempDir()
+	id := "20261201T000000Z-r-parallel"
+	if err := os.MkdirAll(filepath.Join(root, id), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, id, runrec.File), []byte(`{"schema":"shinsoku.run/1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := runrec.Load(root, id)
+	if err != nil || rec.Schema != runrec.Schema {
+		t.Fatalf("a record of the former schema: %+v, %v", rec, err)
+	}
+}
+
 func TestAFailedWriteLeavesNoTemporaryFile(t *testing.T) {
 	root := t.TempDir()
 	id := "20261201T000000Z-a-parallel"

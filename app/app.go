@@ -106,6 +106,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 // Run dispatches one command line and returns the exit code; a leading --trace <file>, Env.Trace or VTC_TRACE turns the trace on.
 func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
 	env.Warn = stderr
+	env.migrateState()
 	fromEnviron, environ := trace.Take(env.Environ)
 	env.Environ = environ
 	flagged, args, err := traceFlag(args)

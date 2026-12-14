@@ -49,10 +49,15 @@ func (env Env) warn(format string, args ...any) {
 }
 
 func (env Env) legacyConfig(name string) (string, bool) {
-	if _, err := os.Stat(filepath.Join(env.Dir, name)); err == nil {
+	_, current := os.Stat(filepath.Join(env.Dir, name))
+	_, legacy := os.Stat(filepath.Join(env.Dir, legacyConfigFile))
+	if current == nil {
+		if legacy == nil {
+			env.warn("%s is ignored because %s exists: delete it", legacyConfigFile, name)
+		}
 		return name, false
 	}
-	if _, err := os.Stat(filepath.Join(env.Dir, legacyConfigFile)); err != nil {
+	if legacy != nil {
 		return name, false
 	}
 	env.warn("%s is deprecated: rename it to %s", legacyConfigFile, name)
@@ -68,7 +73,7 @@ func (env Env) migrateState() {
 	if info, err := os.Stat(old); err != nil || !info.IsDir() {
 		return
 	}
-	tmp, err := os.MkdirTemp(env.Dir, stateDir+"-copy-")
+	tmp, err := os.MkdirTemp(env.Dir, legacyStateDir+"-copy-")
 	if err != nil {
 		return
 	}

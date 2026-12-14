@@ -172,7 +172,7 @@ func vitestSetupPaths(dir string) ([]string, string) {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == stateDir {
+			if d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == stateDir || d.Name() == legacyStateDir {
 				return fs.SkipDir
 			}
 			return nil

@@ -28,6 +28,7 @@ import (
 const defaultGate = "check"
 
 func (env Env) store() fs.Store {
+	env.migrateState()
 	return fs.Store{Root: filepath.Join(env.Dir, ".vtc", "runs")}
 }
 

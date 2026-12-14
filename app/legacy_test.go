@@ -38,6 +38,9 @@ func TestTheCurrentConfigFileWinsOverTheLegacyOneWithoutAWarning(t *testing.T) {
 	if r.code != app.ExitOK || strings.Contains(r.stderr, "deprecated") {
 		t.Fatalf("ls exited %d with stderr %q", r.code, r.stderr)
 	}
+	if want := legacyConfig + " is ignored because vtc.yml exists"; !strings.Contains(r.stderr, want) {
+		t.Fatalf("stderr %q does not say %q", r.stderr, want)
+	}
 }
 
 func TestTheLegacyStateFolderIsCopiedOnceAndOnlyTheNewOneIsWritten(t *testing.T) {
@@ -68,6 +71,22 @@ func TestTheLegacyStateFolderIsCopiedOnceAndOnlyTheNewOneIsWritten(t *testing.T)
 	}
 	if _, err := os.Stat(filepath.Join(dir, legacyState, "runs", "new")); err == nil {
 		t.Fatal("a file written after the copy reached the legacy folder")
+	}
+}
+
+func TestTheLegacyStateFolderIsCopiedWhateverCommandComesFirst(t *testing.T) {
+	for _, command := range [][]string{{"runs"}, {"history"}, {"compare"}, {"doctor"}} {
+		dir := setup(t)
+		if err := os.MkdirAll(filepath.Join(dir, legacyState, "runs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, legacyState, "runs", "marker"), []byte("earlier run"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cli(t, newEnv(t, dir), command...)
+		if _, err := os.Stat(filepath.Join(dir, ".vtc", "runs", "marker")); err != nil {
+			t.Errorf("vtc %v as the first command left the earlier runs behind: %v", command, err)
+		}
 	}
 }
 

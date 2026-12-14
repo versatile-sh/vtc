@@ -32,6 +32,7 @@ type selected struct {
 }
 
 func (env Env) ledger() fs.Ledger {
+	env.migrateState()
 	return fs.Ledger{Path: filepath.Join(env.Dir, stateDir, "shadow", "ledger.jsonl")}
 }
 

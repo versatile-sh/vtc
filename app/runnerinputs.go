@@ -358,7 +358,7 @@ func versionedModule(m *gotest.Module) bool {
 	return m.Version != ""
 }
 
-var skippedDirs = []string{".git", stateDir, ".turbo", "node_modules", "vendor"}
+var skippedDirs = []string{".git", stateDir, legacyStateDir, ".turbo", "node_modules", "vendor"}
 
 func ownedNames(ctx context.Context, env Env, dirs []string) ([]string, []string, error) {
 	var names, owned []string
@@ -588,7 +588,7 @@ func treeStamp(root string) (string, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if d.Name() == ".git" || d.Name() == ".turbo" || rel == stateDir {
+			if d.Name() == ".git" || d.Name() == ".turbo" || rel == stateDir || rel == legacyStateDir || strings.HasPrefix(rel, legacyStateDir+"-copy-") {
 				return filepath.SkipDir
 			}
 			fmt.Fprintf(sum, "dir %q\n", rel)

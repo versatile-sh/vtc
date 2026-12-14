@@ -29,6 +29,8 @@ const (
 	Version = 1
 	Schema  = "vtc.run/1"
 	File    = "run.json"
+
+	legacySchema = "shinsoku.run/1"
 )
 
 // DefaultKeep is how many run records a project keeps when no cap is set.
@@ -339,6 +341,9 @@ func Load(root, name string) (Record, error) {
 	var r Record
 	if err := json.Unmarshal(data, &r); err != nil {
 		return Record{}, fmt.Errorf("read run record %s: %w", name, err)
+	}
+	if r.Schema == legacySchema {
+		r.Schema = Schema
 	}
 	if r.Schema != Schema {
 		return Record{}, fmt.Errorf("run record %s has schema %q, want %s", name, r.Schema, Schema)
