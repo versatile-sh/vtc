@@ -339,6 +339,8 @@ shinsoku.ci.record/1  the record.json test --shard i writes in its record folder
   .subtests.*[] object
   .subtests.*[].name string
   .subtests.*[].result string
+  .subtests.*[].elapsed_ms int
+  .subtests.*[].active_ms int
   .failed? array
   .failed[] string
   .cover? bool

@@ -35,26 +35,26 @@ type Result struct {
 // Record is what one shard ran on one machine: the plan and identity it ran under, what the go test -json stream
 // says ran, the true verdict, and the flaky labels and opt-in when failures were rerun.
 type Record struct {
-	Schema    int                 `json:"schema"`
-	Plan      string              `json:"plan"`
-	Task      string              `json:"task"`
-	Shard     int                 `json:"shard"`
-	Of        int                 `json:"of"`
-	Identity  Identity            `json:"identity"`
-	Passed    bool                `json:"passed"`
-	ExitCodes []int               `json:"exit_codes"`
-	WallMS    int64               `json:"wall_ms"`
-	StreamSHA string              `json:"stream_sha256"`
-	Packages  []Result            `json:"packages"`
-	Tests     map[string][]Result `json:"tests"`
-	Subtests  map[string][]Result `json:"subtests,omitempty"`
-	Failed    []string            `json:"failed,omitempty"`
-	Cover     bool                `json:"cover,omitempty"`
-	Flaky     *flaky.Report       `json:"flaky,omitempty"`
-	FlakyPass bool                `json:"flaky_pass,omitempty"`
-	Died      []string            `json:"died,omitempty"`
-	Lanes     []LaneRun           `json:"lanes,omitempty"`
-	Reran     map[string]string   `json:"reran,omitempty"`
+	Schema    int                  `json:"schema"`
+	Plan      string               `json:"plan"`
+	Task      string               `json:"task"`
+	Shard     int                  `json:"shard"`
+	Of        int                  `json:"of"`
+	Identity  Identity             `json:"identity"`
+	Passed    bool                 `json:"passed"`
+	ExitCodes []int                `json:"exit_codes"`
+	WallMS    int64                `json:"wall_ms"`
+	StreamSHA string               `json:"stream_sha256"`
+	Packages  []Result             `json:"packages"`
+	Tests     map[string][]Result  `json:"tests"`
+	Subtests  map[string][]Subtest `json:"subtests,omitempty"`
+	Failed    []string             `json:"failed,omitempty"`
+	Cover     bool                 `json:"cover,omitempty"`
+	Flaky     *flaky.Report        `json:"flaky,omitempty"`
+	FlakyPass bool                 `json:"flaky_pass,omitempty"`
+	Died      []string             `json:"died,omitempty"`
+	Lanes     []LaneRun            `json:"lanes,omitempty"`
+	Reran     map[string]string    `json:"reran,omitempty"`
 }
 
 // LaneRun is what one worker lane of a shard ran, by unit, and how long it took.
@@ -124,13 +124,14 @@ type event struct {
 	Output      string
 	Elapsed     *float64
 	FailedBuild string
+	Time        time.Time
 }
 
 // Stream is what one shard's go test -json stream says: package and top-level test results and their times.
 type Stream struct {
 	Packages []Result
 	Tests    map[string][]Result
-	Subtests map[string][]Result
+	Subtests map[string][]Subtest
 	Failed   []string
 	Died     []string
 	times    map[string]time.Duration
@@ -139,8 +140,9 @@ type Stream struct {
 // ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
 // A package reported by several processes is kept once, at its worst result, in the order first seen.
 func ReadStream(data []byte) (Stream, error) {
-	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Result{}, times: map[string]time.Duration{}}
-	subSum := map[string]time.Duration{}
+	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Subtest{}, times: map[string]time.Duration{}}
+	clock := newClocks()
+	var subs []string
 	running := map[string]map[string]bool{}
 	died := map[string]bool{}
 	pkgAt := map[string]int{}
@@ -166,6 +168,7 @@ func ReadStream(data []byte) (Stream, error) {
 		case e.Package != "" && e.Test == "" && e.Action != "output" && len(running[e.Package]) > 0:
 			died[e.Package] = true
 		}
+		clock.observe(e)
 		if e.Action != "pass" && e.Action != "fail" && e.Action != "skip" {
 			continue
 		}
@@ -197,10 +200,11 @@ func ReadStream(data []byte) (Stream, error) {
 				}
 			}
 		case strings.Count(e.Test, "/") == 1:
-			top, _, _ := strings.Cut(e.Test, "/")
-			s.Subtests[e.Package] = append(s.Subtests[e.Package], Result{Name: e.Test, Result: e.Action})
-			s.times[e.Package+" "+e.Test] += elapsed
-			subSum[e.Package+" "+top] += elapsed
+			key := e.Package + " " + e.Test
+			s.Subtests[e.Package] = append(s.Subtests[e.Package], Subtest{Name: e.Test, Result: e.Action,
+				ElapsedMS: elapsed.Milliseconds(), ActiveMS: clock.active(key, elapsed).Milliseconds()})
+			s.times[key] += elapsed
+			subs = append(subs, key)
 		case !strings.Contains(e.Test, "/"):
 			s.Tests[e.Package] = append(s.Tests[e.Package], Result{Name: e.Test, Result: e.Action})
 			s.times[e.Package+" "+e.Test] += elapsed
@@ -213,9 +217,7 @@ func ReadStream(data []byte) (Stream, error) {
 		return Stream{}, fmt.Errorf("read test stream: %w", err)
 	}
 	s.Died = slices.Sorted(maps.Keys(died))
-	for top, sum := range subSum {
-		s.times[top+remainderSep] = max(s.times[top]-sum, 0)
-	}
+	s.learnSubtests(clock, subs)
 	return s, nil
 }
 
@@ -369,17 +371,36 @@ func (s Stream) heavySubtests(p Plan, shard int, add func(string)) {
 }
 
 // PlannedSubtests returns the first-level subtests of the tests plan p cuts by subtest, the only ones a record keeps.
-func (s Stream) PlannedSubtests(p Plan) map[string][]Result {
-	var out map[string][]Result
+func (s Stream) PlannedSubtests(p Plan) map[string][]Subtest {
+	var out map[string][]Subtest
 	for pkg, rs := range s.Subtests {
 		for _, r := range rs {
 			if test, _, _ := strings.Cut(r.Name, "/"); len(p.Subtests[pkg][test]) > 0 {
 				if out == nil {
-					out = map[string][]Result{}
+					out = map[string][]Subtest{}
 				}
 				out[pkg] = append(out[pkg], r)
 			}
 		}
 	}
 	return out
+}
+
+func (s Stream) learnSubtests(clock *clocks, subs []string) {
+	sums := map[string]time.Duration{}
+	for _, key := range subs {
+		pkg, name, _ := strings.Cut(key, " ")
+		top, _, _ := strings.Cut(name, "/")
+		sums[pkg+" "+top] += clock.active(key, s.times[key])
+	}
+	for _, key := range subs {
+		pkg, name, _ := strings.Cut(key, " ")
+		top, _, _ := strings.Cut(name, "/")
+		topKey := pkg + " " + top
+		s.times[key] = time.Duration(float64(clock.active(key, s.times[key])) * clock.share(topKey, sums[topKey]))
+	}
+	for top, sum := range sums {
+		s.times[top] = max(s.times[top], clock.wall(top))
+		s.times[top+remainderSep] = clock.setup(top, s.times[top], sum)
+	}
 }
