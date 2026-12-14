@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Go test shards run the vxtest engine from the first run, cold or warm; `SHINSOKU_ENGINE=go` and `SHINSOKU_VXTEST=off` keep `go test`. Coverage shards, `-v` and `GOFLAGS` stay on `go test`.
+
 ## [1.0.0] - 2026-12-13
 
 First stable release: everything listed below ships in it.
