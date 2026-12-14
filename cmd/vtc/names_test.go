@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -17,6 +18,9 @@ func TestBothCommandNamesRunTheSameProgram(t *testing.T) {
 	bins := make([]string, len(names))
 	for i, name := range names {
 		bins[i] = filepath.Join(dir, name)
+		if runtime.GOOS == "windows" {
+			bins[i] += ".exe"
+		}
 		if out, err := exec.Command(goTool, "build", "-o", bins[i], "github.com/versatile-sh/vtc/cmd/"+name).CombinedOutput(); err != nil {
 			t.Fatalf("build cmd/%s: %v\n%s", name, err, out)
 		}
