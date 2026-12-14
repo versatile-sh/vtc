@@ -190,19 +190,30 @@ class Bench:
 
     def setup_nx(self):
         tr = self.tree("nx")
-        for name in ("package.json", "nx.json"):
+        for name in ("package.json", "nx.json", "project.json"):
             if os.path.exists(os.path.join(tr, name)):
                 raise SystemExit(f"{name} already exists in the repository")
         with open(os.path.join(tr, "package.json"), "w") as f:
             json.dump({"name": "bench-nx", "private": True, "devDependencies": {"nx": self.a.nx, "@nx-go/nx-go": self.a.nxgo}}, f)
         with open(os.path.join(tr, "nx.json"), "w") as f:
             json.dump({"plugins": ["@nx-go/nx-go"]}, f)
+        with open(os.path.join(tr, "project.json"), "w") as f:
+            json.dump({"name": self.a.name}, f)
         must(["npm", "install", "--no-audit", "--no-fund", "--loglevel=error"], tr)
-        git(tr, "add", "package.json", "nx.json", "package-lock.json")
+        git(tr, "add", "package.json", "nx.json", "project.json", "package-lock.json")
         git(tr, "commit", "-q", "-m", "bench nx config")
         nx = os.path.join(tr, "node_modules/.bin/nx")
         e = self.env("nx", "probe")
-        names = json.loads(subprocess.check_output([nx, "show", "projects", "--json"], cwd=tr, env=e, text=True))
+        shown = subprocess.run([nx, "show", "projects", "--json"], cwd=tr, env=e, text=True, capture_output=True)
+        try:
+            names = json.loads(shown.stdout)
+        except ValueError:
+            names = []
+        if not names:
+            sys.stderr.write(f"nx show projects: rc={shown.returncode}\nstdout={shown.stdout}\nstderr={shown.stderr}\n")
+            rep = subprocess.run([nx, "report"], cwd=tr, env=e, text=True, capture_output=True)
+            sys.stderr.write(rep.stdout + rep.stderr)
+            raise SystemExit("nx inferred no project")
         self.proj = names[0]
         for n in names:
             info = json.loads(subprocess.check_output([nx, "show", "project", n, "--json"], cwd=tr, env=e, text=True))
@@ -288,6 +299,8 @@ class Bench:
     def cell(self, tool, case, tag, rep):
         r = self.exec(tool, case, tag)
         v, t, c = load(r["files"], r["kind"])
+        if rep > 0:
+            shutil.rmtree(os.path.join(self.logs, f"{tool}-{tag}"), ignore_errors=True)
         r.update(tool=tool, rep=rep, verdict=v, tests=len(t), pkgs=len(v), cached=len(c),
                  tests_map={f"{k[0]} {k[1]}": s for k, s in t.items()})
         del r["files"]
@@ -301,6 +314,7 @@ class Bench:
             for t in tools:
                 self.wipe(t)
                 self.exec(t, case, f"prime-{t}", prime=True)
+                shutil.rmtree(os.path.join(self.logs, f"{t}-prime-{t}"), ignore_errors=True)
         for rep in range(self.a.n):
             order = tools[rep % len(tools):] + tools[: rep % len(tools)]
             for t in order:

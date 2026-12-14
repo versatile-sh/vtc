@@ -19,6 +19,9 @@ on:
         description: vxc ref that builds vxtest
         default: main
 
+  push:
+    branches: ["bench/**"]
+
 permissions:
   contents: read
 
@@ -38,8 +41,8 @@ jobs:
           persist-credentials: false
       - id: matrix
         env:
-          REPOS: ${{ inputs.repos }}
-          CASES: ${{ inputs.cases }}
+          REPOS: ${{ inputs.repos || 'cobra zap echo caddy' }}
+          CASES: ${{ inputs.cases || 'cold warm leaf core gomod' }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
@@ -62,13 +65,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.vtc_ref }}
+          ref: ${{ inputs.vtc_ref || 'main' }}
           path: vtc-src
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: versatile-sh/vxc
-          ref: ${{ inputs.vxc_ref }}
+          ref: ${{ inputs.vxc_ref || 'main' }}
           path: vxc-src
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -77,8 +80,8 @@ jobs:
           cache: false
       - name: Build vtc and vxtest
         env:
-          NX_VERSION: "24.1.1"
-          NXGO_VERSION: "24.0.0"
+          NX_VERSION: "22.7.12"
+          NXGO_VERSION: "4.1.1"
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/out"
@@ -94,15 +97,15 @@ jobs:
           } | tee "$RUNNER_TEMP/out/versions-${{ matrix.name }}-${{ matrix.case }}.txt"
       - name: Bench
         env:
-          REPS: ${{ inputs.n }}
+          REPS: ${{ inputs.n || '5' }}
         run: |
           set -euo pipefail
           python3 .github/bench/compare.py \
             --name "${{ matrix.name }}" --repo "${{ matrix.repo }}" --sha "${{ matrix.sha }}" --case "${{ matrix.case }}" \
             --n "$REPS" --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out" \
-            --vtc "$RUNNER_TEMP/bin/vtc" --vxtest "$RUNNER_TEMP/bin/vxtest" --nx 24.1.1 --nxgo 24.0.0
-      - name: Keep the raw logs of a failing cell
-        if: failure()
+            --vtc "$RUNNER_TEMP/bin/vtc" --vxtest "$RUNNER_TEMP/bin/vxtest" --nx 22.7.12 --nxgo 4.1.1
+      - name: Keep the raw logs of the first repetition
+        if: always()
         run: tar -czf "$RUNNER_TEMP/out/logs-${{ matrix.name }}-${{ matrix.case }}.tgz" -C "$RUNNER_TEMP/work" logs || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
