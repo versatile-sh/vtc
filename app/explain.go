@@ -18,10 +18,10 @@ import (
 var explainCommand = command{
 	name: "explain", args: "<task|package|package.TestName|code>",
 	summary: "Say why a task, package or test runs, or is left out, in the next run; or what an error code means.",
-	about: "Asks the same selection `shinsoku run` takes: the last pass of each task on this machine, or with --affected the change since\n" +
+	about: "Asks the same selection `vtc run` takes: the last pass of each task on this machine, or with --affected the change since\n" +
 		"--base. Tests are selected with their package. A package is matched by its import path or the end of it. A name that is a\n" +
 		"task of the gate explains the task; ./name always means a package. A code such as VTC-E010 prints its cause and fix.",
-	example: "shinsoku explain ./internal/store",
+	example: "vtc explain ./internal/store",
 	options: []option{
 		affectedOption, baseOption, sinceOption, forceSelectionOption, gateOption,
 		{[]string{"codes"}, "", "print every error code with its exit status, cause and fix"},
@@ -76,12 +76,12 @@ func explainCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 		return explainCodes(stdout, o.asJSON, errorCatalog)
 	}
 	if len(positional) != 1 {
-		return badUsage("explain takes one package or test, a task or an error code: shinsoku explain <task|package|package.TestName|code>")
+		return badUsage("explain takes one package or test, a task or an error code: vtc explain <task|package|package.TestName|code>")
 	}
 	if codePattern.MatchString(positional[0]) {
 		class, ok := errorClassOf(ErrorCode(positional[0]))
 		if !ok {
-			return codedUsage(codeUnknownTarget, fmt.Sprintf("no error code %s (see shinsoku explain --codes)", positional[0]))
+			return codedUsage(codeUnknownTarget, fmt.Sprintf("no error code %s (see vtc explain --codes)", positional[0]))
 		}
 		return explainCode(stdout, o.asJSON, class)
 	}
@@ -154,7 +154,7 @@ func resolveUnit(ctx context.Context, env Env, g port.Gate, arg string) (pkg, te
 	}
 	switch {
 	case len(found) == 0:
-		return "", "", nil, codedUsage(codeUnknownTarget, fmt.Sprintf("no package of any step matches %q (see shinsoku ls --packages)", want))
+		return "", "", nil, codedUsage(codeUnknownTarget, fmt.Sprintf("no package of any step matches %q (see vtc ls --packages)", want))
 	case len(found) > 1:
 		if i := slices.Index(found, want); i >= 0 {
 			found = found[i : i+1]

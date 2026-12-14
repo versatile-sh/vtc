@@ -17,7 +17,7 @@ import (
 const depsPackage = "vtcdepwarm"
 
 var depsCommand = command{
-	name: "deps", args: "warm [package...]", example: "shinsoku deps warm --race ./...",
+	name: "deps", args: "warm [package...]", example: "vtc deps warm --race ./...",
 	summary: "Compile the dependencies of the tests into the go build cache, as the test run will.",
 	about: "deps warm lists the test closure of the packages (default ./...) with go list -deps -test, keeps the\n" +
 		"packages outside the main module, workspace modules and directory replacements, and compiles them with\n" +
@@ -39,7 +39,7 @@ func depsCmd(ctx context.Context, env Env, args []string, stdout io.Writer) erro
 		if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
 			return helpError{depsCommand}
 		}
-		return badUsage("deps takes warm: shinsoku deps warm [--race] [--cover] [--tags <list>] [package...]")
+		return badUsage("deps takes warm: vtc deps warm [--race] [--cover] [--tags <list>] [package...]")
 	}
 	c := depsCommand
 	fs := flagSet(c)
@@ -101,7 +101,7 @@ func warmDeps(ctx context.Context, env Env, flags, patterns []string, stdout io.
 			return err
 		}
 	}
-	work, err := os.MkdirTemp(env.temp(), "shinsoku-deps-")
+	work, err := os.MkdirTemp(env.temp(), "vtc-deps-")
 	if err != nil {
 		return err
 	}

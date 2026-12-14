@@ -19,7 +19,7 @@ const (
 
 func goTestBuilt(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
 	if len(args) < 2 {
-		fmt.Fprintln(stderr, "shinsoku: go-test-built needs a build directory and the words of a go test command\n(see shinsoku --help)")
+		fmt.Fprintln(stderr, "vtc: go-test-built needs a build directory and the words of a go test command\n(see vtc --help)")
 		return ExitUsage
 	}
 	return prebuilt.Run(ctx, prebuilt.RunRequest{Dir: env.Dir, Build: args[0], Args: args[1:], Environ: env.Environ, Now: env.Now, Stdout: stdout, Stderr: stderr})
@@ -55,10 +55,10 @@ func trustedBuild(planPath string, data []byte, flags string, withCover bool, st
 	m, err := prebuilt.Load(dir)
 	switch {
 	case err != nil:
-		fmt.Fprintf(stderr, "shinsoku: %s ignored: %v\n", dir, err)
+		fmt.Fprintf(stderr, "vtc: %s ignored: %v\n", dir, err)
 		return ""
 	case m.Plan != ci.ID(data) || m.Flags != flags:
-		fmt.Fprintf(stderr, "shinsoku: %s ignored: built for another plan or other flags\n", dir)
+		fmt.Fprintf(stderr, "vtc: %s ignored: built for another plan or other flags\n", dir)
 		return ""
 	}
 	return dir

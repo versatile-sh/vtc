@@ -7,7 +7,7 @@ import (
 	"github.com/versatile-sh/vtc/internal/split/gotest"
 )
 
-const redirect = ` > "$SHINSOKU_RESULTS"`
+const redirect = ` > "$VTC_RESULTS"`
 
 func TestPlainAcceptsOnlyCommandsThatRunNothingButGoTest(t *testing.T) {
 	for command, want := range map[string]bool{

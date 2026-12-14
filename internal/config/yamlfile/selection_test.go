@@ -29,7 +29,7 @@ gates:
 `
 
 func TestParseReadsTheSelectionKeys(t *testing.T) {
-	cfg, err := yamlfile.Parse("shinsoku.yml", []byte(selection))
+	cfg, err := yamlfile.Parse("vtc.yml", []byte(selection))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestParseReadsTheSelectionKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := yamlfile.Parse("shinsoku.yml", out)
+	again, err := yamlfile.Parse("vtc.yml", out)
 	if err != nil || !reflect.DeepEqual(again, cfg) {
 		t.Fatalf("round trip: %v\n%s", err, out)
 	}
@@ -66,7 +66,7 @@ func TestParseRefusesBrokenSelectionKeys(t *testing.T) {
 		"select without by":    strings.Replace(selection, "select: gotest", "select: {flags: x}", 1),
 	}
 	for name, yml := range cases {
-		if _, err := yamlfile.Parse("shinsoku.yml", []byte(yml)); err == nil || !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), "fix:") {
+		if _, err := yamlfile.Parse("vtc.yml", []byte(yml)); err == nil || !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), "fix:") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

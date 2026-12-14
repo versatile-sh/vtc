@@ -6,7 +6,7 @@ title=${PR_TITLE:-}
 commits=${PR_COMMITS:-0}
 changed=${CHANGED_FILES:-}
 cla=''
-protected_re='^(mise\.toml|\.config/lint/|shinsoku\.yml|docs/shinsoku\.schema\.json|tools/bench/fixtures\.sh|LICENSE|\.github/|tools/)'
+protected_re='^(mise\.toml|\.config/lint/|vtc\.yml|docs/vtc\.schema\.json|tools/bench/fixtures\.sh|LICENSE|\.github/|tools/)'
 fail=0
 
 refuse() { echo "::error::$1" >&2; fail=1; }

@@ -8,5 +8,5 @@ start    lint
 ok       lint  <t>
 start    docs
 ok       docs  <t>
-PASSED in <t>: shinsoku <run>
+PASSED in <t>: vtc <run>
 stderr:

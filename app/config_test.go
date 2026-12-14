@@ -12,7 +12,7 @@ import (
 
 func writeConfig(t *testing.T, dir, yml string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(yml), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(yml), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -39,10 +39,10 @@ func TestConfigCheckAcceptsAValidFile(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.stdout), &out); err != nil || r.code != app.ExitOK {
 		t.Fatalf("exit %d: %v\n%s%s", r.code, err, r.stdout, r.stderr)
 	}
-	if !out.OK || out.Schema != "shinsoku.config.check/1" || out.Gates != 1 || out.Steps == 0 || len(out.Problems) != 0 {
+	if !out.OK || out.Schema != "vtc.config.check/1" || out.Gates != 1 || out.Steps == 0 || len(out.Problems) != 0 {
 		t.Fatalf("%+v", out)
 	}
-	if text := cli(t, newEnv(t, dir), "config", "check"); text.code != app.ExitOK || !strings.Contains(text.stdout, "shinsoku.yml: ok") {
+	if text := cli(t, newEnv(t, dir), "config", "check"); text.code != app.ExitOK || !strings.Contains(text.stdout, "vtc.yml: ok") {
 		t.Fatalf("text: %d %s%s", text.code, text.stdout, text.stderr)
 	}
 }
@@ -59,7 +59,7 @@ func TestConfigCheckPrintsEveryProblemWithLineKeyAndFix(t *testing.T) {
 		t.Fatalf("exit %d %+v", r.code, out)
 	}
 	first, second := out.Problems[0], out.Problems[1]
-	if first.Line != 4 || first.Key != "stepz" || first.Fix == "" || first.File != "shinsoku.yml" {
+	if first.Line != 4 || first.Key != "stepz" || first.Fix == "" || first.File != "vtc.yml" {
 		t.Errorf("first %+v", first)
 	}
 	if second.Line != 8 || second.Key != "need" || !strings.Contains(second.Fix, "needs") {
@@ -69,7 +69,7 @@ func TestConfigCheckPrintsEveryProblemWithLineKeyAndFix(t *testing.T) {
 		t.Errorf("the error line is missing: %s", r.stderr)
 	}
 	text := cli(t, newEnv(t, dir), "config", "check")
-	if text.code != app.ExitUsage || text.stdout != "" || !strings.Contains(text.stderr, "shinsoku.yml:4:") || !strings.Contains(text.stderr, "shinsoku.yml:8:") {
+	if text.code != app.ExitUsage || text.stdout != "" || !strings.Contains(text.stderr, "vtc.yml:4:") || !strings.Contains(text.stderr, "vtc.yml:8:") {
 		t.Fatalf("text: %d %q %q", text.code, text.stdout, text.stderr)
 	}
 }
@@ -108,7 +108,7 @@ func TestPublishedSchemaIsTheOneTheBinaryPrints(t *testing.T) {
 	if r.code != app.ExitOK {
 		t.Fatalf("exit %d\n%s", r.code, r.stderr)
 	}
-	golden := filepath.Join("..", "docs", "shinsoku.schema.json")
+	golden := filepath.Join("..", "docs", "vtc.schema.json")
 	if os.Getenv("UPDATE_GOLDEN") != "" {
 		if err := os.WriteFile(golden, []byte(r.stdout), 0o644); err != nil {
 			t.Fatal(err)
@@ -119,7 +119,7 @@ func TestPublishedSchemaIsTheOneTheBinaryPrints(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r.stdout != strings.ReplaceAll(string(want), "\r\n", "\n") {
-		t.Fatalf("docs/shinsoku.schema.json is stale: regenerate it with UPDATE_GOLDEN=1 or shinsoku config schema > docs/shinsoku.schema.json")
+		t.Fatalf("docs/vtc.schema.json is stale: regenerate it with UPDATE_GOLDEN=1 or vtc config schema > docs/vtc.schema.json")
 	}
 }
 
@@ -129,11 +129,11 @@ func TestInitWritesTheSchemaModelineAndAFileThatChecks(t *testing.T) {
 	if r := cli(t, env, "init"); r.code != app.ExitOK {
 		t.Fatalf("init: %d %s", r.code, r.stderr)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "shinsoku.yml"))
+	data, err := os.ReadFile(filepath.Join(dir, "vtc.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(data), "# yaml-language-server: $schema=https://raw.githubusercontent.com/versatile-sh/vtc/main/docs/shinsoku.schema.json\n") {
+	if !strings.HasPrefix(string(data), "# yaml-language-server: $schema=https://raw.githubusercontent.com/versatile-sh/vtc/main/docs/vtc.schema.json\n") {
 		t.Fatalf("no modeline:\n%s", data)
 	}
 	if r := cli(t, env, "config", "check"); r.code != app.ExitOK {

@@ -15,15 +15,15 @@ import (
 )
 
 var impactModule = map[string]string{
-	"go.mod":       "module example.com/im\n\ngo 1.21\n",
-	"shinsoku.yml": "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 1h, flags: \"-count=1\"}\n",
-	".gitignore":   ".shinsoku/\n",
-	"a/a.go":       "package a\n\nfunc Hit() int { return 1 }\n",
-	"a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestHit(t *testing.T) {\n\tif Hit() != 1 {\n\t\tt.Fatal(Hit())\n\t}\n}\n\nfunc TestMiss(t *testing.T) {\n\tif 2+2 != 4 {\n\t\tt.Fatal(\"math\")\n\t}\n}\n",
-	"z/z.go":       "package z\n\nfunc Lone() int { return 3 }\n",
-	"z/z_test.go":  "package z\n\nimport \"testing\"\n\nfunc TestZ(t *testing.T) {\n\tif 1+1 != 2 {\n\t\tt.Fatal(\"math\")\n\t}\n}\n",
-	"b/b.go":       "package b\n\nfunc B() int { return 1 }\n",
-	"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+	"go.mod":      "module example.com/im\n\ngo 1.21\n",
+	"vtc.yml":     "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 1h, flags: \"-count=1\"}\n",
+	".gitignore":  ".vtc/\n",
+	"a/a.go":      "package a\n\nfunc Hit() int { return 1 }\n",
+	"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestHit(t *testing.T) {\n\tif Hit() != 1 {\n\t\tt.Fatal(Hit())\n\t}\n}\n\nfunc TestMiss(t *testing.T) {\n\tif 2+2 != 4 {\n\t\tt.Fatal(\"math\")\n\t}\n}\n",
+	"z/z.go":      "package z\n\nfunc Lone() int { return 3 }\n",
+	"z/z_test.go": "package z\n\nimport \"testing\"\n\nfunc TestZ(t *testing.T) {\n\tif 1+1 != 2 {\n\t\tt.Fatal(\"math\")\n\t}\n}\n",
+	"b/b.go":      "package b\n\nfunc B() int { return 1 }\n",
+	"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
 }
 
 func TestAnImpactMapNarrowsTrustedTestsAndStaysWholeOtherwise(t *testing.T) {
@@ -41,7 +41,7 @@ func TestAnImpactMapNarrowsTrustedTestsAndStaysWholeOtherwise(t *testing.T) {
 	if first.code != app.ExitOK || first.report.Selection != nil {
 		t.Fatalf("the first run records a pass and selects nothing: %d\n%s", first.code, first.out)
 	}
-	passPath := filepath.Join(dir, ".shinsoku", "passed", "check", "test.json")
+	passPath := filepath.Join(dir, ".vtc", "passed", "check", "test.json")
 	passBytes, err := os.ReadFile(passPath)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestAnImpactMapNarrowsTrustedTestsAndStaysWholeOtherwise(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mapPath := filepath.Join(dir, ".shinsoku", "impact", "check-test.json")
+	mapPath := filepath.Join(dir, ".vtc", "impact", "check-test.json")
 	if err := learned.Save(mapPath); err != nil {
 		t.Fatal(err)
 	}

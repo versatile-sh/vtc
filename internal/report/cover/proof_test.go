@@ -280,7 +280,7 @@ func runBin(t *testing.T, bin, dir string, args ...string) {
 
 func requireGo(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("go"); err != nil || os.Getenv("SHINSOKU_SKIP_GO") != "" {
+	if _, err := exec.LookPath("go"); err != nil || os.Getenv("VTC_SKIP_GO") != "" {
 		t.Skip("go is not on PATH")
 	}
 }

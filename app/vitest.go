@@ -22,7 +22,7 @@ import (
 var vitestCommand = command{
 	name: "vitest", args: "run ...",
 	summary: "Run a Vitest suite on the files a change reaches, or all of it.",
-	about: "shinsoku vitest run [--all] [--base <rev>] [--cwd <dir>] [-- <vitest flags>]\n" +
+	about: "vtc vitest run [--all] [--base <rev>] [--cwd <dir>] [-- <vitest flags>]\n" +
 		"    runs only the test files that vitest list --changed names for the change since the merge base with the default\n" +
 		"    branch, and everything when that cannot be proved. --all runs everything. Every run prints scope all: <why>\n" +
 		"    when it runs everything, and which files it selected otherwise.",

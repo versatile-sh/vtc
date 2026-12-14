@@ -1,11 +1,11 @@
-shinsoku.error/1  any command with --json, on an error: one line on stderr
+vtc.error/1  any command with --json, on an error: one line on stderr
   .schema string
   .code string
   .exit int
   .message string
   .cause string
   .fix string
-shinsoku.report/1  run --json, report --json
+vtc.report/1  run --json, report --json
   .dir string
   .schema int
   .tool string
@@ -78,7 +78,7 @@ shinsoku.report/1  run --json, report --json
   .steps[].whole? array
   .steps[].whole[] string
   .steps[].reused_from? string
-shinsoku.plan/1  plan --json
+vtc.plan/1  plan --json
   .gate string
   .waves array
   .waves[] array
@@ -130,7 +130,7 @@ shinsoku.plan/1  plan --json
   .selection.steps[].unaffected[] string
   .selection.steps[].streak int
   .selection.steps[].selector? string
-shinsoku.compare/1  compare --json
+vtc.compare/1  compare --json
   .a string
   .b string
   .verdict string
@@ -142,7 +142,7 @@ shinsoku.compare/1  compare --json
   .steps[].detail? string
   .notes? array
   .notes[] string
-shinsoku.ls/1  ls --json
+vtc.ls/1  ls --json
   .gate string
   .tasks array
   .tasks[] object
@@ -157,7 +157,7 @@ shinsoku.ls/1  ls --json
   .tasks[].packages? array
   .tasks[].packages[] string
   .tasks[].listing_error? string
-shinsoku.check/1  check --json
+vtc.check/1  check --json
   .schema string
   .task string
   .verdict string
@@ -178,7 +178,7 @@ shinsoku.check/1  check --json
   .missing[] string
   .problems array
   .problems[] string
-shinsoku.config.check/1  config check --json; on a problem it is on stdout and exit 2 with the error line on stderr
+vtc.config.check/1  config check --json; on a problem it is on stdout and exit 2 with the error line on stderr
   .schema string
   .file string
   .ok bool
@@ -191,7 +191,7 @@ shinsoku.config.check/1  config check --json; on a problem it is on stdout and e
   .problems[].key string
   .problems[].message string
   .problems[].fix string
-shinsoku.verify/1  verify --json
+vtc.verify/1  verify --json
   .schema string
   .gate string
   .verdict string
@@ -202,7 +202,7 @@ shinsoku.verify/1  verify --json
   .steps[].splitter string
   .steps[].shards? int
   .steps[].error? string
-shinsoku.inputs/1  inputs --json
+vtc.inputs/1  inputs --json
   .schema string
   .task string
   .files array
@@ -210,7 +210,7 @@ shinsoku.inputs/1  inputs --json
   .env array
   .env[] string
   .hash? string
-shinsoku.shardplan/1  plan <task> --shards n --json
+vtc.shardplan/1  plan <task> --shards n --json
   .schema string
   .task string
   .file string
@@ -221,7 +221,7 @@ shinsoku.shardplan/1  plan <task> --shards n --json
   .shards[].index int
   .shards[].units int
   .shards[].estimate_ms int
-shinsoku.ci.plan/1  the plan file plan <task> --shards n writes (default .shinsoku/plan.json)
+vtc.ci.plan/1  the plan file plan <task> --shards n writes (default .vtc/plan.json)
   .schema int
   .gate string
   .task string
@@ -300,7 +300,7 @@ shinsoku.ci.plan/1  the plan file plan <task> --shards n writes (default .shinso
   .shards[].units array
   .shards[].units[] string
   .shards[].estimate_ms int
-shinsoku.ci.record/1  the record.json test --shard i writes in its record folder
+vtc.ci.record/1  the record.json test --shard i writes in its record folder
   .schema int
   .plan string
   .task string
@@ -365,7 +365,7 @@ shinsoku.ci.record/1  the record.json test --shard i writes in its record folder
   .lanes[].wall_ms int
   .reran? object
   .reran.* string
-shinsoku.run/1  the run.json every run and test --shard writes under .shinsoku/runs/<run>/
+vtc.run/1  the run.json every run and test --shard writes under .vtc/runs/<run>/
   .schema string
   .id string
   .kind string
@@ -449,7 +449,7 @@ shinsoku.run/1  the run.json every run and test --shard writes under .shinsoku/r
   .hints[].subject string
   .hints[].impact_ms int
   .hints[].detail string
-shinsoku.explain/1  explain <package|package.TestName> --json
+vtc.explain/1  explain <package|package.TestName> --json
   .package string
   .test? string
   .steps array
@@ -464,7 +464,7 @@ shinsoku.explain/1  explain <package|package.TestName> --json
   .last_run.result string
   .last_run.start time
   .last_run.wall_ms? int
-shinsoku.explain.task/1  explain <task> --json
+vtc.explain.task/1  explain <task> --json
   .task string
   .gate string
   .run array
@@ -484,19 +484,19 @@ shinsoku.explain.task/1  explain <task> --json
   .unaffected_units? int
   .last_pass? string
   .last_pass_when? string
-shinsoku.explain.code/1  explain <code> --json
+vtc.explain.code/1  explain <code> --json
   .code string
   .exit int
   .cause string
   .fix string
-shinsoku.explain.codes/1  explain --codes --json
+vtc.explain.codes/1  explain --codes --json
   .codes array
   .codes[] object
   .codes[].code string
   .codes[].exit int
   .codes[].cause string
   .codes[].fix string
-shinsoku.shadow.status/1  shadow status --json
+vtc.shadow.status/1  shadow status --json
   .gate string
   .ledger string
   .steps array
@@ -512,7 +512,7 @@ shinsoku.shadow.status/1  shadow status --json
   .steps[].saved_ms int
   .steps[].last_miss? string
   .trust int
-shinsoku.history/1  history --json
+vtc.history/1  history --json
   .history array
   .history[] object
   .history[].kind string
@@ -528,7 +528,7 @@ shinsoku.history/1  history --json
   .history[].verdict string
   .history[].tests int
   .history[].failed int
-shinsoku.runs/1  runs --json
+vtc.runs/1  runs --json
   .schema string
   .runs array
   .runs[] object
@@ -549,7 +549,7 @@ shinsoku.runs/1  runs --json
   .runs[].flaky int
   .runs[].cache_hit_rate number
   .runs[].cache_saved_ms_est int
-shinsoku.runs.trends/1  runs trends --json
+vtc.runs.trends/1  runs trends --json
   .schema string
   .runs int
   .slowest array
@@ -570,7 +570,7 @@ shinsoku.runs.trends/1  runs trends --json
   .flaky[].passed int
   .flaky[].commit string
   .flaky[].source string
-shinsoku.times/1  times --json
+vtc.times/1  times --json
   .times array
   .times[] object
   .times[].kind string
@@ -587,7 +587,7 @@ shinsoku.times/1  times --json
   .first_failures[].step string
   .first_failures[].at_ms int
   .first_failures[].order string
-shinsoku.flaky/1  flaky --json
+vtc.flaky/1  flaky --json
   .flaky array
   .flaky[] object
   .flaky[].name string
@@ -596,7 +596,7 @@ shinsoku.flaky/1  flaky --json
   .flaky[].source string
   .flaky[].last time
   .flaky[].label? string
-shinsoku.doctor/1  doctor --json
+vtc.doctor/1  doctor --json
   .checks array
   .checks[] object
   .checks[].name string
@@ -604,7 +604,7 @@ shinsoku.doctor/1  doctor --json
   .checks[].detail string
   .checks[].fix? string
   .ok bool
-shinsoku.version/1  version --json
+vtc.version/1  version --json
   .version string
   .commit string
   .dirty bool

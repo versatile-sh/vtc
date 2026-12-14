@@ -162,7 +162,7 @@ func TestCheckRefusesAnotherBuildEnvironmentOrTool(t *testing.T) {
 	p := wholePlan(t, map[string][]string{"m/q": {"TestQ"}})
 	for field, edit := range map[string]func(*ci.Identity){
 		"build": func(id *ci.Identity) { id.Build = "CGO_ENABLED=0" },
-		"tool":  func(id *ci.Identity) { id.Tool = "shinsoku other" },
+		"tool":  func(id *ci.Identity) { id.Tool = "vtc other" },
 	} {
 		r := ranRecord(p, map[string]string{"m/q": "pass"}, map[string][]string{"m/q": {"TestQ"}})
 		edit(&r.Identity)

@@ -14,22 +14,22 @@ import (
 )
 
 var inputsModule = map[string]string{
-	"go.mod":                "module example.com/in\n\ngo 1.21\n",
-	"go.sum":                "",
-	"shinsoku.yml":          "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, target: 200ms, flags: \"-count=1\"}\n      - id: docs\n        run: cat docs/*\n        inputs: [\"docs/**\"]\n      - id: bare\n        run: echo hi\n",
-	"docs/readme.md":        "docs\n",
-	"a/a.go":                "package a\n\nimport \"example.com/in/b\"\n\nfunc A() int { return b.B() + 1 }\n",
-	"a/a_test.go":           "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif A() != 3 {\n\t\tt.Fatal(A())\n\t}\n}\n",
-	"a/embed.go":            "package a\n\nimport \"embed\"\n\n//go:embed assets/*.txt\nvar Assets embed.FS\n",
-	"a/assets/x.txt":        "x\n",
-	"a/testdata/case.txt":   "case\n",
-	"a/fixture.json":        "{}\n",
-	"a/_fix/deep/f.txt":     "fixture\n",
-	"b/b.go":                "package b\n\nfunc B() int { return 2 }\n",
-	"b/tagged_never.go":     "//go:build never\n\npackage b\n",
-	"c/c.go":                "package c\n\nfunc C() int { return 3 }\n",
-	"c/c_test.go":           "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n",
-	".shinsoku/runs/x.json": "{}\n",
+	"go.mod":              "module example.com/in\n\ngo 1.21\n",
+	"go.sum":              "",
+	"vtc.yml":             "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, target: 200ms, flags: \"-count=1\"}\n      - id: docs\n        run: cat docs/*\n        inputs: [\"docs/**\"]\n      - id: bare\n        run: echo hi\n",
+	"docs/readme.md":      "docs\n",
+	"a/a.go":              "package a\n\nimport \"example.com/in/b\"\n\nfunc A() int { return b.B() + 1 }\n",
+	"a/a_test.go":         "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif A() != 3 {\n\t\tt.Fatal(A())\n\t}\n}\n",
+	"a/embed.go":          "package a\n\nimport \"embed\"\n\n//go:embed assets/*.txt\nvar Assets embed.FS\n",
+	"a/assets/x.txt":      "x\n",
+	"a/testdata/case.txt": "case\n",
+	"a/fixture.json":      "{}\n",
+	"a/_fix/deep/f.txt":   "fixture\n",
+	"b/b.go":              "package b\n\nfunc B() int { return 2 }\n",
+	"b/tagged_never.go":   "//go:build never\n\npackage b\n",
+	"c/c.go":              "package c\n\nfunc C() int { return 3 }\n",
+	"c/c_test.go":         "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n",
+	".vtc/runs/x.json":    "{}\n",
 }
 
 const shardPlan = `{"schema":1,"task":"test","patterns":["./..."],"identity":{"commit":"%s","tree":"%s"},` +
@@ -63,12 +63,12 @@ func TestInputsListsEveryKindOfFileAGoTestReads(t *testing.T) {
 		files = append(files, l)
 	}
 	for _, want := range []string{"a/a.go", "a/a_test.go", "b/b.go", "b/tagged_never.go", "a/assets/x.txt", "a/testdata/case.txt",
-		"a/fixture.json", "a/_fix/deep/f.txt", "c/c.go", "go.mod", "go.sum", "shinsoku.yml"} {
+		"a/fixture.json", "a/_fix/deep/f.txt", "c/c.go", "go.mod", "go.sum", "vtc.yml"} {
 		if !slices.Contains(files, want) {
 			t.Errorf("%s is read by the step and missing from the inputs:\n%s", want, strings.Join(files, "\n"))
 		}
 	}
-	for _, never := range []string{"docs/readme.md", ".shinsoku/runs/x.json"} {
+	for _, never := range []string{"docs/readme.md", ".vtc/runs/x.json"} {
 		if slices.Contains(files, never) {
 			t.Errorf("%s is not read by the step and is listed", never)
 		}
@@ -97,7 +97,7 @@ func TestInputsHashMovesOnEveryEditTheStepCanSee(t *testing.T) {
 		"new testdata file":     {files: map[string]string{"a/testdata/deep/new.txt": "new\n"}},
 		"go.mod":                {files: map[string]string{"go.mod": "module example.com/in\n\ngo 1.22\n"}},
 		"go.sum":                {files: map[string]string{"go.sum": "example.com/x v1.0.0 h1:x=\n"}},
-		"configuration":         {files: map[string]string{"shinsoku.yml": strings.Replace(inputsModule["shinsoku.yml"], "200ms", "300ms", 1)}},
+		"configuration":         {files: map[string]string{"vtc.yml": strings.Replace(inputsModule["vtc.yml"], "200ms", "300ms", 1)}},
 		"file beside a package": {files: map[string]string{"a/fixture.json": "{\"x\":1}\n"}},
 		"underscore fixture":    {files: map[string]string{"a/_fix/deep/f.txt": "changed\n"}},
 		"GOFLAGS":               {env: []string{"GOFLAGS=-tags=never"}},
@@ -121,7 +121,7 @@ func TestInputsHashMovesOnEveryEditTheStepCanSee(t *testing.T) {
 func TestInputsHashIgnoresWhatTheStepCannotRead(t *testing.T) {
 	env := inputsEnv(t, inputsModule)
 	before := inputsOK(t, env, "test", "--hash")
-	writeFiles(t, env.Dir, map[string]string{"docs/readme.md": "other\n", ".shinsoku/runs/y.json": "{}\n"})
+	writeFiles(t, env.Dir, map[string]string{"docs/readme.md": "other\n", ".vtc/runs/y.json": "{}\n"})
 	if got := inputsOK(t, env, "test", "--hash"); got != before {
 		t.Fatalf("an edit the step cannot read moved the hash: %s, then %s", before, got)
 	}
@@ -199,7 +199,7 @@ func TestInputsTurboGlobsCoverANewFileInAListedPackage(t *testing.T) {
 			t.Errorf("no glob of %v covers a new %s", task.Inputs, added)
 		}
 	}
-	step := inputsOK(t, env, "test", "--format", "shinsoku")
+	step := inputsOK(t, env, "test", "--format", "vtc")
 	for _, want := range []string{"go:\n  packages:\n    - \"./...\"\n  flags: \"-count=1\"\n", "inputs:\n", "  - \"b/*\"\n", "  - \"a/testdata/**\"\n"} {
 		if !strings.Contains(step, want) {
 			t.Errorf("runner step lacks %q:\n%s", want, step)
@@ -239,11 +239,11 @@ func TestInputsOfAStepWithInputsAndRefusals(t *testing.T) {
 		}
 	}
 	overlaid := maps.Clone(inputsModule)
-	overlaid["shinsoku.yml"] = strings.Replace(inputsModule["shinsoku.yml"], `flags: "-count=1"`, `flags: "-count=1 -overlay=o.json"`, 1)
+	overlaid["vtc.yml"] = strings.Replace(inputsModule["vtc.yml"], `flags: "-count=1"`, `flags: "-count=1 -overlay=o.json"`, 1)
 	if r := cli(t, inputsEnv(t, overlaid), "inputs", "test"); r.code != app.ExitUsage {
 		t.Errorf("-overlay in the step flags: exit %d, want %d\n%s", r.code, app.ExitUsage, r.stderr)
 	}
-	if _, err := os.Stat(filepath.Join(env.Dir, ".shinsoku", "inputs")); err == nil {
+	if _, err := os.Stat(filepath.Join(env.Dir, ".vtc", "inputs")); err == nil {
 		t.Error("the listing memo was written into the project")
 	}
 }

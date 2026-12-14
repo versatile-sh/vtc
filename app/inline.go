@@ -28,7 +28,7 @@ func inlineGoTest(exe string) local.Inliner {
 		if redirected {
 			f, err := os.Create(call.Results)
 			if err != nil {
-				fmt.Fprintf(call.Log, "shinsoku: %v\n", err)
+				fmt.Fprintf(call.Log, "vtc: %v\n", err)
 				return 1, true
 			}
 			defer f.Close()

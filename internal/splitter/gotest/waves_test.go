@@ -54,7 +54,7 @@ func TestShardsOnOneMachineRunAsOneGoTestLongestFirst(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []string{`go test -json -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`}
+		want := []string{`go test -json -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$VTC_RESULTS"`}
 		if got := commands(p); !slices.Equal(got, want) {
 			t.Fatalf("jobs %d: commands =\n%s\nwant one go test with go own default -p (no -p flag), longest first, m/e at the median:\n%s", jobs, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
@@ -69,7 +69,7 @@ func TestShardsOnOneMachineWithAColdBuildCacheRunWithPerShardParallelism(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{fmt.Sprintf(`go test -json -p=%d -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$SHINSOKU_RESULTS"`, 4*runtime.GOMAXPROCS(0))}
+	want := []string{fmt.Sprintf(`go test -json -p=%d -race -count=1 -timeout 75m m/b m/d m/c m/e m/a > "$VTC_RESULTS"`, 4*runtime.GOMAXPROCS(0))}
 	if got := commands(p); !slices.Equal(got, want) {
 		t.Fatalf("commands =\n%s\nwant one go test running shards x GOMAXPROCS packages at once:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -82,7 +82,7 @@ func TestTwoPackagesInTwoShardsOnOneMachineRunAsOneGoTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`go test -json -race -count=1 -timeout 75m m/a m/b > "$SHINSOKU_RESULTS"`}
+	want := []string{`go test -json -race -count=1 -timeout 75m m/a m/b > "$VTC_RESULTS"`}
 	if got := commands(p); !slices.Equal(got, want) {
 		t.Fatalf("commands =\n%s\nwant one go test: two shards of one package each would compile the shared closure twice\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

@@ -2,7 +2,7 @@
 """usage: trusted.py <project-dir>; exits 0 when the newest run's report.json has a selection whose trust streak was reached."""
 import glob, json, os, sys
 
-runs = glob.glob(os.path.join(sys.argv[1], ".shinsoku", "runs", "*", "report.json"))
+runs = glob.glob(os.path.join(sys.argv[1], ".vtc", "runs", "*", "report.json"))
 if not runs:
     sys.exit(1)
 try:

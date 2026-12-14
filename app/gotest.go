@@ -20,12 +20,12 @@ func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		}
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "shinsoku: go-test needs the words of a go test command\n(see shinsoku --help)")
+		fmt.Fprintln(stderr, "vtc: go-test needs the words of a go test command\n(see vtc --help)")
 		return ExitUsage
 	}
 	root := ""
 	if dir := vxengine.UserCacheDir(env.Environ); dir != "" {
-		root = filepath.Join(dir, "shinsoku")
+		root = filepath.Join(dir, "vtc")
 	}
 	goRoute := func() int {
 		cache := ""

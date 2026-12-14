@@ -110,7 +110,7 @@ func (t *followed) read(buf []byte) ([]byte, bool) {
 		if at, err := t.file.Seek(0, io.SeekCurrent); err == nil && info.Size()-at > skipBehind {
 			skip := info.Size() - readPerPoll - at
 			if _, err := t.file.Seek(skip, io.SeekCurrent); err == nil {
-				note = fmt.Appendf(nil, "\n[shinsoku: %d bytes skipped here to keep up; the full log has them]\n", skip)
+				note = fmt.Appendf(nil, "\n[vtc: %d bytes skipped here to keep up; the full log has them]\n", skip)
 			}
 		}
 	}

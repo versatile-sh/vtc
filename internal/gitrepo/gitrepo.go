@@ -75,7 +75,7 @@ func (l listing) skips(p, prefix string) bool {
 }
 
 func skippedState(p, prefix string) bool {
-	state := prefix + ".shinsoku"
+	state := prefix + ".vtc"
 	return p == state || strings.HasPrefix(p, state+"/")
 }
 
@@ -99,7 +99,7 @@ func (r Repo) headNative(ctx context.Context, dir string, snap snapshot) (schema
 	return out, true
 }
 
-const ignoreState = ":(exclude).shinsoku"
+const ignoreState = ":(exclude).vtc"
 
 func (r Repo) excludes() []string {
 	out := []string{ignoreState}
@@ -109,7 +109,7 @@ func (r Repo) excludes() []string {
 	return out
 }
 
-// Head returns the short head commit ("" before the first commit), whether the tree has changes (.shinsoku never counts)
+// Head returns the short head commit ("" before the first commit), whether the tree has changes (.vtc never counts)
 // and the content hash of the tree, outside symlink targets included ("" when it cannot be made); ok is false outside git.
 func (r Repo) Head(ctx context.Context, dir string) (schema.Git, bool) {
 	git, _, ok := r.head(ctx, dir, false)
@@ -247,7 +247,7 @@ func ignoredFiles(ctx context.Context, dir string, files map[string]string, pre 
 		return fmt.Errorf("git ls-files --ignored: %w", err)
 	}
 	name := relativeTo(top, prefix)
-	state := prefix + ".shinsoku"
+	state := prefix + ".vtc"
 	for p := range strings.SplitSeq(string(out), "\x00") {
 		p = strings.TrimSuffix(p, "/")
 		if p == "" || p == state || strings.HasPrefix(p, state+"/") {
@@ -447,7 +447,7 @@ func layout(ctx context.Context, dir string) (top, prefix string, f format, err 
 	}
 	f, ok := formats[lines[1]]
 	if !ok {
-		return "", "", format{}, fmt.Errorf("the object format %q is not one shinsoku can hash", lines[1])
+		return "", "", format{}, fmt.Errorf("the object format %q is not one vtc can hash", lines[1])
 	}
 	if len(lines) > 2 {
 		prefix = lines[2]

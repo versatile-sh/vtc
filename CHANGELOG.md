@@ -13,7 +13,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- The command is `vtc`: build it from `./cmd/vtc` (or `go install github.com/versatile-sh/vtc/cmd/vtc@latest`). `shinsoku` stays as an alias for one release and runs the same program, built from `./cmd/shinsoku`. The `shinsoku` command and `./cmd/shinsoku` are deprecated and are removed in the release after this one; move scripts and CI to `vtc` (#528).
+- **Breaking:** the command is `vtc` only; the `shinsoku` command and `./cmd/shinsoku` are gone, because the name clashes with the separate versatile-sh/shinsoku program. Build it from `./cmd/vtc` or `go install github.com/versatile-sh/vtc/cmd/vtc@latest`.
+- The configuration file is `vtc.yml`. A project that still has `shinsoku.yml` and no `vtc.yml` keeps working: vtc reads the old file and prints one deprecation warning on stderr. Rename it.
+- The state folder is `.vtc/`. A project with only `.shinsoku/` keeps its earlier runs, times and passes: vtc copies the folder to `.vtc/` once, prints a deprecation warning and writes only `.vtc/` from then on. Move plan and shard paths in CI to `.vtc/`.
+- Environment variables are `VTC_*`. A `SHINSOKU_*` variable with no `VTC_*` twin is read as its `VTC_*` name and prints a deprecation warning on stderr. Steps now receive `VTC_RESULTS` (was `SHINSOKU_RESULTS`) and the other `VTC_*` names.
+- Help text, error messages, report and schema identifiers (`vtc.report`, `vtc.error/1`, ...), the composite actions and the examples say vtc. The `shinsoku:` input of `action/deps-cache` is now `vtc:`.
 - Go test shards run the vxtest engine from the first run, cold or warm; `SHINSOKU_ENGINE=go` and `SHINSOKU_VXTEST=off` keep `go test`. Coverage shards, `-v` and `GOFLAGS` stay on `go test`.
 - The vxtest engine builds its test binaries through `go test -c` (`-build go`) instead of its native builder: the cold first run is 0.94 of `go test`'s time (n=5) instead of 1.10, with the same cold peak memory (256 to 275 MB against 258 to 280 MB for `go test`); with kept caches runs 2 to 4 took 9.2 s against 9.5 s for `go test` (#562).
 

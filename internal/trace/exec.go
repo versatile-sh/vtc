@@ -58,7 +58,7 @@ func (m Mark) Done(cmd *exec.Cmd, err error) {
 	m.record(cmd.Path, cmd.Args, cmd.ProcessState, err, false)
 }
 
-// Detached records a child process started with args that shinsoku never waits for.
+// Detached records a child process started with args that vtc never waits for.
 func (m Mark) Detached(args []string, err error) {
 	if m.rec == nil || len(args) == 0 {
 		return

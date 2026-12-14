@@ -17,7 +17,7 @@ import (
 	"github.com/versatile-sh/vtc/port"
 )
 
-// Name is the name the splitter is registered under: split.by in shinsoku.yml.
+// Name is the name the splitter is registered under: split.by in vtc.yml.
 const Name = "playwright"
 
 // CoverageName is the select.by that records, on a full run of the step, which application sources each spec exercised.
@@ -27,10 +27,10 @@ const CoverageName = Name + "-coverage"
 const RawSuffix = ".cov"
 
 const (
-	resultsEnv   = `PLAYWRIGHT_JSON_OUTPUT_FILE="$SHINSOKU_RESULTS"`
+	resultsEnv   = `PLAYWRIGHT_JSON_OUTPUT_FILE="$VTC_RESULTS"`
 	listVar      = `"$l"`
 	listSentinel = "\x00list"
-	emptyReport  = `printf '{"suites":[]}' > "$SHINSOKU_RESULTS"`
+	emptyReport  = `printf '{"suites":[]}' > "$VTC_RESULTS"`
 	baseCommand  = "npx playwright test"
 )
 
@@ -89,7 +89,7 @@ func parse(step port.Step) (Options, error) {
 		}
 	}
 	if err := pw.CheckArgs(o.Args); err != nil {
-		return Options{}, invalid(step.ID, err.Error(), "remove the argument: shinsoku chooses the shard, the reporter and the list itself")
+		return Options{}, invalid(step.ID, err.Error(), "remove the argument: vtc chooses the shard, the reporter and the list itself")
 	}
 	if want := strings.Join(slices.Concat([]string{baseCommand}, quoteAll(o.Args)), " "); len(step.Run) != 1 || strings.Join(strings.Fields(step.Run[0]), " ") != want {
 		return Options{}, invalid(step.ID, "has a run that does not match its split options", "set run: "+want+", so the unsplit run and the shards select the same tests with the same arguments")
@@ -97,7 +97,7 @@ func parse(step port.Step) (Options, error) {
 	return o, nil
 }
 
-// Whole returns run with the JSON and line reporters, the JSON written to $SHINSOKU_RESULTS.
+// Whole returns run with the JSON and line reporters, the JSON written to $VTC_RESULTS.
 func (Splitter) Whole(step port.Step) ([]string, error) {
 	o, err := parse(step)
 	if err != nil {
@@ -214,11 +214,11 @@ func collection(req port.SplitRequest, origins []string) string {
 	if req.Step.Select == nil || req.Step.Select.By != CoverageName {
 		return ""
 	}
-	script, err := cover.Preload(filepath.Join(req.Root, ".shinsoku", "playwright-coverage"))
+	script, err := cover.Preload(filepath.Join(req.Root, ".vtc", "playwright-coverage"))
 	if err != nil {
 		return ""
 	}
-	return cover.ShellPrefix(script, `"$SHINSOKU_RESULTS`+RawSuffix+`"`, origins...) + " "
+	return cover.ShellPrefix(script, `"$VTC_RESULTS`+RawSuffix+`"`, origins...) + " "
 }
 
 func shardRun(p pw.Plan, sh pw.Shard, prefix string) (string, error) {

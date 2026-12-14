@@ -43,7 +43,7 @@ func (f fixtureRun) stream() string {
 
 func writeInspectRun(t *testing.T, dir string, f fixtureRun) {
 	t.Helper()
-	store := fs.Store{Root: filepath.Join(dir, ".shinsoku", "runs")}
+	store := fs.Store{Root: filepath.Join(dir, ".vtc", "runs")}
 	name := f.start.Format("20060102T150405Z") + "-" + f.head + "-parallel"
 	rd, err := store.Create(name)
 	if err != nil {
@@ -57,7 +57,7 @@ func writeInspectRun(t *testing.T, dir string, f fixtureRun) {
 		status = f.status
 	}
 	report := schema.Report{
-		Schema: schema.Version, Tool: "shinsoku", Version: app.Version, Name: rd.Name, Gate: "check", Mode: schema.ModeParallel, Jobs: 4,
+		Schema: schema.Version, Tool: "vtc", Version: app.Version, Name: rd.Name, Gate: "check", Mode: schema.ModeParallel, Jobs: 4,
 		Git: &schema.Git{Head: f.head, Dirty: f.dirty}, Start: f.start, WallMS: f.wallMS, Status: status,
 		Steps: []schema.StepRun{
 			{ID: "build", Status: schema.StatusPassed, WallMS: 3000, UserCPUMS: 2000, SystemCPUMS: 500, PeakRSSKiB: 120 * 1024},
@@ -83,7 +83,7 @@ func inspectProject(t *testing.T) app.Env {
 
 func TestVersionPrintsTheBuildAndKeepsTheShortFlag(t *testing.T) {
 	env := inspectProject(t)
-	want := "shinsoku 1.2.3\ncommit    0123456789ab\nbuilt     2026-12-01T10:00:00Z\ngo        go1.27.3\nplatform  linux/amd64\n"
+	want := "vtc 1.2.3\ncommit    0123456789ab\nbuilt     2026-12-01T10:00:00Z\ngo        go1.27.3\nplatform  linux/amd64\n"
 	if r := cli(t, env, "version"); r.code != app.ExitOK || r.stdout != want {
 		t.Fatalf("version: %d\n%s", r.code, r.stdout)
 	}
@@ -91,7 +91,7 @@ func TestVersionPrintsTheBuildAndKeepsTheShortFlag(t *testing.T) {
 	if err := json.Unmarshal([]byte(cli(t, env, "version", "--json").stdout), &b); err != nil || b != *env.Build {
 		t.Fatalf("json: %v %+v", err, b)
 	}
-	if r := cli(t, env, "-v"); r.stdout != "shinsoku "+app.Version+"\n" {
+	if r := cli(t, env, "-v"); r.stdout != "vtc "+app.Version+"\n" {
 		t.Fatalf("-v stays one line: %q", r.stdout)
 	}
 }
@@ -186,7 +186,7 @@ func TestEveryCommandHelpCarriesAnExample(t *testing.T) {
 	env := inspectProject(t)
 	for _, name := range []string{"init", "run", "plan", "ls", "verify", "report", "compare", "shadow", "test", "times", "check", "deps", "inputs", "go-test", "playwright", "history", "version", "flaky", "explain", "doctor"} {
 		r := cli(t, env, "help", name)
-		if r.code != app.ExitOK || !strings.Contains(r.stdout, "\nexample:\n  $ shinsoku "+name) {
+		if r.code != app.ExitOK || !strings.Contains(r.stdout, "\nexample:\n  $ vtc "+name) {
 			t.Fatalf("help %s:\n%s", name, r.stdout)
 		}
 	}
@@ -203,7 +203,7 @@ func TestHistoryListsCIShardRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shard := filepath.Join(dir, ".shinsoku", "shards", "1")
+	shard := filepath.Join(dir, ".vtc", "shards", "1")
 	if err := os.MkdirAll(shard, 0o755); err != nil {
 		t.Fatal(err)
 	}

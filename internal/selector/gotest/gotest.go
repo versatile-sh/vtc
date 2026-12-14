@@ -13,7 +13,7 @@ import (
 	"github.com/versatile-sh/vtc/port"
 )
 
-// Name is the name the selector is registered under: select.by in shinsoku.yml.
+// Name is the name the selector is registered under: select.by in vtc.yml.
 const Name = "gotest"
 
 // Selector implements port.Selector over the go tool, which it runs through Runner; Narrower, when set, cuts the

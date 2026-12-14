@@ -52,11 +52,11 @@ func newReplayFixture(t *testing.T, extra ...string) replayFixture {
 		"\tif _, err := os.ReadFile(\"testdata/in.txt\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n\t_, _ = os.ReadFile(" + strconv.Quote(outside) + ")\n}\n"
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"go.mod": "module example.com/replay\n\ngo 1.21\n", "shinsoku.yml": trustedProject,
+		"go.mod": "module example.com/replay\n\ngo 1.21\n", "vtc.yml": trustedProject,
 		"a/a.go": "package a\n\nconst Nonce = " + strconv.FormatInt(time.Now().UnixNano(), 10) + "\n", "a/a_test.go": test, "a/testdata/in.txt": "one\n",
 		"b/b.go": "package b\n", "b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
 	})
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	age(t, filepath.Join(dir, "a", "testdata", "in.txt"), time.Hour)
 	env := goCacheEnv(t, dir)
 	env.Environ = append(env.Environ, append([]string{"REPLAY_VAR=a"}, extra...)...)

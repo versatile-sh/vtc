@@ -58,7 +58,7 @@ func readDir(ctx context.Context, dir string) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	tmp, err := os.MkdirTemp("", "shinsoku-cover-")
+	tmp, err := os.MkdirTemp("", "vtc-cover-")
 	if err != nil {
 		return Profile{}, err
 	}

@@ -25,9 +25,9 @@ import (
 
 // Name, Version and Schema identify the document; File is its name inside a run folder.
 const (
-	Name    = "shinsoku.run"
+	Name    = "vtc.run"
 	Version = 1
-	Schema  = "shinsoku.run/1"
+	Schema  = "vtc.run/1"
 	File    = "run.json"
 )
 
@@ -42,7 +42,7 @@ const (
 
 const goSplitter = "gotest"
 
-// Record is shinsoku.run/1: one run or CI shard, its steps, units, cache, flaky signal and hints.
+// Record is vtc.run/1: one run or CI shard, its steps, units, cache, flaky signal and hints.
 type Record struct {
 	Schema       string          `json:"schema"`
 	ID           string          `json:"id"`
@@ -316,7 +316,7 @@ func List(root string) []string {
 
 var namePattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9-]*$`)
 
-// ValidName reports whether name has the shape of a run folder shinsoku writes, a UTC time and lowercase words: never a path.
+// ValidName reports whether name has the shape of a run folder vtc writes, a UTC time and lowercase words: never a path.
 func ValidName(name string) bool {
 	return namePattern.MatchString(name)
 }

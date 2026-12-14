@@ -23,9 +23,9 @@ import (
 )
 
 const (
-	playwrightPlanFile  = ".shinsoku/playwright-plan.json"
-	playwrightTimesFile = ".shinsoku/playwright-times.json"
-	playwrightShardDir  = ".shinsoku/playwright"
+	playwrightPlanFile  = ".vtc/playwright-plan.json"
+	playwrightTimesFile = ".vtc/playwright-times.json"
+	playwrightShardDir  = ".vtc/playwright"
 	playwrightRecord    = "record.json"
 	playwrightReport    = "report.json"
 	playwrightJUnit     = "junit.xml"
@@ -36,14 +36,14 @@ const (
 )
 
 var playwrightCommand = command{
-	name: "playwright", args: "plan|test|check|times ...", example: "shinsoku playwright plan e2e --shards 4",
+	name: "playwright", args: "plan|test|check|times ...", example: "vtc playwright plan e2e --shards 4",
 	summary: "Shard a split: playwright task across CI machines: plan, run one shard, check, merge timings.",
-	about: "shinsoku playwright plan <task> --shards n   lists the suite with npx playwright test --list (no browser starts), packs it into\n" +
+	about: "vtc playwright plan <task> --shards n   lists the suite with npx playwright test --list (no browser starts), packs it into\n" +
 		"n shards by recorded time, keeping every serial group whole, and writes the plan.\n" +
-		"shinsoku playwright test --plan <file> --shard <i>   runs shard i, from 0, with the plan's test list; writes its record.\n" +
-		"shinsoku playwright check <plan> <record...>   proves every listed test ran exactly once, merges the reports and\n" +
+		"vtc playwright test --plan <file> --shard <i>   runs shard i, from 0, with the plan's test list; writes its record.\n" +
+		"vtc playwright check <plan> <record...>   proves every listed test ran exactly once, merges the reports and\n" +
 		"writes the JUnit and the Markdown summary.\n" +
-		"shinsoku playwright times merge <file|record dir...>   merges the timings of many shards for the next plan.\n" +
+		"vtc playwright times merge <file|record dir...>   merges the timings of many shards for the next plan.\n" +
 		"With no timing recorded yet, a plan hands the split to Playwright's own --shard i/n and says so.\n" +
 		"Flags: --gate, --cwd, --out, --times, --level, --shards, --plan, --shard, --junit, --summary (see each form above).",
 	options: []option{gateOption, cwdOption},
@@ -198,7 +198,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 		return err
 	}
 	if len(positional) != 1 {
-		return badUsage("playwright plan takes one task: shinsoku playwright plan <task> --shards n")
+		return badUsage("playwright plan takes one task: vtc playwright plan <task> --shards n")
 	}
 	if *all && *since != "" {
 		return badUsage("playwright plan --all plans every test: drop --since")
@@ -391,7 +391,7 @@ func loadPlaywrightTimes(env Env, task, path string) (playwright.Times, string, 
 	for id, d := range local {
 		times[id] = d
 	}
-	return times, fmt.Sprintf("%s timed by local runs under .shinsoku/times", plural(len(times), "test")), nil
+	return times, fmt.Sprintf("%s timed by local runs under .vtc/times", plural(len(times), "test")), nil
 }
 
 func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
@@ -408,7 +408,7 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage("playwright test takes no arguments: shinsoku playwright test --plan <file> --shard <i>")
+		return badUsage("playwright test takes no arguments: vtc playwright test --plan <file> --shard <i>")
 	}
 	shard, err := strconv.Atoi(*shardText)
 	if err != nil || shard < 0 {
@@ -480,7 +480,7 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 		var err error
 		if fixed, ok := playwright.FindFixedPortServer(t.dir); ok {
 			fmt.Fprintf(stdout, "webserver %s:%d pins a port without reusing a server, so the shards of this checkout run one at a time; set reuseExistingServer or a port per shard to run them together\n", fixed.File, fixed.Line)
-			err = playwright.WithLock(ctx, filepath.Join(t.dir, ".shinsoku", "playwright-webserver.lock"), runShard)
+			err = playwright.WithLock(ctx, filepath.Join(t.dir, ".vtc", "playwright-webserver.lock"), runShard)
 		} else {
 			err = runShard()
 		}
@@ -628,7 +628,7 @@ func playwrightCheckCmd(env Env, args []string, stdout io.Writer) error {
 		return err
 	}
 	if len(positional) < 2 {
-		return badUsage("playwright check takes a plan and the records of its shards: shinsoku playwright check <plan> <record...>")
+		return badUsage("playwright check takes a plan and the records of its shards: vtc playwright check <plan> <record...>")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -740,7 +740,7 @@ func playwrightTimesCmd(env Env, args []string, stdout io.Writer) error {
 		return err
 	}
 	if len(positional) < 2 || positional[0] != "merge" {
-		return badUsage("playwright times takes merge and the files to merge: shinsoku playwright times merge <file|record dir...>")
+		return badUsage("playwright times takes merge and the files to merge: vtc playwright times merge <file|record dir...>")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err

@@ -68,7 +68,7 @@ func OpenCoverage(ctx context.Context, repo port.Repo, root, state, step, facts 
 	}
 	changed := slices.Clone(m.Dirty)
 	for _, f := range ch.Files {
-		if f != ".shinsoku" && !strings.HasPrefix(f, ".shinsoku/") && !slices.Contains(changed, f) {
+		if f != ".vtc" && !strings.HasPrefix(f, ".vtc/") && !slices.Contains(changed, f) {
 			changed = append(changed, f)
 		}
 	}

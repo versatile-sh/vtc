@@ -18,7 +18,7 @@ import (
 	"github.com/versatile-sh/vtc/schema"
 )
 
-const fakeExe = "/opt/shinsoku"
+const fakeExe = "/opt/vtc"
 
 func shardModule(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -61,7 +61,7 @@ func TestTheInlinerRunsAShardInProcessAndSendsTheStreamToTheResultsFile(t *testi
 		pkg  string
 		code int
 	}{{"m/a", 0}, {"m/b", 1}} {
-		call, log, results := shardCall(t, dir, fakeExe+" go-test -engine=vxtest -json -count=1 "+c.pkg+` > "$SHINSOKU_RESULTS"`, shardEnv(t))
+		call, log, results := shardCall(t, dir, fakeExe+" go-test -engine=vxtest -json -count=1 "+c.pkg+` > "$VTC_RESULTS"`, shardEnv(t))
 		code, handled := inlineGoTest(fakeExe)(t.Context(), call)
 		stream, err := os.ReadFile(results)
 		if err != nil {
@@ -84,8 +84,8 @@ func TestTheInlinerLeavesEveryOtherCommandToTheShell(t *testing.T) {
 		"a plain go-test":         {fakeExe + " go-test -json m/a", env},
 		"a compound command":      {fakeExe + " go-test -engine=vxtest -json m/a && true", env},
 		"a variable":              {fakeExe + " go-test -engine=vxtest -json $PKG", env},
-		"the engine switched off": {fakeExe + " go-test -engine=vxtest -json m/a", append(slicesClone(env), "SHINSOKU_VXTEST=off")},
-		"a vxtest binary":         {fakeExe + " go-test -engine=vxtest -json m/a", append(slicesClone(env), "SHINSOKU_VXTEST=/bin/true")},
+		"the engine switched off": {fakeExe + " go-test -engine=vxtest -json m/a", append(slicesClone(env), "VTC_VXTEST=off")},
+		"a vxtest binary":         {fakeExe + " go-test -engine=vxtest -json m/a", append(slicesClone(env), "VTC_VXTEST=/bin/true")},
 	}
 	for name, c := range cases {
 		call, _, _ := shardCall(t, t.TempDir(), c.command, c.env)

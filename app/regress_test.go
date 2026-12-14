@@ -51,8 +51,8 @@ const passing = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\
 func TestSplitStepIsPlannedAfterItsNeedsSoGeneratedTestsRun(t *testing.T) {
 	gen := `mkdir -p r && printf 'package r\n\nimport "testing"\n\nfunc TestGen(t *testing.T) { t.Fatal("generated code broken") }\n' > r/r_test.go`
 	_, env := goModule(t, map[string]string{
-		"a/a_test.go":  passing,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: gen\n        run: " + quoteYAML(gen) + "\n      - id: test\n        run: go test -count=1 ./...\n        needs: [gen]\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
+		"a/a_test.go": passing,
+		"vtc.yml":     "version: 1\ngates:\n  check:\n    steps:\n      - id: gen\n        run: " + quoteYAML(gen) + "\n      - id: test\n        run: go test -count=1 ./...\n        needs: [gen]\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
 	})
 	if r := exitOf(t, env, "run", "--jobs", "2"); r.code != app.ExitFail || !strings.Contains(r.stdout, "FAIL     test#") {
 		t.Fatalf("parallel: exit %d, want 1 like the serial run: the shards must see the package gen made\n%s%s", r.code, r.stdout, r.stderr)
@@ -69,7 +69,7 @@ const twoTests = "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}
 
 func splitTimes(t *testing.T, dir string) {
 	t.Helper()
-	writeTree(t, dir, map[string]string{".shinsoku/times/test.json": `{"schema":1,"step":"test","splitter":"gotest","units_ms":{"example.com/m/p":10000,"example.com/m/p TestA":5000,"example.com/m/p TestB":5000,"example.com/m/q":100}}`})
+	writeTree(t, dir, map[string]string{".vtc/times/test.json": `{"schema":1,"step":"test","splitter":"gotest","units_ms":{"example.com/m/p":10000,"example.com/m/p TestA":5000,"example.com/m/p TestB":5000,"example.com/m/q":100}}`})
 }
 
 func TestStepEnvReachesTheListingAndTheRemainderRunsWhatNobodyListed(t *testing.T) {
@@ -78,7 +78,7 @@ func TestStepEnvReachesTheListingAndTheRemainderRunsWhatNobodyListed(t *testing.
 		"gate env": "version: 1\ngates:\n  check:\n    env: {GOFLAGS: \"-tags=integration\"}\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, target: 6s, min: 0s, flags: \"-count=1\", tests: true}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir, env := goModule(t, map[string]string{"p/p_test.go": twoTests, "p/tag_test.go": tagged, "q/q_test.go": "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {}\n", "shinsoku.yml": yml})
+			dir, env := goModule(t, map[string]string{"p/p_test.go": twoTests, "p/tag_test.go": tagged, "q/q_test.go": "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {}\n", "vtc.yml": yml})
 			splitTimes(t, dir)
 			plan := exitOf(t, env, "plan", "--json")
 			if plan.code != app.ExitOK || !strings.Contains(plan.stdout, "TestIntegration") {
@@ -104,9 +104,9 @@ func TestCompletenessCheckFailsASplitThatDroppedAPackage(t *testing.T) {
 
 func TestIsolatedSplitWithAllowDirtyPlansTheTreeItRuns(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
-		"a/a_test.go":  passing,
-		".gitignore":   ".shinsoku/\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        isolate: worktree\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
+		"a/a_test.go": passing,
+		".gitignore":  ".vtc/\n",
+		"vtc.yml":     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        isolate: worktree\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
 	})
 	git(t, dir, "init", "-q")
 	git(t, dir, "add", ".")
@@ -135,7 +135,7 @@ func TestTwoCancelledRunsCompareDiff(t *testing.T) {
 
 func TestCompareRefusesRunsOfDifferentTrees(t *testing.T) {
 	dir := isolatedRepo(t)
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: test -f tracked.txt\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: test -f tracked.txt\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	git(t, dir, "commit", "-q", "-am", "plain gate")
@@ -156,9 +156,9 @@ func TestCompareRefusesASplitRunWithAnotherUnsplitCommand(t *testing.T) {
 	gateWith := func(flags string) string {
 		return "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + flags + " ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"" + flags + "\"}\n"
 	}
-	dir, env := goModule(t, map[string]string{"a/a_test.go": passing, "shinsoku.yml": gateWith("-count=1 -short")})
+	dir, env := goModule(t, map[string]string{"a/a_test.go": passing, "vtc.yml": gateWith("-count=1 -short")})
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
-	writeTree(t, dir, map[string]string{"shinsoku.yml": gateWith("-count=1")})
+	writeTree(t, dir, map[string]string{"vtc.yml": gateWith("-count=1")})
 	parallel := runReport(t, cli(t, env, "run", "--json"))
 	cmp := cli(t, env, "compare", serial.Name, parallel.Name)
 	if cmp.code != app.ExitFail || !strings.Contains(cmp.stdout, "unsplit command") {
@@ -175,7 +175,7 @@ func TestKeptWorktreesAndStepTempDirsLiveOutsideTheProject(t *testing.T) {
 	}
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: tmp\n        run: 'case \"$TMPDIR\" in \"$PWD\"*) exit 9;; esac; test -d \"$TMPDIR\" && touch \"$TMPDIR/x\" && (cd \"$TMPDIR\" && { pwd -W 2>/dev/null || pwd; }) > \"$PWD/tmpdir.txt\" && false'\n      - id: own\n        run: test \"$TMPDIR\" = /custom\n        env: {TMPDIR: /custom}\n"
 	plain := t.TempDir()
-	writeTree(t, plain, map[string]string{"shinsoku.yml": yml})
+	writeTree(t, plain, map[string]string{"vtc.yml": yml})
 	r := cli(t, newEnv(t, plain), "run")
 	if !strings.Contains(r.stdout, "FAIL     tmp") || strings.Contains(r.stdout, "exited 9") || !strings.Contains(r.stdout, "ok       own") {
 		t.Fatalf("run: %s%s", r.stdout, r.stderr)
@@ -196,14 +196,14 @@ func TestKeptWorktreesAndStepTempDirsLiveOutsideTheProject(t *testing.T) {
 
 func TestGateFilesNeverDirtyTheTree(t *testing.T) {
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: \"true\"\n"})
+	writeTree(t, dir, map[string]string{"vtc.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: \"true\"\n"})
 	git(t, dir, "init", "-q")
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-q", "-m", "init")
 	cli(t, newEnv(t, dir), "run")
 	second := runReport(t, cli(t, newEnv(t, dir), "run", "--json"))
 	if second.Git == nil || second.Git.Dirty || second.Git.Tree == "" {
-		t.Fatalf("git %+v: .shinsoku must not dirty the tree, and the tree hash must be recorded", second.Git)
+		t.Fatalf("git %+v: .vtc must not dirty the tree, and the tree hash must be recorded", second.Git)
 	}
 }
 
@@ -215,7 +215,7 @@ func TestSplitRefusesFlagsItCannotHonour(t *testing.T) {
 		"-count=1 -skip=X":     "the flag -skip=X",
 	} {
 		t.Run(want, func(t *testing.T) {
-			_, env := goModule(t, map[string]string{"a/a_test.go": passing, "shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + flags + " ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"" + flags + "\"}\n"})
+			_, env := goModule(t, map[string]string{"a/a_test.go": passing, "vtc.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test " + flags + " ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"" + flags + "\"}\n"})
 			if r := cli(t, env, "run"); r.code != app.ExitUsage || !strings.Contains(r.stderr, want) {
 				t.Fatalf("run: %d, want a configuration error naming %q\n%s%s", r.code, want, r.stdout, r.stderr)
 			}
@@ -225,15 +225,15 @@ func TestSplitRefusesFlagsItCannotHonour(t *testing.T) {
 
 func TestCachedResultsNeverOverwriteARecordedTime(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
-		"s/s_test.go":  "package s\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(300 * time.Millisecond) }\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, local: shards, shards: 1, allow-cached: true}\n",
+		"s/s_test.go": "package s\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(300 * time.Millisecond) }\n",
+		"vtc.yml":     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, local: shards, shards: 1, allow-cached: true}\n",
 	})
 	for range 2 {
 		if r := cli(t, env, "run", "--serial"); r.code != app.ExitOK {
 			t.Fatalf("run: %d %s%s", r.code, r.stdout, r.stderr)
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "times", "test.json"))
+	data, err := os.ReadFile(filepath.Join(dir, ".vtc", "times", "test.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,16 +250,16 @@ func TestCachedResultsNeverOverwriteARecordedTime(t *testing.T) {
 
 func TestTimesComeOnlyFromPassingStepsAndACorruptFileIsAWarning(t *testing.T) {
 	dir, env := goModule(t, map[string]string{
-		"a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { t.Fatal(\"no\") }\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 1, flags: \"-count=1\"}\n",
+		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { t.Fatal(\"no\") }\n",
+		"vtc.yml":     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 1, flags: \"-count=1\"}\n",
 	})
 	if r := cli(t, env, "run", "--serial"); r.code != app.ExitFail {
 		t.Fatalf("run: %d", r.code)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "times", "test.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, ".vtc", "times", "test.json")); !os.IsNotExist(err) {
 		t.Fatalf("a failed step recorded times: %v", err)
 	}
-	writeTree(t, dir, map[string]string{".shinsoku/times/test.json": "{not json"})
+	writeTree(t, dir, map[string]string{".vtc/times/test.json": "{not json"})
 	if p := cli(t, env, "plan"); p.code != app.ExitOK || !strings.Contains(p.stdout+p.stderr, "corrupt times file") {
 		t.Fatalf("plan with a corrupt times file: %d\n%s%s", p.code, p.stdout, p.stderr)
 	}
@@ -267,7 +267,7 @@ func TestTimesComeOnlyFromPassingStepsAndACorruptFileIsAWarning(t *testing.T) {
 
 func TestCommandNotFoundInAWorktreeNamesTheCleanCheckout(t *testing.T) {
 	dir := isolatedRepo(t)
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: iso\n        run: .bin/tool\n        isolate: worktree\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: iso\n        run: .bin/tool\n        isolate: worktree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	git(t, dir, "commit", "-q", "-am", "tool")
@@ -280,12 +280,12 @@ func TestCommandNotFoundInAWorktreeNamesTheCleanCheckout(t *testing.T) {
 func TestWrapperCommandTemplateSplitsAndComparesSame(t *testing.T) {
 	wrapper := "#!/bin/sh\nset -e\n[ \"$1\" = --all ] && shift\npkgs=\nwhile [ \"$1\" != -- ]; do pkgs=\"$pkgs $1\"; shift; done\nshift\nexec go test \"$@\" $pkgs\n"
 	_, env := goModule(t, map[string]string{
-		".bin/vxtest":  wrapper,
-		"a/a_test.go":  passing,
-		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --all ./... -- -count=1\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \".bin/vxtest --all {packages} -- {flags}\"}\n",
+		".bin/vxtest": wrapper,
+		"a/a_test.go": passing,
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+		"vtc.yml":     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --all ./... -- -count=1\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \".bin/vxtest --all {packages} -- {flags}\"}\n",
 	})
-	commitAll(t, env.Dir, ".shinsoku/\n")
+	commitAll(t, env.Dir, ".vtc/\n")
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
 	parallel := runReport(t, cli(t, env, "run", "--json"))
 	if serial.Status != schema.StatusPassed || parallel.Status != schema.StatusPassed {
@@ -295,7 +295,7 @@ func TestWrapperCommandTemplateSplitsAndComparesSame(t *testing.T) {
 		t.Fatalf("compare: %d\n%s", cmp.code, cmp.stdout)
 	}
 	bad := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \".bin/vxtest {packages}\"}\n"
-	writeTree(t, env.Dir, map[string]string{"shinsoku.yml": bad})
+	writeTree(t, env.Dir, map[string]string{"vtc.yml": bad})
 	if r := cli(t, env, "run"); r.code != app.ExitUsage || !strings.Contains(r.stderr, "without both {flags} and {packages}") {
 		t.Fatalf("template without {flags}: %d %s", r.code, r.stderr)
 	}
@@ -304,17 +304,17 @@ func TestWrapperCommandTemplateSplitsAndComparesSame(t *testing.T) {
 func TestCommittedTimesNeverChangeTheTreeHash(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"shinsoku.yml":              "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: \"true\"\n",
-		".shinsoku/times/test.json": `{"schema":1,"step":"test","splitter":"gotest","units_ms":{}}`,
+		"vtc.yml":              "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: \"true\"\n",
+		".vtc/times/test.json": `{"schema":1,"step":"test","splitter":"gotest","units_ms":{}}`,
 	})
 	git(t, dir, "init", "-q")
 	git(t, dir, "add", "--force", ".")
 	git(t, dir, "commit", "-q", "-m", "init")
 	first := runReport(t, cli(t, newEnv(t, dir), "run", "--serial", "--json"))
-	writeTree(t, dir, map[string]string{".shinsoku/times/test.json": `{"schema":1,"step":"test","splitter":"gotest","units_ms":{"m":1}}`})
+	writeTree(t, dir, map[string]string{".vtc/times/test.json": `{"schema":1,"step":"test","splitter":"gotest","units_ms":{"m":1}}`})
 	second := runReport(t, cli(t, newEnv(t, dir), "run", "--json"))
 	if first.Git == nil || second.Git == nil || first.Git.Tree != second.Git.Tree || second.Git.Dirty {
-		t.Fatalf("git %+v vs %+v: a committed times file that shinsoku rewrote changed the tree", first.Git, second.Git)
+		t.Fatalf("git %+v vs %+v: a committed times file that vtc rewrote changed the tree", first.Git, second.Git)
 	}
 	if cmp := cli(t, newEnv(t, dir), "compare", first.Name, second.Name); cmp.code != app.ExitOK {
 		t.Fatalf("compare: %d\n%s", cmp.code, cmp.stdout)

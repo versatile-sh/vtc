@@ -171,7 +171,7 @@ func TestBoom(t *testing.T) { panic("boom") }
 func writeLaneRepo(t *testing.T, project string, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	all := map[string]string{"go.mod": "module " + laneMod + "\n\ngo 1.21\n", "shinsoku.yml": project}
+	all := map[string]string{"go.mod": "module " + laneMod + "\n\ngo 1.21\n", "vtc.yml": project}
 	for name, content := range files {
 		all[name] = content
 	}
@@ -184,7 +184,7 @@ func writeLaneRepo(t *testing.T, project string, files map[string]string) string
 			t.Fatal(err)
 		}
 	}
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	return dir
 }
 
@@ -203,7 +203,7 @@ func seedLaneTimes(t *testing.T, dir string, units map[string]int64) {
 	if err := times.Record(run); err != nil {
 		t.Fatal(err)
 	}
-	if err := timing.Write(filepath.Join(dir, ".shinsoku", "times.json"), times); err != nil {
+	if err := timing.Write(filepath.Join(dir, ".vtc", "times.json"), times); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -290,7 +290,7 @@ func wholePackage(r ci.Record, pkg string) bool {
 
 func mergedReport(t *testing.T, env app.Env, record, junitPath, coverPath string) {
 	t.Helper()
-	args := []string{"check", ".shinsoku/plan.json"}
+	args := []string{"check", ".vtc/plan.json"}
 	if junitPath != "" {
 		args = append(args, "--junit", junitPath)
 	}
@@ -347,8 +347,8 @@ func TestWorkersLanesMatchOneWorker(t *testing.T) {
 	if p.Even || len(p.TestEstimatesMS[heavy]) != 8 {
 		t.Fatalf("even %v estimates %v", p.Even, p.TestEstimatesMS)
 	}
-	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "4", "--out", ".shinsoku/w4", "--cover")
-	wide := readShard(t, dir, ".shinsoku/w4")
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "4", "--out", ".vtc/w4", "--cover")
+	wide := readShard(t, dir, ".vtc/w4")
 	if len(wide.Lanes) < 2 {
 		t.Fatalf("lanes %+v", wide.Lanes)
 	}
@@ -358,16 +358,16 @@ func TestWorkersLanesMatchOneWorker(t *testing.T) {
 	if !wholePackage(wide, laneMod+"/serial") {
 		t.Fatalf("serial package was cut across lanes: %+v", wide.Lanes)
 	}
-	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "1", "--out", ".shinsoku/w1", "--cover")
-	one := readShard(t, dir, ".shinsoku/w1")
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "1", "--out", ".vtc/w1", "--cover")
+	one := readShard(t, dir, ".vtc/w1")
 	if len(one.Lanes) != 1 || !one.Passed || !wide.Passed || !slices.Equal(packageRows(wide), packageRows(one)) {
 		t.Fatalf("workers 4 passed %v packages %v\nworkers 1 lanes %d passed %v packages %v", wide.Passed, packageRows(wide), len(one.Lanes), one.Passed, packageRows(one))
 	}
 	out := t.TempDir()
 	wideJUnit, oneJUnit := filepath.Join(out, "w4.xml"), filepath.Join(out, "w1.xml")
 	wideCover, oneCover := filepath.Join(out, "w4.out"), filepath.Join(out, "w1.out")
-	mergedReport(t, env, ".shinsoku/w4", wideJUnit, wideCover)
-	mergedReport(t, env, ".shinsoku/w1", oneJUnit, oneCover)
+	mergedReport(t, env, ".vtc/w4", wideJUnit, wideCover)
+	mergedReport(t, env, ".vtc/w1", oneJUnit, oneCover)
 	got, err := os.ReadFile(wideJUnit)
 	if err != nil {
 		t.Fatal(err)
@@ -389,12 +389,12 @@ func TestWorkersAtomicCoverMatchesTheCoveredSet(t *testing.T) {
 	seedLaneTimes(t, dir, laneUnits(1000, nil))
 	env := newEnv(t, dir, "LANE_LOCK="+filepath.Join(t.TempDir(), "lock"))
 	readPlanAfter(t, env)
-	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "4", "--out", ".shinsoku/w4", "--cover")
-	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "1", "--out", ".shinsoku/w1", "--cover")
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "4", "--out", ".vtc/w4", "--cover")
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "1", "--out", ".vtc/w1", "--cover")
 	out := t.TempDir()
 	wideCover, oneCover := filepath.Join(out, "w4.out"), filepath.Join(out, "w1.out")
-	mergedReport(t, env, ".shinsoku/w4", "", wideCover)
-	mergedReport(t, env, ".shinsoku/w1", "", oneCover)
+	mergedReport(t, env, ".vtc/w4", "", wideCover)
+	mergedReport(t, env, ".vtc/w1", "", oneCover)
 	if got, want := coveredBlocks(t, wideCover), coveredBlocks(t, oneCover); !slices.Equal(got, want) || len(got) == 0 {
 		t.Fatalf("covered blocks %v\nwant %v", got, want)
 	}
@@ -405,8 +405,8 @@ func TestWorkersCollapseASplitPackageToItsWorstResult(t *testing.T) {
 	seedLaneTimes(t, dir, laneUnits(1000, nil))
 	env := newEnv(t, dir, "LANE_LOCK="+filepath.Join(t.TempDir(), "lock"))
 	readPlanAfter(t, env)
-	mustCLI(t, env, app.ExitFail, "test", "--shard", "0", "--workers", "4", "--out", ".shinsoku/w4")
-	r := readShard(t, dir, ".shinsoku/w4")
+	mustCLI(t, env, app.ExitFail, "test", "--shard", "0", "--workers", "4", "--out", ".vtc/w4")
+	r := readShard(t, dir, ".vtc/w4")
 	heavy := laneMod + "/heavy"
 	if lanesTouching(r, heavy) < 2 || !slices.Equal(packageResults(r, heavy), []string{"fail"}) {
 		t.Fatalf("lanes %d packages %v\n%+v", lanesTouching(r, heavy), packageResults(r, heavy), r.Lanes)
@@ -420,13 +420,13 @@ func TestWorkersFlakyPassRefusesAPanic(t *testing.T) {
 	seedLaneTimes(t, dir, laneUnits(1000, map[string]int64{laneMod + "/boom TestBoom": 20}))
 	env := newEnv(t, dir, "LANE_LOCK="+filepath.Join(t.TempDir(), "lock"))
 	readPlanAfter(t, env)
-	wide := mustCLI(t, env, app.ExitFail, "test", "--shard", "0", "--workers", "4", "--flaky", "1", "--flaky-pass", "--out", ".shinsoku/w4")
-	one := mustCLI(t, env, app.ExitFail, "test", "--shard", "0", "--workers", "1", "--flaky", "1", "--flaky-pass", "--out", ".shinsoku/w1")
+	wide := mustCLI(t, env, app.ExitFail, "test", "--shard", "0", "--workers", "4", "--flaky", "1", "--flaky-pass", "--out", ".vtc/w4")
+	one := mustCLI(t, env, app.ExitFail, "test", "--shard", "0", "--workers", "1", "--flaky", "1", "--flaky-pass", "--out", ".vtc/w1")
 	if refusal(wide.stdout) == "" || refusal(wide.stdout) != refusal(one.stdout) {
 		t.Fatalf("workers 4:\n%s\nworkers 1:\n%s", wide.stdout, one.stdout)
 	}
 	boom := laneMod + "/boom"
-	wrec, orec := readShard(t, dir, ".shinsoku/w4"), readShard(t, dir, ".shinsoku/w1")
+	wrec, orec := readShard(t, dir, ".vtc/w4"), readShard(t, dir, ".vtc/w1")
 	if !slices.Contains(wrec.Died, boom) || !slices.Contains(orec.Died, boom) {
 		t.Fatalf("died workers 4 %v workers 1 %v", wrec.Died, orec.Died)
 	}
@@ -449,8 +449,8 @@ func TestWorkersBudgetUsesFourLanes(t *testing.T) {
 	seedLaneTimes(t, dir, units)
 	env := newEnv(t, dir)
 	readPlanAfter(t, env)
-	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "4", "--out", ".shinsoku/w4")
-	r := readShard(t, dir, ".shinsoku/w4")
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--workers", "4", "--out", ".vtc/w4")
+	r := readShard(t, dir, ".vtc/w4")
 	plan := readPlan(t, dir)
 	pkg := laneMod + "/heavy"
 	var longest, total int64
@@ -482,8 +482,8 @@ func TestWorkersDefaultIsOneLane(t *testing.T) {
 	seedLaneTimes(t, dir, laneUnits(1000, nil))
 	env := newEnv(t, dir, "LANE_LOCK="+filepath.Join(t.TempDir(), "lock"))
 	readPlanAfter(t, env)
-	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--out", ".shinsoku/def")
-	if r := readShard(t, dir, ".shinsoku/def"); len(r.Lanes) != 1 {
+	mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--out", ".vtc/def")
+	if r := readShard(t, dir, ".vtc/def"); len(r.Lanes) != 1 {
 		t.Fatalf("default lanes %d: %+v", len(r.Lanes), r.Lanes)
 	}
 }

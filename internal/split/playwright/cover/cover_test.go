@@ -179,7 +179,7 @@ func TestPreloadWritesTheScriptOnceByContent(t *testing.T) {
 		t.Fatalf("got %q and %q, %v", a, b, err)
 	}
 	data, err := os.ReadFile(a)
-	if err != nil || !strings.Contains(string(data), "SHINSOKU_PW_COVERAGE") {
+	if err != nil || !strings.Contains(string(data), "VTC_PW_COVERAGE") {
 		t.Fatalf("preload: %v", err)
 	}
 }

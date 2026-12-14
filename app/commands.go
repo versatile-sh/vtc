@@ -28,27 +28,29 @@ import (
 const defaultGate = "check"
 
 func (env Env) store() fs.Store {
-	return fs.Store{Root: filepath.Join(env.Dir, ".shinsoku", "runs")}
+	return fs.Store{Root: filepath.Join(env.Dir, ".vtc", "runs")}
 }
 
 const (
 	runnerConfig        = "shinsoku.json"
-	runnerConfigMessage = runnerConfig + " is the configuration of the task runner (versatile-sh/shinsoku), which vtc does not read (fix: use shinsoku.yml)"
+	runnerConfigMessage = runnerConfig + " is the configuration of the task runner (versatile-sh/shinsoku), which vtc does not read (fix: use vtc.yml)"
 )
 
 func loadConfig(env Env) (port.Config, error) {
+	env.migrateState()
 	if _, err := os.Stat(filepath.Join(env.Dir, runnerConfig)); err == nil {
 		return port.Config{}, codedUsage(codeRunnerConfig, runnerConfigMessage)
 	}
 	f := env.Registry.Formats[0]
-	data, err := os.ReadFile(filepath.Join(env.Dir, f.File()))
+	file, _ := env.legacyConfig(f.File())
+	data, err := os.ReadFile(filepath.Join(env.Dir, file))
 	if errors.Is(err, os.ErrNotExist) {
-		return port.Config{}, coded(codeNoConfig, fmt.Errorf("no %s in %s (fix: shinsoku init)", f.File(), env.Dir))
+		return port.Config{}, coded(codeNoConfig, fmt.Errorf("no %s in %s (fix: vtc init)", f.File(), env.Dir))
 	}
 	if err != nil {
 		return port.Config{}, err
 	}
-	return f.Parse(f.File(), data)
+	return f.Parse(file, data)
 }
 
 func pickGate(cfg port.Config, name string) (port.Gate, error) {
@@ -153,7 +155,7 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 	if spec.serial {
 		mode, jobs = schema.ModeSerial, 1
 	}
-	report := schema.Report{Schema: schema.Version, Tool: "shinsoku", Version: Version, Gate: g.Name, Label: spec.label, Mode: mode, Jobs: jobs, HostCPUs: env.CPUs, Selection: spec.selection}
+	report := schema.Report{Schema: schema.Version, Tool: "vtc", Version: Version, Gate: g.Name, Label: spec.label, Mode: mode, Jobs: jobs, HostCPUs: env.CPUs, Selection: spec.selection}
 	start := <-starts
 	head := "nogit"
 	if start.ok {
@@ -241,11 +243,11 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		return report, dir, nil
 	}
 	if report.Status == schema.StatusUnaffected {
-		fmt.Fprintf(live, "NOTHING AFFECTED: %s unaffected, none ran: shinsoku report %s\n", plural(len(report.Steps), "step"), dir.Name)
+		fmt.Fprintf(live, "NOTHING AFFECTED: %s unaffected, none ran: vtc report %s\n", plural(len(report.Steps), "step"), dir.Name)
 		return report, dir, nil
 	}
 	counts := countsText(report.Steps)
-	fmt.Fprintf(live, "%s in %s%s%s: shinsoku report %s\n", strings.ToUpper(string(report.Status)), textDuration(report.WallMS), counts, firstFailureSuffix(report.FirstFailure), dir.Name)
+	fmt.Fprintf(live, "%s in %s%s%s: vtc report %s\n", strings.ToUpper(string(report.Status)), textDuration(report.WallMS), counts, firstFailureSuffix(report.FirstFailure), dir.Name)
 	return report, dir, nil
 }
 
@@ -266,7 +268,7 @@ func reportCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	}
 	if *asHTML {
 		if len(positional) > 0 || *asJSON || *runs < 1 {
-			return badUsage("report --html takes no run, no --json and --runs of at least 1 (see shinsoku help report)")
+			return badUsage("report --html takes no run, no --json and --runs of at least 1 (see vtc help report)")
 		}
 		return writeDashboard(env, *out, *runs, stdout)
 	}
@@ -294,7 +296,7 @@ func reportCmd(env Env, args []string, stdout, stderr io.Writer) error {
 }
 
 func unfinished(name string) error {
-	return coded(codeUnfinished, fmt.Errorf("run %s did not finish: it is still running, or shinsoku was stopped before it wrote the result", name))
+	return coded(codeUnfinished, fmt.Errorf("run %s did not finish: it is still running, or vtc was stopped before it wrote the result", name))
 }
 
 func compareCmd(env Env, args []string, stdout, stderr io.Writer) error {
@@ -346,11 +348,11 @@ func comparedRuns(store fs.Store, refs []string) (schema.Report, port.RunDir, sc
 	switch len(refs) {
 	case 0:
 		if a, dirA, err = store.LatestWhere(func(r schema.Report) bool { return r.Mode == schema.ModeSerial }); err != nil {
-			return a, dirA, b, dirB, fmt.Errorf("no serial run to compare against (fix: shinsoku run --serial --label reference): %w", err)
+			return a, dirA, b, dirB, fmt.Errorf("no serial run to compare against (fix: vtc run --serial --label reference): %w", err)
 		}
 		b, dirB, err = store.LatestWhere(func(r schema.Report) bool { return r.Mode == schema.ModeParallel && r.Selection == nil })
 		if err != nil {
-			return a, dirA, b, dirB, fmt.Errorf("no full parallel run to compare (fix: shinsoku run --all): %w", err)
+			return a, dirA, b, dirB, fmt.Errorf("no full parallel run to compare (fix: vtc run --all): %w", err)
 		}
 	case 1:
 		if a, dirA, err = store.Load(refs[0]); err != nil {
@@ -366,7 +368,7 @@ func comparedRuns(store fs.Store, refs []string) (schema.Report, port.RunDir, sc
 		}
 		b, dirB, err = store.Load(refs[1])
 	default:
-		err = badUsage("compare takes at most two runs: shinsoku compare [runA [runB]]")
+		err = badUsage("compare takes at most two runs: vtc compare [runA [runB]]")
 	}
 	return a, dirA, b, dirB, err
 }

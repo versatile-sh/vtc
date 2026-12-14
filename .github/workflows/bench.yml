@@ -45,12 +45,12 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Build vtc
-        run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+        run: go build -o "$RUNNER_TEMP/bin/vtc" ./cmd/vtc
       - name: Build main for the same-job comparison
         run: |
           git fetch --depth 1 origin main
           git worktree add --detach "$RUNNER_TEMP/main-src" FETCH_HEAD
-          (cd "$RUNNER_TEMP/main-src" && go build -o "$RUNNER_TEMP/bin/main-shinsoku" ./cmd/shinsoku)
+          (cd "$RUNNER_TEMP/main-src" && go build -o "$RUNNER_TEMP/bin/main-vtc" ./cmd/vtc)
       - name: Fixtures
         if: inputs.only_budget != 'true'
         run: tools/bench/fixtures.sh "$RUNNER_TEMP/fixtures"
@@ -59,13 +59,13 @@ jobs:
         env:
           RUNS: ${{ inputs.runs || '21' }}
           RUNS_LARGE: ${{ inputs.runs_large || '5' }}
-        run: tools/bench/run.sh "$RUNNER_TEMP/fixtures" "$RUNNER_TEMP/bin/shinsoku" "$RUNS" "$RUNS_LARGE" "$RUNNER_TEMP/bench.tsv" "$RUNNER_TEMP/bin/main-shinsoku"
+        run: tools/bench/run.sh "$RUNNER_TEMP/fixtures" "$RUNNER_TEMP/bin/vtc" "$RUNS" "$RUNS_LARGE" "$RUNNER_TEMP/bench.tsv" "$RUNNER_TEMP/bin/main-vtc"
       - name: Summary
         if: inputs.only_budget != 'true'
         run: python3 -I tools/bench/summarize.py "$RUNNER_TEMP/bench.tsv" "$RUNNER_TEMP/bench.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Memory budget
         run: |
-          tools/bench/budget.sh "$RUNNER_TEMP/budget" "$RUNNER_TEMP/bin/shinsoku" "$RUNNER_TEMP/bin/main-shinsoku" "${RUNS_BUDGET}" "$RUNNER_TEMP/budget.tsv"
+          tools/bench/budget.sh "$RUNNER_TEMP/budget" "$RUNNER_TEMP/bin/vtc" "$RUNNER_TEMP/bin/main-vtc" "${RUNS_BUDGET}" "$RUNNER_TEMP/budget.tsv"
           python3 -I tools/bench/summarize.py "$RUNNER_TEMP/budget.tsv" "$RUNNER_TEMP/budget.json" | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           RUNS_BUDGET: ${{ inputs.runs_budget || '7' }}

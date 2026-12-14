@@ -55,7 +55,7 @@ func changeTests(pkg string, tests ...string) string {
 func changeRepo(t *testing.T, tests bool) string {
 	t.Helper()
 	dir := t.TempDir()
-	files := map[string]string{"go.mod": "module example.com/chg\n\ngo 1.21\n", "shinsoku.yml": changeProject(tests),
+	files := map[string]string{"go.mod": "module example.com/chg\n\ngo 1.21\n", "vtc.yml": changeProject(tests),
 		"alpha/alpha_test.go": changeTests("alpha", "TestA1", "800", "TestA2", "800", "TestA3", "800", "TestA4", "800"),
 		"alpha/old_test.go":   changeTests("alpha", "TestA0", "60"),
 		"beta/beta_test.go":   changeTests("beta", "TestB1", "100"),
@@ -67,7 +67,7 @@ func changeRepo(t *testing.T, tests bool) string {
 		files[p+"/sleep.go"] = sleeper(p)
 	}
 	writeTree(t, dir, files)
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	return dir
 }
 
@@ -145,7 +145,7 @@ func runCycle(t *testing.T, dir string, envs ...string) cycleResult {
 	t.Helper()
 	env := newEnv(t, dir, envs...)
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", strconv.Itoa(changeShards))
-	data, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "plan.json"))
+	data, err := os.ReadFile(filepath.Join(dir, ".vtc", "plan.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,11 +155,11 @@ func runCycle(t *testing.T, dir string, envs ...string) cycleResult {
 		pinShardTimes(t, dir, filepath.Join(dir, shards[i], ci.TimesFile), envs)
 	}
 	args := []string{"times", "merge", "--keep-plans", "2"}
-	if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "times.json")); err == nil {
-		args = append(args, ".shinsoku/times.json")
+	if _, err := os.Stat(filepath.Join(dir, ".vtc", "times.json")); err == nil {
+		args = append(args, ".vtc/times.json")
 	}
 	merge := mustCLI(t, env, app.ExitOK, append(args, shards...)...)
-	check := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, shards...)...)
+	check := mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, shards...)...)
 	res := cycleResult{plan: readPlan(t, dir), data: data, check: check.stdout, merge: merge.stdout}
 	for _, s := range shards {
 		raw, err := os.ReadFile(filepath.Join(dir, s, ci.RecordFile))
@@ -177,7 +177,7 @@ func runCycle(t *testing.T, dir string, envs ...string) cycleResult {
 
 func storedTimes(t *testing.T, dir string) timing.File {
 	t.Helper()
-	f, err := timing.Read(filepath.Join(dir, ".shinsoku", "times.json"))
+	f, err := timing.Read(filepath.Join(dir, ".vtc", "times.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,12 +230,12 @@ func TestCITestChangesBetweenRunsArePlannedRunOnceAndForgotten(t *testing.T) {
 
 			env := newEnv(t, dir)
 			mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", strconv.Itoa(changeShards))
-			again, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "plan.json"))
+			again, err := os.ReadFile(filepath.Join(dir, ".vtc", "plan.json"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", strconv.Itoa(changeShards))
-			repeat, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "plan.json"))
+			repeat, err := os.ReadFile(filepath.Join(dir, ".vtc", "plan.json"))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -110,7 +110,7 @@ func splitProjectFile() string {
 }
 
 func TestInteractiveRunShowsTheFailureAndKeepsTheExitCode(t *testing.T) {
-	_, env := goModule(t, map[string]string{"a/a_test.go": passing, "b/b_test.go": brokenTest, "shinsoku.yml": splitProjectFile()})
+	_, env := goModule(t, map[string]string{"a/a_test.go": passing, "b/b_test.go": brokenTest, "vtc.yml": splitProjectFile()})
 	master, slave, scr := openPTY(t)
 	env = terminalEnv(env, slave)
 	var stderr bytes.Buffer
@@ -133,7 +133,7 @@ func TestInteractiveRunShowsTheFailureAndKeepsTheExitCode(t *testing.T) {
 }
 
 func TestInteractiveRunClosesWhenItPasses(t *testing.T) {
-	_, env := goModule(t, map[string]string{"a/a_test.go": passing, "shinsoku.yml": splitProjectFile()})
+	_, env := goModule(t, map[string]string{"a/a_test.go": passing, "vtc.yml": splitProjectFile()})
 	_, slave, scr := openPTY(t)
 	env = terminalEnv(env, slave)
 	var stderr bytes.Buffer

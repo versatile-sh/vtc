@@ -22,10 +22,10 @@ const defaultHistory = 10
 var historyCommand = command{
 	name:    "history",
 	summary: "List past runs and CI shards: when, commit, mode, wall, CPU, memory, verdict and tests.",
-	about: "Reads .shinsoku/runs/ and the shard records under " + defaultShardDir + "; newest first. CPU is the sum over steps, memory the\n" +
+	about: "Reads .vtc/runs/ and the shard records under " + defaultShardDir + "; newest first. CPU is the sum over steps, memory the\n" +
 		"largest peak of any step. TESTS and FAILED TESTS count the tests the split steps recorded; a run without split results shows -.\n" +
 		"A package that failed with no failing test shows only in the verdict.",
-	example: "shinsoku history -n 5",
+	example: "vtc history -n 5",
 	options: []option{
 		{[]string{"n"}, "<count>", "how many entries to show (default " + strconv.Itoa(defaultHistory) + ")"},
 		jsonOption, cwdOption,
@@ -59,7 +59,7 @@ func historyCmd(env Env, args []string, stdout io.Writer) error {
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage("history takes no arguments (see shinsoku help history)")
+		return badUsage("history takes no arguments (see vtc help history)")
 	}
 	if *count < 1 {
 		return badUsage("-n must be at least 1")
@@ -75,7 +75,7 @@ func historyCmd(env Env, args []string, stdout io.Writer) error {
 		return printJSON(stdout, historyDoc{History: entries})
 	}
 	if len(entries) == 0 {
-		fmt.Fprintln(stdout, "no runs recorded (fix: shinsoku run)")
+		fmt.Fprintln(stdout, "no runs recorded (fix: vtc run)")
 		return nil
 	}
 	renderHistory(stdout, term.PaletteFor(stdout, env.Environ), env.Now(), entries)

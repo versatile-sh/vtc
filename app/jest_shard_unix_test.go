@@ -48,7 +48,7 @@ func TestJestShardRunsInOneNodeProcessAndStillProvesExactlyOnce(t *testing.T) {
 	_, dir := jestProject(t)
 	bin, count := countingNode(t)
 	env := newEnv(t, dir, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	env.Exe = builtShinsoku(t)
+	env.Exe = builtVtc(t)
 
 	whole := cli(t, env, "jest", "run")
 	if whole.code != app.ExitFail {
@@ -66,7 +66,7 @@ func TestJestShardRunsInOneNodeProcessAndStillProvesExactlyOnce(t *testing.T) {
 			t.Fatalf("shard %s started node %d times, want 1 (no listing pass, no npx)", spec, n)
 		}
 		shard := strings.SplitN(spec, "/", 2)[0]
-		raw, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "jest", shard, "record.json"))
+		raw, err := os.ReadFile(filepath.Join(dir, ".vtc", "jest", shard, "record.json"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +77,7 @@ func TestJestShardRunsInOneNodeProcessAndStillProvesExactlyOnce(t *testing.T) {
 			t.Fatalf("shard %s record: %s %v", spec, raw, err)
 		}
 	}
-	check := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2")
+	check := cli(t, env, "jest", "check", ".vtc/jest/1", ".vtc/jest/2")
 	if check.code != app.ExitFail || !strings.Contains(check.stdout, "test files ran exactly once") {
 		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
 	}
@@ -86,10 +86,10 @@ func TestJestShardRunsInOneNodeProcessAndStillProvesExactlyOnce(t *testing.T) {
 	}
 }
 
-func builtShinsoku(t *testing.T) string {
+func builtVtc(t *testing.T) string {
 	t.Helper()
-	exe := filepath.Join(t.TempDir(), "shinsoku")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "github.com/versatile-sh/vtc/cmd/shinsoku")
+	exe := filepath.Join(t.TempDir(), "vtc")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "github.com/versatile-sh/vtc/cmd/vtc")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
@@ -98,7 +98,7 @@ func builtShinsoku(t *testing.T) string {
 
 func TestJestShardKeepsEmptyShardsGreenButNotAnEmptySelectionOrAFailedAssign(t *testing.T) {
 	env, dir := jestProject(t)
-	env.Exe = builtShinsoku(t)
+	env.Exe = builtVtc(t)
 	empty := cli(t, env, "jest", "run", "--shard", "7/7", "--out", "out/seven")
 	if empty.code != app.ExitOK {
 		t.Fatalf("an empty shard of a 6-file plan: %d\n%s%s", empty.code, empty.stdout, empty.stderr)
@@ -140,7 +140,7 @@ func TestJestShardKeepsTheListingPathWhenTheProjectConfiguresASequencer(t *testi
 		t.Fatal(err)
 	}
 	env := newEnv(t, dir)
-	env.Exe = builtShinsoku(t)
+	env.Exe = builtVtc(t)
 	r := cli(t, env, "jest", "run", "--shard", "1/2")
 	if r.code != app.ExitOK && r.code != app.ExitFail {
 		t.Fatalf("shard: %d\n%s%s", r.code, r.stdout, r.stderr)
@@ -152,7 +152,7 @@ func TestJestShardKeepsTheListingPathWhenTheProjectConfiguresASequencer(t *testi
 
 func TestJestShardReportsEachTestOfACutFileOnceInItsJUnit(t *testing.T) {
 	env, dir := jestProject(t)
-	env.Exe = builtShinsoku(t)
+	env.Exe = builtVtc(t)
 	if whole := cli(t, env, "jest", "run", "--", "--maxWorkers=2"); whole.code != app.ExitFail {
 		t.Fatalf("whole: %d\n%s%s", whole.code, whole.stdout, whole.stderr)
 	}
@@ -163,11 +163,11 @@ func TestJestShardReportsEachTestOfACutFileOnceInItsJUnit(t *testing.T) {
 			t.Fatalf("shard %s: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
 		}
 	}
-	check := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2", "--junit", "out/all.xml")
+	check := cli(t, env, "jest", "check", ".vtc/jest/1", ".vtc/jest/2", "--junit", "out/all.xml")
 	if check.code != app.ExitFail {
 		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
 	}
-	parts, err := filepath.Glob(filepath.Join(dir, ".shinsoku", "jest", "*", "junit-*.xml"))
+	parts, err := filepath.Glob(filepath.Join(dir, ".vtc", "jest", "*", "junit-*.xml"))
 	if err != nil || len(parts) < 3 {
 		t.Fatalf("junit parts %q %v: slow.test.js was not cut", parts, err)
 	}
@@ -186,7 +186,7 @@ func TestJestShardReportsEachTestOfACutFileOnceInItsJUnit(t *testing.T) {
 
 func TestJestShardHoldingOnlyCutGroupsStillReportsEveryTestOnce(t *testing.T) {
 	env, dir := jestProject(t)
-	env.Exe = builtShinsoku(t)
+	env.Exe = builtVtc(t)
 	whole := cli(t, env, "jest", "run")
 	if whole.code != app.ExitFail {
 		t.Fatalf("whole: %d\n%s%s", whole.code, whole.stdout, whole.stderr)
@@ -215,10 +215,10 @@ func TestJestShardHoldingOnlyCutGroupsStillReportsEveryTestOnce(t *testing.T) {
 		if r.code != app.ExitOK && r.code != app.ExitFail {
 			t.Fatalf("shard %d: %d\n%s%s", i, r.code, r.stdout, r.stderr)
 		}
-		records = append(records, filepath.Join(".shinsoku", "jest", strconv.Itoa(i)))
+		records = append(records, filepath.Join(".vtc", "jest", strconv.Itoa(i)))
 	}
 	var plan jest.Plan
-	if err := json.Unmarshal(mustRead(t, filepath.Join(dir, ".shinsoku", "jest", "1", "plan.json")), &plan); err != nil {
+	if err := json.Unmarshal(mustRead(t, filepath.Join(dir, ".vtc", "jest", "1", "plan.json")), &plan); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(plan.Shards, func(s jest.Shard) bool { return plan.EmptyShard(s.Index) && len(s.Units) > 0 }) {
@@ -279,7 +279,7 @@ func TestJestShardReplaysPassingFilesAndRerunsWhatAChangedImportReaches(t *testi
 	_, dir := jestProject(t)
 	bin, count := countingNode(t)
 	env := newEnv(t, dir, "CI=true", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	env.Exe = builtShinsoku(t)
+	env.Exe = builtVtc(t)
 	run := func(label string) (int, string) {
 		t.Helper()
 		r := cli(t, env, "jest", "run", "--shard", "1/1", "--level", "file")
@@ -289,7 +289,7 @@ func TestJestShardReplaysPassingFilesAndRerunsWhatAChangedImportReaches(t *testi
 		if n := nodeStarts(t, count); n != 1 {
 			t.Fatalf("%s started node %d times, want 1", label, n)
 		}
-		check := cli(t, env, "jest", "check", ".shinsoku/jest/1")
+		check := cli(t, env, "jest", "check", ".vtc/jest/1")
 		if check.code != app.ExitFail || !strings.Contains(check.stdout, "test files ran exactly once") {
 			t.Fatalf("%s check: %d\n%s%s", label, check.code, check.stdout, check.stderr)
 		}
@@ -322,8 +322,8 @@ func TestJestShardReplaysPassingFilesAndRerunsWhatAChangedImportReaches(t *testi
 
 func TestJestAffectedRunsOnlyTheFilesAChangedModuleReachesAndPassesWhenNoneDo(t *testing.T) {
 	env, dir := jestProject(t)
-	env.Exe = builtShinsoku(t)
-	commitAll(t, dir, "node_modules/\ncoverage/\n.shinsoku/\n")
+	env.Exe = builtVtc(t)
+	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")
 	none := cli(t, env, "jest", "run", "--affected", "--base", "HEAD")
 	if none.code != app.ExitOK || !strings.Contains(none.stdout, "affected 0 of 6 test files") {
 		t.Fatalf("an unchanged tree: %d\n%s%s", none.code, none.stdout, none.stderr)
@@ -337,14 +337,14 @@ func TestJestAffectedRunsOnlyTheFilesAChangedModuleReachesAndPassesWhenNoneDo(t 
 			t.Fatalf("shard %s after editing src/text.js: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
 		}
 	}
-	check := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2")
+	check := cli(t, env, "jest", "check", ".vtc/jest/1", ".vtc/jest/2")
 	if check.code != app.ExitOK || !strings.Contains(check.stdout, "test files ran exactly once") {
 		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
 	}
 	var plan struct {
 		Files []string `json:"Files"`
 	}
-	if err := json.Unmarshal(mustRead(t, filepath.Join(dir, ".shinsoku", "jest", "1", "plan.json")), &plan); err != nil {
+	if err := json.Unmarshal(mustRead(t, filepath.Join(dir, ".vtc", "jest", "1", "plan.json")), &plan); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"tests/mixed.test.js", "tests/text.test.js", "tests/tiny.test.js"}; strings.Join(plan.Files, " ") != strings.Join(want, " ") {
@@ -363,7 +363,7 @@ func mustRead(t *testing.T, path string) []byte {
 
 func TestJestShardCutsTheFileThatOutweighsItsWorkersShareAndStillMatchesTheWholeRun(t *testing.T) {
 	env, _ := jestProject(t)
-	env.Exe = builtShinsoku(t)
+	env.Exe = builtVtc(t)
 	whole := cli(t, env, "jest", "run", "--", "--maxWorkers=2")
 	if whole.code != app.ExitFail {
 		t.Fatalf("whole: %d\n%s%s", whole.code, whole.stdout, whole.stderr)
@@ -375,7 +375,7 @@ func TestJestShardCutsTheFileThatOutweighsItsWorkersShareAndStillMatchesTheWhole
 			t.Fatalf("shard %s: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
 		}
 		cut = cut || strings.Contains(r.stdout, "cut      shard")
-		if strings.Contains(r.stdout, "cut      shard") && len(mustGlob(t, filepath.Join(env.Dir, ".shinsoku", "jest", strings.SplitN(spec, "/", 2)[0], "log-*.txt"))) == 0 {
+		if strings.Contains(r.stdout, "cut      shard") && len(mustGlob(t, filepath.Join(env.Dir, ".vtc", "jest", strings.SplitN(spec, "/", 2)[0], "log-*.txt"))) == 0 {
 			t.Fatalf("shard %s ran its groups without their own logs", spec)
 		}
 	}
@@ -387,12 +387,12 @@ func TestJestShardCutsTheFileThatOutweighsItsWorkersShareAndStillMatchesTheWhole
 		if strings.Contains(r.stdout, "cut      shard") {
 			t.Fatalf("shard %s cut a file whose cut saves less than its --cut-start:\n%s", spec, r.stdout)
 		}
-		plan := string(mustRead(t, filepath.Join(env.Dir, ".shinsoku", "jest", strings.SplitN(spec, "/", 2)[0], "plan.json")))
+		plan := string(mustRead(t, filepath.Join(env.Dir, ".vtc", "jest", strings.SplitN(spec, "/", 2)[0], "plan.json")))
 		if !strings.Contains(plan, "tests/slow.test.js runs whole: cutting it saves") {
 			t.Fatalf("shard %s plan has no note for the file it kept whole:\n%s", spec, plan)
 		}
 	}
-	check := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2")
+	check := cli(t, env, "jest", "check", ".vtc/jest/1", ".vtc/jest/2")
 	if check.code != app.ExitFail || !strings.Contains(check.stdout, "test files ran exactly once") {
 		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
 	}
@@ -403,8 +403,8 @@ func TestJestShardCutsTheFileThatOutweighsItsWorkersShareAndStillMatchesTheWhole
 
 func TestJestRunNarrowsToTheChangeByDefaultAndAllRunsEverything(t *testing.T) {
 	env, dir := jestProject(t)
-	env.Exe = builtShinsoku(t)
-	commitAll(t, dir, "node_modules/\ncoverage/\n.shinsoku/\n")
+	env.Exe = builtVtc(t)
+	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")
 	text := filepath.Join(dir, "src", "text.js")
 	if err := os.WriteFile(text, append(mustRead(t, text), "\n// edited\n"...), 0o644); err != nil {
 		t.Fatal(err)
@@ -430,7 +430,7 @@ func TestJestRunNarrowsToTheChangeByDefaultAndAllRunsEverything(t *testing.T) {
 
 func TestJestRunWithoutAGitBaseRunsEveryFileAndSaysWhy(t *testing.T) {
 	env, _ := jestProject(t)
-	env.Exe = builtShinsoku(t)
+	env.Exe = builtVtc(t)
 	r := cli(t, env, "jest", "run")
 	if r.code == app.ExitUsage || !strings.Contains(r.stdout, "scope    all: no base revision") || strings.Contains(r.stdout, "affected ") {
 		t.Fatalf("no repository: %d\n%s%s", r.code, r.stdout, r.stderr)

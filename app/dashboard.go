@@ -41,7 +41,7 @@ func writeDashboard(env Env, out string, runs int, stdout io.Writer) error {
 	}
 	d := insight.BuildDashboard(loaded, flaky, insight.DefaultTop)
 	if out == "" {
-		out = filepath.Join(".shinsoku", "report")
+		out = filepath.Join(".vtc", "report")
 	}
 	dir := out
 	if !filepath.IsAbs(dir) {

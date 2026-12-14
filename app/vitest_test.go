@@ -29,7 +29,7 @@ func vitestProject(t *testing.T) (app.Env, string) {
 	t.Helper()
 	env, dir := vitestRepo(t, map[string]string{
 		"package.json":  vitestPackage,
-		".gitignore":    "node_modules\n.shinsoku\n",
+		".gitignore":    "node_modules\n.vtc\n",
 		"src/a.ts":      "export const a = () => 1\n",
 		"src/b.ts":      "export const b = () => 2\n",
 		"src/a.test.ts": "import { test, expect } from 'vitest'\nimport { a } from './a'\ntest('a', () => expect(a()).toBe(1))\n",
@@ -92,7 +92,7 @@ func TestVitestRunRunsEverythingAndSaysWhyWhenTheListingFails(t *testing.T) {
 		env, dir := vitestRepo(t, map[string]string{
 			"node_modules/vitest/vitest.mjs": "import fs from 'node:fs'\nif (process.argv[2] === 'list') { " + script + " } else { console.log('RAN ' + process.argv.slice(3).join(' ')) }\n",
 			"src/a.ts":                       "export const a = 1\n",
-			".gitignore":                     ".shinsoku\n",
+			".gitignore":                     ".vtc\n",
 		})
 		if err := os.WriteFile(filepath.Join(dir, "src", "a.ts"), []byte("export const a = 2\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -107,7 +107,7 @@ func TestVitestRunRunsEverythingAndSaysWhyWhenTheListingFails(t *testing.T) {
 func TestVitestRunRunsEverythingOnAScheduleAndWithoutAGitBase(t *testing.T) {
 	env, _ := vitestRepo(t, map[string]string{
 		"node_modules/vitest/vitest.mjs": "console.log('RAN ' + process.argv.slice(2).join(' '))\n",
-		".gitignore":                     ".shinsoku\n",
+		".gitignore":                     ".vtc\n",
 		"src/a.ts":                       "export const a = 1\n",
 	})
 	scheduled := env
@@ -126,7 +126,7 @@ func TestVitestRunNamesFilesRelativeToTheRealProjectFolderWhenItIsReachedThrough
 		"node_modules/vitest/vitest.mjs": "import fs from 'node:fs'\nif (process.argv[2] === 'list') { fs.writeFileSync(process.argv.find((a) => a.startsWith('--json=')).slice(7), JSON.stringify([{ file: process.cwd() + '/src/a.test.ts' }])) } else { console.log('RAN ' + process.argv.slice(3).join(' ')) }\n",
 		"src/a.ts":                       "export const a = 1\n",
 		"src/a.test.ts":                  "export {}\n",
-		".gitignore":                     ".shinsoku\n",
+		".gitignore":                     ".vtc\n",
 	})
 	if err := os.WriteFile(filepath.Join(dir, "src", "a.ts"), []byte("export const a = 2\n"), 0o644); err != nil {
 		t.Fatal(err)

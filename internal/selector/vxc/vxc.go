@@ -56,7 +56,7 @@ func Args(req gotest.NarrowRequest) []string {
 }
 
 // FromPlan maps a vxc dry-run plan to a Narrowing; top is the resolved repository root vxc's files are relative to,
-// and changed the absolute changed files shinsoku saw, each of which vxc must have seen too.
+// and changed the absolute changed files vtc saw, each of which vxc must have seen too.
 func FromPlan(plan app.Plan, top string, changed []string) (gotest.Narrowing, error) {
 	r := plan.Result
 	engine := Engine()
@@ -143,7 +143,7 @@ func firstLine(s string) string {
 }
 
 // EnableVar is the environment variable that turns the vxc test-level narrowing on; its value must be vxc.
-const EnableVar = "SHINSOKU_SELECT_TESTS"
+const EnableVar = "VTC_SELECT_TESTS"
 
 // Enabled reports whether environ turns the vxc test-level narrowing on; it is off by default.
 func Enabled(environ []string) bool {

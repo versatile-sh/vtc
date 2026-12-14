@@ -143,6 +143,7 @@ func (o runOptions) check() error {
 
 func (env Env) at(cwd string) (Env, error) {
 	if cwd == "" {
+		env.migrateState()
 		return env, nil
 	}
 	dir := cwd
@@ -154,6 +155,7 @@ func (env Env) at(cwd string) (Env, error) {
 		return Env{}, badUsage(fmt.Sprintf("--cwd %q is not a directory", cwd))
 	}
 	env.Dir = filepath.Clean(dir)
+	env.migrateState()
 	return env, nil
 }
 

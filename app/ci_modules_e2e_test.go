@@ -72,9 +72,9 @@ func modulesRepo(t *testing.T, project string) (string, app.Env, string) {
 		"other/go.mod":          "module example.com/other\n\ngo 1.21\n",
 		"other/x/x_test.go":     plainTest,
 		"other/spawn/s_test.go": spawnTest,
-		"shinsoku.yml":          project,
+		"vtc.yml":               project,
 	})
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	return dir, newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off", "VXTEST_LOG="+log), log
 }
 
@@ -122,7 +122,7 @@ func TestCIModulesShardsCoverTheSerialRunOfEveryModuleOnce(t *testing.T) {
 	for i := range shards {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
 	}
-	ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, shards...)...)
+	ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, shards...)...)
 	if !strings.Contains(ok.stdout, "PASS: every planned unit ran exactly once") {
 		t.Fatalf("check output:\n%s", ok.stdout)
 	}
@@ -204,7 +204,7 @@ func TestCIModulesShardsCoverTheSerialRunOfEveryModuleOnce(t *testing.T) {
 func TestCIModulesRefuseAShardPlannedWithOtherRouting(t *testing.T) {
 	dir, env, _ := modulesRepo(t, modulesProject)
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
-	writeTree(t, dir, map[string]string{"shinsoku.yml": strings.Replace(modulesProject, "VXTEST_SPAWNTRACE=off", "VXTEST_SPAWNTRACE=on", 1)})
+	writeTree(t, dir, map[string]string{"vtc.yml": strings.Replace(modulesProject, "VXTEST_SPAWNTRACE=off", "VXTEST_SPAWNTRACE=on", 1)})
 	git(t, dir, "commit", "-q", "-am", "other env")
 	r := cli(t, env, "test", "--shard", "0")
 	if r.code == app.ExitOK || !strings.Contains(r.stderr+r.stdout, "routing") {
@@ -227,7 +227,7 @@ func TestCIModulesRefuseBadOptions(t *testing.T) {
 		"not a directory under the step's directory": {"modules: [\".\", other]", "modules: [\"../up\"]"},
 		"which is not <import path>=<value>":         {"example.com/other/spawn=-short", "-short"},
 		"GOFLAGS in package-env":                     {"VXTEST_SPAWNTRACE=off", "GOFLAGS=-v"},
-		"not a flag shinsoku knows":                  {"example.com/other/spawn=-short", "example.com/other/spawn=other/x"},
+		"not a flag vtc knows":                       {"example.com/other/spawn=-short", "example.com/other/spawn=other/x"},
 	} {
 		t.Run(want, func(t *testing.T) {
 			_, env, _ := modulesRepo(t, strings.Replace(modulesProject, change[0], change[1], 1))

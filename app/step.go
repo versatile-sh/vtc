@@ -199,7 +199,7 @@ func shortKey(parts ...string) string {
 const tmpDirName = "t"
 
 func (r *stepRunner) scratch(root, kind, id string) string {
-	return filepath.Join(root, "shinsoku", kind, projectKey(r.env.Dir), r.dir.Name, id)
+	return filepath.Join(root, "vtc", kind, projectKey(r.env.Dir), r.dir.Name, id)
 }
 
 type stepTmp struct {
@@ -288,7 +288,7 @@ func (r *stepRunner) dropTmp(t stepTmp, remove bool) {
 	}
 }
 
-const resultsRedirect = ` > "$SHINSOKU_RESULTS"`
+const resultsRedirect = ` > "$VTC_RESULTS"`
 
 func plainGoTest(step port.Step) bool {
 	return len(step.Run) == 1 && gotest.Plain(step.Run[0], resultsRedirect)
@@ -663,7 +663,7 @@ func (r *stepRunner) drop(ctx context.Context, g *splitGroup) {
 		return
 	}
 	if err := r.removeTree(ctx, g.tree); err != nil {
-		fmt.Fprintf(r.live, "shinsoku: remove the planning worktree %s: %v\n", g.tree, err)
+		fmt.Fprintf(r.live, "vtc: remove the planning worktree %s: %v\n", g.tree, err)
 	}
 	g.tree = ""
 }
@@ -674,7 +674,7 @@ func (r *stepRunner) note(log, msg string) {
 		return
 	}
 	defer f.Close()
-	fmt.Fprintf(f, "shinsoku: %s\n", msg)
+	fmt.Fprintf(f, "vtc: %s\n", msg)
 }
 
 func (r *stepRunner) pruneSlots() {

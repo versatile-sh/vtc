@@ -142,7 +142,7 @@ func TestWorldChangesWithEveryFileNoSpecKeyCovers(t *testing.T) {
 	writeFile(t, filepath.Join(step, "tests", "mock-server.ts"), "serve(1)\n")
 	writeFile(t, filepath.Join(step, "tests", ".fixtures", "user.json"), `{"n":1}`)
 	writeFile(t, filepath.Join(step, "tests", "data.json"), `{"n":1}`)
-	writeFile(t, filepath.Join(step, "tests", ".shinsoku", "state"), "1\n")
+	writeFile(t, filepath.Join(step, "tests", ".vtc", "state"), "1\n")
 	writeFile(t, filepath.Join(step, "node_modules", "x", "index.js"), "1\n")
 	writeFile(t, filepath.Join(step, "tests", "global-setup.ts"), "export default 1\n")
 	roots := playwright.CacheRoots{Root: "tests", TestDirs: []string{"tests"}, Global: []string{"tests/global-setup.ts"}}
@@ -158,7 +158,7 @@ func TestWorldChangesWithEveryFileNoSpecKeyCovers(t *testing.T) {
 	last := world()
 	writeFile(t, filepath.Join(step, "tests", "a.spec.ts"), "test('a', 2)\n")
 	writeFile(t, filepath.Join(step, "tests", "helper.ts"), "export const h = 2\n")
-	writeFile(t, filepath.Join(step, "tests", ".shinsoku", "state"), "2\n")
+	writeFile(t, filepath.Join(step, "tests", ".vtc", "state"), "2\n")
 	writeFile(t, filepath.Join(step, "node_modules", "x", "index.js"), "2\n")
 	if got := world(); got != last {
 		t.Fatal("a keyed spec or import, vtc state or node_modules changed the world digest")

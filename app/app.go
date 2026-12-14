@@ -1,4 +1,4 @@
-// Package app is the composition root of the shinsoku command line: flags, the registry of adapters and the exit-code contract.
+// Package app is the composition root of the vtc command line: flags, the registry of adapters and the exit-code contract.
 package app
 
 import (
@@ -22,7 +22,7 @@ import (
 	"github.com/versatile-sh/vtc/port"
 )
 
-// Version is the shinsoku version written into every report.
+// Version is the vtc version written into every report.
 const Version = "0.1.0"
 
 // Exit codes: every step passed or runs agree; a step failed or runs differ; a usage or configuration error.
@@ -32,7 +32,7 @@ const (
 	ExitUsage = 2
 )
 
-// Env is everything shinsoku reads from the process; tests build their own. Temp and Cache hold step temporaries and kept worktrees, Build and Probes
+// Env is everything vtc reads from the process; tests build their own. Temp and Cache hold step temporaries and kept worktrees, Build and Probes
 // replace what it reads of itself and the machine, Terminal is the --ui=tui input, Exe this binary, Hints the run hint, Profile its report and Trace the trace file.
 type Env struct {
 	Now      port.Clock
@@ -52,6 +52,7 @@ type Env struct {
 	Hints    bool
 	Profile  string
 	Trace    string
+	Warn     io.Writer
 
 	build buildMark
 }
@@ -73,16 +74,20 @@ func (env Env) cache() string {
 	return env.temp()
 }
 
-// Main runs shinsoku with the real process environment and returns the exit code.
+// Main runs vtc with the real process environment and returns the exit code.
 func Main(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	dir, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintln(stderr, "shinsoku:", err)
+		fmt.Fprintln(stderr, "vtc:", err)
 		return ExitUsage
 	}
-	traced, environ := trace.Take(os.Environ())
+	current, legacy := LegacyEnviron(os.Environ())
+	for _, w := range legacy {
+		fmt.Fprintln(stderr, "vtc: warning:", w)
+	}
+	traced, environ := trace.Take(current)
 	profile, environ := takeEnv(environ, profileVar)
 	hints, _ := lookupEnv(environ, hintsVar)
 	env := Env{Stdin: os.Stdin, Now: time.Now, Dir: dir, Environ: environ, CPUs: runtime.NumCPU(), Hints: hints != "0", Profile: profile, Trace: traced}
@@ -100,6 +105,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 
 // Run dispatches one command line and returns the exit code; a leading --trace <file>, Env.Trace or VTC_TRACE turns the trace on.
 func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
+	env.Warn = stderr
 	fromEnviron, environ := trace.Take(env.Environ)
 	env.Environ = environ
 	flagged, args, err := traceFlag(args)
@@ -120,7 +126,7 @@ func Run(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) 
 		name = args[0]
 	}
 	if err := rec.Close(name, stderr); err != nil {
-		fmt.Fprintln(stderr, "shinsoku: trace:", err)
+		fmt.Fprintln(stderr, "vtc: trace:", err)
 	}
 	return code
 }
@@ -146,7 +152,7 @@ func traceFlag(args []string) (string, []string, error) {
 
 func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
 	if r, ok := env.Registry.Repo.(gitrepo.Repo); ok && r.Now == nil {
-		r.Now, r.Environ, r.Cache = env.Now, env.Environ, filepath.Join(env.cache(), "shinsoku", "githashes")
+		r.Now, r.Environ, r.Cache = env.Now, env.Environ, filepath.Join(env.cache(), "vtc", "githashes")
 		env.Registry.Repo = r
 	}
 	env.Registry = env.Registry.withGoCLI(env.cache())
@@ -162,7 +168,7 @@ func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Wri
 	}
 	if args[0] == "learn-impact" {
 		if err := learnCmd(ctx, env, args[1:], stdout, stderr); err != nil {
-			fmt.Fprintln(stderr, "shinsoku:", err)
+			fmt.Fprintln(stderr, "vtc:", err)
 			return ExitFail
 		}
 		return ExitOK
@@ -228,7 +234,7 @@ func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Wri
 	case "config":
 		err = configCmd(env, args[1:], stdout)
 	case "--version", "-v":
-		fmt.Fprintln(stdout, "shinsoku", Version)
+		fmt.Fprintln(stdout, "vtc", Version)
 	case "help", "-h", "--help":
 		err = helpCmd(args[1:], stdout)
 	default:
@@ -274,9 +280,9 @@ func exitCode(err error, stderr io.Writer, asJSON bool) int {
 	case asJSON:
 		writeErrorJSON(stderr, err)
 	case errors.As(err, &u):
-		fmt.Fprintf(stderr, "shinsoku: %s\n(see shinsoku --help)\n", u.msg)
+		fmt.Fprintf(stderr, "vtc: %s\n(see vtc --help)\n", u.msg)
 	default:
-		fmt.Fprintln(stderr, "shinsoku:", err)
+		fmt.Fprintln(stderr, "vtc:", err)
 	}
 	return ExitUsage
 }

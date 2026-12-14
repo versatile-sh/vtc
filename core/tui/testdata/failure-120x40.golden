@@ -1,4 +1,4 @@
-|shinsoku  12.3s  eta 8.0s  running 3  passed 2  failed 1  tests ✓158 ✗2 ○5  cached 1  unaffected 1                      |
+|vtc  12.3s  eta 8.0s  running 3  passed 2  failed 1  tests ✓158 ✗2 ○5  cached 1  unaffected 1                           |
 |─ shards 5/9 done ──────────────────────────────────────────────────────────────────────────────────────────────────────|
 |    lint                                                          passed        1.2s [██████]                           |
 |    vet                                                           failed        3.4s                                    |

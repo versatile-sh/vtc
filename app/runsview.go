@@ -22,9 +22,9 @@ const (
 )
 
 var runsCommand = command{
-	name: "runs", args: "[run | trends]", example: "shinsoku runs trends --runs 20 --top 5",
+	name: "runs", args: "[run | trends]", example: "vtc runs trends --runs 20 --top 5",
 	summary: "List, inspect and trend the run records: slowest tests over the last runs and tests flaky on one commit.",
-	about: "Reads the run records, .shinsoku/runs/<run>/run.json, that every run and test --shard writes. With no argument it lists\n" +
+	about: "Reads the run records, .vtc/runs/<run>/run.json, that every run and test --shard writes. With no argument it lists\n" +
 		"the newest records; with a run name it prints that record; trends lists the slowest tests over the last --runs records\n" +
 		"(by their median) and the flaky ones: a test that failed and passed in records of the same tree hash (or, without one,\n" +
 		"the same commit on a clean tree), the same OS and architecture and the same kind and mode of run, or that a shard\n" +
@@ -123,11 +123,11 @@ func runsCmd(env Env, args []string, stdout, stderr io.Writer) error {
 		return runTrends(env, root, *window, *top, *asJSON, stdout, stderr)
 	}
 	if !runrec.ValidName(ref) {
-		return badUsage(fmt.Sprintf("%q is not a run name: name a run as shinsoku runs lists it, such as 20261208T101500Z-4f3a9c1-parallel", ref))
+		return badUsage(fmt.Sprintf("%q is not a run name: name a run as vtc runs lists it, such as 20261208T101500Z-4f3a9c1-parallel", ref))
 	}
 	rec, err := runrec.Load(root, ref)
 	if errors.Is(err, runrec.ErrNotFound) {
-		return coded(codeNoRun, fmt.Errorf("%w (fix: shinsoku runs lists the records)", err))
+		return coded(codeNoRun, fmt.Errorf("%w (fix: vtc runs lists the records)", err))
 	}
 	if err != nil {
 		return err
@@ -153,7 +153,7 @@ func loadRecords(root string, n int, stderr io.Writer) []runrec.Record {
 		out = append(out, r)
 	}
 	if len(bad) > 0 {
-		fmt.Fprintf(stderr, "shinsoku: warning: skipped %s that cannot be read (%v)\n", plural(len(bad), "run record"), first)
+		fmt.Fprintf(stderr, "vtc: warning: skipped %s that cannot be read (%v)\n", plural(len(bad), "run record"), first)
 	}
 	return out
 }
@@ -171,10 +171,10 @@ func listRuns(env Env, root string, n int, asJSON bool, stdout, stderr io.Writer
 		entries = append(entries, e)
 	}
 	if asJSON {
-		return printJSON(stdout, runsDoc{Schema: "shinsoku.runs/1", Runs: entries})
+		return printJSON(stdout, runsDoc{Schema: "vtc.runs/1", Runs: entries})
 	}
 	if len(entries) == 0 {
-		fmt.Fprintln(stdout, "no run records (fix: shinsoku run, or shinsoku test --shard i)")
+		fmt.Fprintln(stdout, "no run records (fix: vtc run, or vtc test --shard i)")
 		return nil
 	}
 	p := term.PaletteFor(stdout, env.Environ)
@@ -238,7 +238,7 @@ func renderRecord(w io.Writer, p term.Palette, r runrec.Record) {
 }
 
 func trends(records []runrec.Record, top int) trendsDoc {
-	doc := trendsDoc{Schema: "shinsoku.runs.trends/1", Runs: len(records), Slowest: []trendTest{}, Flaky: []trendFlaky{}}
+	doc := trendsDoc{Schema: "vtc.runs.trends/1", Runs: len(records), Slowest: []trendTest{}, Flaky: []trendFlaky{}}
 	series := map[[2]string]*trendTest{}
 	type tally struct {
 		failed, passed int
@@ -318,7 +318,7 @@ func runTrends(env Env, root string, window, top int, asJSON bool, stdout, stder
 		return printJSON(stdout, doc)
 	}
 	if doc.Runs == 0 {
-		fmt.Fprintln(stdout, "no run records (fix: shinsoku run, or shinsoku test --shard i)")
+		fmt.Fprintln(stdout, "no run records (fix: vtc run, or vtc test --shard i)")
 		return nil
 	}
 	p := term.PaletteFor(stdout, env.Environ)

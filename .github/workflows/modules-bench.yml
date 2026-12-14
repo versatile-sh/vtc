@@ -35,16 +35,16 @@ jobs:
         with:
           path: ~/.cache/vtc/vxtest
           key: vxtest-${{ runner.os }}-${{ steps.vxtest.outputs.rev }}
-      - name: Build shinsoku and the pinned vxtest
+      - name: Build vtc and the pinned vxtest
         env:
           VXTEST_REV: ${{ steps.vxtest.outputs.rev }}
         run: |
           set -euo pipefail
-          go build -o "$RUNNER_TEMP/shinsoku" ./cmd/shinsoku
+          go build -o "$RUNNER_TEMP/vtc" ./cmd/vtc
           echo "VXTEST_BIN=$(tools/vxtest.sh)" >> "$GITHUB_ENV"
       - name: Plan and run a seven-module fixture through vxtest --all
         env:
           SHARDS: ${{ inputs.shards || '4' }}
         run: |
           set -euo pipefail
-          tools/modules-bench.sh "$RUNNER_TEMP/shinsoku" "$VXTEST_BIN" "$RUNNER_TEMP/fixture" "$SHARDS" | tee "$RUNNER_TEMP/summary.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          tools/modules-bench.sh "$RUNNER_TEMP/vtc" "$VXTEST_BIN" "$RUNNER_TEMP/fixture" "$SHARDS" | tee "$RUNNER_TEMP/summary.md" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,4 +1,4 @@
-|shinsoku  FAILED  14.0s  passed 4  failed 2  tests ✓158 ✗2 ○5  cached 1  unaffected 1  skipped 1                        |
+|vtc  FAILED  14.0s  passed 4  failed 2  tests ✓158 ✗2 ○5  cached 1  unaffected 1  skipped 1                             |
 |─ shards 9/9 done ──────────────────────────────────────────────────────────────────────────────────────────────────────|
 |    lint                                                          passed        1.2s [██████]                           |
 |>   vet                                                           failed        3.4s                                    |
@@ -19,7 +19,7 @@
 |  example.com/app/store TestSave  store_test.go:41: want 3 rows, got 2                                                  |
 |  example.com/app/store TestLoad  store_test.go:77: nil record                                                          |
 |vet  failed 3.4s  exit 1                                                                                                |
-|full log: .shinsoku/runs/r1/steps/vet.log                                                                               |
+|full log: .vtc/runs/r1/steps/vet.log                                                                                    |
 |checking 12 packages                                                                                                    |
 |progress 100%                                                                                                           |
 |./app/app.go:12:2: unreachable code                                                                                     |

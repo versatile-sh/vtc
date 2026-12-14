@@ -43,7 +43,7 @@ type result struct {
 
 func newEnv(t *testing.T, dir string, extra ...string) app.Env {
 	t.Helper()
-	environ := append(append(os.Environ(), "SHINSOKU_VXTEST=off", "GITHUB_EVENT_NAME=", "GITHUB_REF=", "CI_PIPELINE_SOURCE=", "CI_COMMIT_BRANCH=", "CI_DEFAULT_BRANCH="), extra...)
+	environ := append(append(os.Environ(), "VTC_VXTEST=off", "GITHUB_EVENT_NAME=", "GITHUB_REF=", "CI_PIPELINE_SOURCE=", "CI_COMMIT_BRANCH=", "CI_DEFAULT_BRANCH="), extra...)
 	return app.Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: 4, Registry: app.DefaultRegistry(environ), Temp: t.TempDir(), Cache: t.TempDir()}
 }
 
@@ -60,7 +60,7 @@ func setup(t *testing.T) string {
 	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(project), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(project), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -149,7 +149,7 @@ func TestInjectedFailureComparesDiff(t *testing.T) {
 func TestFailedNeedIsSkippedAndExitIsOne(t *testing.T) {
 	dir := t.TempDir()
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: exit 4\n      - id: b\n        run: echo b\n        needs: [a]\n"
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(yml), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(yml), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r := cli(t, newEnv(t, dir), "run")
@@ -181,14 +181,14 @@ func TestPlanPrintsWaves(t *testing.T) {
 
 func TestConfigErrorsExitTwoNamingTheFile(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        needz: [b]\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        needz: [b]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r := cli(t, newEnv(t, dir), "run")
-	if r.code != app.ExitUsage || !strings.Contains(r.stderr, "shinsoku.yml: line 7: unknown key \"needz\"") {
+	if r.code != app.ExitUsage || !strings.Contains(r.stderr, "vtc.yml: line 7: unknown key \"needz\"") {
 		t.Fatalf("%d\n%s", r.code, r.stderr)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".shinsoku")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, ".vtc")); !os.IsNotExist(err) {
 		t.Fatal("a run folder was created for an invalid file")
 	}
 	for _, args := range [][]string{{"nope"}, {"compare", "one"}, {"run", "--jobs", "0"}} {
@@ -221,9 +221,9 @@ func TestInitWritesFromASourceAndIgnoresRuns(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); !os.IsNotExist(err) {
 		t.Fatalf("init must not create or edit the project's .gitignore: %v", err)
 	}
-	ignore, err := os.ReadFile(filepath.Join(dir, ".shinsoku", ".gitignore"))
+	ignore, err := os.ReadFile(filepath.Join(dir, ".vtc", ".gitignore"))
 	if err != nil || string(ignore) != "*\n" {
-		t.Fatalf(".shinsoku/.gitignore %q %v", ignore, err)
+		t.Fatalf(".vtc/.gitignore %q %v", ignore, err)
 	}
 	if again := cli(t, env, "init"); again.code != app.ExitUsage || !strings.Contains(again.stderr, "--force") {
 		t.Fatalf("overwrite without --force: %d %s", again.code, again.stderr)
@@ -248,12 +248,12 @@ func TestReportsAreKeptPerRun(t *testing.T) {
 			t.Fatalf("%s%s", r.stdout, r.stderr)
 		}
 	}
-	entries, err := os.ReadDir(filepath.Join(dir, ".shinsoku", "runs"))
+	entries, err := os.ReadDir(filepath.Join(dir, ".vtc", "runs"))
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("runs %v %v", entries, err)
 	}
 	for _, e := range entries {
-		if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "runs", e.Name(), "report.json")); err != nil {
+		if _, err := os.Stat(filepath.Join(dir, ".vtc", "runs", e.Name(), "report.json")); err != nil {
 			t.Errorf("%s: %v", e.Name(), err)
 		}
 	}

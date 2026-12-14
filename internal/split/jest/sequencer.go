@@ -12,8 +12,8 @@ import (
 //go:embed sequencer.js
 var sequencerJS []byte
 
-// SequencerName is the file WriteSequencer writes: a Jest testSequencer whose shard asks shinsoku for the plan.
-const SequencerName = "shinsoku-sequencer.js"
+// SequencerName is the file WriteSequencer writes: a Jest testSequencer whose shard asks vtc for the plan.
+const SequencerName = "vtc-sequencer.js"
 
 // WriteSequencer writes the testSequencer into dir and returns its path.
 func WriteSequencer(dir string) (string, error) {

@@ -147,7 +147,7 @@ func TestFindingsNameTheBottlenecksWithEvidenceAndFix(t *testing.T) {
 func TestHintIsOneLineOnlyForRunsLongEnough(t *testing.T) {
 	r := analyze()
 	line, ok := insight.Hint(r)
-	want := `shinsoku hint: 3 slow tests take 55% of the test time; run "shinsoku profile --last" for details`
+	want := `vtc hint: 3 slow tests take 55% of the test time; run "vtc profile --last" for details`
 	if !ok || line != want {
 		t.Fatalf("hint %q %v, want %q", line, ok, want)
 	}

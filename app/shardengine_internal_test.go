@@ -23,13 +23,13 @@ func TestShardCommandRunsThroughTheVxtestEngine(t *testing.T) {
 	}
 	got := shardCommand(engineTarget(), oneInvocation(), nil)
 	if !strings.Contains(got, " go-test -engine=vxtest -json ") || !strings.HasSuffix(got, " -p 8 m/a m/b") {
-		t.Fatalf("command %q does not run the shard through shinsoku go-test -engine=vxtest with its -p and packages", got)
+		t.Fatalf("command %q does not run the shard through vtc go-test -engine=vxtest with its -p and packages", got)
 	}
 }
 
 func TestShardCommandStaysOnGoTestWhenTheEngineIsOffOrPinned(t *testing.T) {
 	cases := map[string]ciTarget{
-		"the environment picks go": engineTarget("SHINSOKU_ENGINE=go"),
+		"the environment picks go": engineTarget("VTC_ENGINE=go"),
 		"the step pins engine go":  {step: port.Step{Split: &port.Split{Options: map[string][]string{"engine": {"go"}}}}},
 		"binaries were built":      {built: "/tmp/build"},
 	}
@@ -60,8 +60,8 @@ func TestAShardRunsTheEngineFromTheFirstRunAndGoTestWhenAskedOrSwitchedOff(t *te
 	}{
 		"run 1 on an empty cache": {engineTarget(cache), true},
 		"run 2 on the same cache": {engineTarget(cache), true},
-		"engine go":               {engineTarget(cache, "SHINSOKU_ENGINE=go"), false},
-		"engine switched off":     {engineTarget(cache, "SHINSOKU_VXTEST=off"), false},
+		"engine go":               {engineTarget(cache, "VTC_ENGINE=go"), false},
+		"engine switched off":     {engineTarget(cache, "VTC_VXTEST=off"), false},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -18,7 +18,7 @@ import (
 func guardRepo(t *testing.T, tests bool, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	all := map[string]string{"go.mod": "module example.com/guard\n\ngo 1.21\n", "shinsoku.yml": changeProject(tests),
+	all := map[string]string{"go.mod": "module example.com/guard\n\ngo 1.21\n", "vtc.yml": changeProject(tests),
 		"q/q_test.go": "package q\n\nimport \"testing\"\n\nfunc TestQ(t *testing.T) {}\n"}
 	for name, content := range files {
 		all[name] = content
@@ -32,7 +32,7 @@ func guardRepo(t *testing.T, tests bool, files map[string]string) string {
 			t.Fatal(err)
 		}
 	}
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	return dir
 }
 
@@ -46,7 +46,7 @@ func TestCIRefusesAShardBuiltInAnotherEnvironment(t *testing.T) {
 	if len(p.Identity.Commit) != 40 {
 		t.Fatalf("commit %q: the plan must hold the full hash, not an abbreviation whose length varies", p.Identity.Commit)
 	}
-	if !strings.Contains(p.Identity.Build, "CGO_ENABLED=1") || !strings.HasPrefix(p.Identity.Tool, "shinsoku ") {
+	if !strings.Contains(p.Identity.Build, "CGO_ENABLED=1") || !strings.HasPrefix(p.Identity.Tool, "vtc ") {
 		t.Fatalf("identity %+v", p.Identity)
 	}
 	if !strings.Contains(strings.Join(p.Listing.Tests["example.com/guard/p"], " "), "TestCgo") {
@@ -168,7 +168,7 @@ func TestCIFlakyPassAcceptsAFlakyTestInAPackageWithATestMainThatPassesWhole(t *t
 	if !strings.Contains(r.stdout, "PASS by --flaky-pass") {
 		t.Fatalf("stdout:\n%s", r.stdout)
 	}
-	mustCLI(t, env, app.ExitOK, "check", ".shinsoku/plan.json", ciShardDirs(1)[0])
+	mustCLI(t, env, app.ExitOK, "check", ".vtc/plan.json", ciShardDirs(1)[0])
 }
 
 func TestCIFlakyPassNeverHidesACrashOrAFailingTestMain(t *testing.T) {
@@ -185,7 +185,7 @@ func TestCIFlakyPassNeverHidesACrashOrAFailingTestMain(t *testing.T) {
 			if strings.Contains(r.stdout, "PASS by --flaky-pass") || !strings.Contains(r.stdout, "--flaky-pass refused") {
 				t.Fatalf("stdout:\n%s", r.stdout)
 			}
-			c := mustCLI(t, env, app.ExitFail, "check", ".shinsoku/plan.json", ciShardDirs(1)[0])
+			c := mustCLI(t, env, app.ExitFail, "check", ".vtc/plan.json", ciShardDirs(1)[0])
 			if strings.Contains(c.stdout, "PASS") {
 				t.Fatalf("check:\n%s", c.stdout)
 			}
@@ -207,7 +207,7 @@ func TestCIPassesACutPackageWhoseTestMainSkipsTheRun(t *testing.T) {
 	if err := times.Record(run); err != nil {
 		t.Fatal(err)
 	}
-	if err := timing.Write(filepath.Join(dir, ".shinsoku", "times.json"), times); err != nil {
+	if err := timing.Write(filepath.Join(dir, ".vtc", "times.json"), times); err != nil {
 		t.Fatal(err)
 	}
 	env := newEnv(t, dir)
@@ -218,7 +218,7 @@ func TestCIPassesACutPackageWhoseTestMainSkipsTheRun(t *testing.T) {
 	for i := range 3 {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", fmt.Sprint(i))
 	}
-	mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, ciShardDirs(3)...)...)
+	mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, ciShardDirs(3)...)...)
 
 	p := readPlan(t, dir)
 	skipped := shardOfUnit(p, "example.com/guard/slow TestC")
@@ -229,7 +229,7 @@ func TestCIPassesACutPackageWhoseTestMainSkipsTheRun(t *testing.T) {
 		}
 		mustCLI(t, e, app.ExitOK, "test", "--shard", fmt.Sprint(i))
 	}
-	c := mustCLI(t, env, app.ExitFail, append([]string{"check", ".shinsoku/plan.json"}, ciShardDirs(3)...)...)
+	c := mustCLI(t, env, app.ExitFail, append([]string{"check", ".vtc/plan.json"}, ciShardDirs(3)...)...)
 	if !strings.Contains(c.stdout, "skipped m.Run in one shard and ran tests in another") {
 		t.Fatalf("a cut package that ran its tests in some shards only passed the check:\n%s", c.stdout)
 	}
@@ -270,14 +270,14 @@ func TestCITimesMergeSkipsInputsItCannotUse(t *testing.T) {
 		t.Fatalf("merged the timings of another task: step %q units %v", st.Step, st.Units)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, ".shinsoku", "times.json"), []byte(`{"schema": 2, "units": {`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".vtc", "times.json"), []byte(`{"schema": 2, "units": {`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	p := mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "1")
 	if !strings.Contains(p.stderr, "cannot be read, planning without timings") {
 		t.Fatalf("a truncated cache:\n%s", p.stderr)
 	}
-	if err := timing.Write(filepath.Join(dir, ".shinsoku", "times.json"), other); err != nil {
+	if err := timing.Write(filepath.Join(dir, ".vtc", "times.json"), other); err != nil {
 		t.Fatal(err)
 	}
 	p = mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "1")

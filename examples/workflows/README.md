@@ -12,7 +12,7 @@ To use one:
 
 1. Copy it into `.github/workflows/` of your repository.
 2. Set `VTC_REF` to a release tag or a commit of vtc. Every job runs the one binary the first job builds: a shard refuses a plan made by another build.
-3. For Go and Playwright, add the split step to your `shinsoku.yml`, as in [`../go/shinsoku.yml`](../go/shinsoku.yml) and [`../playwright/shinsoku.yml`](../playwright/shinsoku.yml). Jest needs no configuration.
+3. For Go and Playwright, add the split step to your `vtc.yml`, as in [`../go/vtc.yml`](../go/vtc.yml) and [`../playwright/vtc.yml`](../playwright/vtc.yml). Jest needs no configuration.
 4. Change the shard count in two places: the plan (`--shards 3`, or `--shard i/3` for Jest) and the `matrix.shard` list.
 
 The timing file is kept in the Actions cache between runs, so each plan is balanced by the times of the last run. The first run has none: Go and Jest spread the units by size and Playwright hands the split to its own `--shard`, and from the second run on the shards follow the recorded times.

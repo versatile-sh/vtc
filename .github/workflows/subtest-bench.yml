@@ -31,13 +31,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Build shinsoku
-        run: go build -o "$RUNNER_TEMP/shinsoku" ./cmd/shinsoku
+      - name: Build vtc
+        run: go build -o "$RUNNER_TEMP/vtc" ./cmd/vtc
       - name: Measure
         env:
           SHARDS: ${{ inputs.shards || '4' }}
         run: |
-          tools/bench/subtests.sh "$RUNNER_TEMP/shinsoku" "$RUNNER_TEMP/out" "$SHARDS"
+          tools/bench/subtests.sh "$RUNNER_TEMP/vtc" "$RUNNER_TEMP/out" "$SHARDS"
           cat "$RUNNER_TEMP/out/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -42,7 +42,7 @@ func (t *tree) files() map[string][]string {
 			return fs.SkipAll
 		}
 		if d.IsDir() {
-			if n := d.Name(); n == "node_modules" || n == ".git" || n == ".shinsoku" {
+			if n := d.Name(); n == "node_modules" || n == ".git" || n == ".vtc" {
 				return fs.SkipDir
 			}
 			return nil

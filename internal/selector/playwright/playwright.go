@@ -12,10 +12,10 @@ import (
 	"github.com/versatile-sh/vtc/port"
 )
 
-// Name is the name the selector is registered under: select.by in shinsoku.yml.
+// Name is the name the selector is registered under: select.by in vtc.yml.
 const Name = "playwright"
 
-// CoverageName is the name of the selector that also follows the application sources a spec exercised in a full run: select.by in shinsoku.yml.
+// CoverageName is the name of the selector that also follows the application sources a spec exercised in a full run: select.by in vtc.yml.
 const CoverageName = splitter.CoverageName
 
 // Selector implements port.Selector over npx playwright, which it runs through Runner; Now lets the import graph trust stat stamps.
@@ -74,7 +74,7 @@ func (s Selector) choose(ctx context.Context, req port.SelectRequest, repo port.
 	for i, f := range req.Changed {
 		changed[i] = filepath.Join(req.Root, filepath.FromSlash(f))
 	}
-	graph := pw.Graph{CacheDir: filepath.Join(req.Root, ".shinsoku", "jsgraph", req.Step.ID), Now: s.Now}
+	graph := pw.Graph{CacheDir: filepath.Join(req.Root, ".vtc", "jsgraph", req.Step.ID), Now: s.Now}
 	dir := filepath.Join(req.Root, req.Step.Dir)
 	var cov *pw.Coverage
 	note := "import a changed file"
@@ -84,7 +84,7 @@ func (s Selector) choose(ctx context.Context, req port.SelectRequest, repo port.
 			return port.Selection{}, fmt.Errorf("playwright selector: %w", err)
 		}
 		var why string
-		if cov, why = pw.OpenCoverage(ctx, repo, req.Root, filepath.Join(req.Root, ".shinsoku"), req.Step.ID, facts); cov == nil {
+		if cov, why = pw.OpenCoverage(ctx, repo, req.Root, filepath.Join(req.Root, ".vtc"), req.Step.ID, facts); cov == nil {
 			note = "import a changed file (coverage not used: " + why + ")"
 		} else {
 			note = "import a changed file or exercised changed application source"

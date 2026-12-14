@@ -12,24 +12,24 @@ import (
 )
 
 var tinyModule = map[string]string{
-	"go.mod":       "module example.com/tiny\n\ngo 1.21\n",
-	"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, target: 200ms, flags: \"-count=1\"}\n",
-	".gitignore":   ".shinsoku/\n",
-	"a/a.go":       "package a\n\nfunc Double(n int) int { return 2 * n }\n",
-	"a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestDouble(t *testing.T) {\n\tif Double(2) != 4 {\n\t\tt.Fatal(Double(2))\n\t}\n}\n\nfunc TestTable(t *testing.T) {\n\tfor _, n := range []int{1, 2} {\n\t\tt.Run(\"n\", func(t *testing.T) {\n\t\t\tif Double(n) != n+n {\n\t\t\t\tt.Fatal(n)\n\t\t\t}\n\t\t})\n\t}\n}\n",
-	"b/b_test.go":  "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(400 * time.Millisecond) }\n\nfunc TestQuick(t *testing.T) {}\n",
-	"c/c_test.go":  "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n\nfunc TestSkipped(t *testing.T) { t.Skip(\"not here\") }\n",
+	"go.mod":      "module example.com/tiny\n\ngo 1.21\n",
+	"vtc.yml":     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, target: 200ms, flags: \"-count=1\"}\n",
+	".gitignore":  ".vtc/\n",
+	"a/a.go":      "package a\n\nfunc Double(n int) int { return 2 * n }\n",
+	"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestDouble(t *testing.T) {\n\tif Double(2) != 4 {\n\t\tt.Fatal(Double(2))\n\t}\n}\n\nfunc TestTable(t *testing.T) {\n\tfor _, n := range []int{1, 2} {\n\t\tt.Run(\"n\", func(t *testing.T) {\n\t\t\tif Double(n) != n+n {\n\t\t\t\tt.Fatal(n)\n\t\t\t}\n\t\t})\n\t}\n}\n",
+	"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(400 * time.Millisecond) }\n\nfunc TestQuick(t *testing.T) {}\n",
+	"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n\nfunc TestSkipped(t *testing.T) { t.Skip(\"not here\") }\n",
 }
 
 var selectModule = map[string]string{
-	"go.mod":       "module example.com/sel\n\ngo 1.21\n",
-	"shinsoku.yml": "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n        inputs: [\"**/*.go\"]\n      - id: test\n        run: go test -count=1 ./...\n        select: {by: gotest, engine: golist}\n        split: {by: gotest, local: shards, target: 100ms, flags: \"-count=1\"}\n",
-	".gitignore":   ".shinsoku/\n",
-	"a/a.go":       "package a\n\nfunc A() int { return 1 }\n",
-	"b/b.go":       "package b\n\nimport \"example.com/sel/a\"\n\nfunc B() int { return a.A() + 1 }\n",
-	"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {\n\tif B() != 2 {\n\t\tt.Fatal(B())\n\t}\n}\n",
-	"c/c.go":       "package c\n\nfunc C() int { return 3 }\n",
-	"c/c_test.go":  "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {\n\tif C() != 3 {\n\t\tt.Fatal(C())\n\t}\n}\n",
+	"go.mod":      "module example.com/sel\n\ngo 1.21\n",
+	"vtc.yml":     "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n        inputs: [\"**/*.go\"]\n      - id: test\n        run: go test -count=1 ./...\n        select: {by: gotest, engine: golist}\n        split: {by: gotest, local: shards, target: 100ms, flags: \"-count=1\"}\n",
+	".gitignore":  ".vtc/\n",
+	"a/a.go":      "package a\n\nfunc A() int { return 1 }\n",
+	"b/b.go":      "package b\n\nimport \"example.com/sel/a\"\n\nfunc B() int { return a.A() + 1 }\n",
+	"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {\n\tif B() != 2 {\n\t\tt.Fatal(B())\n\t}\n}\n",
+	"c/c.go":      "package c\n\nfunc C() int { return 3 }\n",
+	"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {\n\tif C() != 3 {\n\t\tt.Fatal(C())\n\t}\n}\n",
 }
 
 func TestRealGoModuleSelectionEarnsTrustThroughShadow(t *testing.T) {
@@ -104,14 +104,14 @@ func TestRealGoModuleSplitRunMatchesTheSerialRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
 	serial := cli(t, env, "run", "--serial", "--label", "reference", "--json")
 	if serial.code != app.ExitOK {
 		t.Fatalf("serial: %d\n%s%s", serial.code, serial.stdout, serial.stderr)
 	}
 	ref := runReport(t, serial)
-	times, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "times", "test.json"))
+	times, err := os.ReadFile(filepath.Join(dir, ".vtc", "times", "test.json"))
 	if err != nil || !strings.Contains(string(times), `"example.com/tiny/b TestSlow"`) {
 		t.Fatalf("times after the serial run: %s %v", times, err)
 	}

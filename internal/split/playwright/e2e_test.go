@@ -16,8 +16,8 @@ import (
 )
 
 func TestPlaywrightEndToEnd(t *testing.T) {
-	if testing.Short() || os.Getenv("SHINSOKU_PLAYWRIGHT_E2E") != "1" {
-		t.Skip("SHINSOKU_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
+	if testing.Short() || os.Getenv("VTC_PLAYWRIGHT_E2E") != "1" {
+		t.Skip("VTC_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
 	}
 	dir := t.TempDir()
 	copyProject(t, dir)
@@ -123,11 +123,11 @@ func install(t *testing.T, dir string) {
 }
 
 func TestExecRejectsAMissingProgram(t *testing.T) {
-	_, err := playwright.Exec().Run(t.Context(), t.TempDir(), "shinsoku-playwright-missing")
+	_, err := playwright.Exec().Run(t.Context(), t.TempDir(), "vtc-playwright-missing")
 	if !errors.Is(err, playwright.ErrInvalidInput) {
 		t.Fatalf("program: %v", err)
 	}
-	_, err = playwright.Exec().Run(t.Context(), t.TempDir(), "npx", "--no-install", "shinsoku-playwright-missing")
+	_, err = playwright.Exec().Run(t.Context(), t.TempDir(), "npx", "--no-install", "vtc-playwright-missing")
 	if err == nil || errors.Is(err, playwright.ErrInvalidInput) {
 		t.Fatalf("npx: %v", err)
 	}

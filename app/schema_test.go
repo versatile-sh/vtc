@@ -52,13 +52,13 @@ func TestSchemaJSONListsEveryDocumentOnce(t *testing.T) {
 		}
 		seen[d.Name] = true
 	}
-	for _, name := range []string{"shinsoku.error", "shinsoku.report", "shinsoku.plan", "shinsoku.ls", "shinsoku.check", "shinsoku.verify", "shinsoku.inputs", "shinsoku.shardplan", "shinsoku.explain.task"} {
+	for _, name := range []string{"vtc.error", "vtc.report", "vtc.plan", "vtc.ls", "vtc.check", "vtc.verify", "vtc.inputs", "vtc.shardplan", "vtc.explain.task"} {
 		if !seen[name] {
 			t.Errorf("%s is not listed", name)
 		}
 	}
 	one := cli(t, newEnv(t, t.TempDir()), "schema", "check")
-	if one.code != app.ExitOK || !strings.HasPrefix(one.stdout, "shinsoku.check/1  check --json\n  .schema string\n") {
+	if one.code != app.ExitOK || !strings.HasPrefix(one.stdout, "vtc.check/1  check --json\n  .schema string\n") {
 		t.Fatalf("exit %d\n%s%s", one.code, one.stdout, one.stderr)
 	}
 }
@@ -72,7 +72,7 @@ func TestVerifyAndInputsPrintVersionedJSON(t *testing.T) {
 		Steps   []json.RawMessage `json:"steps"`
 	}
 	r := cli(t, env, "verify", "--json")
-	if err := json.Unmarshal([]byte(r.stdout), &v); err != nil || r.code != app.ExitOK || v.Schema != "shinsoku.verify/1" || v.Gate != "check" || v.Verdict != "ok" || v.Steps == nil {
+	if err := json.Unmarshal([]byte(r.stdout), &v); err != nil || r.code != app.ExitOK || v.Schema != "vtc.verify/1" || v.Gate != "check" || v.Verdict != "ok" || v.Steps == nil {
 		t.Fatalf("exit %d: %v %+v\n%s%s", r.code, err, v, r.stdout, r.stderr)
 	}
 	var in struct {
@@ -82,14 +82,14 @@ func TestVerifyAndInputsPrintVersionedJSON(t *testing.T) {
 		Env    []string `json:"env"`
 	}
 	dir := t.TempDir()
-	for name, text := range map[string]string{"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: unit\n        run: echo ok\n        inputs: [\"*.txt\"]\n", "a.txt": "a\n"} {
+	for name, text := range map[string]string{"vtc.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: unit\n        run: echo ok\n        inputs: [\"*.txt\"]\n", "a.txt": "a\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	env = newEnv(t, dir)
 	r = cli(t, env, "inputs", "unit", "--json")
-	if err := json.Unmarshal([]byte(r.stdout), &in); err != nil || r.code != app.ExitOK || in.Schema != "shinsoku.inputs/1" || in.Task != "unit" || strings.Join(in.Files, ",") != "a.txt,shinsoku.yml" || in.Env == nil {
+	if err := json.Unmarshal([]byte(r.stdout), &in); err != nil || r.code != app.ExitOK || in.Schema != "vtc.inputs/1" || in.Task != "unit" || strings.Join(in.Files, ",") != "a.txt,vtc.yml" || in.Env == nil {
 		t.Fatalf("exit %d: %v %+v\n%s%s", r.code, err, in, r.stdout, r.stderr)
 	}
 	if r := cli(t, env, "inputs", "unit", "--json", "--format", "turbo"); r.code != app.ExitUsage {

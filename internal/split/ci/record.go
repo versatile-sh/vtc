@@ -103,7 +103,7 @@ func ParseRecord(data []byte) (Record, error) {
 		return Record{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if r.Schema != Schema {
-		return Record{}, fmt.Errorf("%w: record schema %d, this shinsoku reads %d", ErrInvalid, r.Schema, Schema)
+		return Record{}, fmt.Errorf("%w: record schema %d, this vtc reads %d", ErrInvalid, r.Schema, Schema)
 	}
 	return r, nil
 }

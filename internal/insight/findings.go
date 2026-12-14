@@ -21,7 +21,7 @@ const (
 )
 
 var fixes = map[string]string{
-	KindSlowTests:      "a few tests dominate the test time: profile them first (shinsoku profile) and cut their work",
+	KindSlowTests:      "a few tests dominate the test time: profile them first (vtc profile) and cut their work",
 	KindDominantTest:   "one test dominates its package: split it into parallel subtests or cut it by case",
 	KindSetupHeavy:     "heavy TestMain or global setup: build the fixture once and share it, or move setup into the tests that need it",
 	KindSerialPackage:  "serial tests that could call t.Parallel: mark the independent ones parallel",

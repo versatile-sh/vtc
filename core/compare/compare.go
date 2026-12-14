@@ -71,7 +71,7 @@ func runs(a, b schema.Report, opts Options) (reasons, notes []string) {
 	for _, r := range []schema.Report{a, b} {
 		switch r.Status {
 		case "":
-			reasons = append(reasons, fmt.Sprintf("run %s did not finish: it is still running, or shinsoku was stopped before it wrote the result", r.Name))
+			reasons = append(reasons, fmt.Sprintf("run %s did not finish: it is still running, or vtc was stopped before it wrote the result", r.Name))
 		case schema.StatusCancelled:
 			reasons = append(reasons, fmt.Sprintf("run %s was cancelled, so not every step ran to its end", r.Name))
 		case schema.StatusPassed, schema.StatusFailed:

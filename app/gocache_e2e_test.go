@@ -32,14 +32,14 @@ func goCacheRepo(t *testing.T, project string) string {
 	dir := t.TempDir()
 	nonce := fmt.Sprintf("package a\n\nconst Nonce = %d\n", time.Now().UnixNano())
 	writeFiles(t, dir, map[string]string{
-		"go.mod":       "module example.com/gocache\n\ngo 1.21\n",
-		"shinsoku.yml": project,
-		"a/a.go":       nonce,
-		"a/a_test.go":  "package a\n\n" + head + tempDirTest("TestA1") + tempDirTest("TestA2") + tempDirTest("TestA3"),
-		"b/b.go":       "package b\n",
-		"b/b_test.go":  "package b\n\n" + head + tempDirTest("TestB"),
+		"go.mod":      "module example.com/gocache\n\ngo 1.21\n",
+		"vtc.yml":     project,
+		"a/a.go":      nonce,
+		"a/a_test.go": "package a\n\n" + head + tempDirTest("TestA1") + tempDirTest("TestA2") + tempDirTest("TestA3"),
+		"b/b.go":      "package b\n",
+		"b/b_test.go": "package b\n\n" + head + tempDirTest("TestB"),
 	})
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	return dir
 }
 
@@ -49,7 +49,7 @@ func seedTimes(t *testing.T, dir string) {
 	for _, u := range []string{"example.com/gocache/a TestA1", "example.com/gocache/a TestA2", "example.com/gocache/a TestA3", "example.com/gocache/b TestB"} {
 		times[u] = cacheSleepMS * time.Millisecond
 	}
-	if _, err := (fs.Times{Root: filepath.Join(dir, ".shinsoku", "times")}).Merge("test", "gotest", times, nil); err != nil {
+	if _, err := (fs.Times{Root: filepath.Join(dir, ".vtc", "times")}).Merge("test", "gotest", times, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -82,7 +82,7 @@ func runJSONCLI(t *testing.T, env app.Env, args ...string) runJSON {
 	t.Helper()
 	r := cli(t, env, args...)
 	if r.code != app.ExitOK {
-		t.Fatalf("shinsoku %s: exit %d\n%s%s", strings.Join(args, " "), r.code, r.stdout, r.stderr)
+		t.Fatalf("vtc %s: exit %d\n%s%s", strings.Join(args, " "), r.code, r.stdout, r.stderr)
 	}
 	return runReport(t, r)
 }
@@ -166,7 +166,7 @@ func TestASplitStepKeepsItsShardsWhenTimesMoveWithinNoise(t *testing.T) {
 	seedTimes(t, dir)
 	env := goCacheEnv(t, dir)
 	_, plan1 := runVerdicts(t, runJSONCLI(t, env, "run", "--json"))
-	data, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "times", "test.json"))
+	data, err := os.ReadFile(filepath.Join(dir, ".vtc", "times", "test.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestASplitStepKeepsItsShardsWhenTimesMoveWithinNoise(t *testing.T) {
 	}
 	moved[cachePackages[0]] = moved["example.com/gocache/a TestA1"] + moved["example.com/gocache/a TestA2"] + moved["example.com/gocache/a TestA3"]
 	moved[cachePackages[1]] = moved["example.com/gocache/b TestB"]
-	if _, err := (fs.Times{Root: filepath.Join(dir, ".shinsoku", "times")}).Merge("test", "gotest", moved, nil); err != nil {
+	if _, err := (fs.Times{Root: filepath.Join(dir, ".vtc", "times")}).Merge("test", "gotest", moved, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, plan2 := runVerdicts(t, runJSONCLI(t, env, "run", "--json"))
