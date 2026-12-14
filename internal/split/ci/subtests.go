@@ -78,15 +78,16 @@ func (l layouter) freeze() map[string]map[string][]string {
 			if len(subs) < minSubtests {
 				continue
 			}
-			slices.Sort(subs)
-			subs = slices.Compact(subs)
+			if subs = cutSet(subs); len(subs) < minSubtests {
+				continue
+			}
 			var sum time.Duration
 			for _, s := range subs {
 				d, _ := l.est.predict(pkg + " " + test + "/" + s)
 				sum += d
 			}
 			rem, _ := l.est.predict(pkg + " " + test + remainderSep)
-			if sum+rem <= floor || len(gotest.SubtestPattern(test, subs)) > gotest.PatternBudget {
+			if sum+rem <= floor || len(strings.Join(subs, "|"))+len(test)+8*len(subs) > gotest.PatternBudget {
 				continue
 			}
 			if out[pkg] == nil {
@@ -136,27 +137,74 @@ func (p Plan) subtestInvocations(shard int, pkg string, parents map[string][]str
 	for _, test := range slices.Sorted(maps.Keys(parents)) {
 		held := parents[test]
 		slices.Sort(held)
-		inv := Invocation{Packages: []string{pkg}}
-		for _, s := range held {
-			inv.Tests = append(inv.Tests, test+"/"+s)
-		}
-		if i := slices.Index(held, ""); i >= 0 {
-			var others []string
-			for _, s := range p.Subtests[pkg][test] {
-				if !slices.Contains(held, s) {
-					others = append(others, s)
+		if !slices.Contains(held, "") {
+			byParent := map[string][]string{}
+			for _, u := range held {
+				byParent[parentOf(u)] = append(byParent[parentOf(u)], u)
+			}
+			for _, par := range slices.Sorted(maps.Keys(byParent)) {
+				inv := Invocation{Packages: []string{pkg}, Run: gotest.SubtestPattern(test, byParent[par])}
+				for _, u := range byParent[par] {
+					inv.Tests = append(inv.Tests, test+"/"+u)
 				}
+				out = append(out, inv)
 			}
+			continue
+		}
+		out = append(out, remainderInvocations(pkg, test, p.Subtests[pkg][test], held)...)
+	}
+	slices.SortStableFunc(out, func(a, b Invocation) int { return cmp.Compare(invocationKey(a), invocationKey(b)) })
+	return out
+}
+
+func invocationKey(inv Invocation) string {
+	if len(inv.Tests) > 0 {
+		return inv.Tests[0]
+	}
+	return inv.Run
+}
+
+func remainderInvocations(pkg, test string, frozen, held []string) []Invocation {
+	isHeld := map[string]bool{}
+	for _, u := range held {
+		isHeld[u] = true
+	}
+	kids := map[string][]string{}
+	internal := map[string]bool{"": true}
+	listed := map[string]bool{}
+	for _, u := range frozen {
+		for p := u; p != "" && !listed[p]; p = parentOf(p) {
+			listed[p] = true
+			par := parentOf(p)
+			kids[par] = append(kids[par], p)
+			if par != "" {
+				internal[par] = true
+			}
+		}
+	}
+	var out []Invocation
+	for _, n := range slices.Sorted(maps.Keys(internal)) {
+		var skip, tests []string
+		for _, k := range kids[n] {
+			if internal[k] || !isHeld[k] {
+				skip = append(skip, k)
+			} else {
+				tests = append(tests, test+"/"+k)
+			}
+		}
+		slices.Sort(skip)
+		inv := Invocation{Packages: []string{pkg}, Tests: tests}
+		if n == "" {
 			inv.Run = gotest.RunPattern([]string{test})
-			if len(others) > 0 {
-				inv.Skip = gotest.SubtestPattern(test, others)
-			}
+			inv.Tests = append([]string{test + "/"}, tests...)
 		} else {
-			inv.Run = gotest.SubtestPattern(test, held)
+			inv.Run = gotest.SubtestPattern(test, []string{n})
+		}
+		if len(skip) > 0 {
+			inv.Skip = gotest.SubtestPattern(test, skip)
 		}
 		out = append(out, inv)
 	}
-	slices.SortStableFunc(out, func(a, b Invocation) int { return cmp.Compare(a.Tests[0], b.Tests[0]) })
 	return out
 }
 
