@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 var (
@@ -41,6 +42,21 @@ func TestTheVxtestBinaryIsBuiltFromTheCommitGoModPins(t *testing.T) {
 	}
 	if !strings.HasPrefix(rev[1], pin[1]) {
 		t.Fatalf("mise.toml VXTEST_REV %s is not the commit %s that go.mod pins for vxc/test, so a vxtest binary on PATH would run another engine than the one linked in", rev[1], pin[1])
+	}
+}
+
+func TestTheVxcPinIsRecent(t *testing.T) {
+	const maxAge = 10 * 24 * time.Hour
+	pin := regexp.MustCompile(`(?m)github\.com/versatile-sh/vxc/test v\S*[-.](\d{14})-[0-9a-f]{12}\b`).FindStringSubmatch(read(t, "../go.mod"))
+	if pin == nil {
+		t.Fatal("the go.mod pin of vxc/test has no pseudo-version timestamp")
+	}
+	at, err := time.Parse("20060102150405", pin[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if age := time.Since(at); age > maxAge {
+		t.Fatalf("go.mod pins vxc/test from %s, %d days old: the in-process engine lags vxc main. Bump it (AGENTS.md, Bumping vxc)", at.Format(time.DateOnly), int(age.Hours()/24))
 	}
 }
 

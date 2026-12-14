@@ -3,14 +3,14 @@ module github.com/versatile-sh/vtc
 go 1.27.3
 
 require (
-	github.com/versatile-sh/vxc/test v0.4.1-0.20261212183443-9141b09f0726
+	github.com/versatile-sh/vxc/test v0.4.1-0.20261214000814-1c339b24c4f4
 	go.yaml.in/yaml/v3 v3.0.6
 )
 
 require (
 	github.com/klauspost/cpuid/v2 v2.2.10 // indirect
-	github.com/versatile-sh/vxc/kit v0.4.1-0.20261212160149-0054ce950e38 // indirect
-	github.com/versatile-sh/vxc/parser v0.4.1-0.20261212160149-0054ce950e38 // indirect
+	github.com/versatile-sh/vxc/kit v0.4.1-0.20261214000814-1c339b24c4f4 // indirect
+	github.com/versatile-sh/vxc/parser v0.4.1-0.20261214000814-1c339b24c4f4 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
