@@ -33,8 +33,8 @@ jobs:
         run: |
           git fetch --no-tags origin main:refs/remotes/origin/main
           git worktree add --detach "$RUNNER_TEMP/base" origin/main
-          (cd "$RUNNER_TEMP/base" && go build -o "$RUNNER_TEMP/shinsoku-main" ./cmd/shinsoku)
-          go build -o "$RUNNER_TEMP/shinsoku-pr" ./cmd/shinsoku
+          (cd "$RUNNER_TEMP/base" && go build -o "$RUNNER_TEMP/shinsoku-main" ./cmd/vtc)
+          go build -o "$RUNNER_TEMP/shinsoku-pr" ./cmd/vtc
       - name: Prepare the projects
         run: |
           mkdir -p "$RUNNER_TEMP/projects" "$RUNNER_TEMP/out"
