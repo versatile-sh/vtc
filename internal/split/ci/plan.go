@@ -55,6 +55,7 @@ type Identity struct {
 	Tool      string `json:"tool"`
 	Runner    string `json:"runner,omitempty"`
 	Timeout   string `json:"timeout,omitempty"`
+	Routing   string `json:"routing,omitempty"`
 
 	// Base is the tree hash with every untracked file the plan saw left out; a shard compares it after leaving out its own report paths.
 	Base string `json:"base,omitempty"`
@@ -79,6 +80,7 @@ func (id Identity) Diff(want Identity) []string {
 	add("tool", want.Tool, id.Tool)
 	add("runner", want.Runner, id.Runner)
 	add("timeout", want.Timeout, id.Timeout)
+	add("routing", want.Routing, id.Routing)
 	return out
 }
 
@@ -86,6 +88,12 @@ func (id Identity) Diff(want Identity) []string {
 type Listing struct {
 	Packages []string            `json:"packages"`
 	Tests    map[string][]string `json:"tests,omitempty"`
+}
+
+// Module is a directory under the step's directory in which a plan lists and runs packages, and the packages it listed there.
+type Module struct {
+	Dir      string   `json:"dir"`
+	Packages []string `json:"packages"`
 }
 
 // Shard is one machine's part of a plan: its index from 0, the units it runs and their estimated total.
@@ -106,6 +114,7 @@ type Plan struct {
 	Identity    Identity         `json:"identity"`
 	Generation  int              `json:"generation"`
 	Listing     Listing          `json:"listing"`
+	Modules     []Module         `json:"modules,omitempty"`
 	TestMain    []string         `json:"testmain,omitempty"`
 	WholeTests  bool             `json:"whole_tests"`
 	Cut         []string         `json:"cut,omitempty"`
@@ -133,6 +142,7 @@ type Input struct {
 	Identity Identity
 	Packages []string
 	Declared map[string]Declared
+	Modules  []Module
 	CutTests bool
 	Times    timing.File
 	Shards   int
@@ -187,7 +197,7 @@ func Build(in Input) (Plan, error) {
 		return Plan{}, err
 	}
 	p := Plan{Schema: Schema, Gate: in.Gate, Task: in.Task, Dir: in.Dir, Patterns: slices.Clone(in.Patterns), Identity: in.Identity,
-		Generation: in.Times.Plans + 1, Listing: listing, TestMain: testMain, WholeTests: wholeTests(in.Identity.Flags), Cut: best.cut,
+		Generation: in.Times.Plans + 1, Listing: listing, Modules: in.Modules, TestMain: testMain, WholeTests: wholeTests(in.Identity.Flags), Cut: best.cut,
 		Method: best.method, Even: l.even, Selection: in.Selection}
 	p.Digest = digest(p)
 	for i, b := range best.bins {
@@ -550,6 +560,11 @@ func digest(p Plan) string {
 		fmt.Fprintf(h, "m %s\n", pkg)
 	}
 	fmt.Fprintf(h, "w %v\n", p.WholeTests)
+	for _, m := range p.Modules {
+		for _, pkg := range m.Packages {
+			fmt.Fprintf(h, "d %s %s\n", m.Dir, pkg)
+		}
+	}
 	if p.Selection != nil {
 		fmt.Fprintf(h, "s %s\n", p.Selection.Digest)
 	}
@@ -601,6 +616,9 @@ func ParsePlan(data []byte) (Plan, error) {
 	}
 	if len(seen) > 0 {
 		return Plan{}, fmt.Errorf("%w: units outside the listing: %s", ErrInvalid, strings.Join(slices.Sorted(maps.Keys(seen)), ", "))
+	}
+	if err := p.checkModules(); err != nil {
+		return Plan{}, err
 	}
 	return p, nil
 }

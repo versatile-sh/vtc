@@ -154,17 +154,24 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		tasking.End()
 		return err
 	}
+	if t.modular() {
+		if err := t.refuseModular(*affected, *selectFrom != "", *buildFlag || buildsAtPlan(t.step)); err != nil {
+			tasking.End()
+			return err
+		}
+	}
 	type listing struct {
-		files []ci.TestFiles
-		err   error
+		files   []ci.TestFiles
+		modules []ci.Module
+		err     error
 	}
 	listCh := make(chan listing, 1)
 	listTask := t
 	go func() {
 		lctx, span := trace.Start(ctx, "golist", "test-files")
-		files, err := listTestFiles(lctx, listTask)
+		files, modules, err := listModules(lctx, listTask)
 		span.End()
-		listCh <- listing{files, err}
+		listCh <- listing{files, modules, err}
 	}()
 	t, err = resolveIdentity(tctx, env, t)
 	tasking.End()
@@ -238,7 +245,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	_, building := trace.Start(ctx, "plan", "build")
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
-		Packages: pkgs, Declared: declared, CutTests: t.cutTests, Times: times, Shards: *shards,
+		Packages: pkgs, Declared: declared, Modules: res.modules, CutTests: t.cutTests, Times: times, Shards: *shards,
 		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, ForceCut: forceCut})
 	building.End()
 	if err != nil {
@@ -340,8 +347,8 @@ func ciAffected(ctx context.Context, env Env, t ciTarget, base string, force boo
 	return keep, fmt.Sprintf("since %s: %s of task %s reached", base, plural(len(keep), "package"), t.step.ID), nil
 }
 
-func listTestFiles(ctx context.Context, t ciTarget) ([]ci.TestFiles, error) {
-	out, err := t.runner.Run(ctx, t.dir, "go", append([]string{"list", "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles"}, t.patterns...)...)
+func listTestFiles(ctx context.Context, t ciTarget, dir string) ([]ci.TestFiles, error) {
+	out, err := t.runner.Run(ctx, dir, "go", append([]string{"list", "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles"}, t.patterns...)...)
 	if err != nil {
 		return nil, fmt.Errorf("go list %s: %w", strings.Join(t.patterns, " "), err)
 	}
@@ -458,6 +465,8 @@ type ciTarget struct {
 	environ  []string
 	built    string
 	wrapper  []string
+	routing  gotestsplit.Routing
+	moduleOf map[string]string
 	base     gotest.Runner
 	id       string
 
@@ -522,6 +531,10 @@ func ciTaskBase(ctx context.Context, env Env, gateName, id string) (ciTarget, er
 	if err != nil {
 		return ciTarget{}, badUsage(err.Error())
 	}
+	routing, err := gotestsplit.CIRouting(s)
+	if err != nil {
+		return ciTarget{}, badUsage(err.Error())
+	}
 	if _, err := validateSplits(ctx, env, port.Gate{Name: g.Name, Steps: []port.Step{s}}); err != nil {
 		return ciTarget{}, err
 	}
@@ -529,7 +542,7 @@ func ciTaskBase(ctx context.Context, env Env, gateName, id string) (ciTarget, er
 	if err != nil {
 		return ciTarget{}, err
 	}
-	t := ciTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), flags: strings.TrimSpace(flags + pFlagWords(pFlag)), patterns: []string{"./..."}, wrapper: wrapper, packageLimit: pFlag != ""}
+	t := ciTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), flags: strings.TrimSpace(flags + pFlagWords(pFlag)), patterns: []string{"./..."}, wrapper: wrapper, routing: routing, packageLimit: pFlag != ""}
 	if p := s.Split.Options["packages"]; len(p) > 0 {
 		t.patterns = p
 	}
@@ -589,7 +602,8 @@ func resolveIdentity(ctx context.Context, env Env, t ciTarget) (ciTarget, error)
 	}
 	s, wrapper := t.step, t.wrapper
 	t.identity = ci.Identity{Commit: commit, Tree: git.Tree, Flags: t.flags, GOFLAGS: strings.Join(strings.Fields(goenv["GOFLAGS"]), " "),
-		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: ciBuildEnv(goenv), Tool: toolVersion(), Runner: strings.Join(wrapper, " "), Timeout: timeoutScope(s)}
+		Toolchain: strings.Join([]string{goenv["GOVERSION"], goenv["GOOS"], goenv["GOARCH"]}, " "), Build: ciBuildEnv(goenv), Tool: toolVersion(), Runner: strings.Join(wrapper, " "), Timeout: timeoutScope(s), Routing: t.routing.Text()}
+	t.identity.Toolchain = moduleToolchains(ctx, t, t.identity.Toolchain)
 	return t, nil
 }
 
@@ -758,6 +772,10 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	tasking.End()
 	if err != nil {
 		return err
+	}
+	t.moduleOf = plan.ModuleDirs()
+	if t.modular() && *flakyN > 0 {
+		return badUsage("--flaky is not supported for a task with modules yet: it reruns failed tests from one directory (fix: drop --flaky, or rerun the failed test by hand)")
 	}
 	t.identity = adoptPlannedTree(ctx, env, t.identity, plan.Identity)
 	if d := t.identity.Diff(plan.Identity); len(d) > 0 {
@@ -1074,24 +1092,27 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 	defer runner.pruneSlots()
 	var steps []port.Step
 	var laneOf []int
-	var results, parts []string
+	var results, parts, stepDirs []string
 	for li, lane := range lanes {
 		for _, inv := range lane.Invocations {
-			k := len(steps)
-			var extra []string
-			if withCover {
-				part := filepath.Join(dir, fmt.Sprintf("cover-%d.out", k))
-				parts = append(parts, part)
-				extra = append(extra, "-coverprofile="+part)
+			for _, run := range t.route(inv) {
+				k := len(steps)
+				var extra []string
+				if withCover {
+					part := filepath.Join(dir, fmt.Sprintf("cover-%d.out", k))
+					parts = append(parts, part)
+					extra = append(extra, "-coverprofile="+part)
+				}
+				results = append(results, filepath.Join(dir, fmt.Sprintf("test-%d.json", k)))
+				steps = append(steps, port.Step{
+					ID:      fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k),
+					Run:     []string{shardCommand(run.target(t), run.inv, append(extra, run.flags...)) + ` > "$SHINSOKU_RESULTS"`},
+					Env:     run.env(t.step.Env),
+					Timeout: t.step.Timeout,
+				})
+				stepDirs = append(stepDirs, filepath.Join(t.dir, run.dir))
+				laneOf = append(laneOf, li)
 			}
-			results = append(results, filepath.Join(dir, fmt.Sprintf("test-%d.json", k)))
-			steps = append(steps, port.Step{
-				ID:      fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k),
-				Run:     []string{shardCommand(t, inv, extra) + ` > "$SHINSOKU_RESULTS"`},
-				Env:     t.step.Env,
-				Timeout: t.step.Timeout,
-			})
-			laneOf = append(laneOf, li)
 		}
 	}
 	if err := runner.scripts(steps); err != nil {
@@ -1150,7 +1171,7 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 					}
 				}
 				sctx, stepping := trace.Start(ctx, "step", steps[k].ID)
-				o := ex.Execute(sctx, port.Invocation{Step: steps[k], Dir: t.dir, Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Shared: tmp.base != "", Results: results[k], InheritTmp: inherit})
+				o := ex.Execute(sctx, port.Invocation{Step: steps[k], Dir: stepDirs[k], Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Shared: tmp.base != "", Results: results[k], InheritTmp: inherit})
 				stepping.Int("exit", int64(o.ExitCode))
 				stepping.End()
 				if !inherit {

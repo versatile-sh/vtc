@@ -75,6 +75,9 @@ var descriptions = map[string]string{
 	"split.overhead":      "gotest: a duration charged to every package in a shard for its test binary.",
 	"split.timeout-scope": "gotest: process says -timeout bounds each process of a package cut by test, as a lane that cuts by test and gives each process the same -timeout does; needs tests: true.",
 	"split.local":         "gotest: shards keeps the shards on one machine instead of one go test.",
+	"split.modules":       "gotest, plan --shards: the Go module directories, under the step's directory, that one plan lists and balances together; each runs its packages in its own directory.",
+	"split.package-flags": "gotest, plan --shards: entries of the form import-path=go-test-words, or import-path/...=words, added after the step's flags for the matching packages, which run in a go test command of their own.",
+	"split.package-env":   "gotest, plan --shards: entries of the form import-path=NAME=value, or import-path/...=NAME=value, set for the matching packages, which run in a go test command of their own.",
 	"split.args":          "playwright: the words after npx playwright test in run.",
 }
 
@@ -87,7 +90,7 @@ var overrides = map[string]map[string]any{
 	"stepDef.dir":     {"not": map[string]any{"anyOf": []any{map[string]any{"pattern": `^/`}, map[string]any{"pattern": `(^|/)\.\.(/|$)`}}}},
 }
 
-var splitOptions = []string{"packages", "flags", "command", "tests", "binaries", "min", "overhead", "timeout-scope", "local", "args"}
+var splitOptions = []string{"packages", "flags", "command", "tests", "binaries", "min", "overhead", "timeout-scope", "local", "modules", "package-flags", "package-env", "args"}
 
 type builder struct{ names Names }
 
