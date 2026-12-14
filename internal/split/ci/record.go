@@ -141,6 +141,7 @@ type Stream struct {
 	clock    *clocks
 	subFail  map[string]bool
 	noCut    []string
+	shares   map[string]time.Duration
 }
 
 // ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
@@ -232,6 +233,7 @@ func ReadStream(data []byte) (Stream, error) {
 	s.Died = slices.Sorted(maps.Keys(died))
 	s.learnSubtests(clock, subs)
 	s.clock = clock
+	s.shares = clock.topShares(s.times)
 	return s, nil
 }
 
@@ -276,6 +278,9 @@ func (s Stream) Timing(p Plan, i int, at time.Time, tests bool) timing.Run {
 		d, ok := s.times[u]
 		if !ok {
 			return
+		}
+		if share, shared := s.shares[u]; shared {
+			d = share
 		}
 		run.Units = append(run.Units, timing.Result{Unit: u, Milliseconds: d.Milliseconds(), Pass: pass[u]})
 	}
