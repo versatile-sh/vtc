@@ -341,7 +341,7 @@ func Selected(environ []string) bool {
 // empty stays on go test for its whole life and leaves a marker (Note), so only the next run starts the engine.
 func Auto(environ []string) bool {
 	dir := CacheDir(environ)
-	key := dir + "\x00" + lookup(environ, EngineVar)
+	key := strings.Join([]string{dir, lookup(environ, EngineVar), lookup(environ, Override), lookup(environ, InProcessVar), lookup(environ, "PATH")}, "\x00")
 	autoMu.Lock()
 	defer autoMu.Unlock()
 	if d, ok := autoSeen[key]; ok {
