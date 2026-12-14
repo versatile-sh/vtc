@@ -125,6 +125,8 @@ type Plan struct {
 	Even        bool                           `json:"even,omitempty"`
 	Unknown     []string                       `json:"unknown,omitempty"`
 	OverheadMS  int64                          `json:"overhead_ms"`
+	StartupMS   int64                          `json:"startup_ms,omitempty"`
+	Single      bool                           `json:"single_process,omitempty"`
 	EstimatesMS map[string]int64               `json:"estimates_ms,omitempty"`
 	// TestEstimatesMS is the estimated milliseconds of each top-level test of a package the plan left whole.
 	TestEstimatesMS map[string]map[string]int64 `json:"test_estimates_ms,omitempty"`
@@ -152,6 +154,7 @@ type Input struct {
 	Shards   int
 	Overhead time.Duration
 	Local    time.Duration
+	Single   bool
 
 	Selection *Selection
 	ForceCut  []string
@@ -185,6 +188,10 @@ func Build(in Input) (Plan, error) {
 	}
 	est := newEstimator(in.Times, listing.Tests, pkgs)
 	overhead := overheadOf(in)
+	var startup time.Duration
+	if in.Single {
+		startup, _ = in.Times.StartupCost()
+	}
 	l := layouter{in: in, pkgs: pkgs, tests: listing.Tests, est: est, overhead: overhead, even: est.none()}
 	if in.Subtests && in.CutTests && in.Shards > 1 && !l.even {
 		l.subs = l.freeze()
@@ -220,6 +227,7 @@ func Build(in Input) (Plan, error) {
 	}
 	p.Unknown = best.unknown
 	p.OverheadMS = overhead.Milliseconds()
+	p.StartupMS, p.Single = startup.Milliseconds(), in.Single
 	p.EstimatesMS = map[string]int64{}
 	var total, largest time.Duration
 	for _, u := range best.units {
@@ -232,9 +240,12 @@ func Build(in Input) (Plan, error) {
 		largest = max(largest, w)
 	}
 	total += overhead * time.Duration(len(pkgs))
-	p.IdealMS = max(total/time.Duration(in.Shards), largest).Milliseconds()
+	p.IdealMS = (max(total/time.Duration(in.Shards), largest) + startup).Milliseconds()
 	for i := range p.Shards {
 		p.Shards[i].EstimateMS = shardCost(p.Shards[i].Units, best.weights, overhead).Milliseconds()
+		if len(p.Shards[i].Units) > 0 {
+			p.Shards[i].EstimateMS += startup.Milliseconds()
+		}
 		p.PredictedMS = max(p.PredictedMS, p.Shards[i].EstimateMS)
 	}
 	p.TestEstimatesMS = l.testEstimates(best.cut, p.WholeTests)
@@ -244,6 +255,9 @@ func Build(in Input) (Plan, error) {
 func overheadOf(in Input) time.Duration {
 	if in.Overhead > 0 {
 		return in.Overhead
+	}
+	if in.Single {
+		return 0
 	}
 	if d, ok := in.Times.PackageOverhead(); ok {
 		return d
@@ -775,7 +789,11 @@ func (p Plan) Summary() string {
 	}
 	line := fmt.Sprintf("%d units in %d shards by %s: predicted slowest shard %s, ideal_ms %s", units, len(p.Shards), p.Method,
 		ms(p.PredictedMS), ms(p.IdealMS))
-	line += fmt.Sprintf(" (with %s of compile, link and start per package)", ms(p.OverheadMS))
+	if p.Single {
+		line += fmt.Sprintf(" (with %s of start per shard)", ms(p.StartupMS))
+	} else {
+		line += fmt.Sprintf(" (with %s of compile, link and start per package)", ms(p.OverheadMS))
+	}
 	if n := len(p.Unknown); n > 0 {
 		line += fmt.Sprintf("; %d never timed, estimated from their package's tests or the median", n)
 	}

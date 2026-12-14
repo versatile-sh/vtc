@@ -141,3 +141,7 @@ func (t ciTarget) route(inv ci.Invocation) []routedRun {
 	}
 	return out
 }
+
+func (t ciTarget) singleProcess() bool {
+	return t.wrapper != nil || pinnedToEngine(t.step)
+}

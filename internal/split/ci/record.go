@@ -140,13 +140,15 @@ type Stream struct {
 	times    map[string]time.Duration
 	clock    *clocks
 	subFail  map[string]bool
+	first    map[string]time.Time
+	last     map[string]time.Time
 	noCut    []string
 }
 
 // ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
 // A package reported by several processes is kept once, at its worst result, in the order first seen.
 func ReadStream(data []byte) (Stream, error) {
-	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Subtest{}, times: map[string]time.Duration{}, subFail: map[string]bool{}}
+	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Subtest{}, times: map[string]time.Duration{}, subFail: map[string]bool{}, first: map[string]time.Time{}, last: map[string]time.Time{}}
 	clock := newClocks()
 	var subs []string
 	running := map[string]map[string]bool{}
@@ -159,6 +161,14 @@ func ReadStream(data []byte) (Stream, error) {
 		var e event
 		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &e) != nil {
 			continue
+		}
+		if e.Package != "" && !e.Time.IsZero() {
+			if at, seen := s.first[e.Package]; !seen || e.Time.Before(at) {
+				s.first[e.Package] = e.Time
+			}
+			if e.Time.After(s.last[e.Package]) {
+				s.last[e.Package] = e.Time
+			}
 		}
 		top := e.Package != "" && e.Test != "" && !strings.Contains(e.Test, "/")
 		switch {
@@ -443,8 +453,8 @@ func testNames(rs []Result) map[string]bool {
 	return out
 }
 
-// ShardTimes is the timing file of shard i: the times of its units, every unit of the plan marked seen at the plan's
-// generation, and one per-package overhead sample from the lanes, or from the shard's own wall when there are none.
+// ShardTimes is the timing file of shard i: its unit times, every unit of the plan seen, and one overhead sample:
+// per package from the lanes or the shard wall, or for a single-process plan the startup outside the events.
 func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Duration, lanes []LaneRun) (timing.File, error) {
 	f := timing.File{Schema: timing.Schema, Step: p.Task, Splitter: Splitter, Plans: p.Generation}
 	run := s.Timing(p, i, at, tests)
@@ -471,6 +481,12 @@ func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Du
 		unit.Seen, unit.NoCut = p.Generation, true
 		f.Units[u] = unit
 	}
+	if p.Single {
+		if d, ok := s.startup(p.Shards[i].Units, wall, lanes); ok {
+			f.Startup = []timing.Sample{{Milliseconds: d.Milliseconds(), At: at.UTC(), Pass: true, Gen: p.Generation}}
+		}
+		return f, nil
+	}
 	var over time.Duration
 	var n int
 	if len(lanes) == 0 {
@@ -487,6 +503,32 @@ func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Du
 		f.Overhead = []timing.Sample{{Milliseconds: per.Milliseconds(), At: at.UTC(), Pass: true, Gen: p.Generation}}
 	}
 	return f, nil
+}
+
+func (s Stream) startup(units []string, wall time.Duration, lanes []LaneRun) (time.Duration, bool) {
+	if len(lanes) == 0 {
+		lanes = []LaneRun{{Units: units, WallMS: wall.Milliseconds()}}
+	}
+	var out time.Duration
+	var found bool
+	for _, lane := range lanes {
+		var first, last time.Time
+		for _, u := range lane.Units {
+			pkg, _, _ := strings.Cut(u, " ")
+			if at, ok := s.first[pkg]; ok && (first.IsZero() || at.Before(first)) {
+				first = at
+			}
+			if at := s.last[pkg]; at.After(last) {
+				last = at
+			}
+		}
+		if first.IsZero() || last.IsZero() {
+			continue
+		}
+		found = true
+		out = max(out, time.Duration(lane.WallMS)*time.Millisecond-last.Sub(first))
+	}
+	return max(out, 0), found
 }
 
 func (s Stream) laneOverhead(units []string, wall time.Duration) (time.Duration, int) {

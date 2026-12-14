@@ -150,6 +150,11 @@ func (f File) encode(w io.Writer) error {
 			return err
 		}
 	}
+	if g.Startup != nil {
+		if err := field("startup", g.Startup); err != nil {
+			return err
+		}
+	}
 	_, _ = bw.WriteString("\n}\n")
 	return bw.Flush()
 }
@@ -303,6 +308,11 @@ func normalizeLoaded(f *File) {
 	} else {
 		f.Overhead = utcSamples(f.Overhead, f.Keep)
 	}
+	if len(f.Startup) == 0 {
+		f.Startup = nil
+	} else {
+		f.Startup = utcSamples(f.Startup, f.Keep)
+	}
 }
 
 func utcSamples(in []Sample, keep int) []Sample {
@@ -335,6 +345,9 @@ func (f File) canonHead() File {
 	}
 	if len(f.Overhead) > 0 {
 		g.Overhead = utcSamples(f.Overhead, g.Keep)
+	}
+	if len(f.Startup) > 0 {
+		g.Startup = utcSamples(f.Startup, g.Keep)
 	}
 	if len(f.Build) > 0 {
 		g.Build = make(map[string]Cost, len(f.Build))
