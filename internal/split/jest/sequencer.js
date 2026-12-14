@@ -28,7 +28,7 @@ function loadBase() {
       }
     }
   }
-  throw new Error('shinsoku: cannot find @jest/test-sequencer from the jest that runs this shard');
+  throw new Error('vtc: cannot find @jest/test-sequencer from the jest that runs this shard');
 }
 
 const loaded = loadBase();
@@ -66,21 +66,21 @@ function listing(tests, globalConfig) {
   };
 }
 
-class ShinsokuSequencer extends Base {
+class VtcSequencer extends Base {
   constructor(options) {
     super(options);
-    this.shinsokuGlobal = (options && options.globalConfig) || {};
+    this.vtcGlobal = (options && options.globalConfig) || {};
   }
 
   shard(tests, options) {
     const out = execFileSync(
-      process.env.SHINSOKU_JEST_EXE,
-      ['jest', 'assign', process.env.SHINSOKU_JEST_REQUEST, `${options.shardIndex}/${options.shardCount}`],
-      { input: JSON.stringify(listing(tests, this.shinsokuGlobal)), encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'] },
+      process.env.VTC_JEST_EXE,
+      ['jest', 'assign', process.env.VTC_JEST_REQUEST, `${options.shardIndex}/${options.shardCount}`],
+      { input: JSON.stringify(listing(tests, this.vtcGlobal)), encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'] },
     );
     const keep = new Set(JSON.parse(out));
     return tests.filter((t) => keep.has(t.path));
   }
 }
 
-module.exports = ShinsokuSequencer;
+module.exports = VtcSequencer;

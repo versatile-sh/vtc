@@ -14,11 +14,11 @@ import (
 )
 
 var configCommand = command{
-	name: "config", args: "<check|schema>", example: "shinsoku config check",
-	summary: "Check shinsoku.yml with the rules the loader applies, or print its JSON Schema.",
+	name: "config", args: "<check|schema>", example: "vtc config check",
+	summary: "Check vtc.yml with the rules the loader applies, or print its JSON Schema.",
 	about: "check loads the file as every other command does and prints every problem with its file, line, key and fix; exit 2 when there is one.\n" +
-		"With --json the document (shinsoku.config.check) is on stdout and the error line on stderr, so a caller reads both.\n" +
-		"schema prints the JSON Schema editors use for completion and hover; the published copy is docs/shinsoku.schema.json.",
+		"With --json the document (vtc.config.check) is on stdout and the error line on stderr, so a caller reads both.\n" +
+		"schema prints the JSON Schema editors use for completion and hover; the published copy is docs/vtc.schema.json.",
 	options: []option{{[]string{"json"}, "", "check: print the verdict as JSON"}, cwdOption},
 }
 
@@ -41,7 +41,7 @@ func configCmd(env Env, args []string, stdout io.Writer) error {
 		return err
 	}
 	if len(positional) != 1 {
-		return codedUsage(codeUsage, "config takes one of check or schema (see shinsoku config --help)")
+		return codedUsage(codeUsage, "config takes one of check or schema (see vtc config --help)")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -66,7 +66,7 @@ func registryNames(r Registry) yamlfile.Names {
 
 func configCheck(env Env, asJSON bool, stdout io.Writer) error {
 	file := env.Registry.Formats[0].File()
-	doc := configCheckDoc{Schema: "shinsoku.config.check/1", File: file, Problems: []yamlfile.Problem{}}
+	doc := configCheckDoc{Schema: "vtc.config.check/1", File: file, Problems: []yamlfile.Problem{}}
 	cfg, err := loadConfig(env)
 	switch {
 	case errors.Is(err, port.ErrInvalid):

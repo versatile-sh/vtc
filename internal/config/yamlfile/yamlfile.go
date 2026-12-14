@@ -1,4 +1,4 @@
-// Package yamlfile reads and writes shinsoku.yml: strict YAML, unknown keys rejected, every gate validated before anything runs.
+// Package yamlfile reads and writes vtc.yml: strict YAML, unknown keys rejected, every gate validated before anything runs.
 package yamlfile
 
 import (
@@ -19,9 +19,9 @@ import (
 )
 
 // Name is the file name of this format at the project root.
-const Name = "shinsoku.yml"
+const Name = "vtc.yml"
 
-// Format is the port.ConfigFormat of shinsoku.yml.
+// Format is the port.ConfigFormat of vtc.yml.
 type Format struct{}
 
 // File implements port.ConfigFormat.
@@ -36,7 +36,7 @@ func (Format) Encode(cfg port.Config) ([]byte, error) { return Encode(cfg) }
 // Starter implements port.ConfigFormat.
 func (Format) Starter() []byte { return Starter() }
 
-// Version is the only shinsoku.yml version this build reads and writes.
+// Version is the only vtc.yml version this build reads and writes.
 const Version = 1
 
 type file struct {
@@ -186,7 +186,7 @@ func (d *duration) UnmarshalYAML(n *yaml.Node) error {
 
 var unknownField = regexp.MustCompile(`line (\d+): field (\S+) not found in type yamlfile\.(\w+)`)
 
-// Parse reads shinsoku.yml content; path is only used in messages. Any broken rule fails the whole file.
+// Parse reads vtc.yml content; path is only used in messages. Any broken rule fails the whole file.
 func Parse(path string, data []byte) (port.Config, error) {
 	var f file
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -343,7 +343,7 @@ func (e invalidError) Error() string        { return e.err.Error() }
 func (e invalidError) Unwrap() error        { return e.err }
 func (e invalidError) Is(target error) bool { return target == port.ErrInvalid }
 
-// Encode writes cfg as shinsoku.yml with the schema modeline, steps in order, a single command as a scalar.
+// Encode writes cfg as vtc.yml with the schema modeline, steps in order, a single command as a scalar.
 func Encode(cfg port.Config) ([]byte, error) {
 	gates := &yaml.Node{Kind: yaml.MappingNode}
 	for _, g := range cfg.Gates {
@@ -484,12 +484,12 @@ func flow(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-// Starter is the commented shinsoku.yml written when no task runner is detected, with the schema modeline editors read.
+// Starter is the commented vtc.yml written when no task runner is detected, with the schema modeline editors read.
 func Starter() []byte {
 	return []byte(schemaLine + starter)
 }
 
-const starter = `# shinsoku.yml: the steps of your project's check. Reference: README, "shinsoku.yml reference".
+const starter = `# vtc.yml: the steps of your project's check. Reference: README, "vtc.yml reference".
 version: 1
 gates:
   check:

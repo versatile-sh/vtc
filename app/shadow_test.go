@@ -14,7 +14,7 @@ import (
 
 func ledgerOf(t *testing.T, env app.Env) []schema.ShadowEntry {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(env.Dir, ".shinsoku", "shadow", "ledger.jsonl"))
+	data, err := os.ReadFile(filepath.Join(env.Dir, ".vtc", "shadow", "ledger.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestShadowRefusesRunsOfDifferentTrees(t *testing.T) {
 			if r.code != app.ExitFail || !strings.Contains(r.stderr, "the runs saw different files") || !strings.Contains(r.stderr, "nothing was written to the ledger") {
 				t.Fatalf("shadow: %d\n%s%s", r.code, r.stdout, r.stderr)
 			}
-			if _, err := os.Stat(filepath.Join(env.Dir, ".shinsoku", "shadow", "ledger.jsonl")); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(env.Dir, ".vtc", "shadow", "ledger.jsonl")); !os.IsNotExist(err) {
 				t.Fatalf("a refused shadow writes no ledger line: %v", err)
 			}
 		})
@@ -251,7 +251,7 @@ func TestShadowAgreementOnACachedStepEarnsTrustBecauseTheFullRunIsFresh(t *testi
 		t.Fatalf("an agreement with a fresh full run earns a streak: %+v", st)
 	}
 	entry := ledgerOf(t, env)[0]
-	data, err := os.ReadFile(filepath.Join(env.Dir, ".shinsoku", "runs", entry.FullRun, "report.json"))
+	data, err := os.ReadFile(filepath.Join(env.Dir, ".vtc", "runs", entry.FullRun, "report.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestShadowAgreementOnACachedStepEarnsTrustBecauseTheFullRunIsFresh(t *testi
 	if fresh == 0 {
 		t.Fatalf("the full run has no test step: %+v", full.Steps)
 	}
-	selected, err := os.ReadFile(filepath.Join(env.Dir, ".shinsoku", "runs", entry.SelectedRun, "report.json"))
+	selected, err := os.ReadFile(filepath.Join(env.Dir, ".vtc", "runs", entry.SelectedRun, "report.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestShadowHashesTheInputsOfTheWholeGateOnBothSides(t *testing.T) {
 	e := ledgerOf(t, env)[0]
 	var inputs []string
 	for _, name := range []string{e.SelectedRun, e.FullRun} {
-		data, err := os.ReadFile(filepath.Join(env.Dir, ".shinsoku", "runs", name, "report.json"))
+		data, err := os.ReadFile(filepath.Join(env.Dir, ".vtc", "runs", name, "report.json"))
 		if err != nil {
 			t.Fatal(err)
 		}

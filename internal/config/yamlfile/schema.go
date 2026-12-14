@@ -12,7 +12,7 @@ import (
 )
 
 // SchemaURL is where the published schema is served; init writes it into the starter file.
-const SchemaURL = "https://raw.githubusercontent.com/versatile-sh/vtc/main/docs/shinsoku.schema.json"
+const SchemaURL = "https://raw.githubusercontent.com/versatile-sh/vtc/main/docs/vtc.schema.json"
 
 // Names lists the registered splitters and selectors the schema offers as values of by.
 type Names struct{ Splitters, Selectors []string }
@@ -30,7 +30,7 @@ const durationPattern = `^(0|([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$`
 var scalarTypes = []string{"string", "number", "boolean"}
 
 var descriptions = map[string]string{
-	"file":                "shinsoku.yml: the gates of a project, read by vtc.",
+	"file":                "vtc.yml: the gates of a project, read by vtc.",
 	"file.version":        "The format version. Always 1.",
 	"file.affected":       "false makes every run take every package of its go test steps, as --all does.",
 	"file.failure-first":  "false keeps plan order: by default a run starts first the ready steps and shards that failed in recent runs.",
@@ -95,13 +95,13 @@ var splitOptions = []string{"packages", "flags", "command", "tests", "subtests",
 
 type builder struct{ names Names }
 
-// Schema renders the JSON Schema (draft-07) of shinsoku.yml from the types the loader decodes into.
+// Schema renders the JSON Schema (draft-07) of vtc.yml from the types the loader decodes into.
 func Schema(n Names) ([]byte, error) {
 	b := builder{names: n}
 	root := b.structNode(reflect.TypeFor[file]())
 	root["$schema"] = "http://json-schema.org/draft-07/schema#"
 	root["$id"] = SchemaURL
-	root["title"] = "shinsoku.yml"
+	root["title"] = "vtc.yml"
 	root["required"] = []any{"version", "gates"}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

@@ -43,7 +43,7 @@ func writeShard(t *testing.T, dir string, rec ci.Record) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shard := filepath.Join(dir, ".shinsoku", "shards", "0")
+	shard := filepath.Join(dir, ".vtc", "shards", "0")
 	if err := os.MkdirAll(shard, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +79,10 @@ func TestHistoryShowsAShardAcceptedByFlakyPassAsPassed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, ".shinsoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".vtc"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".shinsoku", "plan.json"), data, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".vtc", "plan.json"), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rec := ci.Record{Schema: ci.Schema, Plan: ci.ID(data), Task: "unit", Shard: 0, Of: 1, Identity: plan.Identity, WallMS: 1000,
@@ -97,7 +97,7 @@ func TestHistoryShowsAShardAcceptedByFlakyPassAsPassed(t *testing.T) {
 	if out := shardHistory(t, dir); !strings.Contains(out, "passed by flaky-pass") {
 		t.Fatalf("a shard accepted by --flaky-pass:\n%s", out)
 	}
-	if err := os.Remove(filepath.Join(dir, ".shinsoku", "plan.json")); err != nil {
+	if err := os.Remove(filepath.Join(dir, ".vtc", "plan.json")); err != nil {
 		t.Fatal(err)
 	}
 	if out := shardHistory(t, dir); !strings.Contains(out, "flaky-pass unchecked") {
@@ -121,7 +121,7 @@ func TestHistoryCountsFailedTestsNotFailedPackages(t *testing.T) {
 func TestVersionLabelsTheCommitTimeApartFromTheBuildTime(t *testing.T) {
 	env := inspectProject(t)
 	env.Build = &app.BuildInfo{Version: "1.2.3", Commit: "0123456789ab", Date: "unknown", CommitTime: "2026-12-01T10:00:00Z", Go: "go1.27.3", Platform: "linux/amd64"}
-	want := "shinsoku 1.2.3\ncommit    0123456789ab\ncommitted 2026-12-01T10:00:00Z\nbuilt     unknown\ngo        go1.27.3\nplatform  linux/amd64\n"
+	want := "vtc 1.2.3\ncommit    0123456789ab\ncommitted 2026-12-01T10:00:00Z\nbuilt     unknown\ngo        go1.27.3\nplatform  linux/amd64\n"
 	if r := cli(t, env, "version"); r.code != app.ExitOK || r.stdout != want {
 		t.Fatalf("version:\n%s", r.stdout)
 	}

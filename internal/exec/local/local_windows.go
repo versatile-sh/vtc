@@ -65,12 +65,12 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 		if ctx.Err() != nil {
 			out.Status, out.Reason = interrupted(ctx, inv.Step.Timeout)
 			out.ExitCode = schema.NoExit
-			fmt.Fprintf(log, "shinsoku: %s\n", out.Reason)
+			fmt.Fprintf(log, "vtc: %s\n", out.Reason)
 			return out
 		}
 		if runErr != nil {
 			out.Status, out.Reason = schema.StatusFailed, runErr.Error()
-			fmt.Fprintf(log, "shinsoku: %s\n", runErr)
+			fmt.Fprintf(log, "vtc: %s\n", runErr)
 			return out
 		}
 		if code != 0 {
@@ -82,7 +82,7 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 		return out
 	}
 	if err := tmpslot.RemoveAll(inv.TmpDir); err != nil {
-		fmt.Fprintf(log, "shinsoku: remove TMPDIR: %v\n", err)
+		fmt.Fprintf(log, "vtc: remove TMPDIR: %v\n", err)
 	}
 	return out
 }
@@ -205,7 +205,7 @@ func (e Executor) env(inv port.Invocation) []string {
 	}
 	env = excludePathConv(env)
 	if inv.Results != "" {
-		env = setEnv(env, "SHINSOKU_RESULTS", inv.Results)
+		env = setEnv(env, "VTC_RESULTS", inv.Results)
 	}
 	for k, v := range inv.Step.Env {
 		env = setEnv(env, k, v)

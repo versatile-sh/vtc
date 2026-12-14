@@ -15,7 +15,7 @@ import (
 	"github.com/versatile-sh/vtc/schema"
 )
 
-const stateDir = ".shinsoku"
+const stateDir = ".vtc"
 
 type stepValidator interface {
 	Validate(step port.Step) error
@@ -32,6 +32,7 @@ type selected struct {
 }
 
 func (env Env) ledger() fs.Ledger {
+	env.migrateState()
 	return fs.Ledger{Path: filepath.Join(env.Dir, stateDir, "shadow", "ledger.jsonl")}
 }
 

@@ -74,7 +74,7 @@ func checkArgs(args []string) error {
 		}
 		for _, r := range reserved {
 			if name == r {
-				return fmt.Errorf("%w: shinsoku sets %s itself", ErrInvalidInput, r)
+				return fmt.Errorf("%w: vtc sets %s itself", ErrInvalidInput, r)
 			}
 		}
 	}

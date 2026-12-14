@@ -19,11 +19,11 @@ yml() {
       printf '        split:\n          by: gotest\n          shards: %s\n          tests: true\n' "$shards"
       if [ -n "$flags" ]; then printf '          flags: "%s"\n' "$flags"; fi
     fi
-  } > shinsoku.yml
+  } > vtc.yml
 }
 
 reset() {
-  rm -rf .shinsoku/runs .shinsoku/cache .shinsoku/shards .shinsoku/plan.json
+  rm -rf .vtc/runs .vtc/cache .vtc/shards .vtc/plan.json
 }
 
 combine() {
@@ -75,11 +75,11 @@ trusted_setup() {
   local fixture=$1 bin=$2 tag=$3 src dst file
   src=$D/$fixture dst=$D/$fixture-trusted-$tag
   rm -rf "$dst"; cp -a "$src" "$dst"; cd "$dst" || return 1
-  printf 'version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test ./...\n        select: gotest\n        split:\n          by: gotest\n          shards: 4\n          tests: true\n' > shinsoku.yml
-  git add shinsoku.yml
+  printf 'version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: test\n        run: go test ./...\n        select: gotest\n        split:\n          by: gotest\n          shards: 4\n          tests: true\n' > vtc.yml
+  git add vtc.yml
   git -c user.email=bench@example.invalid -c user.name=bench commit -qm trusted
   go test ./... >/dev/null 2>&1
-  reset; rm -rf .shinsoku/passed .shinsoku/shadow
+  reset; rm -rf .vtc/passed .vtc/shadow
   "$bin" run >/dev/null 2>&1
   file=$(git ls-files '*.go' | grep -v _test | head -n 1)
   printf '\nvar _ = 1\n' >> "$file"
@@ -107,10 +107,10 @@ trusted_cached() {
 shard_run() {
   local bin=$1 k=$2 i times=() parts
   yml split "-count=1" "$k"
-  if [ -f .shinsoku/times.json ]; then times=(--times .shinsoku/times.json); fi
-  parts=$(timed "$bin" plan test --shards "$k" --out .shinsoku/plan.json "${times[@]}")
+  if [ -f .vtc/times.json ]; then times=(--times .vtc/times.json); fi
+  parts=$(timed "$bin" plan test --shards "$k" --out .vtc/plan.json "${times[@]}")
   for ((i = 0; i < k; i++)); do
-    parts+=$'\n'$(timed "$bin" test --shard "$i" --plan .shinsoku/plan.json)
+    parts+=$'\n'$(timed "$bin" test --shard "$i" --plan .vtc/plan.json)
   done
   combine <<< "$parts"
 }
@@ -129,9 +129,9 @@ warm_shards() {
   local k=$1 i
   yml split "-count=1" "$k"
   reset
-  "$VTC" plan test --shards "$k" --out .shinsoku/plan.json >/dev/null 2>&1
-  for ((i = 0; i < k; i++)); do "$VTC" test --shard "$i" --plan .shinsoku/plan.json >/dev/null 2>&1; done
-  "$VTC" times merge .shinsoku/shards/* --out .shinsoku/times.json >/dev/null 2>&1
+  "$VTC" plan test --shards "$k" --out .vtc/plan.json >/dev/null 2>&1
+  for ((i = 0; i < k; i++)); do "$VTC" test --shard "$i" --plan .vtc/plan.json >/dev/null 2>&1; done
+  "$VTC" times merge .vtc/shards/* --out .vtc/times.json >/dev/null 2>&1
 }
 
 declare -A TRUSTED

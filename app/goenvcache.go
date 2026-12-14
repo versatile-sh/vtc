@@ -196,7 +196,7 @@ func statLine(path string) string {
 }
 
 func goEnvFile(env Env, key string) string {
-	return filepath.Join(env.cache(), "shinsoku", "goenv", key+".json")
+	return filepath.Join(env.cache(), "vtc", "goenv", key+".json")
 }
 
 func readGoEnvCache(env Env, key string) ([]byte, bool) {

@@ -78,7 +78,7 @@ func TestWholeNeedsARunThatMatchesTheOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `PLAYWRIGHT_JSON_OUTPUT_FILE="$SHINSOKU_RESULTS" npx playwright test --reporter=json,line --project alpha`
+	want := `PLAYWRIGHT_JSON_OUTPUT_FILE="$VTC_RESULTS" npx playwright test --reporter=json,line --project alpha`
 	if len(run) != 1 || run[0] != want {
 		t.Fatalf("whole %q", run)
 	}
@@ -116,7 +116,7 @@ func TestPlanBalancesByRecordedTimeAndEveryShardRunsItsListThroughTheShell(t *te
 		out := filepath.Join(t.TempDir(), "list.txt")
 		results := filepath.Join(t.TempDir(), "r.json")
 		cmd := exec.Command("sh", "-c", sh.Run[0])
-		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "OUT="+filepath.ToSlash(out), "SHINSOKU_RESULTS="+filepath.ToSlash(results))
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "OUT="+filepath.ToSlash(out), "VTC_RESULTS="+filepath.ToSlash(results))
 		err := cmd.Run()
 		var ee *exec.ExitError
 		if !errors.As(err, &ee) || ee.ExitCode() != 3 {
@@ -159,7 +159,7 @@ func TestAnEmptyShardWritesAnEmptyReportWithoutRunningPlaywright(t *testing.T) {
 	}
 	results := filepath.Join(t.TempDir(), "r.json")
 	cmd := exec.Command("sh", "-c", empty.Run[0])
-	cmd.Env = append(os.Environ(), "PATH=/nonexistent", "SHINSOKU_RESULTS="+results)
+	cmd.Env = append(os.Environ(), "PATH=/nonexistent", "VTC_RESULTS="+results)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}

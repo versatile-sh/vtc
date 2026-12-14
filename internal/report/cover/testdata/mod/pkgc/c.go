@@ -1,8 +1,8 @@
 package pkgc
 
 import (
-	"example.com/shinsoku/coverfixture/pkga"
-	"example.com/shinsoku/coverfixture/pkgb"
+	"example.com/vtc/coverfixture/pkga"
+	"example.com/vtc/coverfixture/pkgb"
 )
 
 func Both() int { return pkga.Hit(1) + pkgb.OnlyB("z") }

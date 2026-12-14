@@ -1,5 +1,5 @@
 name: vxtest
-description: Build the pinned vxtest and export SHINSOKU_VXTEST for the shards that follow.
+description: Build the pinned vxtest and export VTC_VXTEST for the shards that follow.
 runs:
   using: composite
   steps:
@@ -17,4 +17,4 @@ runs:
         set -euo pipefail
         bin="$(tools/vxtest.sh)"
         test -x "$bin"
-        echo "SHINSOKU_VXTEST=$bin" >> "$GITHUB_ENV"
+        echo "VTC_VXTEST=$bin" >> "$GITHUB_ENV"

@@ -14,7 +14,7 @@ var (
 	Date   string
 )
 
-// BuildInfo is what shinsoku version prints: the release, the commit, the build time, the time of the commit when the
+// BuildInfo is what vtc version prints: the release, the commit, the build time, the time of the commit when the
 // VCS stamp gave it, the toolchain and the platform.
 type BuildInfo struct {
 	Version    string `json:"version"`
@@ -29,7 +29,7 @@ type BuildInfo struct {
 var versionCommand = command{
 	name:    "version",
 	summary: "Print the version, commit, build date, Go version and platform.",
-	example: "shinsoku version --json",
+	example: "vtc version --json",
 	options: []option{jsonOption},
 }
 
@@ -79,7 +79,7 @@ func versionCmd(_ context.Context, env Env, args []string, stdout io.Writer) err
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage("version takes no arguments (see shinsoku help version)")
+		return badUsage("version takes no arguments (see vtc help version)")
 	}
 	b := env.buildInfo()
 	if *asJSON {
@@ -89,7 +89,7 @@ func versionCmd(_ context.Context, env Env, args []string, stdout io.Writer) err
 	if b.Dirty {
 		commit += " (dirty)"
 	}
-	fmt.Fprintf(stdout, "shinsoku %s\ncommit    %s\n", b.Version, commit)
+	fmt.Fprintf(stdout, "vtc %s\ncommit    %s\n", b.Version, commit)
 	if b.CommitTime != "" {
 		fmt.Fprintf(stdout, "committed %s\n", b.CommitTime)
 	}

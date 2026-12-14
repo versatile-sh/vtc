@@ -86,7 +86,7 @@ func build(opts Options, streams []Stream) (model, error) {
 	return m, nil
 }
 
-const gapSuiteName = "shinsoku"
+const gapSuiteName = "vtc"
 
 func gapSuite(gaps []Gap) (suite, bool) {
 	var cases []cas

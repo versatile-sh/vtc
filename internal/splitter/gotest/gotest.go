@@ -23,15 +23,15 @@ import (
 	"github.com/versatile-sh/vtc/port"
 )
 
-// Name is the name the splitter is registered under: split.by in shinsoku.yml.
+// Name is the name the splitter is registered under: split.by in vtc.yml.
 const Name = "gotest"
 
-// ResultsRedirect ends the command of a shard: its standard output goes to the file SHINSOKU_RESULTS names.
-const ResultsRedirect = ` > "$SHINSOKU_RESULTS"`
+// ResultsRedirect ends the command of a shard: its standard output goes to the file VTC_RESULTS names.
+const ResultsRedirect = ` > "$VTC_RESULTS"`
 
 const (
 	cutNote        = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
-	wrapperNote    = "a wrapper command runs unsplit, because shinsoku cannot see which packages and tests the wrapper selects; proving its split (shinsoku verify --prove) is not implemented yet"
+	wrapperNote    = "a wrapper command runs unsplit, because vtc cannot see which packages and tests the wrapper selects; proving its split (vtc verify --prove) is not implemented yet"
 	emptyNote      = "no package listed, so it runs unsplit, as the serial run does"
 	oneMachineNote = "its %d shards would share this machine, %d at a time, each go test compiling the shared packages again; go's own -p already runs as many packages as there are CPUs"
 )
@@ -114,7 +114,7 @@ const (
 	ReuseWord  = "-binaries=reuse"
 )
 
-// BinariesBuild is the binaries option that makes shinsoku plan build the test binaries of the plan, as plan --build does.
+// BinariesBuild is the binaries option that makes vtc plan build the test binaries of the plan, as plan --build does.
 const BinariesBuild = "build"
 
 // DefaultCommand is the command template of a split step without command: in its split options.
@@ -291,7 +291,7 @@ func command(template, flags string, packages []string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(out, "{packages}", strings.Join(quoted, " "))), " ")
 }
 
-// Whole returns run with -json added where {flags} stands and its stream sent to $SHINSOKU_RESULTS.
+// Whole returns run with -json added where {flags} stands and its stream sent to $VTC_RESULTS.
 // Run must be the split's command template filled with its flags and packages.
 func (Splitter) Whole(step port.Step) ([]string, error) {
 	o, err := parse(step)
@@ -349,7 +349,7 @@ func (s Splitter) runner(flags string, env map[string]string) gotest.Runner {
 }
 
 // Validate refuses a split step whose effective GOFLAGS, as go env reports it in the project with the step's env and
-// split by go's quoting rules, holds a flag a split cannot honour; shinsoku runs it before anything runs, in both modes.
+// split by go's quoting rules, holds a flag a split cannot honour; vtc runs it before anything runs, in both modes.
 func (s Splitter) Validate(ctx context.Context, req port.SplitRequest) error {
 	_, err := s.goflags(ctx, req)
 	return err

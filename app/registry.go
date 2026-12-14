@@ -65,7 +65,7 @@ func DefaultRegistry(environ []string) Registry {
 }
 
 // WithTestLevel makes the vxc engine the default of the gotest selector, plus its test-level narrowing when
-// SHINSOKU_SELECT_TESTS=vxc; only a registry whose steps inherit the process environment may take it, as vxc reads it.
+// VTC_SELECT_TESTS=vxc; only a registry whose steps inherit the process environment may take it, as vxc reads it.
 func (r Registry) WithTestLevel(environ []string) Registry {
 	sel, ok := r.Selectors[gotestselect.Name].(gotestselect.Selector)
 	if !ok {

@@ -14,7 +14,7 @@ Commands, a minimal input, and the output.
 
 ## Environment
 
-- shinsoku version (`shinsoku version`):
+- vtc version (`vtc version`):
 - Go version (`go version`):
 - OS and architecture:
 - The project it ran on (repository and commit):

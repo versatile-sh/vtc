@@ -34,7 +34,7 @@ func TestAWholePassLearnsTheImpactMapAndALearnedBodyEditStaysCaught(t *testing.T
 	commitChange(t, dir, "init")
 	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
 	learnHook(t, &env)
-	mapPath := filepath.Join(dir, ".shinsoku", "impact", "check-test.json")
+	mapPath := filepath.Join(dir, ".vtc", "impact", "check-test.json")
 
 	if first := lastPassCLI(t, env); first.code != app.ExitOK {
 		t.Fatalf("first run: %d\n%s", first.code, first.out)
@@ -73,7 +73,7 @@ func TestLearningIsSkippedWhileLockedOrWhenTheTreeMovedOnFromThePass(t *testing.
 	git(t, dir, "init", "-q", "-b", "main")
 	commitChange(t, dir, "init")
 	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
-	mapPath := filepath.Join(dir, ".shinsoku", "impact", "check-test.json")
+	mapPath := filepath.Join(dir, ".vtc", "impact", "check-test.json")
 	if first := lastPassCLI(t, env); first.code != app.ExitOK {
 		t.Fatalf("first run: %d\n%s", first.code, first.out)
 	}

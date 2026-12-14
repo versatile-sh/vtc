@@ -103,7 +103,7 @@ func Learn(ctx context.Context, r gotest.Runner, o LearnOptions) (Map, error) {
 	if parallel <= 0 {
 		parallel = 4
 	}
-	tmp, err := os.MkdirTemp("", "shinsoku-impact-")
+	tmp, err := os.MkdirTemp("", "vtc-impact-")
 	if err != nil {
 		return Map{}, fmt.Errorf("learn impact: %w", err)
 	}

@@ -102,7 +102,7 @@ func (t Tree) walk(rel string, visit func(rel string) error) error {
 		}
 		r = filepath.ToSlash(r)
 		if d.IsDir() {
-			if d.Name() == ".git" || r == ".shinsoku" {
+			if d.Name() == ".git" || r == ".vtc" {
 				return filepath.SkipDir
 			}
 			return nil

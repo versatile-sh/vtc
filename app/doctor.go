@@ -22,7 +22,7 @@ const (
 	lowMemoryByte = 2 << 30
 )
 
-// Probes are the machine readings shinsoku doctor takes; a nil field reads the real machine.
+// Probes are the machine readings vtc doctor takes; a nil field reads the real machine.
 type Probes struct {
 	GoVersion func(ctx context.Context) (string, error)
 	GoEnv     func(ctx context.Context, key string) (string, error)
@@ -34,7 +34,7 @@ var doctorCommand = command{
 	name:    "doctor",
 	summary: "Check the environment: Go, GOFLAGS, caches, TMPDIR, cgroup limits and CPUs, with a fix for each problem.",
 	about:   "Each check is ok, warn or fail, and every warn or fail prints a fix line. The exit status is 1 when a check fails; a warning\nonly informs.",
-	example: "shinsoku doctor",
+	example: "vtc doctor",
 	options: []option{jsonOption, cwdOption},
 }
 
@@ -92,7 +92,7 @@ func doctorCmd(ctx context.Context, env Env, args []string, stdout io.Writer) er
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage("doctor takes no arguments (see shinsoku help doctor)")
+		return badUsage("doctor takes no arguments (see vtc help doctor)")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -218,7 +218,7 @@ func checkCgroup(p Probes, cpus int, add func(name, status, detail, fix string))
 
 func (env Env) checkProject(ctx context.Context, add func(name, status, detail, fix string)) {
 	if cfg, err := loadConfig(env); err != nil {
-		add("config", "fail", err.Error(), "run shinsoku init in the project root")
+		add("config", "fail", err.Error(), "run vtc init in the project root")
 	} else {
 		add("config", "ok", fmt.Sprintf("%s, %s", plural(len(cfg.Gates), "gate"), plural(stepCount(cfg), "step")), "")
 	}

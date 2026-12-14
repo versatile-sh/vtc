@@ -48,7 +48,7 @@ func TestEveryErrorGetsACodeOfTheCatalog(t *testing.T) {
 		codeInvalid:        fmt.Errorf("broken: %w", port.ErrInvalid),
 		codeInterrupted:    fmt.Errorf("stopped: %w", context.Canceled),
 		codeInternal:       errors.New("disk full"),
-		codeNoConfig:       fmt.Errorf("wrapped: %w", coded(codeNoConfig, errors.New("no shinsoku.yml"))),
+		codeNoConfig:       fmt.Errorf("wrapped: %w", coded(codeNoConfig, errors.New("no vtc.yml"))),
 	}
 	for want, err := range cases {
 		got := codeOf(err)

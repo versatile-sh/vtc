@@ -1,6 +1,6 @@
 /.claude/
-/.shinsoku/
-/shinsoku
+/.vtc/
+/vtc
 *.test
 *.out
 /docs/assets/src/node_modules/

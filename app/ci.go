@@ -36,23 +36,23 @@ import (
 )
 
 const (
-	defaultPlanFile  = ".shinsoku/plan.json"
-	defaultTimesFile = ".shinsoku/times.json"
-	defaultShardDir  = ".shinsoku/shards"
+	defaultPlanFile  = ".vtc/plan.json"
+	defaultTimesFile = ".vtc/times.json"
+	defaultShardDir  = ".vtc/shards"
 )
 
 var ciPlanCommand = command{
-	name: "plan", args: "[task...]", example: "shinsoku plan unit --shards 4",
+	name: "plan", args: "[task...]", example: "vtc plan unit --shards 4",
 	summary: "Print the plan of a run (waves, shards, estimates, the selection); with --shards, freeze a plan of n shards for n machines.",
-	about: "shinsoku plan <task> --shards n lists the packages of a split go test task once (and the tests of each package\n" +
+	about: "vtc plan <task> --shards n lists the packages of a split go test task once (and the tests of each package\n" +
 		"it cuts, with tests: true), assigns them to n shards by recorded time and writes the plan with the tree hash, the\n" +
-		"flags and the listing digest. Unknown units are estimated at the median. Keep the plan under .shinsoku/: a file\n" +
+		"flags and the listing digest. Unknown units are estimated at the median. Keep the plan under .vtc/: a file\n" +
 		"elsewhere in the tree changes its hash and every shard refuses it.",
 	options: []option{
 		{[]string{"shards"}, "<n>", "the number of shards, one per machine or CI job"},
 		{[]string{"out"}, "<file>", "where to write the plan (default " + defaultPlanFile + ")"},
-		{[]string{"times"}, "<file>", "the timing file of earlier shards, as shinsoku times merge writes it (default " + defaultTimesFile + ";\nwhen it does not exist, the times of local runs under .shinsoku/times)"},
-		{[]string{"build"}, "", "also build and vet every test binary once into build/ beside the plan, for shinsoku test to run\non each shard instead of compiling (-count=1 steps; ship build/ with the plan)"},
+		{[]string{"times"}, "<file>", "the timing file of earlier shards, as vtc times merge writes it (default " + defaultTimesFile + ";\nwhen it does not exist, the times of local runs under .vtc/times)"},
+		{[]string{"build"}, "", "also build and vet every test binary once into build/ beside the plan, for vtc test to run\non each shard instead of compiling (-count=1 steps; ship build/ with the plan)"},
 		{[]string{"json"}, "", "print what was written as JSON"},
 		{[]string{"affected"}, "", "plan only the packages the change since --base reaches, as run --affected selects them; a task the\nchange does not reach plans no unit, and its empty shards start no go test"},
 		{[]string{"select-from"}, "<file|->", "plan only the units of a vtc.selection/1 document an external selector wrote (- reads standard input);\nit must be for this task, splitter and commit, and name only listed units and tests; unselected units never count as passed"},
@@ -61,7 +61,7 @@ var ciPlanCommand = command{
 }
 
 var testCommand = command{
-	name: "test", example: "shinsoku test --shard 0", summary: "Run one shard of a plan on this machine and write its record.",
+	name: "test", example: "vtc test --shard 0", summary: "Run one shard of a plan on this machine and write its record.",
 	about: "Refuses to run when the tree hash, the go test flags, GOFLAGS or the go toolchain differ from the plan's. Writes\n" +
 		"record.json, the go test -json stream (test.json), the shard's timings (times.json) and, with --cover, cover.out.\n" +
 		"The exit status is the shard's true verdict.",
@@ -70,7 +70,7 @@ var testCommand = command{
 		{[]string{"shard"}, "<i>", "the shard to run, from 0"},
 		{[]string{"workers"}, "<n>", "lanes of this shard running at once (default 1, as before); a lane runs its go test commands in order"},
 		{[]string{"out"}, "<dir>", "where to write the record (default " + defaultShardDir + "/<i>)"},
-		{[]string{"cover"}, "", "write a coverage profile, cover.out, for shinsoku check --cover to merge"},
+		{[]string{"cover"}, "", "write a coverage profile, cover.out, for vtc check --cover to merge"},
 		{[]string{"flaky"}, "<n>", "rerun each failed test alone up to n times and label it flaky, passes-alone or failing; the\nverdict stays fail"},
 		{[]string{"flaky-pass"}, "", "with --flaky: count the shard as passed when every failure was labelled flaky or passes-alone.\nRisk: a real bug that fails only sometimes, or only next to other tests, then passes the check"},
 		{[]string{"junit"}, "<file>", "write this shard's JUnit XML"},
@@ -80,13 +80,13 @@ var testCommand = command{
 }
 
 var timesCommand = command{
-	name: "times", args: "[filter] | merge <file|record dir...>", example: "shinsoku times --top 10 --sort wall",
+	name: "times", args: "[filter] | merge <file|record dir...>", example: "vtc times --top 10 --sort wall",
 	summary: "Show the slowest packages, tests or steps with their trend; times merge joins shard timings for the next plan.",
-	about: "Without merge: reads the last --runs runs under .shinsoku/runs/ and lists what took longest in the latest one, against the\n" +
+	about: "Without merge: reads the last --runs runs under .vtc/runs/ and lists what took longest in the latest one, against the\n" +
 		"median of the earlier ones (TREND), with one block per run (LAST RUNS). A filter keeps names that contain it.\n" +
 		"With merge: each argument is a times.json or a shard record directory. Pass the previous merged file too, so the last\n" +
 		"runs of every unit are kept. A unit no plan listed in the last --keep-plans plans is dropped. The result is the file\n" +
-		"to cache between CI runs and give to shinsoku plan --times.",
+		"to cache between CI runs and give to vtc plan --times.",
 	options: append(slices.Clone(timesViewOptions),
 		option{[]string{"out"}, "<file>", "merge: where to write the merged file (default " + defaultTimesFile + ")"},
 		option{[]string{"keep-plans"}, "<n>", "merge: drop the timing of a unit that none of the last n plans listed (default 5)"},
@@ -95,7 +95,7 @@ var timesCommand = command{
 }
 
 var checkCommand = command{
-	name: "check", args: "<plan> <record...>", example: "shinsoku check .shinsoku/plan.json .shinsoku/shards/0 .shinsoku/shards/1", summary: "Check that the shards of a plan ran every unit exactly once, then report.",
+	name: "check", args: "<plan> <record...>", example: "vtc check .vtc/plan.json .vtc/shards/0 .vtc/shards/1", summary: "Check that the shards of a plan ran every unit exactly once, then report.",
 	about: "Fails when a planned package or test ran in no shard or in two, ran without being planned, a shard has no record\n" +
 		"or two, or a record ran on another tree or with other flags. The exit status is the true verdict: 1 when the check\n" +
 		"fails or any shard failed. Each record is a shard record directory or its record.json.",
@@ -140,7 +140,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return badUsage("--base and --force-selection need --affected")
 	}
 	if len(positional) != 1 {
-		return badUsage("plan --shards takes one task: shinsoku plan <task> --shards n")
+		return badUsage("plan --shards takes one task: vtc plan <task> --shards n")
 	}
 	if *shards < 1 {
 		return badUsage("--shards must be at least 1")
@@ -426,14 +426,14 @@ func loadTimes(env Env, task, path string, stderr io.Writer) (timing.File, strin
 	f, err := timing.Read(full)
 	switch {
 	case err == nil && f.Step != "" && f.Step != task:
-		fmt.Fprintf(stderr, "shinsoku: warning: %s holds the timings of task %q, not %q; planning without them (fix: key the timing cache by task)\n", path, f.Step, task)
+		fmt.Fprintf(stderr, "vtc: warning: %s holds the timings of task %q, not %q; planning without them (fix: key the timing cache by task)\n", path, f.Step, task)
 		return timing.File{Schema: timing.Schema, Step: task, Splitter: ci.Splitter}, "no timing of this task in " + path, nil
 	case err == nil:
 		return f, fmt.Sprintf("%d units timed in %s", len(f.Units), path), nil
 	case explicit && errors.Is(err, os.ErrNotExist):
 		return timing.File{}, "", fmt.Errorf("read timings: %w", err)
 	case !errors.Is(err, os.ErrNotExist):
-		fmt.Fprintf(stderr, "shinsoku: warning: %s cannot be read, planning without timings: %v\n", path, err)
+		fmt.Fprintf(stderr, "vtc: warning: %s cannot be read, planning without timings: %v\n", path, err)
 		return timing.File{Schema: timing.Schema, Step: task, Splitter: ci.Splitter}, "none: " + path + " is unreadable", nil
 	}
 	local, err := env.times().Load(task, gotestsplit.Name)
@@ -449,7 +449,7 @@ func loadTimes(env Env, task, path string, stderr io.Writer) (timing.File, strin
 	if err := out.Record(run); err != nil {
 		return timing.File{}, "", err
 	}
-	return out, fmt.Sprintf("%d units timed by local runs under .shinsoku/times", len(local)), nil
+	return out, fmt.Sprintf("%d units timed by local runs under .vtc/times", len(local)), nil
 }
 
 type ciTarget struct {
@@ -626,14 +626,14 @@ func toolVersion() string {
 }
 
 func toolVersionOf(info *debug.BuildInfo, digest func() string) string {
-	if v := formatToolVersion(info, ""); v != "shinsoku "+Version && !strings.HasSuffix(v, "+dirty") {
+	if v := formatToolVersion(info, ""); v != "vtc "+Version && !strings.HasSuffix(v, "+dirty") {
 		return v
 	}
 	return formatToolVersion(info, digest())
 }
 
 func formatToolVersion(info *debug.BuildInfo, exeHash string) string {
-	v := "shinsoku " + Version
+	v := "vtc " + Version
 	if info == nil {
 		return withExeHash(v, exeHash)
 	}
@@ -694,7 +694,7 @@ func emptyShardWarning(shards, units int) string {
 	if units >= shards {
 		return ""
 	}
-	return fmt.Sprintf("shinsoku: warning: --shards %d is above the %d units, so %s will be empty\n", shards, units, plural(shards-units, "shard"))
+	return fmt.Sprintf("vtc: warning: --shards %d is above the %d units, so %s will be empty\n", shards, units, plural(shards-units, "shard"))
 }
 
 func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) (err error) {
@@ -716,7 +716,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage("test takes no arguments: shinsoku test --plan <file> --shard <i>")
+		return badUsage("test takes no arguments: vtc test --plan <file> --shard <i>")
 	}
 	shard, err := strconv.Atoi(*shardText)
 	if err != nil || shard < 0 {
@@ -766,7 +766,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		verdict := "FAIL (shard did not finish)"
 		gaps := []junit.Gap{{Name: fmt.Sprintf("shard %d", shard), Message: err.Error()}}
 		if werr := writeShardReports(plan, ci.Record{Shard: shard, Of: len(plan.Shards)}, nil, verdict, junit.Options{Gaps: gaps}, reports); werr != nil {
-			fmt.Fprintf(stderr, "shinsoku: shard %d: report: %v\n", shard, werr)
+			fmt.Fprintf(stderr, "vtc: shard %d: report: %v\n", shard, werr)
 		}
 	}()
 	tctx, tasking := trace.Start(ctx, "config", "ci-task")
@@ -823,7 +823,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	rec.Passed = len(parsed.Failed) == 0 && !slices.ContainsFunc(rec.ExitCodes, func(c int) bool { return c != 0 })
 	if *withCover {
 		if err := mergeParts(ctx, parts, filepath.Join(dir, ci.CoverFile)); err != nil {
-			fmt.Fprintf(stderr, "shinsoku: shard %d: coverage: %v\n", shard, err)
+			fmt.Fprintf(stderr, "vtc: shard %d: coverage: %v\n", shard, err)
 			rec.Passed = false
 		}
 	}
@@ -880,7 +880,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	reportErr := writeShardReports(plan, rec, stream, verdict, shardOptions(plan, rec, accepted), reports)
 	if !accepted {
 		if reportErr != nil {
-			fmt.Fprintf(stderr, "shinsoku: shard %d: report: %v\n", shard, reportErr)
+			fmt.Fprintf(stderr, "vtc: shard %d: report: %v\n", shard, reportErr)
 		}
 		return errFailed
 	}
@@ -1032,7 +1032,7 @@ func writeShardReports(p ci.Plan, rec ci.Record, stream []byte, verdict string, 
 		errs = append(errs, err)
 	}
 	if paths.summary != "" {
-		md := fmt.Sprintf("## shinsoku test: %s, shard %d of %d\n\n**%s** in %s, estimate %s\n\n", p.Task, rec.Shard, rec.Of, verdict, textDuration(rec.WallMS), estimateLabel(estimate(p, rec.Shard)))
+		md := fmt.Sprintf("## vtc test: %s, shard %d of %d\n\n**%s** in %s, estimate %s\n\n", p.Task, rec.Shard, rec.Of, verdict, textDuration(rec.WallMS), estimateLabel(estimate(p, rec.Shard)))
 		if p.Selection != nil {
 			md += p.Selection.Line() + "\n\n"
 		}
@@ -1109,7 +1109,7 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 				results = append(results, filepath.Join(dir, fmt.Sprintf("test-%d.json", k)))
 				steps = append(steps, port.Step{
 					ID:      fmt.Sprintf("%s#shard%d.%d", t.step.ID, shard, k),
-					Run:     []string{shardCommand(run.target(t), run.inv, append(extra, run.flags...)) + ` > "$SHINSOKU_RESULTS"`},
+					Run:     []string{shardCommand(run.target(t), run.inv, append(extra, run.flags...)) + ` > "$VTC_RESULTS"`},
 					Env:     run.env(t.step.Env),
 					Timeout: t.step.Timeout,
 				})
@@ -1258,7 +1258,7 @@ func rerunTestMains(ctx context.Context, env Env, t ciTarget, plan ci.Plan, invs
 	if len(again) == 0 {
 		return nil, nil
 	}
-	tmp, err := os.MkdirTemp(env.temp(), "shinsoku-rerun-")
+	tmp, err := os.MkdirTemp(env.temp(), "vtc-rerun-")
 	if err != nil {
 		return nil, err
 	}
@@ -1317,7 +1317,7 @@ func usableTimes(paths, args []string, task string, stderr io.Writer) ([]string,
 	for i, p := range paths {
 		step, err := timing.ReadStep(p)
 		if err != nil {
-			fmt.Fprintf(stderr, "shinsoku: warning: skipped %s: %v\n", args[i], err)
+			fmt.Fprintf(stderr, "vtc: warning: skipped %s: %v\n", args[i], err)
 			continue
 		}
 		ok = append(ok, input{arg: args[i], path: p, step: step, record: filepath.Base(p) == ci.TimesFile && filepath.Base(args[i]) != ci.TimesFile})
@@ -1349,7 +1349,7 @@ func usableTimes(paths, args []string, task string, stderr io.Writer) ([]string,
 	var out []string
 	for _, in := range ok {
 		if task != "" && in.step != task {
-			fmt.Fprintf(stderr, "shinsoku: warning: skipped %s: timings of task %q, merging task %q\n", in.arg, in.step, task)
+			fmt.Fprintf(stderr, "vtc: warning: skipped %s: timings of task %q, merging task %q\n", in.arg, in.step, task)
 			continue
 		}
 		out = append(out, in.path)
@@ -1360,7 +1360,7 @@ func usableTimes(paths, args []string, task string, stderr io.Writer) ([]string,
 func timesCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	c := timesCommand
 	if len(args) == 0 || (args[0] != "merge" && !strings.HasPrefix(args[0], "-")) {
-		return badUsage("times takes merge: shinsoku times merge <file|record dir...> --out <file>")
+		return badUsage("times takes merge: vtc times merge <file|record dir...> --out <file>")
 	}
 	if args[0] == "merge" {
 		args = args[1:]
@@ -1412,7 +1412,7 @@ func timesCmd(env Env, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	if len(usable) == 0 {
-		fmt.Fprintln(stderr, "shinsoku: warning: no readable timing file among the inputs; nothing written")
+		fmt.Fprintln(stderr, "vtc: warning: no readable timing file among the inputs; nothing written")
 		return nil
 	}
 	fmt.Fprintf(stdout, "times    %d units from %s written to %s\n", len(merged.Units), plural(len(usable), "file"), path)
@@ -1441,7 +1441,7 @@ func ciCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 		return err
 	}
 	if len(positional) < 1 {
-		return badUsage("check takes a plan and the shard records: shinsoku check <plan> <record...>")
+		return badUsage("check takes a plan and the shard records: vtc check <plan> <record...>")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -1590,7 +1590,7 @@ func verdictWord(p ci.Plan, v ci.Verdict) string {
 }
 
 func identityRefusal(shard int, diff []string) error {
-	fix := "fix: pin the same Go, GOFLAGS, CGO_ENABLED and shinsoku on every job, check out the planned commit, and keep plan files under .shinsoku/"
+	fix := "fix: pin the same Go, GOFLAGS, CGO_ENABLED and vtc on every job, check out the planned commit, and keep plan files under .vtc/"
 	for _, d := range diff {
 		if strings.HasPrefix(d, "tool:") {
 			fix += "; a tool mismatch usually means one binary was built without vcs data: pass -buildvcs"
@@ -1676,7 +1676,7 @@ func shardState(p ci.Plan, v ci.Verdict, shard int, failed, flaky string) string
 
 func checkMarkdown(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "## shinsoku check: %s\n\n", p.Task)
+	fmt.Fprintf(&b, "## vtc check: %s\n\n", p.Task)
 	fmt.Fprintf(&b, "**%s**\n\n", verdictWord(p, v))
 	fmt.Fprintf(&b, "%s\n\n", p.Summary())
 	if p.Selection != nil {

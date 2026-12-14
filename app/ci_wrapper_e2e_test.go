@@ -22,13 +22,13 @@ func wrapperRepo(t *testing.T, command string) (string, app.Env, string) {
 	t.Helper()
 	log := filepath.Join(t.TempDir(), "vxtest.log")
 	dir, _ := goModule(t, map[string]string{
-		".bin/vxtest":  recordingVxtest,
-		"a/a_test.go":  passing,
-		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
-		"c/c_test.go":  "package c\n\nimport \"testing\"\n\nfunc TestC1(t *testing.T) {}\n\nfunc TestC2(t *testing.T) {}\n",
-		"shinsoku.yml": wrapperProject(command),
+		".bin/vxtest": recordingVxtest,
+		"a/a_test.go": passing,
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+		"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC1(t *testing.T) {}\n\nfunc TestC2(t *testing.T) {}\n",
+		"vtc.yml":     wrapperProject(command),
 	})
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	return dir, newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off", "VXTEST_LOG="+log), log
 }
 
@@ -42,7 +42,7 @@ func TestCIShardsRunThroughVxtestAllAndCheckCountsEveryUnitOnce(t *testing.T) {
 	for i := range shards {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
 	}
-	ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, shards...)...)
+	ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, shards...)...)
 	if !strings.Contains(ok.stdout, "PASS: every planned unit ran exactly once") {
 		t.Fatalf("check output:\n%s", ok.stdout)
 	}
@@ -87,7 +87,7 @@ func TestCIRefusesEveryWrapperThatIsNotVxtestAll(t *testing.T) {
 func TestCIShardRefusesAPlanMadeWithAnotherRunner(t *testing.T) {
 	dir, env, _ := wrapperRepo(t, ".bin/vxtest --all {packages} -- {flags}")
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
-	writeTree(t, dir, map[string]string{"shinsoku.yml": wrapperProject("./.bin/vxtest -all {packages} -- {flags}")})
+	writeTree(t, dir, map[string]string{"vtc.yml": wrapperProject("./.bin/vxtest -all {packages} -- {flags}")})
 	git(t, dir, "commit", "-q", "-am", "other spelling")
 	r := cli(t, env, "test", "--shard", "0")
 	if r.code == app.ExitOK || !strings.Contains(r.stderr+r.stdout, "runner") {
@@ -98,7 +98,7 @@ func TestCIShardRefusesAPlanMadeWithAnotherRunner(t *testing.T) {
 func TestCIShardsRunVxtestWithThePackageLimitOfTheStep(t *testing.T) {
 	dir, env, log := wrapperRepo(t, ".bin/vxtest --all {packages} -- {flags}")
 	project := strings.NewReplacer(`flags: "-count=1"`, `flags: "-count=1 -p 1"`, "-- -count=1", "-- -count=1 -p 1").Replace(wrapperProject(".bin/vxtest --all {packages} -- {flags}"))
-	writeTree(t, dir, map[string]string{"shinsoku.yml": project})
+	writeTree(t, dir, map[string]string{"vtc.yml": project})
 	git(t, dir, "commit", "-q", "-am", "limit packages")
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
 	for i := range ciShardDirs(2) {

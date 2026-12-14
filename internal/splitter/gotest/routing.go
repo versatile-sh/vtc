@@ -10,7 +10,7 @@ import (
 	"github.com/versatile-sh/vtc/port"
 )
 
-const modulesNote = "a step with modules runs across them only through shinsoku plan, test and check; here its command runs unsplit, as written"
+const modulesNote = "a step with modules runs across them only through vtc plan, test and check; here its command runs unsplit, as written"
 
 var listingFlags = []string{"tags", "mod", "modfile", "overlay"}
 

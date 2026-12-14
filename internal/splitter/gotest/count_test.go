@@ -65,7 +65,7 @@ func TestAShardCountCutsTheDominantPackageIntoExactlyThatManyShardsThatRunEveryt
 		}
 		out := filepath.Join(t.TempDir(), "results.json")
 		cmd := exec.CommandContext(t.Context(), "sh", "-c", sh.Run[0])
-		cmd.Dir, cmd.Env = dir, append(environ, "SHINSOKU_RESULTS="+out)
+		cmd.Dir, cmd.Env = dir, append(environ, "VTC_RESULTS="+out)
 		if err := cmd.Run(); err != nil {
 			failed++
 		}

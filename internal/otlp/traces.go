@@ -44,16 +44,16 @@ type tracesRequest struct {
 
 func spans(rec runrec.Record) []span {
 	trace := randomHex(16)
-	root := span{TraceID: trace, SpanID: randomHex(8), Name: "shinsoku " + rec.Kind, Kind: spanKindInternal,
+	root := span{TraceID: trace, SpanID: randomHex(8), Name: "vtc " + rec.Kind, Kind: spanKindInternal,
 		StartTimeUnixNano: nanos(rec.Start), EndTimeUnixNano: nanos(rec.End), Status: failed(rec.Status)}
 	root.Name += " " + cmp.Or(rec.Task, rec.Gate)
-	root.Attributes = attrs{}.str("shinsoku.run.id", rec.ID).str("shinsoku.run.kind", rec.Kind).str("shinsoku.gate", rec.Gate).str("shinsoku.task", rec.Task).
-		str("shinsoku.status", rec.Status).str("shinsoku.mode", rec.Mode).str("vcs.ref.head.revision", rec.Git.Commit).str("vcs.ref.head.name", rec.Git.Branch).
-		str("shinsoku.git.tree", rec.Git.Tree).flag("shinsoku.git.dirty", rec.Git.Dirty).num("shinsoku.wall_ms", rec.WallMS).num("shinsoku.cpu_ms", rec.CPUMS).
-		num("shinsoku.peak_rss_kib", rec.PeakRSSKiB).num("shinsoku.cache.hits", int64(rec.Cache.Hits)).num("shinsoku.cache.misses", int64(rec.Cache.Misses)).
-		float("shinsoku.cache.hit_rate", rec.Cache.HitRate).num("shinsoku.cache.saved_ms_est", rec.Cache.SavedMS)
+	root.Attributes = attrs{}.str("vtc.run.id", rec.ID).str("vtc.run.kind", rec.Kind).str("vtc.gate", rec.Gate).str("vtc.task", rec.Task).
+		str("vtc.status", rec.Status).str("vtc.mode", rec.Mode).str("vcs.ref.head.revision", rec.Git.Commit).str("vcs.ref.head.name", rec.Git.Branch).
+		str("vtc.git.tree", rec.Git.Tree).flag("vtc.git.dirty", rec.Git.Dirty).num("vtc.wall_ms", rec.WallMS).num("vtc.cpu_ms", rec.CPUMS).
+		num("vtc.peak_rss_kib", rec.PeakRSSKiB).num("vtc.cache.hits", int64(rec.Cache.Hits)).num("vtc.cache.misses", int64(rec.Cache.Misses)).
+		float("vtc.cache.hit_rate", rec.Cache.HitRate).num("vtc.cache.saved_ms_est", rec.Cache.SavedMS)
 	if rec.Shard != nil {
-		root.Attributes = root.Attributes.num("shinsoku.shard.index", int64(rec.Shard.Index)).num("shinsoku.shard.of", int64(rec.Shard.Of))
+		root.Attributes = root.Attributes.num("vtc.shard.index", int64(rec.Shard.Index)).num("vtc.shard.of", int64(rec.Shard.Of))
 	}
 	out := []span{root}
 	steps, starts := map[string]span{}, map[string]time.Time{}
@@ -61,9 +61,9 @@ func spans(rec runrec.Record) []span {
 		start := rec.Start.Add(time.Duration(s.StartOffsetMS) * time.Millisecond)
 		sp := span{TraceID: trace, SpanID: randomHex(8), ParentSpanID: root.SpanID, Name: s.ID, Kind: spanKindInternal,
 			StartTimeUnixNano: nanos(start), EndTimeUnixNano: nanos(start.Add(time.Duration(s.WallMS) * time.Millisecond)), Status: failed(s.Status),
-			Attributes: attrs{}.str("shinsoku.step.id", s.ID).str("shinsoku.step.split_of", s.SplitOf).str("shinsoku.status", s.Status).
-				num("shinsoku.exit_code", int64(s.ExitCode)).num("shinsoku.wall_ms", s.WallMS).num("shinsoku.cpu_ms", s.CPUMS).
-				num("shinsoku.peak_rss_kib", s.PeakRSSKiB).num("shinsoku.estimate_ms", s.EstimateMS)}
+			Attributes: attrs{}.str("vtc.step.id", s.ID).str("vtc.step.split_of", s.SplitOf).str("vtc.status", s.Status).
+				num("vtc.exit_code", int64(s.ExitCode)).num("vtc.wall_ms", s.WallMS).num("vtc.cpu_ms", s.CPUMS).
+				num("vtc.peak_rss_kib", s.PeakRSSKiB).num("vtc.estimate_ms", s.EstimateMS)}
 		steps[s.ID], starts[s.ID] = sp, start
 		out = append(out, sp)
 	}
@@ -75,9 +75,9 @@ func spans(rec runrec.Record) []span {
 		begin := starts[t.Step]
 		sp := span{TraceID: trace, SpanID: randomHex(8), ParentSpanID: parent.SpanID, Name: t.Name, Kind: spanKindInternal,
 			StartTimeUnixNano: parent.StartTimeUnixNano, EndTimeUnixNano: nanos(begin.Add(time.Duration(t.MS) * time.Millisecond)), Status: failed(t.Outcome),
-			Attributes: attrs{}.str("shinsoku.test.name", t.Name).str("code.namespace", t.Package).str("shinsoku.test.outcome", t.Outcome).
-				num("shinsoku.test.ms", t.MS).flag("shinsoku.test.cached", t.Cached).num("shinsoku.test.retries", int64(t.Retries)).
-				str("shinsoku.test.flaky", t.Flaky).str("shinsoku.test.timing", "duration")}
+			Attributes: attrs{}.str("vtc.test.name", t.Name).str("code.namespace", t.Package).str("vtc.test.outcome", t.Outcome).
+				num("vtc.test.ms", t.MS).flag("vtc.test.cached", t.Cached).num("vtc.test.retries", int64(t.Retries)).
+				str("vtc.test.flaky", t.Flaky).str("vtc.test.timing", "duration")}
 		out = append(out, sp)
 	}
 	return out

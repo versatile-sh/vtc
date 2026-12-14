@@ -21,7 +21,7 @@ It runs gofmt, the typed govet analyzers through `vxlint`, the generated golangc
 
 ## Layout
 
-Dependencies point inward: adapters import `port`, `schema`, `core` and the standalone libraries (`internal/balance`, `internal/split/...`); `core` imports only `port`, `schema` and other `core` packages; the libraries import nothing of shinsoku but each other; `app` is the only package that sees everything.
+Dependencies point inward: adapters import `port`, `schema`, `core` and the standalone libraries (`internal/balance`, `internal/split/...`); `core` imports only `port`, `schema` and other `core` packages; the libraries import nothing of vtc but each other; `app` is the only package that sees everything.
 
 The adapter and helper folders sit under `internal/`; `app/`, `core/`, `port/`, `schema/` and `cmd/` stay at the root, as the go-lint layout asks.
 
@@ -37,7 +37,7 @@ The adapter and helper folders sit under `internal/`; `app/`, `core/`, `port/`, 
 | `core/shadow` | The shadow verdict of a selected run against a full run, the rerun confirmation, and the streaks of the ledger. Pure |
 | `internal/balance/` | Packs units with estimated costs into shards that finish together, and checks a split is complete. Standalone library |
 | `internal/split/gotest` | Lists Go packages and tests, plans balanced `go test` shards, reads test times, and maps changed files to the packages they reach through `go list -deps -test`. Standalone library |
-| `internal/config/yamlfile` | `ConfigFormat`: read, write and start `shinsoku.yml` into one model |
+| `internal/config/yamlfile` | `ConfigFormat`: read, write and start `vtc.yml` into one model |
 | `internal/source/mise` | `StepSource` over `mise tasks info` |
 | `internal/splitter/gotest` | `Splitter` over `internal/split/gotest` and the go tool |
 | `internal/selector/gotest` | `Selector` over `internal/split/gotest` and the go tool |
@@ -45,13 +45,12 @@ The adapter and helper folders sit under `internal/`; `app/`, `core/`, `port/`, 
 | `internal/report/text`, `internal/report/json` | `Reporter`s, and the live start and end lines |
 | `core/cache` | The ingredients and digest of an inputs hash. Pure |
 | `internal/fingerprint/` | Hashes what a step reads from the disk: input globs, the inherited environment, a step definition |
-| `internal/store/fs` | `Store` under `.shinsoku/runs`, unit times under `.shinsoku/times`, the shadow ledger `.shinsoku/shadow/ledger.jsonl` |
+| `internal/store/fs` | `Store` under `.vtc/runs`, unit times under `.vtc/times`, the shadow ledger `.vtc/shadow/ledger.jsonl` |
 | `internal/gitrepo/` | `Repo` through the git command line, including the files changed since a merge base and the default branch |
 | `app/` | The command table and its help, flag parsing, the registry of adapters, the exit codes |
 | `cmd/vtc/` | `main`, the `vtc` command |
-| `cmd/shinsoku/` | `main` of the `shinsoku` alias, removed after one release |
 
-## Extending shinsoku
+## Extending vtc
 
 Every adapter is one entry of the registry in `app/registry.go`; the core never changes for a new one.
 
@@ -62,25 +61,25 @@ A source turns a foreign task definition (make, just, npm scripts, a CI file) in
 1. Create a folder named for the runner, for example `internal/source/just/`, with a type that implements `port.StepSource`: `Gate(ctx, root, arg string, opts port.SourceOptions) (port.Gate, error)`. `root` is the project root, `arg` is what follows the colon in `--from just:<arg>`, and `opts` carries `--expand` and `--independent`: honour them if your runner nests tasks, or refuse a non-empty value with a `fix:`.
 2. Return steps in file order, `Dir` relative to `root`, ids made of letters, digits, `.`, `_`, `:` and `-`. Return an error wrapping `port.ErrNotFound` for a missing task and `port.ErrInvalid`, with a `fix:`, for a construct you do not translate.
 3. Put the external call behind a function field so tests read a recorded fixture from `testdata/`, as `internal/source/mise` does.
-4. Register it: `Sources: map[string]port.StepSource{"mise": mise.Source{}, "just": just.Source{}}`. `shinsoku init --from just:check` now works.
+4. Register it: `Sources: map[string]port.StepSource{"mise": mise.Source{}, "just": just.Source{}}`. `vtc init --from just:check` now works.
 
 ### An executor
 
 An executor runs one step somewhere: this machine, a container, a remote runner.
 
-1. Implement `port.Executor`: `Execute(ctx, port.Invocation) port.Outcome`. Run `inv.Step.Run` in order and stop at the first failure; write all output to `inv.Log`; set `TMPDIR` to `inv.TmpDir`, and `SHINSOKU_RESULTS` to `inv.Results` when it is set (a split step's commands write their results there); honour `inv.Step.Timeout` and `ctx` cancellation by stopping everything the step started, then report `timed-out` or `cancelled`. Run in `inv.Dir`, which is already the worktree for an isolated step.
+1. Implement `port.Executor`: `Execute(ctx, port.Invocation) port.Outcome`. Run `inv.Step.Run` in order and stop at the first failure; write all output to `inv.Log`; set `TMPDIR` to `inv.TmpDir`, and `VTC_RESULTS` to `inv.Results` when it is set (a split step's commands write their results there); honour `inv.Step.Timeout` and `ctx` cancellation by stopping everything the step started, then report `timed-out` or `cancelled`. Run in `inv.Dir`, which is already the worktree for an isolated step.
 2. Fill `UserCPU`, `SystemCPU` and `PeakRSSKiB` when the platform can measure them; leave them zero otherwise.
-3. Register it under a name in `Executors`; `shinsoku run --executor <name>` selects it.
+3. Register it under a name in `Executors`; `vtc run --executor <name>` selects it.
 
 ### A splitter
 
 A splitter cuts one step into shards that finish together and reads back what each shard ran: pytest by file, jest by test file, cargo nextest by binary. `internal/splitter/gotest` is the reference.
 
-1. Create `internal/splitter/<name>/` with a type that implements `port.Splitter`, and keep the planning logic in a standalone library beside it (as `internal/split/gotest` is) so it can be tested without shinsoku. Reuse `balance.Split` to pack units by cost and `balance.Verify` or `balance.Problem` to prove completeness.
-2. `Whole(step)`: validate `step.Split.Options` (refuse an unknown option with a `fix:` wrapping `port.ErrInvalid`), check that `step.Run` is what the options describe, and return the unsplit command. `shinsoku run --serial` runs it, so it is the reference.
+1. Create `internal/splitter/<name>/` with a type that implements `port.Splitter`, and keep the planning logic in a standalone library beside it (as `internal/split/gotest` is) so it can be tested without vtc. Reuse `balance.Split` to pack units by cost and `balance.Verify` or `balance.Problem` to prove completeness.
+2. `Whole(step)`: validate `step.Split.Options` (refuse an unknown option with a `fix:` wrapping `port.ErrInvalid`), check that `step.Run` is what the options describe, and return the unsplit command. `vtc run --serial` runs it, so it is the reference.
 3. `Plan(ctx, req)`: list the units under `req.Root`/`req.Step.Dir`, pack them by `req.Times` (keys are yours, written by `Read`), return one `port.Shard` per command with its estimate. With no times, spread by count over `req.Fallback` shards and return `Balanced: false` with a `Note`. The same inputs must give the same plan.
-4. Every command you return, unsplit or shard, writes its machine-readable results to `"$SHINSOKU_RESULTS"` with a plain redirect or the tool's own report flag, never a pipe (`sh` has no `pipefail`, so a pipe would hide the exit status).
-5. `Read(results, log)`: parse that file; write a readable text of it to `log` when `log` is not nil; return the time of each unit (summed by shinsoku across the shards of a run, then merged into `.shinsoku/times/<step>.json`) and the result of each test (`pass`, `fail`, `skip`), named the same way on every run so `shinsoku compare` can match them.
+4. Every command you return, unsplit or shard, writes its machine-readable results to `"$VTC_RESULTS"` with a plain redirect or the tool's own report flag, never a pipe (`sh` has no `pipefail`, so a pipe would hide the exit status).
+5. `Read(results, log)`: parse that file; write a readable text of it to `log` when `log` is not nil; return the time of each unit (summed by vtc across the shards of a run, then merged into `.vtc/times/<step>.json`) and the result of each test (`pass`, `fail`, `skip`), named the same way on every run so `vtc compare` can match them.
 6. `Verify(ctx, req)`: plan, then list the units again and fail, wrapping `balance.ErrIncomplete`, when one is in no shard, in two, or was never listed.
 7. Put the external calls behind an injected runner and test with recorded output, as `internal/splitter/gotest` does. Register it: `Splitters: map[string]port.Splitter{"gotest": …, "pytest": …}`. `split: {by: pytest}` now works.
 
@@ -90,7 +89,7 @@ A selector maps changed files to the units of a step they reach: pytest by test 
 
 1. Create `internal/selector/<name>/` with a type that implements `port.Selector`: `Select(ctx, port.SelectRequest) (port.Selection, error)`. `req.Changed` are paths relative to `req.Root` (only those matching the step's `inputs` when it has them); the step runs in `req.Root`/`req.Step.Dir`.
 2. Answer `All` with a `Reason` whenever you cannot be sure: a file you cannot map, a manifest or lockfile, a tool error. Never narrow on a failure. Answer no `Units` only when the change provably reaches none.
-3. Name units the way the splitter of the same name names its units, so `shinsoku run --affected` and `--filter` can plan the shards of a split step over them (`port.SplitRequest.Only`). On a step split by another splitter, the step runs whole.
+3. Name units the way the splitter of the same name names its units, so `vtc run --affected` and `--filter` can plan the shards of a split step over them (`port.SplitRequest.Only`). On a step split by another splitter, the step runs whole.
 4. Return an error only for a configuration that breaks a rule (an unknown option), wrapping `port.ErrInvalid` with a `fix:`.
 5. Keep the mapping in a standalone library and put external calls behind an injected runner, tested with recorded output (`internal/split/gotest/testdata/deps.json` holds a `go list -deps -test -json` stream with `ROOT` for the module folder). Register it: `Selectors: map[string]port.Selector{"gotest": …, "pytest": …}`. `select: pytest` now works.
 
@@ -121,7 +120,7 @@ The maintainers listed in [CODEOWNERS](.github/CODEOWNERS) merge their own pull 
 3. **Evidence.** The pull request states:
    - the intention: the problem, for whom, and what the change guarantees;
    - how the change was found: where you looked, why you looked there, the decision and the alternatives you rejected, with the numbers that rejected them;
-   - proof: a test that fails before and passes after, and output identical to before except where intended. A change to what a run decides also shows `shinsoku run --serial --label reference` followed by `shinsoku compare` agreeing with the parallel run;
+   - proof: a test that fails before and passes after, and output identical to before except where intended. A change to what a run decides also shows `vtc run --serial --label reference` followed by `vtc compare` agreeing with the parallel run;
    - an independent review done before opening, with its findings.
    A performance claim also carries the exact command and corpus, the machine, at least 10 runs on both sides, and wall time, CPU and peak memory before and after (with benchstat output when the claim is on a Go benchmark), plus the peers compared when the claim is against another tool. A speedup that raises memory is not accepted unless the issue says so.
 4. **Review.** A maintainer reviews before merge, and every comment is acted on or answered. A pull request without proof, or without a reply for 14 days after a maintainer asked for one, is closed; it can be reopened when the proof is there.
@@ -134,8 +133,8 @@ Anything outside the table below changes through a normal pull request that foll
 | --- | --- |
 | `mise.toml` | The pinned toolchain, the vxlint revision and the check command |
 | `.config/lint/` | The golangci and revive configs, generated by go-lint; they change through go-lint and its drift check |
-| `shinsoku.yml` | The gate this repository runs on itself |
-| `docs/shinsoku.schema.json` | The published configuration schema |
+| `vtc.yml` | The gate this repository runs on itself |
+| `docs/vtc.schema.json` | The published configuration schema |
 | `tools/bench/fixtures.sh` | Pinned commits of the benchmark corpora; the shard-bench workflow pins the same commits |
 | `LICENSE` | The licence text |
 | `.github/` and `tools/` | Workflows, templates and ownership, and the gate scripts |

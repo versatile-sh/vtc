@@ -32,7 +32,7 @@ const (
 	codeInternal         ErrorCode = "VTC-E099"
 )
 
-const errorSchema = "shinsoku.error/1"
+const errorSchema = "vtc.error/1"
 
 var codePattern = regexp.MustCompile(`^VTC-E\d{3}$`)
 
@@ -44,19 +44,19 @@ type errorClass struct {
 }
 
 var errorCatalog = []errorClass{
-	{codeUnknownCommand, ExitUsage, "the first word is not a shinsoku command", "run shinsoku --help for the list of commands"},
-	{codeBadFlag, ExitUsage, "a flag is unknown, misspelled or missing its value", "run shinsoku help <command> for the flags of the command"},
-	{codeUsage, ExitUsage, "the arguments or flag values do not fit the command", "read the message, then shinsoku help <command>"},
-	{codeNoConfig, ExitUsage, "the project has no shinsoku.yml in the folder shinsoku runs in", "run shinsoku init, or pass --cwd <dir> of the project"},
-	{codeInvalid, ExitUsage, "shinsoku.yml breaks a rule, or a revision such as --base or --since does not exist", "fix the place the message names, then run shinsoku ls"},
-	{codeGate, ExitUsage, "the gate is not named in shinsoku.yml, or several gates exist and none is called check", "pass --gate with one of the gates the message lists"},
-	{codeRunnerConfig, ExitUsage, "the folder holds the configuration of the task runner, which shinsoku does not read", "write the gate in shinsoku.yml"},
-	{codeUnknownTarget, ExitUsage, "no task, step, package, error code or JSON document has the name given", "run shinsoku ls, shinsoku ls --packages or shinsoku schema for the names"},
-	{codeNoRun, ExitUsage, "no run, or no run of the name given, is recorded under .shinsoku/runs", "run shinsoku run first, or name a run the store holds"},
+	{codeUnknownCommand, ExitUsage, "the first word is not a vtc command", "run vtc --help for the list of commands"},
+	{codeBadFlag, ExitUsage, "a flag is unknown, misspelled or missing its value", "run vtc help <command> for the flags of the command"},
+	{codeUsage, ExitUsage, "the arguments or flag values do not fit the command", "read the message, then vtc help <command>"},
+	{codeNoConfig, ExitUsage, "the project has no vtc.yml in the folder vtc runs in", "run vtc init, or pass --cwd <dir> of the project"},
+	{codeInvalid, ExitUsage, "vtc.yml breaks a rule, or a revision such as --base or --since does not exist", "fix the place the message names, then run vtc ls"},
+	{codeGate, ExitUsage, "the gate is not named in vtc.yml, or several gates exist and none is called check", "pass --gate with one of the gates the message lists"},
+	{codeRunnerConfig, ExitUsage, "the folder holds the configuration of the task runner, which vtc does not read", "write the gate in vtc.yml"},
+	{codeUnknownTarget, ExitUsage, "no task, step, package, error code or JSON document has the name given", "run vtc ls, vtc ls --packages or vtc schema for the names"},
+	{codeNoRun, ExitUsage, "no run, or no run of the name given, is recorded under .vtc/runs", "run vtc run first, or name a run the store holds"},
 	{codeUnfinished, ExitUsage, "the run is still running, or was stopped before it wrote its result", "wait for it, or start a new run"},
-	{codeShardRefused, ExitUsage, "this machine does not match the plan: another tree, Go, GOFLAGS or shinsoku", "check out the planned commit and pin the same tools on every job"},
+	{codeShardRefused, ExitUsage, "this machine does not match the plan: another tree, Go, GOFLAGS or vtc", "check out the planned commit and pin the same tools on every job"},
 	{codeSelectionRefused, ExitUsage, "a selection file for plan --select-from is refused: another schema major, task, splitter or commit, or a unit or test the listing does not hold", "make the selector write a vtc.selection/1 document for this task, splitter and commit, naming only listed units and tests"},
-	{codeInterrupted, ExitUsage, "shinsoku was interrupted before it finished", "run the command again"},
+	{codeInterrupted, ExitUsage, "vtc was interrupted before it finished", "run the command again"},
 	{codeInternal, ExitUsage, "an error with no code of its own: a file, git or tool failure the message names", "fix the cause the message names; if it persists, report it with the message"},
 }
 

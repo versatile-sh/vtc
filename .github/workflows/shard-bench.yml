@@ -33,8 +33,8 @@ jobs:
         run: |
           git fetch --no-tags origin main:refs/remotes/origin/main
           git worktree add --detach "$RUNNER_TEMP/base" origin/main
-          (cd "$RUNNER_TEMP/base" && go build -o "$RUNNER_TEMP/shinsoku-main" ./cmd/vtc)
-          go build -o "$RUNNER_TEMP/shinsoku-pr" ./cmd/vtc
+          (cd "$RUNNER_TEMP/base" && go build -o "$RUNNER_TEMP/vtc-main" ./cmd/vtc)
+          go build -o "$RUNNER_TEMP/vtc-pr" ./cmd/vtc
       - name: Prepare the projects
         run: |
           mkdir -p "$RUNNER_TEMP/projects" "$RUNNER_TEMP/out"
@@ -46,7 +46,7 @@ jobs:
             git -C "$name" checkout -q FETCH_HEAD
           done
           for p in echo cobra; do
-            (cd $p && echo ".shinsoku/" >> .git/info/exclude && echo "$p $(git rev-parse HEAD)" >> "$RUNNER_TEMP/out/refs.txt" && go mod download && go test -count=1 -run XXX ./... > /dev/null)
+            (cd $p && echo ".vtc/" >> .git/info/exclude && echo "$p $(git rev-parse HEAD)" >> "$RUNNER_TEMP/out/refs.txt" && go mod download && go test -count=1 -run XXX ./... > /dev/null)
           done
           mkdir synth && cd synth
           printf 'module example.com/synth\n\ngo 1.21\n' > go.mod
@@ -56,14 +56,14 @@ jobs:
             printf 'package p%s\n\nimport (\n\t"testing"\n\t"time"\n)\n\nfunc TestA(t *testing.T) { time.Sleep(10 * time.Millisecond); if F(1) != 2 { t.Fatal() } }\n\nfunc TestB(t *testing.T) { time.Sleep(10 * time.Millisecond); if F(2) != 3 { t.Fatal() } }\n' "$i" > "p$i/p_test.go"
           done
           git init --quiet
-          echo ".shinsoku/" >> .git/info/exclude
+          echo ".vtc/" >> .git/info/exclude
           go test -count=1 -run XXX ./... > /dev/null
       - name: Bench
         env:
           REPS: ${{ inputs.n || '5' }}
         run: |
           python3 .github/bench/shard.py \
-            --main "$RUNNER_TEMP/shinsoku-main" --pr "$RUNNER_TEMP/shinsoku-pr" \
+            --main "$RUNNER_TEMP/vtc-main" --pr "$RUNNER_TEMP/vtc-pr" \
             --project "echo=$RUNNER_TEMP/projects/echo" --project "cobra=$RUNNER_TEMP/projects/cobra" --project "synth=$RUNNER_TEMP/projects/synth" \
             --k 4 --k 8 --n "$REPS" --out "$RUNNER_TEMP/out"
           cat "$RUNNER_TEMP/out/refs.txt" "$RUNNER_TEMP/out/summary.md" >> "$GITHUB_STEP_SUMMARY"

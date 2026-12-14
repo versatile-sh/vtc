@@ -1,8 +1,8 @@
 {
-  "$id": "https://raw.githubusercontent.com/versatile-sh/vtc/main/docs/shinsoku.schema.json",
+  "$id": "https://raw.githubusercontent.com/versatile-sh/vtc/main/docs/vtc.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "shinsoku.yml: the gates of a project, read by vtc.",
+  "description": "vtc.yml: the gates of a project, read by vtc.",
   "properties": {
     "affected": {
       "description": "false makes every run take every package of its go test steps, as --all does.",
@@ -518,6 +518,6 @@
     "version",
     "gates"
   ],
-  "title": "shinsoku.yml",
+  "title": "vtc.yml",
   "type": "object"
 }

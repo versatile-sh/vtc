@@ -73,7 +73,7 @@ def configure(project, k):
         "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n"
         f"        split:\n          by: gotest\n          shards: {k}\n          tests: true\n          flags: \"-count=1\"\n"
     )
-    with open(os.path.join(project, "shinsoku.yml"), "w") as f:
+    with open(os.path.join(project, "vtc.yml"), "w") as f:
         f.write(text)
     git(project, "add", "-A")
     git(project, "commit", "-q", "--allow-empty", "-m", f"bench k={k}")
@@ -84,10 +84,10 @@ def train(binary, project, env):
     run([binary, "plan", "test", "--shards", "4"], project, env)
     dirs = []
     for i in range(4):
-        out = f".shinsoku/train/{i}"
+        out = f".vtc/train/{i}"
         subprocess.run([binary, "test", "--shard", str(i), "--out", out], cwd=project, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         dirs.append(out)
-    run([binary, "times", "merge", *dirs, "--out", ".shinsoku/times.json"], project, env)
+    run([binary, "times", "merge", *dirs, "--out", ".vtc/times.json"], project, env)
 
 
 def one(binary, extra, project, k, env):
@@ -95,7 +95,7 @@ def one(binary, extra, project, k, env):
     planned = measure([binary, "plan", "test", "--shards", str(k)], project, env)
     walls, cpu, ram, rcs = [], planned["cpu"], planned["ram"], [planned["rc"]]
     for i in range(k):
-        r = measure([binary, "test", "--shard", str(i), "--out", f".shinsoku/s{i}", *extra], project, env)
+        r = measure([binary, "test", "--shard", str(i), "--out", f".vtc/s{i}", *extra], project, env)
         walls.append(r["wall"])
         cpu += r["cpu"]
         ram = max(ram, r["ram"])

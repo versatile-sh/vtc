@@ -2,7 +2,7 @@
 
 A Playwright project of five spec files whose tests only wait a known time. They use `@playwright/test` but never open a page, so no browser is installed or started. It shows how vtc shards a Playwright suite on one machine or across CI jobs, what balance to expect, and the proof that the split run is the serial run.
 
-The command is still installed as `shinsoku` (the rename to `vtc` is a later change). Install the dependencies with `npm ci` first.
+The command is still installed as `vtc` (the rename to `vtc` is a later change). Install the dependencies with `npm ci` first.
 
 ## The suite
 
@@ -33,22 +33,22 @@ Slowest shard: 6 s, equal to the ideal; with whole files it would be the 9 s of 
 
 ## Commands
 
-From this folder, with the `shinsoku.yml` that is here (`split: {by: playwright, shards: 3}`):
+From this folder, with the `vtc.yml` that is here (`split: {by: playwright, shards: 3}`):
 
 ```sh
-shinsoku run --serial --label reference   # the reference: npx playwright test, unsplit; records every test time
-shinsoku plan                             # the 3 shards and their estimates
-shinsoku run --concurrency 3              # the 3 shards at once on this machine
-shinsoku compare                          # SAME: the same tests with the same results
+vtc run --serial --label reference   # the reference: npx playwright test, unsplit; records every test time
+vtc plan                             # the 3 shards and their estimates
+vtc run --concurrency 3              # the 3 shards at once on this machine
+vtc compare                          # SAME: the same tests with the same results
 ```
 
 Across the jobs of a CI matrix:
 
 ```sh
-shinsoku playwright plan e2e --shards 3                                    # .shinsoku/playwright-plan.json
-shinsoku playwright test --shard 0                                         # on job 0; jobs 1 and 2 run --shard 1 and --shard 2
-shinsoku playwright check .shinsoku/playwright-plan.json .shinsoku/playwright/*   # every listed test ran exactly once
-shinsoku playwright times merge .shinsoku/playwright/* --out .shinsoku/playwright-times.json
+vtc playwright plan e2e --shards 3                                    # .vtc/playwright-plan.json
+vtc playwright test --shard 0                                         # on job 0; jobs 1 and 2 run --shard 1 and --shard 2
+vtc playwright check .vtc/playwright-plan.json .vtc/playwright/*   # every listed test ran exactly once
+vtc playwright times merge .vtc/playwright/* --out .vtc/playwright-times.json
 ```
 
 A ready-to-copy matrix workflow is in [`../workflows/playwright-matrix.yml`](../workflows/playwright-matrix.yml).

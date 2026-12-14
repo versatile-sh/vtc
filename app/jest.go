@@ -26,8 +26,8 @@ import (
 )
 
 const (
-	jestTimesFile  = ".shinsoku/jest-times.json"
-	jestShardDir   = ".shinsoku/jest"
+	jestTimesFile  = ".vtc/jest-times.json"
+	jestShardDir   = ".vtc/jest"
 	jestRecordName = "record.json"
 	jestPlanFile   = "plan.json"
 	jestLog        = "log.txt"
@@ -37,15 +37,15 @@ const (
 var jestCommand = command{
 	name: "jest", args: "run|check|times ...",
 	summary: "Shard a Jest suite by recorded time, on one machine or across CI jobs.",
-	about: "shinsoku jest run (--workers k | --shard i/n) [--times <file>] [--level file|test] [--cut-start <duration>] [--out <dir>]\n" +
+	about: "vtc jest run (--workers k | --shard i/n) [--times <file>] [--level file|test] [--cut-start <duration>] [--out <dir>]\n" +
 		"    [--junit <file>] [--summary <file>] [--cwd <dir>] [-- <jest flags>]\n" +
 		"    plans k shards, or shard i of n (1-based, like Jest's own --shard). --workers runs every shard on this\n" +
-		"    machine and then checks them. Jest flags go after --; shinsoku sets --shard, --json, --outputFile,\n" +
+		"    machine and then checks them. Jest flags go after --; vtc sets --shard, --json, --outputFile,\n" +
 		"    --listTests, --runTestsByPath and --testNamePattern itself. --shard at file level runs one Jest process\n" +
-		"    whose testSequencer asks shinsoku for its files (unless you pass --testSequencer).\n" +
-		"shinsoku jest check <record dir...> [--junit <file>] [--summary <file>] [--cwd <dir>]\n" +
+		"    whose testSequencer asks vtc for its files (unless you pass --testSequencer).\n" +
+		"vtc jest check <record dir...> [--junit <file>] [--summary <file>] [--cwd <dir>]\n" +
 		"    proves every planned file ran exactly once and merges the JUnit and the Markdown summary.\n" +
-		"shinsoku jest times merge <file|record dir...> [--out <file>] [--cwd <dir>]\n" +
+		"vtc jest times merge <file|record dir...> [--out <file>] [--cwd <dir>]\n" +
 		"    merges the timings of many shards for the next plan.",
 	options: []option{cwdOption},
 }
@@ -208,7 +208,7 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	}
 	oneProcess := shard != 0 && env.Exe != "" && !jestHasFlag(runArgs, "--testSequencer") && !jest.ConfiguresSequencer(env.Dir, runArgs)
 	if affected && !(oneProcess && *level == jest.LevelFile) {
-		return badUsage("jest run --affected needs the shinsoku sequencer at --level file: drop --level test, --testSequencer and the configured testSequencer")
+		return badUsage("jest run --affected needs the vtc sequencer at --level file: drop --level test, --testSequencer and the configured testSequencer")
 	}
 	if oneProcess {
 		change := jestChange{affected: affected}
@@ -324,7 +324,7 @@ func screenJestArgs(args []string) error {
 		name := jestFlagName(arg)
 		for _, reserved := range jestReserved {
 			if name == reserved {
-				return badUsage(fmt.Sprintf("shinsoku sets %s itself", reserved))
+				return badUsage(fmt.Sprintf("vtc sets %s itself", reserved))
 			}
 		}
 	}
@@ -336,7 +336,7 @@ func jestArgUsage(err error) error {
 		return err
 	}
 	msg := err.Error()
-	if strings.Contains(msg, "shinsoku sets") || strings.Contains(msg, "not a flag") || strings.Contains(msg, "line break") {
+	if strings.Contains(msg, "vtc sets") || strings.Contains(msg, "not a flag") || strings.Contains(msg, "line break") {
 		return badUsage(msg)
 	}
 	return err
@@ -665,7 +665,7 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 		cacheDir = ""
 	}
 	raw, err := json.Marshal(jestAssignRequest{
-		Options: opts, Index: index, Plan: planPath, Cache: cacheDir, Graph: filepath.Join(env.cache(), "shinsoku", "jsgraph"),
+		Options: opts, Index: index, Plan: planPath, Cache: cacheDir, Graph: filepath.Join(env.cache(), "vtc", "jsgraph"),
 		Replay: filepath.Join(dir, jestReplayName), Affected: change.affected, Changed: change.changed, Unknown: change.unknown,
 	})
 	if err != nil {
@@ -679,7 +679,7 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 		return err
 	}
 	rec := jestRecord{Schema: recordSchema, Shard: index, Of: opts.Count}
-	extra := map[string]string{"SHINSOKU_JEST_EXE": env.Exe, "SHINSOKU_JEST_REQUEST": request}
+	extra := map[string]string{"VTC_JEST_EXE": env.Exe, "VTC_JEST_REQUEST": request}
 	start := env.Now()
 	mainDone := make(chan struct{})
 	var mainOut jestOutcome
@@ -811,7 +811,7 @@ func jestWorkers(args []string) int {
 
 func jestAssignCmd(args []string, stdout io.Writer) error {
 	if len(args) != 2 {
-		return badUsage("jest assign is called by the Jest sequencer shinsoku writes: jest assign <request> <i/n>")
+		return badUsage("jest assign is called by the Jest sequencer vtc writes: jest assign <request> <i/n>")
 	}
 	raw, err := os.ReadFile(filepath.Clean(args[0]))
 	if err != nil {
@@ -826,7 +826,7 @@ func jestAssignCmd(args []string, stdout io.Writer) error {
 		return err
 	}
 	if index != req.Index || count != req.Options.Count {
-		return fmt.Errorf("jest asked for shard %d/%d, shinsoku planned %d/%d", index, count, req.Index, req.Options.Count)
+		return fmt.Errorf("jest asked for shard %d/%d, vtc planned %d/%d", index, count, req.Index, req.Options.Count)
 	}
 	var listing jest.Listing
 	if err := json.NewDecoder(os.Stdin).Decode(&listing); err != nil {
@@ -1018,7 +1018,7 @@ func jestCheckCmd(env Env, args []string, stdout io.Writer) error {
 		return err
 	}
 	if len(positional) == 0 {
-		return badUsage("jest check takes the records of the shards: shinsoku jest check <record dir...>")
+		return badUsage("jest check takes the records of the shards: vtc jest check <record dir...>")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -1264,7 +1264,7 @@ func jestTimesCmd(env Env, args []string, stdout io.Writer) error {
 		return err
 	}
 	if len(positional) < 2 || positional[0] != "merge" {
-		return badUsage("jest times takes merge and the files to merge: shinsoku jest times merge <file|record dir...>")
+		return badUsage("jest times takes merge and the files to merge: vtc jest times merge <file|record dir...>")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -1332,7 +1332,7 @@ func jestFullRunReason(ctx context.Context, env Env, all bool, workers, level st
 	case level != "" && level != jest.LevelFile:
 		return "--level " + level + " cuts files across shards, which the narrowed run does not"
 	case env.Exe == "":
-		return "no shinsoku executable to act as the Jest sequencer"
+		return "no vtc executable to act as the Jest sequencer"
 	case jestHasFlag(args, "--testSequencer") || jest.ConfiguresSequencer(env.Dir, args):
 		return "a testSequencer is configured, which the narrowed run cannot replace"
 	}

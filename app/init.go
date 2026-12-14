@@ -27,7 +27,7 @@ func initCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writ
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage("init takes no arguments (see shinsoku init --help)")
+		return badUsage("init takes no arguments (see vtc init --help)")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -38,7 +38,7 @@ func initCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writ
 	}
 	path := filepath.Join(env.Dir, f.File())
 	if exists(path) && !*force {
-		return fmt.Errorf("%s already exists (fix: shinsoku init --force to overwrite it)", path)
+		return fmt.Errorf("%s already exists (fix: vtc init --force to overwrite it)", path)
 	}
 	data, summary, err := initContent(ctx, env, f, *from, port.SourceOptions{Expand: splitList(*expand), Independent: splitList(*independent)}, stderr)
 	if err != nil {
@@ -51,7 +51,7 @@ func initCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writ
 	if err := ignoreStateDir(env.Dir); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "next: shinsoku plan, then shinsoku run --serial --label reference, then shinsoku run, then shinsoku compare")
+	fmt.Fprintln(stdout, "next: vtc plan, then vtc run --serial --label reference, then vtc run, then vtc compare")
 	return nil
 }
 
@@ -75,7 +75,7 @@ func initContent(ctx context.Context, env Env, f port.ConfigFormat, from string,
 			if err == nil {
 				return data, summary, nil
 			}
-			fmt.Fprintf(stderr, "shinsoku: %s: %v; writing a starter file instead\n", detected, err)
+			fmt.Fprintf(stderr, "vtc: %s: %v; writing a starter file instead\n", detected, err)
 		}
 	}
 	return f.Starter(), "a starter file; replace its commands with yours", nil
@@ -98,7 +98,7 @@ func fromSource(ctx context.Context, env Env, f port.ConfigFormat, source port.S
 	}
 	summary := fmt.Sprintf("gate %s, %d steps from %s", g.Name, len(g.Steps), spec)
 	if chains := chained(g); len(chains) > 0 {
-		summary += fmt.Sprintf("\nchained in file order, as mise runs them: %s\nto let the commands of a task run in parallel: shinsoku init --from %s --independent <task>|all --force", strings.Join(chains, ", "), spec)
+		summary += fmt.Sprintf("\nchained in file order, as mise runs them: %s\nto let the commands of a task run in parallel: vtc init --from %s --independent <task>|all --force", strings.Join(chains, ", "), spec)
 	}
 	return data, summary, nil
 }
@@ -113,7 +113,7 @@ func detect(dir string) string {
 }
 
 func ignoreStateDir(dir string) error {
-	path := filepath.Join(dir, ".shinsoku", ".gitignore")
+	path := filepath.Join(dir, ".vtc", ".gitignore")
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	}

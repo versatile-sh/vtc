@@ -17,7 +17,7 @@ fixture() {
     printf 'version: 1\ngates:\n  check:\n    steps:\n'
     for id in heavy1 heavy2; do printf '      - id: %s\n        run: python3 hold.py %s %s\n' "$id" "$MIB" "$HOLD"; done
     for id in light1 light2; do printf '      - id: %s\n        run: python3 hold.py 8 %s\n' "$id" "$HOLD"; done
-  } > "$dir/shinsoku.yml"
+  } > "$dir/vtc.yml"
   git -C "$dir" init -q
   git -C "$dir" add -A
   git -C "$dir" -c user.email=bench@example.invalid -c user.name=bench commit -qm fixture

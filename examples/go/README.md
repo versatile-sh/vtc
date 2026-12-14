@@ -2,7 +2,7 @@
 
 A Go module of five packages whose tests only wait a known time, so every number below can be checked by hand. Nothing here is a real workload: the point is to see how vtc cuts a test step into shards, what balance to expect, and the proof that the cut run is the serial run.
 
-The command is still installed as `shinsoku` (the rename to `vtc` is a later change), so every command below is written as it runs today.
+The command is still installed as `vtc` (the rename to `vtc` is a later change), so every command below is written as it runs today.
 
 ## The suite
 
@@ -30,28 +30,28 @@ The ideal is the total over the shards: 18 s / 3 = **6 s** per shard. No shard c
 | 2 | `accounts` (`TestMain` 2 s + 2 s), `ledger.TestReconcile` (2 s) | 6 s |
 | 3 | `ledger.TestClose` (5 s), `catalog` (0.6 s), `rates` (0.4 s) | 6 s |
 
-Slowest shard: 6 s, equal to the ideal. vtc's own estimate is a little higher: every package a shard runs also pays its link and start, 0.3 s until vtc has learned the real cost from earlier shards, so the shard of three packages above is estimated at about 6.9 s. With those costs another layout can tie or win, and vtc picks the one whose slowest shard it predicts lightest; `shinsoku plan` prints the shards it chose.
+Slowest shard: 6 s, equal to the ideal. vtc's own estimate is a little higher: every package a shard runs also pays its link and start, 0.3 s until vtc has learned the real cost from earlier shards, so the shard of three packages above is estimated at about 6.9 s. With those costs another layout can tie or win, and vtc picks the one whose slowest shard it predicts lightest; `vtc plan` prints the shards it chose.
 
 Plain `go test ./...` is not 18 s either: it runs up to one package per CPU at once, so on a 4-CPU runner its wall time is about the slowest package, `ledger`, 9 s, plus the build. Three shards beat it because `ledger` is cut; with whole packages they would not.
 
 ## Commands
 
-From this folder, with the `shinsoku.yml` that is here (`split: {by: gotest, shards: 3, tests: true}`):
+From this folder, with the `vtc.yml` that is here (`split: {by: gotest, shards: 3, tests: true}`):
 
 ```sh
-shinsoku run --serial --label reference   # the reference: go test -count=1 ./..., unsplit; records every package and test time
-shinsoku plan                             # the 3 shards on this machine, their estimates and the spread
-shinsoku run --all --concurrency 3        # the 3 shards at once on this machine
-shinsoku compare                          # SAME: the split run ran the same tests with the same results
+vtc run --serial --label reference   # the reference: go test -count=1 ./..., unsplit; records every package and test time
+vtc plan                             # the 3 shards on this machine, their estimates and the spread
+vtc run --all --concurrency 3        # the 3 shards at once on this machine
+vtc compare                          # SAME: the split run ran the same tests with the same results
 ```
 
 Across the jobs of a CI matrix, one job plans, three jobs run one shard each, and a last job checks:
 
 ```sh
-shinsoku plan test --shards 3                             # .shinsoku/plan.json, from the times recorded above
-shinsoku test --shard 0                                   # on job 0; jobs 1 and 2 run --shard 1 and --shard 2
-shinsoku check .shinsoku/plan.json .shinsoku/shards/*     # every package and test ran exactly once, every shard passed
-shinsoku times merge .shinsoku/times.json .shinsoku/shards/*   # one timing file for the next plan
+vtc plan test --shards 3                             # .vtc/plan.json, from the times recorded above
+vtc test --shard 0                                   # on job 0; jobs 1 and 2 run --shard 1 and --shard 2
+vtc check .vtc/plan.json .vtc/shards/*     # every package and test ran exactly once, every shard passed
+vtc times merge .vtc/times.json .vtc/shards/*   # one timing file for the next plan
 ```
 
 `compare` proves the one-machine split against the serial run. The matrix has no run record to compare, so `check` proves it ran the plan exactly once, and the `examples` workflow also checks, test by test, that the three shard jobs reported the same results as `go test`. A ready-to-copy matrix workflow is in [`../workflows/go-matrix.yml`](../workflows/go-matrix.yml).

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Problem is one broken rule of shinsoku.yml: where it is, the key it names, what is wrong and how to fix it.
+// Problem is one broken rule of vtc.yml: where it is, the key it names, what is wrong and how to fix it.
 type Problem struct {
 	File    string `json:"file"`
 	Line    int    `json:"line"`

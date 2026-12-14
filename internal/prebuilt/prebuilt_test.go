@@ -104,7 +104,7 @@ func goTest(t *testing.T, dir string, pkgs, flags []string) outcome {
 
 func build(t *testing.T, dir, flags string, pkgs []string) (string, prebuilt.Built) {
 	t.Helper()
-	out := filepath.Join(dir, ".shinsoku", "build")
+	out := filepath.Join(dir, ".vtc", "build")
 	b, err := prebuilt.Build(context.Background(), prebuilt.BuildRequest{Dir: dir, Environ: os.Environ(), Flags: flags, Packages: pkgs, Plan: "sha256:p", Out: out})
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func TestBuildLeavesAFailingBuildOrVetToGoTest(t *testing.T) {
 func TestBuildRefusesFlagsGoTestMustRunItself(t *testing.T) {
 	dir := module(t, suite)
 	for _, flags := range []string{"", "-count=2", "-cover -count=1", "-count=1 -coverprofile=c.out"} {
-		_, err := prebuilt.Build(context.Background(), prebuilt.BuildRequest{Dir: dir, Environ: os.Environ(), Flags: flags, Packages: []string{"m/a"}, Plan: "sha256:p", Out: filepath.Join(dir, ".shinsoku", "build")})
+		_, err := prebuilt.Build(context.Background(), prebuilt.BuildRequest{Dir: dir, Environ: os.Environ(), Flags: flags, Packages: []string{"m/a"}, Plan: "sha256:p", Out: filepath.Join(dir, ".vtc", "build")})
 		if !errors.Is(err, prebuilt.ErrFlags) {
 			t.Fatalf("flags %q: %v, want ErrFlags", flags, err)
 		}

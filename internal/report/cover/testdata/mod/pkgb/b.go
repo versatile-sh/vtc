@@ -1,6 +1,6 @@
 package pkgb
 
-import "example.com/shinsoku/coverfixture/pkga"
+import "example.com/vtc/coverfixture/pkga"
 
 func Via() int { return pkga.Hit(4) + pkga.OnlyA() }
 

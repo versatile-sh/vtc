@@ -19,7 +19,7 @@ import (
 	"github.com/versatile-sh/vtc/port"
 )
 
-// Listing is what the shinsoku sequencer sends from inside Jest: the tests, the resolved project configs, the global
+// Listing is what the vtc sequencer sends from inside Jest: the tests, the resolved project configs, the global
 // bail setting, the Jest version and the Node version and architecture.
 type Listing struct {
 	Paths   []string          `json:"paths"`
@@ -132,9 +132,9 @@ func (p Project) setup() []string {
 	return out
 }
 
-var runEnv = []string{"SHINSOKU_RESULTS", "SHINSOKU_JEST_EXE", "SHINSOKU_JEST_REQUEST"}
+var runEnv = []string{"VTC_RESULTS", "VTC_JEST_EXE", "VTC_JEST_REQUEST"}
 
-// UserEnv is environ without the variables shinsoku sets anew for every Jest process it starts (its request and result
+// UserEnv is environ without the variables vtc sets anew for every Jest process it starts (its request and result
 // paths, the jest-junit output), so two runs of one environment key alike.
 func UserEnv(environ []string) []string {
 	return slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {

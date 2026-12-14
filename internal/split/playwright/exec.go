@@ -182,7 +182,7 @@ func executeWaiting(ctx context.Context, dir string, environ, argv []string, log
 			}
 			return code, err
 		}
-		_, _ = fmt.Fprintf(log, "shinsoku: the webServer port is held by another shard, waiting (%d)\n", wait)
+		_, _ = fmt.Fprintf(log, "vtc: the webServer port is held by another shard, waiting (%d)\n", wait)
 		select {
 		case <-ctx.Done():
 			_, _ = log.Write(buf.Bytes())

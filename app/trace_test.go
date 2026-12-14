@@ -15,7 +15,7 @@ import (
 
 func TestTraceRecordsEveryPhaseAndEveryStepSpawn(t *testing.T) {
 	dir := setup(t)
-	commitAll(t, dir, "out/\n.shinsoku/\n")
+	commitAll(t, dir, "out/\n.vtc/\n")
 	env := newEnv(t, dir)
 	path := filepath.Join(t.TempDir(), "trace.jsonl")
 	r := cli(t, env, "--trace", path, "run")
@@ -70,7 +70,7 @@ func TestTraceRecordsEveryPhaseAndEveryStepSpawn(t *testing.T) {
 
 func TestTraceOffWritesNoFileAndNoSummary(t *testing.T) {
 	dir := setup(t)
-	commitAll(t, dir, "out/\n.shinsoku/\n")
+	commitAll(t, dir, "out/\n.vtc/\n")
 	env := newEnv(t, dir)
 	r := cli(t, env, "run")
 	if r.code != app.ExitOK {
@@ -96,10 +96,10 @@ func TestTraceOffWritesNoFileAndNoSummary(t *testing.T) {
 func TestTraceFromTheEnvironmentStaysOutOfTheSteps(t *testing.T) {
 	dir := t.TempDir()
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: env\n        run: env > seen.txt\n"
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(yml), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(yml), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	commitAll(t, dir, ".shinsoku/\nseen.txt\n")
+	commitAll(t, dir, ".vtc/\nseen.txt\n")
 	path := filepath.Join(t.TempDir(), "trace.jsonl")
 	t.Setenv(trace.Var, path)
 	t.Chdir(dir)

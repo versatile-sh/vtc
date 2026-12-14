@@ -27,7 +27,7 @@ import (
 const (
 	replaySuffix  = ".replay.json"
 	replaySettled = 2 * time.Second
-	resultsVar    = "SHINSOKU_RESULTS"
+	resultsVar    = "VTC_RESULTS"
 )
 
 type replayCapture struct {

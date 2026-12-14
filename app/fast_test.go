@@ -16,11 +16,11 @@ const twoPackages = "version: 1\ngates:\n  check:\n    steps:\n      - id: test\
 func cachedModule(t *testing.T, yml string) (string, app.Env) {
 	t.Helper()
 	dir, _ := goModule(t, map[string]string{
-		"a/a_test.go":  "package a\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestA(t *testing.T) { t.Run(\"sub\", func(t *testing.T) {}) }\n\nfunc Example() {\n\tfmt.Println(\"a\")\n\t// Output: a\n}\n",
-		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n\nfunc TestC(t *testing.T) {}\n",
-		"shinsoku.yml": yml,
+		"a/a_test.go": "package a\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestA(t *testing.T) { t.Run(\"sub\", func(t *testing.T) {}) }\n\nfunc Example() {\n\tfmt.Println(\"a\")\n\t// Output: a\n}\n",
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n\nfunc TestC(t *testing.T) {}\n",
+		"vtc.yml":     yml,
 	})
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	return dir, newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off", "GOCACHE="+t.TempDir())
 }
 
@@ -65,7 +65,7 @@ func TestASplitThatCannotPayRunsAsOneGoTestAndComparesSame(t *testing.T) {
 		t.Fatalf("serial %d, parallel %d\n%s%s", serial.code, parallel.code, parallel.stdout, parallel.stderr)
 	}
 	rep := runReport(t, parallel)
-	ab, ba := []string{`go test -json -count=1 example.com/m/a example.com/m/b > "$SHINSOKU_RESULTS"`}, []string{`go test -json -count=1 example.com/m/b example.com/m/a > "$SHINSOKU_RESULTS"`}
+	ab, ba := []string{`go test -json -count=1 example.com/m/a example.com/m/b > "$VTC_RESULTS"`}, []string{`go test -json -count=1 example.com/m/b example.com/m/a > "$VTC_RESULTS"`}
 	if len(rep.Steps) != 1 || rep.Steps[0].ID != "test#01" || !slices.Equal(rep.Steps[0].Run, ab) && !slices.Equal(rep.Steps[0].Run, ba) {
 		t.Fatalf("steps %+v: two packages on four jobs run as one go test naming the listed packages", rep.Steps)
 	}
@@ -84,9 +84,9 @@ func TestACutPackageUnderAnOverlayIsListedAsTheOverlayGivesIt(t *testing.T) {
 		"p/a_test.go":  fmt.Sprintf(slow, "TestSlowB"),
 		"a_test.go.ov": fmt.Sprintf(slow, "TestOverlay"),
 		"ov.json":      `{"Replace":{"p/a_test.go":"a_test.go.ov"}}`,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -overlay=ov.json -count=1 ./...\n        split: {by: gotest, local: shards, target: 200ms, tests: true, min: 0s, flags: \"-overlay=ov.json -count=1\"}\n",
+		"vtc.yml":      "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -overlay=ov.json -count=1 ./...\n        split: {by: gotest, local: shards, target: 200ms, tests: true, min: 0s, flags: \"-overlay=ov.json -count=1\"}\n",
 	})
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
 	serial := cli(t, env, "run", "--serial", "--json")
 	parallel := cli(t, env, "run", "--jobs", "4", "--json")

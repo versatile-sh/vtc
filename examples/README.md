@@ -12,4 +12,4 @@ Small projects whose tests only wait a known time, so the balance vtc reaches an
 
 The [`examples` workflow](../.github/workflows/examples.yml) runs every example on each pull request that touches the CLI or the examples, and on demand. For each one it runs the plain runner, vtc on one machine and vtc across a matrix of jobs; it fails unless `compare` says SAME (Go, Playwright and the monorepo), `check` passes, and the shards report the same test results as the plain run. Its job summary holds a table of wall time (Relógio), CPU time and peak memory per example.
 
-The command is still installed as `shinsoku`; the rename to `vtc` is a later change.
+The command is still installed as `vtc`; the rename to `vtc` is a later change.

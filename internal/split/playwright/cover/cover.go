@@ -15,10 +15,10 @@ import (
 )
 
 // EnvDir names the directory the preload writes its raw records to; the preload does nothing without it.
-const EnvDir = "SHINSOKU_PW_COVERAGE"
+const EnvDir = "VTC_PW_COVERAGE"
 
 // EnvOrigins lists, comma separated, the origins the application under test is served from; a frame of another origin runs none of its code.
-const EnvOrigins = "SHINSOKU_PW_ORIGINS"
+const EnvOrigins = "VTC_PW_ORIGINS"
 
 func originsValue(origins []string) string {
 	keep := make([]string, 0, len(origins))

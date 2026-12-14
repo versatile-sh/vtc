@@ -84,10 +84,10 @@ func (e streamExecutor) Execute(_ context.Context, inv port.Invocation) port.Out
 func splitEnv(t *testing.T, drop string) app.Env {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(splitProject), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(splitProject), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	env := newEnv(t, dir)
 	env.Registry.Splitters[gotestsplit.Name] = gotestsplit.Splitter{Runner: listRunner{}}
 	env.Registry.Executors["stream"] = streamExecutor{drop: drop}
@@ -123,11 +123,11 @@ func planOf(t *testing.T, env app.Env, args ...string) planJSON {
 func TestTimesAreRecordedThenBalanceTheNextPlan(t *testing.T) {
 	env := splitEnv(t, "")
 	first := cli(t, env, "plan", "--jobs", "2")
-	if first.code != app.ExitOK || !strings.Contains(first.stdout, "test#02") || !strings.Contains(first.stdout, "split test by gotest: 2 shards") || !strings.Contains(first.stdout, "UNBALANCED: estimate: planned before its needs ran; shinsoku run plans it again once they pass; no recorded times yet") {
+	if first.code != app.ExitOK || !strings.Contains(first.stdout, "test#02") || !strings.Contains(first.stdout, "split test by gotest: 2 shards") || !strings.Contains(first.stdout, "UNBALANCED: estimate: planned before its needs ran; vtc run plans it again once they pass; no recorded times yet") {
 		t.Fatalf("first plan: %d\n%s%s", first.code, first.stdout, first.stderr)
 	}
 	run := cli(t, env, "run", "--executor", "stream", "--jobs", "2")
-	if run.code != app.ExitOK || !strings.Contains(run.stdout, "times    test  10 units recorded in .shinsoku/times/test.json") {
+	if run.code != app.ExitOK || !strings.Contains(run.stdout, "times    test  10 units recorded in .vtc/times/test.json") {
 		t.Fatalf("run: %d\n%s%s", run.code, run.stdout, run.stderr)
 	}
 	p := planOf(t, env)
@@ -156,7 +156,7 @@ func TestTimesAreRecordedThenBalanceTheNextPlan(t *testing.T) {
 func TestSerialRunsTheUnsplitStepAndCompareProvesParity(t *testing.T) {
 	env := splitEnv(t, "")
 	serial := runReport(t, cli(t, env, "run", "--serial", "--executor", "stream", "--json"))
-	if len(serial.Steps) != 3 || serial.Steps[1].ID != "test" || serial.Steps[1].Run[0] != `go test -json -count=1 ./... > "$SHINSOKU_RESULTS"` || serial.Steps[1].Results != "steps/test.json" {
+	if len(serial.Steps) != 3 || serial.Steps[1].ID != "test" || serial.Steps[1].Run[0] != `go test -json -count=1 ./... > "$VTC_RESULTS"` || serial.Steps[1].Results != "steps/test.json" {
 		t.Fatalf("serial steps %+v", serial.Steps)
 	}
 	parallel := runReport(t, cli(t, env, "run", "--executor", "stream", "--json"))
@@ -172,7 +172,7 @@ func TestSerialRunsTheUnsplitStepAndCompareProvesParity(t *testing.T) {
 		t.Fatalf("compare: %d\n%s%s", cmp.code, cmp.stdout, cmp.stderr)
 	}
 	dropped := splitEnv(t, "m/c")
-	if err := os.CopyFS(filepath.Join(dropped.Dir, ".shinsoku"), os.DirFS(filepath.Join(env.Dir, ".shinsoku"))); err != nil {
+	if err := os.CopyFS(filepath.Join(dropped.Dir, ".vtc"), os.DirFS(filepath.Join(env.Dir, ".vtc"))); err != nil {
 		t.Fatal(err)
 	}
 	broken := runReport(t, cli(t, dropped, "run", "--executor", "stream", "--json"))

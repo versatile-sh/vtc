@@ -30,7 +30,7 @@ func TestRunsListsInspectsAndTrendsTheRunRecords(t *testing.T) {
 		} `json:"runs"`
 	}
 	r := cli(t, env, "runs", "--json", "-n", "5")
-	if err := json.Unmarshal([]byte(r.stdout), &list); err != nil || r.code != app.ExitOK || list.Schema != "shinsoku.runs/1" || len(list.Runs) != 2 || list.Runs[0].ID <= list.Runs[1].ID {
+	if err := json.Unmarshal([]byte(r.stdout), &list); err != nil || r.code != app.ExitOK || list.Schema != "vtc.runs/1" || len(list.Runs) != 2 || list.Runs[0].ID <= list.Runs[1].ID {
 		t.Fatalf("list: exit %d %v %+v\n%s", r.code, err, list, r.stderr)
 	}
 	newest := list.Runs[0].ID
@@ -51,7 +51,7 @@ func TestRunsListsInspectsAndTrendsTheRunRecords(t *testing.T) {
 		Flaky  []json.RawMessage `json:"flaky"`
 	}
 	r = cli(t, env, "runs", "trends", "--json", "--runs", "1")
-	if err := json.Unmarshal([]byte(r.stdout), &tr); err != nil || tr.Schema != "shinsoku.runs.trends/1" || tr.Runs != 1 || tr.Flaky == nil {
+	if err := json.Unmarshal([]byte(r.stdout), &tr); err != nil || tr.Schema != "vtc.runs.trends/1" || tr.Runs != 1 || tr.Flaky == nil {
 		t.Fatalf("trends: exit %d %v %+v\n%s", r.code, err, tr, r.stderr)
 	}
 	if r := cli(t, env, "runs", "--top", "0"); r.code != app.ExitUsage {
@@ -74,7 +74,7 @@ func TestRunsReadsOnlyRunNamesAndWarnsOnceAboutBrokenRecords(t *testing.T) {
 	if err := os.MkdirAll(outside, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(outside, runrec.File), []byte(`{"schema":"shinsoku.run/1","id":"escaped"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(outside, runrec.File), []byte(`{"schema":"vtc.run/1","id":"escaped"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, ref := range []string{"../../x", "../x", "/etc/passwd"} {
@@ -84,7 +84,7 @@ func TestRunsReadsOnlyRunNamesAndWarnsOnceAboutBrokenRecords(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"20261201T000000Z-aaaaaaa-parallel", "20261201T000001Z-bbbbbbb-parallel"} {
-		broken := filepath.Join(dir, ".shinsoku", "runs", name)
+		broken := filepath.Join(dir, ".vtc", "runs", name)
 		if err := os.MkdirAll(broken, 0o755); err != nil {
 			t.Fatal(err)
 		}

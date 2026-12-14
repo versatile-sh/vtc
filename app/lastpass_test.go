@@ -13,8 +13,8 @@ import (
 
 var lastPassModule = map[string]string{
 	"go.mod":            "module example.com/lp\n\ngo 1.21\n",
-	"shinsoku.yml":      "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 50ms}\n",
-	".gitignore":        ".shinsoku/\n",
+	"vtc.yml":           "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    steps:\n      - id: vet\n        run: go vet ./...\n      - id: test\n        run: go test ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 50ms}\n",
+	".gitignore":        ".vtc/\n",
 	"lp.go":             "package lp\n",
 	"fixtures/data.txt": "ok\n",
 	"a/a.go":            "package a\n\nfunc A() int { return 1 }\n",
@@ -93,7 +93,7 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 	if first.code != app.ExitOK || first.report.Selection != nil || !slices.Equal(first.packages, all) {
 		t.Fatalf("with no last pass every package runs and the run selects nothing: %d %v %+v\n%s", first.code, first.packages, first.report.Selection, first.out)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "passed", "check", "test.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, ".vtc", "passed", "check", "test.json")); err != nil {
 		t.Fatalf("the full pass was not recorded: %v", err)
 	}
 
@@ -156,7 +156,7 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 		t.Fatalf("a GOFLAGS change runs every package: %d %v\n%s", tagged.code, tagged.packages, tagged.out)
 	}
 
-	writeFiles(t, dir, map[string]string{"shinsoku.yml": "version: 1\naffected: false\n" + strings.TrimPrefix(lastPassModule["shinsoku.yml"], "version: 1\n")})
+	writeFiles(t, dir, map[string]string{"vtc.yml": "version: 1\naffected: false\n" + strings.TrimPrefix(lastPassModule["vtc.yml"], "version: 1\n")})
 	commitChange(t, dir, "turn the default off")
 	if off := lastPassCLI(t, env); off.code != app.ExitOK || off.report.Selection != nil || len(off.packages) != 5 {
 		t.Fatalf("affected: false runs every package: %d %v\n%s", off.code, off.packages, off.out)
@@ -164,15 +164,15 @@ func TestATrustedGoTestTaskRunsOnlyWhatChangedSinceItsLastPass(t *testing.T) {
 }
 
 const (
-	shinsokuTrusted = "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    always: [local.conf]\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 50ms, flags: \"-count=1\"}\n"
-	testV           = "package p\n\nimport \"testing\"\n\nfunc TestV(t *testing.T) {\n\tif V() != 1 {\n\t\tt.Fatal(V())\n\t}\n}\n"
-	testEmbedX      = "package p\n\nimport (\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestEmbed(t *testing.T) {\n\tif !strings.Contains(Src, \"X = 1\") {\n\t\tt.Fatal(Src)\n\t}\n}\n"
+	vtcTrusted = "version: 1\ngates:\n  check:\n    trust: {agreements: 1}\n    always: [local.conf]\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, target: 50ms, flags: \"-count=1\"}\n"
+	testV      = "package p\n\nimport \"testing\"\n\nfunc TestV(t *testing.T) {\n\tif V() != 1 {\n\t\tt.Fatal(V())\n\t}\n}\n"
+	testEmbedX = "package p\n\nimport (\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestEmbed(t *testing.T) {\n\tif !strings.Contains(Src, \"X = 1\") {\n\t\tt.Fatal(Src)\n\t}\n}\n"
 )
 
 var hiddenFailureModule = map[string]string{
 	"go.mod":           "module example.com/hf\n\ngo 1.21\n",
-	"shinsoku.yml":     shinsokuTrusted,
-	".gitignore":       ".shinsoku/\ngen/\nlocal.conf\n",
+	"vtc.yml":          vtcTrusted,
+	".gitignore":       ".vtc/\ngen/\nlocal.conf\n",
 	"local.conf":       "ok\n",
 	"z/z.go":           "package z\n",
 	"gen/gen.go":       "package gen\n\nfunc V() int { return 1 }\n",
@@ -193,16 +193,16 @@ var hiddenFailureModule = map[string]string{
 }
 
 var symlinkedModule = map[string]string{
-	"go.mod":       "module example.com/sl\n\ngo 1.21\n",
-	"shinsoku.yml": shinsokuTrusted,
-	".gitignore":   ".shinsoku/\n",
-	"z/z.go":       "package z\n",
-	"u/shared.go":  "package p\n\nfunc V() int { return 1 }\n",
-	"l/l_test.go":  testV,
-	"b/b.go":       "package b\n",
-	"s/one.go":     "package p\n\nfunc V() int { return 1 }\n",
-	"s/_two.go":    "package p\n\nfunc V() int { return 2 }\n",
-	"i/i_test.go":  testV,
+	"go.mod":      "module example.com/sl\n\ngo 1.21\n",
+	"vtc.yml":     vtcTrusted,
+	".gitignore":  ".vtc/\n",
+	"z/z.go":      "package z\n",
+	"u/shared.go": "package p\n\nfunc V() int { return 1 }\n",
+	"l/l_test.go": testV,
+	"b/b.go":      "package b\n",
+	"s/one.go":    "package p\n\nfunc V() int { return 1 }\n",
+	"s/_two.go":   "package p\n\nfunc V() int { return 2 }\n",
+	"i/i_test.go": testV,
 }
 
 var symlinkedLinks = map[string]string{
@@ -248,8 +248,8 @@ func TestEveryWayAPackageReadsAGoFileFailsABareRunWhereRunAllFails(t *testing.T)
 		{"xtest", "h_test.go", "package p_test\n\nfunc V() int { return 1 }\n", "package p_test\n\nfunc V() int { return 2 }\n", map[string]string{"p.go": "package p\n", "x_test.go": strings.Replace(testV, "package p\n", "package p_test\n", 1)}},
 		{"embedded", "sub/x.go", "package sub\n\nconst X = 1\n", "package sub\n\nconst X = 2\n", map[string]string{"p.go": "package p\n\nimport _ \"embed\"\n\n//go:embed sub/x.go\nvar Src string\n", "p_test.go": testEmbedX}},
 	}
-	direct := map[string]string{"go.mod": "module example.com/direct\n\ngo 1.21\n", "shinsoku.yml": shinsokuTrusted, ".gitignore": ".shinsoku/\n", "z/z.go": "package z\n"}
-	linked := map[string]string{"go.mod": "module example.com/linked\n\ngo 1.21\n", "shinsoku.yml": shinsokuTrusted, ".gitignore": ".shinsoku/\n", "z/z.go": "package z\n"}
+	direct := map[string]string{"go.mod": "module example.com/direct\n\ngo 1.21\n", "vtc.yml": vtcTrusted, ".gitignore": ".vtc/\n", "z/z.go": "package z\n"}
+	linked := map[string]string{"go.mod": "module example.com/linked\n\ngo 1.21\n", "vtc.yml": vtcTrusted, ".gitignore": ".vtc/\n", "z/z.go": "package z\n"}
 	links := map[string]string{}
 	var directCases, linkedCases []breakCase
 	for _, k := range kinds {

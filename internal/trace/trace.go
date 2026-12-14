@@ -1,4 +1,4 @@
-// Package trace records where one shinsoku process spends its time: phase spans, child processes and state-file
+// Package trace records where one vtc process spends its time: phase spans, child processes and state-file
 // bytes, as JSON lines in a file named by --trace or VTC_TRACE; with no file every call is a no-op that allocates nothing.
 package trace
 

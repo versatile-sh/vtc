@@ -22,6 +22,6 @@ func TestAPanickingInterfaceCancelsTheRunAndWaitsForItBeforePanicking(t *testing
 	select {
 	case <-finished:
 	default:
-		t.Fatal("awaitRun returned before the cancelled run finished, so its child processes could outlive shinsoku")
+		t.Fatal("awaitRun returned before the cancelled run finished, so its child processes could outlive vtc")
 	}
 }

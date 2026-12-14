@@ -37,6 +37,7 @@ type lastPass struct {
 }
 
 func (env Env) passes() fs.Passes {
+	env.migrateState()
 	return fs.Passes{Root: filepath.Join(env.Dir, stateDir, "passed")}
 }
 

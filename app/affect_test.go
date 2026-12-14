@@ -167,7 +167,7 @@ func (e *scriptExecutor) Execute(_ context.Context, inv port.Invocation) port.Ou
 func selectEnv(t *testing.T, gateYML string, files []string, units []string) (app.Env, *scriptExecutor) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(gateYML), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(gateYML), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env := newEnv(t, dir)
@@ -190,7 +190,7 @@ func statuses(r runJSON) map[string]schema.Status {
 func TestRunSinceWithoutTrustRunsEveryStepInFullAndSaysWhy(t *testing.T) {
 	env, ex := selectEnv(t, selectProject, []string{"docs/guide.md"}, nil)
 	r := cli(t, env, "run", "--since", "main", "--executor", "script")
-	if r.code != app.ExitOK || !strings.Contains(r.stdout, "full       web  selection not trusted yet (trust is not set in shinsoku.yml); it said inputs: no changed file matches") {
+	if r.code != app.ExitOK || !strings.Contains(r.stdout, "full       web  selection not trusted yet (trust is not set in vtc.yml); it said inputs: no changed file matches") {
 		t.Fatalf("run: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	if !slices.Contains(ex.ran, "web") || !slices.Contains(ex.ran, "test#01") {
@@ -278,7 +278,7 @@ func TestSelectedUnitsNarrowTheShards(t *testing.T) {
 
 func writeLedger(t *testing.T, env app.Env, entries ...schema.ShadowEntry) {
 	t.Helper()
-	path := filepath.Join(env.Dir, ".shinsoku", "shadow", "ledger.jsonl")
+	path := filepath.Join(env.Dir, ".vtc", "shadow", "ledger.jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

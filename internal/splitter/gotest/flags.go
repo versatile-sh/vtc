@@ -69,19 +69,19 @@ var refusedFlags = map[string]string{
 	"fuzztime":            "it belongs to -fuzz, which no shard can share",
 	"fuzzminimizetime":    "it belongs to -fuzz, which no shard can share",
 	"failfast":            "it stops a package at its first failure, so the shards and the unsplit run would test different sets",
-	"args":                "every argument after it goes to the test binary, so the packages shinsoku adds to each shard would not be tested",
+	"args":                "every argument after it goes to the test binary, so the packages vtc adds to each shard would not be tested",
 	"c":                   "it compiles the test binaries without running them, so no shard runs a test",
 	"n":                   "it prints the commands without running them, so no shard runs a test",
-	"exec":                "it runs each test binary through another program, which shinsoku cannot prove behaves the same per shard",
-	"toolexec":            "it runs each build tool through another program, which shinsoku cannot prove behaves the same per shard",
-	"C":                   "it changes the directory the command runs in, away from the one shinsoku lists",
-	"buildmode":           "it changes what is built, which shinsoku cannot prove is the same per shard",
-	"compiler":            "shinsoku lists and checks packages with the gc toolchain only",
-	"gccgoflags":          "shinsoku lists and checks packages with the gc toolchain only",
-	"installsuffix":       "it changes where packages are installed, which shinsoku cannot prove is the same per shard",
-	"linkshared":          "it links against shared libraries, which shinsoku cannot prove are the same per shard",
-	"pkgdir":              "it changes where packages are installed, which shinsoku cannot prove is the same per shard",
-	"pgo":                 "the profile picked for each main package depends on the packages named, which shinsoku cannot prove is the same per shard",
+	"exec":                "it runs each test binary through another program, which vtc cannot prove behaves the same per shard",
+	"toolexec":            "it runs each build tool through another program, which vtc cannot prove behaves the same per shard",
+	"C":                   "it changes the directory the command runs in, away from the one vtc lists",
+	"buildmode":           "it changes what is built, which vtc cannot prove is the same per shard",
+	"compiler":            "vtc lists and checks packages with the gc toolchain only",
+	"gccgoflags":          "vtc lists and checks packages with the gc toolchain only",
+	"installsuffix":       "it changes where packages are installed, which vtc cannot prove is the same per shard",
+	"linkshared":          "it links against shared libraries, which vtc cannot prove are the same per shard",
+	"pkgdir":              "it changes where packages are installed, which vtc cannot prove is the same per shard",
+	"pgo":                 "the profile picked for each main package depends on the packages named, which vtc cannot prove is the same per shard",
 	"artifacts":           "every shard would write into the same output directory",
 	"p":                   "shards already run packages in parallel, so -p cannot keep packages apart; tests that must not overlap need locks: or an unsplit step",
 	"debug-actiongraph":   oneFile,
@@ -126,7 +126,7 @@ func refuseFlag(id, where, f string) error {
 	name, _, _ := flagName(f)
 	switch {
 	case slices.Contains(reservedFlags, name):
-		return invalid(id, fmt.Sprintf("has the flag %s in %s, which shinsoku sets on each shard", f, where), "remove it")
+		return invalid(id, fmt.Sprintf("has the flag %s in %s, which vtc sets on each shard", f, where), "remove it")
 	case slices.Contains(outputFlags, name):
 		return invalid(id, fmt.Sprintf("has the flag %s in %s, which a split cannot honour: %s", f, where, oneFile), "remove it, or run it in a step without split")
 	}
@@ -134,7 +134,7 @@ func refuseFlag(id, where, f string) error {
 		return invalid(id, fmt.Sprintf("has the flag %s in %s, which a split cannot honour: %s", f, where, why), "remove it, or run it in a step without split")
 	}
 	if _, ok := safeFlags[name]; !ok {
-		return invalid(id, fmt.Sprintf("has the flag %s in %s, which shinsoku does not know to be safe when the package list is divided", f, where), unknownFix)
+		return invalid(id, fmt.Sprintf("has the flag %s in %s, which vtc does not know to be safe when the package list is divided", f, where), unknownFix)
 	}
 	return nil
 }
@@ -150,11 +150,11 @@ func (s *scan) fields(fields []string) error {
 	for i := 0; i < len(fields); i++ {
 		f := fields[i]
 		if s.shell && isShellMeta(f) {
-			return invalid(s.id, fmt.Sprintf("has %s in %s, which the shell expands or reads after shinsoku checks it", f, s.where), "write the flags literally, without $, backticks, quotes, backslashes or other shell characters; "+unknownFix)
+			return invalid(s.id, fmt.Sprintf("has %s in %s, which the shell expands or reads after vtc checks it", f, s.where), "write the flags literally, without $, backticks, quotes, backslashes or other shell characters; "+unknownFix)
 		}
 		switch {
 		case !isFlag(f):
-			return invalid(s.id, fmt.Sprintf("has %s in %s, which is not a flag shinsoku knows", f, s.where), "list packages in packages:, not in the flags; "+unknownFix)
+			return invalid(s.id, fmt.Sprintf("has %s in %s, which is not a flag vtc knows", f, s.where), "list packages in packages:, not in the flags; "+unknownFix)
 		}
 		if err := refuseFlag(s.id, s.where, f); err != nil {
 			return err
@@ -168,7 +168,7 @@ func (s *scan) fields(fields []string) error {
 			i++
 			value = fields[i]
 			if isShellMeta(value) {
-				return invalid(s.id, fmt.Sprintf("has %s in %s, which the shell expands or reads after shinsoku checks it", value, s.where), "write the flags literally, without $, backticks, quotes, backslashes or other shell characters; "+unknownFix)
+				return invalid(s.id, fmt.Sprintf("has %s in %s, which the shell expands or reads after vtc checks it", value, s.where), "write the flags literally, without $, backticks, quotes, backslashes or other shell characters; "+unknownFix)
 			}
 		}
 		if rule.check != nil {
@@ -231,7 +231,7 @@ func checkTemplate(id string, fields []string, cutTests bool) (prefix []string, 
 	const where = "its command"
 	for _, f := range fields {
 		if !isPlaceholder(f) && isShellMeta(f) {
-			return nil, false, invalid(id, fmt.Sprintf("has %s in %s, which the shell expands or reads after shinsoku checks it", f, where), "write the command literally, without $, backticks, quotes, backslashes or other shell characters")
+			return nil, false, invalid(id, fmt.Sprintf("has %s in %s, which the shell expands or reads after vtc checks it", f, where), "write the command literally, without $, backticks, quotes, backslashes or other shell characters")
 		}
 	}
 	program := fields[0]
@@ -242,7 +242,7 @@ func checkTemplate(id string, fields []string, cutTests bool) (prefix []string, 
 		prefix, err := checkGoTest(id, fields, cutTests)
 		return prefix, false, err
 	case slices.Contains(launchers, base):
-		return nil, false, invalid(id, fmt.Sprintf("runs %s through %s, a launcher whose arguments shinsoku cannot follow", where, program), launcherFix)
+		return nil, false, invalid(id, fmt.Sprintf("runs %s through %s, a launcher whose arguments vtc cannot follow", where, program), launcherFix)
 	}
 	first := slices.IndexFunc(fields, func(f string) bool { return isPlaceholder(f) || f == "--" })
 	if first < 0 {
@@ -262,7 +262,7 @@ func checkGoTest(id string, fields []string, cutTests bool) ([]string, error) {
 	}
 	switch {
 	case fields[0] != "go":
-		return nil, invalid(id, fmt.Sprintf("calls go as %s in its command, a path shinsoku does not list with", fields[0]), "write it as "+shape+", with go on PATH")
+		return nil, invalid(id, fmt.Sprintf("calls go as %s in its command, a path vtc does not list with", fields[0]), "write it as "+shape+", with go on PATH")
 	case len(fields) < 2 || fields[1] != "test":
 		return nil, invalid(id, fmt.Sprintf("has %s between go and test in its command", strings.Join(fields[1:min(2, len(fields))], " ")), "write it as "+shape)
 	case slices.Contains(fields, "--"):

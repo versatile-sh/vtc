@@ -50,7 +50,7 @@ func TestARunOfTenSecondsPrintsOneHintLineOnStderr(t *testing.T) {
 	var stderr bytes.Buffer
 	afterRun(t.Context(), Env{Hints: true}, report, seen, &stderr)
 	lines := strings.Split(strings.TrimSuffix(stderr.String(), "\n"), "\n")
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "shinsoku hint: 3 slow tests take 70% of the test time") || !strings.HasSuffix(lines[0], "for details") {
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "vtc hint: 3 slow tests take 70% of the test time") || !strings.HasSuffix(lines[0], "for details") {
 		t.Fatalf("stderr %q, want one hint line", stderr.String())
 	}
 	if watchResults(Env{Hints: true, Profile: "p"}) != nil {

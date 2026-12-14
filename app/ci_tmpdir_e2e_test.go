@@ -30,8 +30,8 @@ const tmpProject = "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n
 func tmpRepo(t *testing.T) (string, app.Env, string, string) {
 	t.Helper()
 	inherited, out := t.TempDir(), filepath.Join(t.TempDir(), "tmpdir.txt")
-	dir, _ := goModule(t, map[string]string{"a/a_test.go": tmpProbe, "shinsoku.yml": tmpProject})
-	commitAll(t, dir, ".shinsoku/\n")
+	dir, _ := goModule(t, map[string]string{"a/a_test.go": tmpProbe, "vtc.yml": tmpProject})
+	commitAll(t, dir, ".vtc/\n")
 	return dir, newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off", "TMPDIR="+inherited, "TMPDIR_OUT="+out), inherited, out
 }
 
@@ -50,7 +50,7 @@ func TestCIShardWithOneLaneKeepsTheTMPDIROfTheRunner(t *testing.T) {
 		t.Fatalf("the runner's TMPDIR was removed: %v", err)
 	}
 	shards := ciShardDirs(1)
-	if ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, shards...)...); !strings.Contains(ok.stdout, "PASS") {
+	if ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, shards...)...); !strings.Contains(ok.stdout, "PASS") {
 		t.Fatalf("check:\n%s", ok.stdout)
 	}
 	_ = dir
@@ -64,6 +64,6 @@ func TestRunGivesEachStepItsOwnShortTMPDIR(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(got) == inherited || !strings.HasPrefix(string(got), filepath.Join(env.Temp, "v")) {
-		t.Fatalf("shinsoku run gave TMPDIR %q, want its own folder under v<uid>, not the runner's %q", got, inherited)
+		t.Fatalf("vtc run gave TMPDIR %q, want its own folder under v<uid>, not the runner's %q", got, inherited)
 	}
 }

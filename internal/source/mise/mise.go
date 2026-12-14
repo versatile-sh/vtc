@@ -386,13 +386,13 @@ func supported(t *task) error {
 	case len(t.WaitFor) > 0:
 		return unsupported(t.Name, "wait_for", "express the order with depends")
 	case t.Shell != nil && *t.Shell != "":
-		return unsupported(t.Name, "shell", "shinsoku runs every command with sh -c; drop shell or edit shinsoku.yml by hand")
+		return unsupported(t.Name, "shell", "vtc runs every command with sh -c; drop shell or edit vtc.yml by hand")
 	}
 	return nil
 }
 
 func unsupported(name, field, fix string) error {
-	return fmt.Errorf("mise task %q uses %s, which shinsoku does not translate (fix: %s): %w", name, field, fix, port.ErrInvalid)
+	return fmt.Errorf("mise task %q uses %s, which vtc does not translate (fix: %s): %w", name, field, fix, port.ErrInvalid)
 }
 
 func runEntries(t *task) ([]entry, error) {
@@ -429,7 +429,7 @@ func runEntries(t *task) ([]entry, error) {
 		}
 		if err := json.Unmarshal(raw, &ref); err != nil || ref.Task == "" {
 			if len(ref.Tasks) > 0 {
-				return nil, unsupported(t.Name, "a parallel {tasks = [...]} entry", "list the tasks as separate {task = ...} entries; shinsoku runs them in parallel by itself")
+				return nil, unsupported(t.Name, "a parallel {tasks = [...]} entry", "list the tasks as separate {task = ...} entries; vtc runs them in parallel by itself")
 			}
 			return nil, fmt.Errorf("mise task %q: run entry %s is not understood: %w", t.Name, raw, port.ErrInvalid)
 		}
@@ -472,7 +472,7 @@ func (e *expander) dependsOf(t *task) ([]string, error) {
 			name = ref.Task
 		}
 		if strings.ContainsAny(name, " \t") {
-			return nil, unsupported(t.Name, "a depends entry with arguments", "write that dependency as its own step in shinsoku.yml")
+			return nil, unsupported(t.Name, "a depends entry with arguments", "write that dependency as its own step in vtc.yml")
 		}
 		out = append(out, name)
 	}

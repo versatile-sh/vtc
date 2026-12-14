@@ -210,12 +210,12 @@ func TestEveryKeyOfTheLoaderIsInTheSchemaAndTheReverse(t *testing.T) {
 				t.Errorf("schema keys %v, the loader's own list of keys says %v", schemaKeys, hinted)
 			}
 			for _, k := range schemaKeys {
-				_, err := Parse("shinsoku.yml", []byte(fmt.Sprintf(sc.template, k)))
+				_, err := Parse("vtc.yml", []byte(fmt.Sprintf(sc.template, k)))
 				if err != nil && strings.Contains(err.Error(), "unknown key") {
 					t.Errorf("the schema lists %q but the loader rejects it: %v", k, err)
 				}
 			}
-			_, err := Parse("shinsoku.yml", []byte(fmt.Sprintf(sc.template, "zz-not-a-key")))
+			_, err := Parse("vtc.yml", []byte(fmt.Sprintf(sc.template, "zz-not-a-key")))
 			if err == nil || !strings.Contains(err.Error(), "unknown key") {
 				t.Errorf("the probe is blind: %v", err)
 			}
@@ -259,7 +259,7 @@ func TestRunnerKeysAreNotInTheSchemaAndTheLoaderRefusesThem(t *testing.T) {
 		if _, ok := step[k]; ok {
 			t.Errorf("step %s is a runner key and must not be offered", k)
 		}
-		_, err := Parse("shinsoku.yml", []byte(fmt.Sprintf("version: 1\ngates: {check: {steps: [{id: a, run: x, %s: {}}]}}\n", k)))
+		_, err := Parse("vtc.yml", []byte(fmt.Sprintf("version: 1\ngates: {check: {steps: [{id: a, run: x, %s: {}}]}}\n", k)))
 		if err == nil || !strings.Contains(err.Error(), "belongs to the task runner") {
 			t.Errorf("%s: %v", k, err)
 		}
@@ -282,7 +282,7 @@ func TestExamplesConformToTheSchema(t *testing.T) {
 		t.Fatalf("found %d examples, the README holds at least 3", len(examples))
 	}
 	for name, yml := range examples {
-		if _, err := Parse("shinsoku.yml", []byte(yml)); err != nil {
+		if _, err := Parse("vtc.yml", []byte(yml)); err != nil {
 			t.Errorf("%s: the loader rejects it: %v", name, err)
 		}
 		if problems := conforms(t, root, yml); len(problems) > 0 {
@@ -292,7 +292,7 @@ func TestExamplesConformToTheSchema(t *testing.T) {
 }
 
 func TestEncodedConfigurationConformsToTheSchema(t *testing.T) {
-	cfg, err := Parse("shinsoku.yml", []byte(splitExampleForSchema+"budget: {cpus: 3.5, mem: 4G}\n"))
+	cfg, err := Parse("vtc.yml", []byte(splitExampleForSchema+"budget: {cpus: 3.5, mem: 4G}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func TestSchemaRefusesWhatTheLoaderRefuses(t *testing.T) {
 			if name == "split by an unknown name" || name == "select by an unknown" {
 				return
 			}
-			if _, err := Parse("shinsoku.yml", []byte(yml)); err == nil {
+			if _, err := Parse("vtc.yml", []byte(yml)); err == nil {
 				t.Errorf("the loader accepts it:\n%s", yml)
 			}
 		})

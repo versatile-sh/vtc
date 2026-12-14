@@ -34,7 +34,7 @@ gates:
 `
 
 func TestParseReadsTheContract(t *testing.T) {
-	cfg, err := yamlfile.Parse("shinsoku.yml", []byte(example))
+	cfg, err := yamlfile.Parse("vtc.yml", []byte(example))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,12 +59,12 @@ func TestParseRejectsWithFileStepAndFix(t *testing.T) {
 		yml  string
 		want []string
 	}{
-		{"unknown step key", "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        need: [b]\n", []string{"shinsoku.yml:", "line 7", `unknown key "need"`, "fix:", "needs"}},
-		{"unknown top key", "version: 1\ngate: {}\n", []string{"shinsoku.yml:", `unknown key "gate"`}},
+		{"unknown step key", "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        need: [b]\n", []string{"vtc.yml:", "line 7", `unknown key "need"`, "fix:", "needs"}},
+		{"unknown top key", "version: 1\ngate: {}\n", []string{"vtc.yml:", `unknown key "gate"`}},
 		{"wrong version", "version: 2\ngates: {}\n", []string{"version is 2", "fix: set version: 1"}},
 		{"no gates", "version: 1\n", []string{"no gates"}},
 		{"bad timeout", "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        timeout: soon\n", []string{"timeout \"soon\""}},
-		{"unknown need", "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        needs: [b]\n", []string{"shinsoku.yml:", `gate "check", step "a"`, `needs "b"`, "fix:"}},
+		{"unknown need", "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        needs: [b]\n", []string{"vtc.yml:", `gate "check", step "a"`, `needs "b"`, "fix:"}},
 		{"duplicate", "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n      - id: a\n        run: y\n", []string{`step "a" is defined twice`}},
 		{"cycle", "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        needs: [b]\n      - id: b\n        run: y\n        needs: [a]\n", []string{"cycle"}},
 		{"run map", "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: {x: 1}\n", []string{"run must be a command or a list"}},
@@ -77,7 +77,7 @@ func TestParseRejectsWithFileStepAndFix(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := yamlfile.Parse("shinsoku.yml", []byte(tt.yml))
+			_, err := yamlfile.Parse("vtc.yml", []byte(tt.yml))
 			if err == nil {
 				t.Fatal("accepted")
 			}
@@ -94,7 +94,7 @@ func TestParseRejectsWithFileStepAndFix(t *testing.T) {
 }
 
 func TestEncodeRoundTrips(t *testing.T) {
-	cfg, err := yamlfile.Parse("shinsoku.yml", []byte(example))
+	cfg, err := yamlfile.Parse("vtc.yml", []byte(example))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestEncodeRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	back, err := yamlfile.Parse("shinsoku.yml", data)
+	back, err := yamlfile.Parse("vtc.yml", data)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, data)
 	}
@@ -138,7 +138,7 @@ gates:
 `
 
 func TestParseReadsSplitAndIsolate(t *testing.T) {
-	cfg, err := yamlfile.Parse("shinsoku.yml", []byte(splitExample))
+	cfg, err := yamlfile.Parse("vtc.yml", []byte(splitExample))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestParseReadsSplitAndIsolate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	back, err := yamlfile.Parse("shinsoku.yml", data)
+	back, err := yamlfile.Parse("vtc.yml", data)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, data)
 	}
@@ -161,20 +161,20 @@ func TestParseReadsSplitAndIsolate(t *testing.T) {
 }
 
 func TestStarterIsValid(t *testing.T) {
-	if _, err := yamlfile.Parse("shinsoku.yml", yamlfile.Starter()); err != nil {
+	if _, err := yamlfile.Parse("vtc.yml", yamlfile.Starter()); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestDuplicateSplitKeyIsRejected(t *testing.T) {
-	_, err := yamlfile.Parse("shinsoku.yml", []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: t\n        run: go test ./...\n        split: {by: gotest, shards: 2, shards: 3}\n"))
+	_, err := yamlfile.Parse("vtc.yml", []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: t\n        run: go test ./...\n        split: {by: gotest, shards: 2, shards: 3}\n"))
 	if !errors.Is(err, port.ErrInvalid) || !strings.Contains(err.Error(), "split has shards twice") {
 		t.Fatalf("err %v", err)
 	}
 }
 
 func TestGateEnvIsUnderEachStepEnv(t *testing.T) {
-	cfg, err := yamlfile.Parse("shinsoku.yml", []byte("version: 1\ngates:\n  check:\n    env: {A: gate, B: gate}\n    steps:\n      - id: t\n        run: \"true\"\n        env: {B: step}\n      - id: u\n        run: \"true\"\n"))
+	cfg, err := yamlfile.Parse("vtc.yml", []byte("version: 1\ngates:\n  check:\n    env: {A: gate, B: gate}\n    steps:\n      - id: t\n        run: \"true\"\n        env: {B: step}\n      - id: u\n        run: \"true\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,24 +184,24 @@ func TestGateEnvIsUnderEachStepEnv(t *testing.T) {
 }
 
 func TestProblemsSplitsEveryLoaderMessage(t *testing.T) {
-	_, err := yamlfile.Parse("shinsoku.yml", []byte("version: 1\ngates:\n  check:\n    stepz: []\n    steps:\n      - id: a\n        run: x\n        need: [b]\n"))
-	got := yamlfile.Problems("shinsoku.yml", err)
-	if len(got) != 2 || got[0].Line != 4 || got[0].Key != "stepz" || got[1].Line != 8 || got[1].Key != "need" || got[1].Fix == "" || got[1].File != "shinsoku.yml" {
+	_, err := yamlfile.Parse("vtc.yml", []byte("version: 1\ngates:\n  check:\n    stepz: []\n    steps:\n      - id: a\n        run: x\n        need: [b]\n"))
+	got := yamlfile.Problems("vtc.yml", err)
+	if len(got) != 2 || got[0].Line != 4 || got[0].Key != "stepz" || got[1].Line != 8 || got[1].Key != "need" || got[1].Fix == "" || got[1].File != "vtc.yml" {
 		t.Fatalf("%+v", got)
 	}
-	_, err = yamlfile.Parse("shinsoku.yml", []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        needs: [b]\n"))
-	got = yamlfile.Problems("shinsoku.yml", err)
+	_, err = yamlfile.Parse("vtc.yml", []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n        needs: [b]\n"))
+	got = yamlfile.Problems("vtc.yml", err)
 	if len(got) != 1 || got[0].Line != 0 || got[0].Key != "gates.check.steps.a" || !strings.Contains(got[0].Fix, "use one of") {
 		t.Fatalf("%+v", got)
 	}
-	if yamlfile.Problems("shinsoku.yml", nil) != nil {
+	if yamlfile.Problems("vtc.yml", nil) != nil {
 		t.Fatal("a nil error has no problems")
 	}
 }
 
 func TestFailureFirstKeyRoundTrips(t *testing.T) {
 	const yml = "version: 1\nfailure-first: false\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n"
-	cfg, err := yamlfile.Parse("shinsoku.yml", []byte(yml))
+	cfg, err := yamlfile.Parse("vtc.yml", []byte(yml))
 	if err != nil || !cfg.NoFailureFirst {
 		t.Fatalf("%v %+v", err, cfg)
 	}
@@ -209,11 +209,11 @@ func TestFailureFirstKeyRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := yamlfile.Parse("shinsoku.yml", data)
+	again, err := yamlfile.Parse("vtc.yml", data)
 	if err != nil || !again.NoFailureFirst {
 		t.Fatalf("round trip: %v\n%s", err, data)
 	}
-	on, err := yamlfile.Parse("shinsoku.yml", []byte("version: 1\nfailure-first: true\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n"))
+	on, err := yamlfile.Parse("vtc.yml", []byte("version: 1\nfailure-first: true\ngates:\n  check:\n    steps:\n      - id: a\n        run: x\n"))
 	if err != nil || on.NoFailureFirst {
 		t.Fatalf("failure-first: true: %v %+v", err, on)
 	}

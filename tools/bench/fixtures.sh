@@ -10,7 +10,7 @@ pin() {
   git -C "$D/$name" init -q
   git -C "$D/$name" fetch -q --depth 1 "https://github.com/$repo.git" "$sha"
   git -C "$D/$name" checkout -q FETCH_HEAD
-  printf '.shinsoku\n' >> "$D/$name/.git/info/exclude"
+  printf '.vtc\n' >> "$D/$name/.git/info/exclude"
 }
 
 pin echo labstack/echo 59aacddc4a13904b8a80a76f1ec838c495b5feca
@@ -21,7 +21,7 @@ mkdir -p "$S"
 cd "$S"
 git init -q
 printf 'module synth\n\ngo 1.22\n' > go.mod
-printf '.shinsoku\n' > .gitignore
+printf '.vtc\n' > .gitignore
 awk 'BEGIN {
   seed = 12345
   for (p = 0; p < 120; p++) {

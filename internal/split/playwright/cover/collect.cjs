@@ -1,5 +1,5 @@
 'use strict';
-const dir = process.env.SHINSOKU_PW_COVERAGE;
+const dir = process.env.VTC_PW_COVERAGE;
 if (dir) {
   try {
     install();
@@ -13,7 +13,7 @@ function install() {
   const path = require('path');
   const state = new Map();
   const watched = new WeakSet();
-  const appOrigins = new Set((process.env.SHINSOKU_PW_ORIGINS || '').split(',').filter(Boolean));
+  const appOrigins = new Set((process.env.VTC_PW_ORIGINS || '').split(',').filter(Boolean));
   const visited = new Set();
 
   function local(origin) {

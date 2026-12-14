@@ -26,10 +26,10 @@ func planEnv(t *testing.T) app.Env {
 	t.Helper()
 	env, _ := selectEnv(t, selectProject, []string{"a/a.go"}, []string{"m/a"})
 	times := `{"schema":1,"step":"test","splitter":"gotest","units_ms":{"m/a":100000,"m/b":60000,"m/c":50000,"m/d":40000,"m/e":30000}}`
-	if err := os.MkdirAll(filepath.Join(env.Dir, ".shinsoku", "times"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(env.Dir, ".vtc", "times"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(env.Dir, ".shinsoku", "times", "test.json"), []byte(times), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(env.Dir, ".vtc", "times", "test.json"), []byte(times), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env.Environ = append(env.Environ, "NO_COLOR=1")
@@ -95,7 +95,7 @@ go       ok      go1.27.3 linux/amd64
 GOFLAGS  warn    -mod=vendor
 GOCACHE  ok      TMP/gocache writable
 TMPDIR   ok      TMP writable, 40.0 GB free
-state    ok      .shinsoku/ writable
+state    ok      .vtc/ writable
 cgroup   warn    CPU 2.0 cores, memory 8.0 GB
 cpus     ok      4 CPUs, default concurrency 2
 config   ok      1 gate, 4 steps
@@ -169,7 +169,7 @@ func writeFlakyRun(t *testing.T, dir, head, tree string, start time.Time, fail b
 		f.tests = append(f.tests, "TestBad")
 	}
 	writeInspectRun(t, dir, f)
-	store := filepath.Join(dir, ".shinsoku", "runs")
+	store := filepath.Join(dir, ".vtc", "runs")
 	entries, _ := os.ReadDir(store)
 	for _, e := range entries {
 		if !strings.Contains(e.Name(), head) {
@@ -202,7 +202,7 @@ func TestFlakyFindsTestsThatFailedThenPassedOnOneTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shard := filepath.Join(dir, ".shinsoku", "shards", "0")
+	shard := filepath.Join(dir, ".vtc", "shards", "0")
 	if err := os.MkdirAll(shard, 0o755); err != nil {
 		t.Fatal(err)
 	}

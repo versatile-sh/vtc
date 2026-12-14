@@ -11,7 +11,7 @@ import (
 	"github.com/versatile-sh/vtc/schema"
 )
 
-// Passes keeps the last pass of each task in Root, normally .shinsoku/passed, one <gate>/<task>.json per task.
+// Passes keeps the last pass of each task in Root, normally .vtc/passed, one <gate>/<task>.json per task.
 type Passes struct {
 	Root string
 }

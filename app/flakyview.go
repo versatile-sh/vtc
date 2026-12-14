@@ -20,9 +20,9 @@ import (
 var flakyCommand = command{
 	name:    "flaky",
 	summary: "List the tests that failed and then passed: across runs of one tree, and by rerun in a CI shard.",
-	about: "Reads .shinsoku/runs/ and the shard records under " + defaultShardDir + ". A test is flaky when two runs of the same tree\n" +
-		"disagree about it, or when a shard rerun labelled it flaky or passes-alone (see shinsoku test --flaky).",
-	example: "shinsoku flaky --top 5",
+	about: "Reads .vtc/runs/ and the shard records under " + defaultShardDir + ". A test is flaky when two runs of the same tree\n" +
+		"disagree about it, or when a shard rerun labelled it flaky or passes-alone (see vtc test --flaky).",
+	example: "vtc flaky --top 5",
 	options: []option{
 		{[]string{"top"}, "<n>", "how many tests to show (default " + strconv.Itoa(defaultTop) + ")"},
 		jsonOption, cwdOption,
@@ -50,7 +50,7 @@ func flakyCmd(env Env, args []string, stdout io.Writer) error {
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage("flaky takes no arguments (see shinsoku help flaky)")
+		return badUsage("flaky takes no arguments (see vtc help flaky)")
 	}
 	if *top < 1 {
 		return badUsage("--top must be at least 1")

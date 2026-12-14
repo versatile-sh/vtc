@@ -16,9 +16,9 @@ func TestTheEngineIsSelectedFromTheFirstRunOnAnEmptyCacheUnlessGoOrOffIsAsked(t 
 		engine bool
 	}{
 		"empty cache":       {"", true},
-		"engine asked":      {"SHINSOKU_ENGINE=vxtest", true},
-		"go asked":          {"SHINSOKU_ENGINE=go", false},
-		"engine switch off": {"SHINSOKU_VXTEST=off", false},
+		"engine asked":      {"VTC_ENGINE=vxtest", true},
+		"go asked":          {"VTC_ENGINE=go", false},
+		"engine switch off": {"VTC_VXTEST=off", false},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

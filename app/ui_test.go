@@ -13,7 +13,7 @@ import (
 
 var (
 	timings = regexp.MustCompile(`\b\d+(\.\d+)?(ms|µs|s)\b|\b\d+m\d+s\b`)
-	runName = regexp.MustCompile(`\.shinsoku/runs/\S+|report \d{4}\S+`)
+	runName = regexp.MustCompile(`\.vtc/runs/\S+|report \d{4}\S+`)
 )
 
 func normalized(r result) string {

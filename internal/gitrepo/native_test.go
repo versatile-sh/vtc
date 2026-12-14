@@ -183,7 +183,7 @@ func TestTheInProcessReadAgreesWithGitOnAChangedTree(t *testing.T) {
 		},
 		"state folder": func(t *testing.T, dir string) {
 			t.Helper()
-			putFiles(t, dir, map[string]string{".shinsoku/x": "x", ".vtc/y": "y"})
+			putFiles(t, dir, map[string]string{".vtc/x": "x", ".vtc/y": "y"})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

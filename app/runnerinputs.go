@@ -32,14 +32,14 @@ import (
 const inputsSchema = "vtc-inputs 1"
 
 var inputsCommand = command{
-	name: "inputs", args: "[task]", example: "shinsoku inputs unit --hash",
+	name: "inputs", args: "[task]", example: "vtc inputs unit --hash",
 	summary: "Print what a task, or one CI shard of it, reads: its files and the variables that change its result.",
 	about: "For a task split or selected by gotest: every file of the in-project packages its tests build (Go files of every\n" +
 		"dependency, embeds, testdata, every file beside a package), go.mod, go.sum, the configuration and the files its\n" +
 		"inputs select; for any other task, the files its inputs select. --hash prints one digest of all of it, the Go\n" +
 		"toolchain and build settings and this binary's version: equal digests mean the task would read the same things.",
 	options: []option{
-		{[]string{"format"}, "<list|turbo|shinsoku>", "list: one repo-relative path per line, then $NAME per variable (default);\nturbo: the inputs and env of a turbo.json task; shinsoku: the go and inputs keys of a task runner step"},
+		{[]string{"format"}, "<list|turbo|vtc>", "list: one repo-relative path per line, then $NAME per variable (default);\nturbo: the inputs and env of a turbo.json task; vtc: the go and inputs keys of a task runner step"},
 		{[]string{"hash"}, "", "print one sha256 digest of the files, the variables' values and the versions instead"},
 		{[]string{"plan"}, "<file>", "a CI shard plan: read the units of --shard from it instead of the task's packages"},
 		{[]string{"shard"}, "<i>", "the shard of --plan, from 0"},
@@ -86,8 +86,8 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
-	if !slices.Contains([]string{"list", "turbo", "shinsoku"}, *format) {
-		return badUsage(fmt.Sprintf("--format %q: use list, turbo or shinsoku", *format))
+	if !slices.Contains([]string{"list", "turbo", "vtc"}, *format) {
+		return badUsage(fmt.Sprintf("--format %q: use list, turbo or vtc", *format))
 	}
 	if *asHash && *format != "list" {
 		return badUsage("--hash prints one digest and takes no --format")
@@ -119,11 +119,11 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		}
 	}
 	if task == "" {
-		return badUsage("inputs needs a task: shinsoku inputs <task> (see shinsoku ls)")
+		return badUsage("inputs needs a task: vtc inputs <task> (see vtc ls)")
 	}
 	i := slices.IndexFunc(g.Steps, func(s port.Step) bool { return s.ID == task })
 	if i < 0 {
-		return codedUsage(codeUnknownTarget, fmt.Sprintf("no task %q in gate %s (see shinsoku ls)", task, g.Name))
+		return codedUsage(codeUnknownTarget, fmt.Sprintf("no task %q in gate %s (see vtc ls)", task, g.Name))
 	}
 	cctx, collecting := trace.Start(ctx, "inputs", "collect")
 	set, err := collectInputs(cctx, env, g, g.Steps[i], units)
@@ -151,7 +151,7 @@ func inputsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	switch *format {
 	case "turbo":
 		return set.writeTurbo(stdout)
-	case "shinsoku":
+	case "vtc":
 		set.writeStep(stdout)
 	default:
 		set.writeList(stdout)
@@ -358,7 +358,7 @@ func versionedModule(m *gotest.Module) bool {
 	return m.Version != ""
 }
 
-var skippedDirs = []string{".git", stateDir, ".turbo", "node_modules", "vendor"}
+var skippedDirs = []string{".git", stateDir, legacyStateDir, ".turbo", "node_modules", "vendor"}
 
 func ownedNames(ctx context.Context, env Env, dirs []string) ([]string, []string, error) {
 	var names, owned []string
@@ -527,7 +527,7 @@ func closurePackages(ctx context.Context, env Env, step port.Step, runner gotest
 	for _, k := range slices.Sorted(maps.Keys(step.Env)) {
 		fmt.Fprintf(request, "env %q %q\n", k, step.Env[k])
 	}
-	memoPath := filepath.Join(env.cache(), "shinsoku", "inputs", hex.EncodeToString(request.Sum(nil))+".json")
+	memoPath := filepath.Join(env.cache(), "vtc", "inputs", hex.EncodeToString(request.Sum(nil))+".json")
 	if stamp != "" {
 		if data, err := os.ReadFile(filepath.Clean(memoPath)); err == nil {
 			var m closureMemo
@@ -588,7 +588,7 @@ func treeStamp(root string) (string, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if d.Name() == ".git" || d.Name() == ".turbo" || rel == stateDir {
+			if d.Name() == ".git" || d.Name() == ".turbo" || rel == stateDir || rel == legacyStateDir || strings.HasPrefix(rel, legacyStateDir+"-copy-") {
 				return filepath.SkipDir
 			}
 			fmt.Fprintf(sum, "dir %q\n", rel)
@@ -622,7 +622,7 @@ func hashFile(sum hash.Hash, p string) error {
 
 func (s inputSet) digest(ctx context.Context, env Env, g port.Gate, step port.Step) (string, error) {
 	sum := sha256.New()
-	fmt.Fprintf(sum, "%s\ntool shinsoku %s\n", inputsSchema, Version)
+	fmt.Fprintf(sum, "%s\ntool vtc %s\n", inputsSchema, Version)
 	for _, k := range slices.Sorted(maps.Keys(s.goEnv)) {
 		fmt.Fprintf(sum, "go %s=%q\n", k, s.goEnv[k])
 	}

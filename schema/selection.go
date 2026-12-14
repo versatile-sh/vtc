@@ -41,7 +41,7 @@ type StepSelection struct {
 // PassSchema is the version of a task's last pass record.
 const PassSchema = 1
 
-// Pass is .shinsoku/passed/<gate>/<task>.json: the tree a task last passed on in full here, the Key of its definition and
+// Pass is .vtc/passed/<gate>/<task>.json: the tree a task last passed on in full here, the Key of its definition and
 // toolchain then, Reads (the digest of each variable each package's tests read), Env (the inherited environment) and Blind (-count=1).
 type Pass struct {
 	Schema int                          `json:"schema"`
@@ -97,7 +97,7 @@ const (
 	VerdictUnproven = "unproven"
 )
 
-// ShadowEntry is one line of .shinsoku/shadow/ledger.jsonl: a selected run and a full run of the same tree, compared step by step.
+// ShadowEntry is one line of .vtc/shadow/ledger.jsonl: a selected run and a full run of the same tree, compared step by step.
 type ShadowEntry struct {
 	Schema      int          `json:"schema"`
 	Time        time.Time    `json:"time"`

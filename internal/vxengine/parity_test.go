@@ -16,7 +16,7 @@ import (
 	"github.com/versatile-sh/vtc/internal/vxengine"
 )
 
-const parityBinary = "SHINSOKU_VXTEST_PARITY"
+const parityBinary = "VTC_VXTEST_PARITY"
 
 func vxtestBinary(t *testing.T) string {
 	t.Helper()
@@ -27,10 +27,10 @@ func vxtestBinary(t *testing.T) string {
 		}
 		return bin
 	}
-	if os.Getenv("SHINSOKU_SKIP_VXTEST_PARITY") != "" {
-		t.Skip("SHINSOKU_SKIP_VXTEST_PARITY is set")
+	if os.Getenv("VTC_SKIP_VXTEST_PARITY") != "" {
+		t.Skip("VTC_SKIP_VXTEST_PARITY is set")
 	}
-	t.Fatal(parityBinary + " names no vxtest binary: set it to the path tools/vxtest.sh prints, or set SHINSOKU_SKIP_VXTEST_PARITY=1")
+	t.Fatal(parityBinary + " names no vxtest binary: set it to the path tools/vxtest.sh prints, or set VTC_SKIP_VXTEST_PARITY=1")
 	return ""
 }
 
@@ -246,8 +246,8 @@ func cachedPackages(t *testing.T, data []byte) []string {
 
 func TestTheEngineReplaysACodeNeutralEditAsGoTestDoes(t *testing.T) {
 	bin := vxtestBinary(t)
-	if os.Getenv("SHINSOKU_SKIP_VXTEST_CUTOFF") != "" {
-		t.Skip("SHINSOKU_SKIP_VXTEST_CUTOFF is set: the pinned vxtest keys its results on sources, not on the linked test binary")
+	if os.Getenv("VTC_SKIP_VXTEST_CUTOFF") != "" {
+		t.Skip("VTC_SKIP_VXTEST_CUTOFF is set: the pinned vxtest keys its results on sources, not on the linked test binary")
 	}
 	t.Setenv("GOFLAGS", "")
 	dir := module(t, map[string]string{

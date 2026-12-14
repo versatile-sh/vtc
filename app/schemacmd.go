@@ -16,8 +16,8 @@ import (
 )
 
 var schemaCommand = command{
-	name: "schema", args: "[name]", example: "shinsoku schema check --json",
-	summary: "Print the versioned shape of every JSON document shinsoku prints, or of the one named.",
+	name: "schema", args: "[name]", example: "vtc schema check --json",
+	summary: "Print the versioned shape of every JSON document vtc prints, or of the one named.",
 	about: "Each document has a name and a version; a key is never renamed, removed or retyped within a version. A key marked ?\n" +
 		"may be absent. Documents named here with a schema key carry \"schema\": \"<name>/<version>\" themselves.",
 	options: []option{jsonOption},
@@ -63,31 +63,31 @@ type document struct {
 func documents() []document {
 	reports := jsonreport.Documents()
 	return []document{
-		{"shinsoku.error", 1, "any command with --json, on an error: one line on stderr", errorDoc{}},
-		{"shinsoku.report", schema.Version, "run --json, report --json", reports["run"]},
-		{"shinsoku.plan", 1, "plan --json", reports["plan"]},
-		{"shinsoku.compare", 1, "compare --json", reports["compare"]},
-		{"shinsoku.ls", 1, "ls --json", lsDoc{}},
-		{"shinsoku.check", 1, "check --json", checkDoc{}},
-		{"shinsoku.config.check", 1, "config check --json; on a problem it is on stdout and exit 2 with the error line on stderr", configCheckDoc{}},
-		{"shinsoku.verify", 1, "verify --json", verifyDoc{}},
-		{"shinsoku.inputs", 1, "inputs --json", inputsDoc{}},
-		{"shinsoku.shardplan", 1, "plan <task> --shards n --json", shardPlanDoc{}},
-		{"shinsoku.ci.plan", ci.Schema, "the plan file plan <task> --shards n writes (default " + defaultPlanFile + ")", ci.Plan{}},
-		{"shinsoku.ci.record", ci.Schema, "the " + ci.RecordFile + " test --shard i writes in its record folder", ci.Record{}},
-		{runrec.Name, runrec.Version, "the " + runrec.File + " every run and test --shard writes under .shinsoku/runs/<run>/", runrec.Record{}},
-		{"shinsoku.explain", 1, "explain <package|package.TestName> --json", explained{}},
-		{"shinsoku.explain.task", 1, "explain <task> --json", explainedTask{}},
-		{"shinsoku.explain.code", 1, "explain <code> --json", errorClass{}},
-		{"shinsoku.explain.codes", 1, "explain --codes --json", codesDoc{}},
-		{"shinsoku.shadow.status", 1, "shadow status --json", shadowStatusDoc{}},
-		{"shinsoku.history", 1, "history --json", historyDoc{}},
-		{"shinsoku.runs", 1, "runs --json", runsDoc{}},
-		{"shinsoku.runs.trends", 1, "runs trends --json", trendsDoc{}},
-		{"shinsoku.times", 1, "times --json", timesDoc{}},
-		{"shinsoku.flaky", 1, "flaky --json", flakyDoc{}},
-		{"shinsoku.doctor", 1, "doctor --json", doctorDoc{}},
-		{"shinsoku.version", 1, "version --json", BuildInfo{}},
+		{"vtc.error", 1, "any command with --json, on an error: one line on stderr", errorDoc{}},
+		{"vtc.report", schema.Version, "run --json, report --json", reports["run"]},
+		{"vtc.plan", 1, "plan --json", reports["plan"]},
+		{"vtc.compare", 1, "compare --json", reports["compare"]},
+		{"vtc.ls", 1, "ls --json", lsDoc{}},
+		{"vtc.check", 1, "check --json", checkDoc{}},
+		{"vtc.config.check", 1, "config check --json; on a problem it is on stdout and exit 2 with the error line on stderr", configCheckDoc{}},
+		{"vtc.verify", 1, "verify --json", verifyDoc{}},
+		{"vtc.inputs", 1, "inputs --json", inputsDoc{}},
+		{"vtc.shardplan", 1, "plan <task> --shards n --json", shardPlanDoc{}},
+		{"vtc.ci.plan", ci.Schema, "the plan file plan <task> --shards n writes (default " + defaultPlanFile + ")", ci.Plan{}},
+		{"vtc.ci.record", ci.Schema, "the " + ci.RecordFile + " test --shard i writes in its record folder", ci.Record{}},
+		{runrec.Name, runrec.Version, "the " + runrec.File + " every run and test --shard writes under .vtc/runs/<run>/", runrec.Record{}},
+		{"vtc.explain", 1, "explain <package|package.TestName> --json", explained{}},
+		{"vtc.explain.task", 1, "explain <task> --json", explainedTask{}},
+		{"vtc.explain.code", 1, "explain <code> --json", errorClass{}},
+		{"vtc.explain.codes", 1, "explain --codes --json", codesDoc{}},
+		{"vtc.shadow.status", 1, "shadow status --json", shadowStatusDoc{}},
+		{"vtc.history", 1, "history --json", historyDoc{}},
+		{"vtc.runs", 1, "runs --json", runsDoc{}},
+		{"vtc.runs.trends", 1, "runs trends --json", trendsDoc{}},
+		{"vtc.times", 1, "times --json", timesDoc{}},
+		{"vtc.flaky", 1, "flaky --json", flakyDoc{}},
+		{"vtc.doctor", 1, "doctor --json", doctorDoc{}},
+		{"vtc.version", 1, "version --json", BuildInfo{}},
 	}
 }
 
@@ -122,12 +122,12 @@ func schemaCmd(args []string, stdout io.Writer) error {
 	}
 	var out []schemaDoc
 	for _, d := range documents() {
-		if name == "" || d.name == name || d.name == "shinsoku."+name {
+		if name == "" || d.name == name || d.name == "vtc."+name {
 			out = append(out, schemaDoc{Name: d.name, Version: d.version, Command: d.command, Fields: shapeOf(reflect.TypeOf(d.root))})
 		}
 	}
 	if len(out) == 0 {
-		return codedUsage(codeUnknownTarget, fmt.Sprintf("no JSON document %q (see shinsoku schema)", name))
+		return codedUsage(codeUnknownTarget, fmt.Sprintf("no JSON document %q (see vtc schema)", name))
 	}
 	if *asJSON {
 		return printJSON(stdout, schemasDoc{Documents: out})

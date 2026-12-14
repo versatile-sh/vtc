@@ -26,13 +26,13 @@ func scenario(color bool) State {
 	})
 	events := []Event{
 		Resized{Width: 80, Height: 24},
-		Started{ID: "lint", Log: ".shinsoku/runs/r1/steps/lint.log", At: t0},
-		Started{ID: "vet", Log: ".shinsoku/runs/r1/steps/vet.log", At: t0},
+		Started{ID: "lint", Log: ".vtc/runs/r1/steps/lint.log", At: t0},
+		Started{ID: "vet", Log: ".vtc/runs/r1/steps/vet.log", At: t0},
 		Expanded{ID: "test", Shards: []Shard{{ID: "test.1", Est: 10 * time.Second, Pkgs: 12}, {ID: "test.2", Est: 10 * time.Second, Pkgs: 10}, {ID: "test.3", Est: 8 * time.Second, Pkgs: 8}}},
-		Started{ID: "test.1", SplitOf: "test", Log: ".shinsoku/runs/r1/steps/test.1.log", At: t0.Add(time.Second)},
-		Started{ID: "test.2", SplitOf: "test", Log: ".shinsoku/runs/r1/steps/test.2.log", At: t0.Add(time.Second)},
-		Started{ID: longName, Log: ".shinsoku/runs/r1/steps/long.log", At: t0.Add(2 * time.Second)},
-		Started{ID: "docs:日本語", Log: ".shinsoku/runs/r1/steps/docs.log", At: t0.Add(2 * time.Second)},
+		Started{ID: "test.1", SplitOf: "test", Log: ".vtc/runs/r1/steps/test.1.log", At: t0.Add(time.Second)},
+		Started{ID: "test.2", SplitOf: "test", Log: ".vtc/runs/r1/steps/test.2.log", At: t0.Add(time.Second)},
+		Started{ID: longName, Log: ".vtc/runs/r1/steps/long.log", At: t0.Add(2 * time.Second)},
+		Started{ID: "docs:日本語", Log: ".vtc/runs/r1/steps/docs.log", At: t0.Add(2 * time.Second)},
 		Progress{ID: "test.1", PkgDone: 12, Passed: 118, Skipped: 4},
 		Progress{ID: "test.2", PkgDone: 4, Passed: 40, Failed: 2, Skipped: 1, Failures: []Failure{
 			{ID: "test.2", Package: "example.com/app/store", Test: "TestSave", Output: "=== RUN   TestSave\n    store_test.go:41: want 3 rows, got 2\n--- FAIL: TestSave (0.01s)\n"},

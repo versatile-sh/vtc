@@ -35,8 +35,8 @@ func failureFirstRepo(t *testing.T, header string) (string, app.Env) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"shinsoku.yml": strings.Replace(failureFirstProject, "version: 1\n", "version: 1\n"+header, 1)})
-	commitAll(t, dir, ".shinsoku/\norder.txt\n")
+	writeFiles(t, dir, map[string]string{"vtc.yml": strings.Replace(failureFirstProject, "version: 1\n", "version: 1\n"+header, 1)})
+	commitAll(t, dir, ".vtc/\norder.txt\n")
 	return dir, newEnv(t, dir)
 }
 

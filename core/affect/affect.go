@@ -13,7 +13,7 @@ import (
 
 // DefaultAlways are the files that reach every step whatever the gate says: the configuration, the task runners and the tool versions.
 var DefaultAlways = []string{
-	"shinsoku.yml", "mise.toml", ".mise.toml", "mise.*.toml", ".mise.*.toml", "mise/**", ".mise/**",
+	"vtc.yml", "mise.toml", ".mise.toml", "mise.*.toml", ".mise.*.toml", "mise/**", ".mise/**",
 	".config/mise.toml", ".config/mise/**", ".tool-versions",
 	"Makefile", "GNUmakefile", "makefile", "justfile", ".justfile", "Justfile", "Taskfile.yml", "Taskfile.yaml",
 }
@@ -153,7 +153,7 @@ func Trust(sel []schema.StepSelection, streaks map[string]int, trust int, force 
 		if trust > 0 && d.Streak >= trust {
 			continue
 		}
-		why := "trust is not set in shinsoku.yml"
+		why := "trust is not set in vtc.yml"
 		if trust > 0 {
 			why = fmt.Sprintf("%d agreements in a row, trust needs %d", d.Streak, trust)
 		}

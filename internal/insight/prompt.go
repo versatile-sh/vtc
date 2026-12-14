@@ -14,7 +14,7 @@ const PromptFindings = 5
 func WritePrompt(w io.Writer, r Report, dir string, files []string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Speed up the tests of this repository without changing what they check.\n")
-	fmt.Fprintf(&b, "shinsoku profiled run %s of gate %s (%s): wall %s, CPU %s, test time %s, compared with %d earlier runs.\n",
+	fmt.Fprintf(&b, "vtc profiled run %s of gate %s (%s): wall %s, CPU %s, test time %s, compared with %d earlier runs.\n",
 		r.Run.Name, r.Run.Gate, r.Run.Status, dur(r.Run.WallMS), dur(r.Run.CPUMS), dur(r.Run.TestMS), r.History)
 	fmt.Fprintf(&b, "Full report: %s/report.md; machine-readable: %s/report.json (schema %d).\n\n", dir, dir, r.Schema)
 	if len(r.Findings) == 0 {
@@ -39,7 +39,7 @@ func WritePrompt(w io.Writer, r Report, dir string, files []string) error {
 		}
 		fmt.Fprintf(&b, "Profiles (read with go tool pprof -top <file>): %s.\n", strings.Join(paths, ", "))
 	}
-	b.WriteString("\nWork one finding at a time. Prove each change: shinsoku run before and after, shinsoku compare for the same verdicts, then shinsoku profile --last for the new numbers.\n")
+	b.WriteString("\nWork one finding at a time. Prove each change: vtc run before and after, vtc compare for the same verdicts, then vtc profile --last for the new numbers.\n")
 	_, err := io.WriteString(w, b.String())
 	return err
 }

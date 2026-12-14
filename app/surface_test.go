@@ -24,12 +24,12 @@ func TestHelpAndVersionGoToStdoutAndExitZero(t *testing.T) {
 		}
 	}
 	run := cli(t, env, "run", "--help").stdout
-	for _, want := range []string{"usage: shinsoku run [step...] [flags]", "--filter <pattern>", "--concurrency, --jobs <n|N%>", "--cpus <n>", "--mem <size>"} {
+	for _, want := range []string{"usage: vtc run [step...] [flags]", "--filter <pattern>", "--concurrency, --jobs <n|N%>", "--cpus <n>", "--mem <size>"} {
 		if !strings.Contains(run, want) {
 			t.Fatalf("run help lacks %q:\n%s", want, run)
 		}
 	}
-	if r := cli(t, env, "--version"); r.stdout != "shinsoku "+app.Version+"\n" {
+	if r := cli(t, env, "--version"); r.stdout != "vtc "+app.Version+"\n" {
 		t.Fatalf("version %q", r.stdout)
 	}
 	if r := cli(t, env, "run", "--nope"); r.code != app.ExitUsage {
@@ -76,18 +76,18 @@ func TestCwdReadsAndWritesInThatDirectory(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(project), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(project), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env := newEnv(t, outer)
 	if r := cli(t, env, "run", "--cwd", "proj"); r.code != app.ExitOK {
 		t.Fatalf("run: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "runs")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, ".vtc", "runs")); err != nil {
 		t.Fatalf("runs are kept under --cwd: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(outer, ".shinsoku")); !os.IsNotExist(err) {
-		t.Fatalf("nothing is written where shinsoku started: %v", err)
+	if _, err := os.Stat(filepath.Join(outer, ".vtc")); !os.IsNotExist(err) {
+		t.Fatalf("nothing is written where vtc started: %v", err)
 	}
 	for _, args := range [][]string{{"report", "--cwd", "proj"}, {"ls", "--cwd", dir}, {"verify", "--cwd", "proj"}} {
 		if r := cli(t, env, args...); r.code != app.ExitOK {
@@ -113,7 +113,7 @@ func TestPlanPrintsTheWavesAndRunsNothing(t *testing.T) {
 	if r := cli(t, env, "run", "--dry"); r.code != app.ExitUsage {
 		t.Fatalf("run --dry is not a flag any more: %d", r.code)
 	}
-	if _, err := os.Stat(filepath.Join(env.Dir, ".shinsoku", "runs")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(env.Dir, ".vtc", "runs")); !os.IsNotExist(err) {
 		t.Fatalf("a plan runs nothing: %v", err)
 	}
 }
@@ -186,7 +186,7 @@ func (f filterOnly) Select(ctx context.Context, req port.SelectRequest) (port.Se
 
 func TestCompareDefaultsToTheReferenceAndTheLatestFullRun(t *testing.T) {
 	dir := setup(t)
-	commitAll(t, dir, ".shinsoku/\nout/\n")
+	commitAll(t, dir, ".vtc/\nout/\n")
 	env := newEnv(t, dir)
 	if r := cli(t, env, "compare"); r.code != app.ExitUsage || !strings.Contains(r.stderr, "no serial run to compare against") {
 		t.Fatalf("no runs: %d %s", r.code, r.stderr)
@@ -253,7 +253,7 @@ func TestTheTaskRunnerConfigurationIsRefused(t *testing.T) {
 			t.Fatalf("%v: %d %s", args, r.code, r.stderr)
 		}
 	}
-	if r := cli(t, newEnv(t, t.TempDir()), "run"); r.code != app.ExitUsage && r.code != app.ExitFail || !strings.Contains(r.stderr, "no shinsoku.yml in") {
+	if r := cli(t, newEnv(t, t.TempDir()), "run"); r.code != app.ExitUsage && r.code != app.ExitFail || !strings.Contains(r.stderr, "no vtc.yml in") {
 		t.Fatalf("%d %s", r.code, r.stderr)
 	}
 	if r := cli(t, newEnv(t, t.TempDir()), "init", "--format", "json"); r.code != app.ExitUsage {

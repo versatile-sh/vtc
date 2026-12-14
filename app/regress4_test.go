@@ -64,11 +64,11 @@ func TestWaitsForThePackage(t *testing.T) {
 
 func TestAPackageMadeDuringTheRunIsNeverListedAgain(t *testing.T) {
 	_, env := goModule(t, map[string]string{
-		"a/a_test.go":  makesAPackage,
-		"b/b_test.go":  waitsForIt,
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
+		"a/a_test.go": makesAPackage,
+		"b/b_test.go": waitsForIt,
+		"vtc.yml":     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n",
 	})
-	commitAll(t, env.Dir, ".shinsoku/\n.marks/\n")
+	commitAll(t, env.Dir, ".vtc/\n.marks/\n")
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
 	if serial.Status != schema.StatusPassed {
 		t.Fatalf("serial %s: the reference run lists once, before late/ exists", serial.Status)
@@ -85,8 +85,8 @@ func TestAPackageMadeDuringTheRunIsNeverListedAgain(t *testing.T) {
 func TestAFlagANeedWritesIsRefusedWhenTheStepIsReadyInBothModes(t *testing.T) {
 	goenv := filepath.Join(t.TempDir(), "goenv")
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: need\n        run: go env -w GOFLAGS=-coverprofile=c.out\n        env: {GOENV: " + goenv + "}\n      - id: test\n        needs: [need]\n        run: go test -count=1 ./...\n        env: {GOENV: " + goenv + "}\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\"}\n"
-	_, env := goModule(t, map[string]string{"a/a_test.go": passing, "b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n", "shinsoku.yml": yml})
-	commitAll(t, env.Dir, ".shinsoku/\nc.out\n")
+	_, env := goModule(t, map[string]string{"a/a_test.go": passing, "b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n", "vtc.yml": yml})
+	commitAll(t, env.Dir, ".vtc/\nc.out\n")
 	var reasons []string
 	var names []string
 	for _, mode := range [][]string{{"--serial"}, {"--jobs", "2"}} {
@@ -116,9 +116,9 @@ func TestAGoTestPrefixReachesTheListing(t *testing.T) {
 	_, env := goModule(t, map[string]string{
 		"a/a_test.go":         passing,
 		"integ/integ_test.go": "//go:build integration\n\npackage integ\n\nimport \"testing\"\n\nfunc TestInteg(t *testing.T) { t.Fatal(\"integration\") }\n",
-		"shinsoku.yml":        "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -tags=integration -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \"go test -tags=integration {flags} {packages}\"}\n",
+		"vtc.yml":             "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -tags=integration -count=1 ./...\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \"go test -tags=integration {flags} {packages}\"}\n",
 	})
-	commitAll(t, env.Dir, ".shinsoku/\n")
+	commitAll(t, env.Dir, ".vtc/\n")
 	serial, parallel, cmp := serialThenParallel(t, env)
 	if serial.Status != schema.StatusFailed || parallel.Status != schema.StatusFailed || cmp.code != app.ExitOK {
 		t.Fatalf("serial %s, parallel %s, compare %d: the tagged package must be listed and fail in both modes\n%s", serial.Status, parallel.Status, cmp.code, cmp.stdout)
@@ -140,8 +140,8 @@ func TestRefusedTemplatesAndFlagsStopBothModes(t *testing.T) {
 			if c.command != "" {
 				split += ", command: \"" + c.command + "\""
 			}
-			_, env := goModule(t, map[string]string{"a/a_test.go": passing, "shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: " + c.run + "\n        split: " + split + "}\n"})
-			commitAll(t, env.Dir, ".shinsoku/\n")
+			_, env := goModule(t, map[string]string{"a/a_test.go": passing, "vtc.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: " + c.run + "\n        split: " + split + "}\n"})
+			commitAll(t, env.Dir, ".vtc/\n")
 			for _, mode := range [][]string{{"run", "--serial"}, {"run"}} {
 				if r := cli(t, env, mode...); r.code != app.ExitUsage || !strings.Contains(r.stderr, c.want) {
 					t.Fatalf("%v: %d, want a refusal naming %s\n%s%s", mode, r.code, c.want, r.stdout, r.stderr)
@@ -154,12 +154,12 @@ func TestRefusedTemplatesAndFlagsStopBothModes(t *testing.T) {
 func TestAWrapperWithRaceAndATimeoutRunsUnsplitWithANotice(t *testing.T) {
 	wrapper := "#!/bin/sh\nset -e\n[ \"$1\" = --all ] && shift\npkgs=\nwhile [ \"$1\" != -- ]; do pkgs=\"$pkgs $1\"; shift; done\nshift\nexec go test \"$@\" $pkgs\n"
 	_, env := goModule(t, map[string]string{
-		".bin/vxtest":  wrapper,
-		"a/a_test.go":  passing,
-		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
-		"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --all ./... -- -race -count=1 -timeout 75m\n        split: {by: gotest, local: shards, shards: 2, flags: \"-race -count=1 -timeout 75m\", command: \".bin/vxtest --all {packages} -- {flags}\"}\n",
+		".bin/vxtest": wrapper,
+		"a/a_test.go": passing,
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+		"vtc.yml":     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: .bin/vxtest --all ./... -- -race -count=1 -timeout 75m\n        split: {by: gotest, local: shards, shards: 2, flags: \"-race -count=1 -timeout 75m\", command: \".bin/vxtest --all {packages} -- {flags}\"}\n",
 	})
-	commitAll(t, env.Dir, ".shinsoku/\n")
+	commitAll(t, env.Dir, ".vtc/\n")
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
 	text := cli(t, env, "run", "--jobs", "2")
 	parallel := runReport(t, cli(t, env, "run", "--jobs", "2", "--json"))
@@ -170,8 +170,8 @@ func TestAWrapperWithRaceAndATimeoutRunsUnsplitWithANotice(t *testing.T) {
 }
 
 func TestEveryGoEnvironmentKeyThatChangesABuildReachesTheInputs(t *testing.T) {
-	dir, env := goModule(t, map[string]string{"a/a_test.go": passing, "shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: \"true\"\n"})
-	commitAll(t, dir, ".shinsoku/\n")
+	dir, env := goModule(t, map[string]string{"a/a_test.go": passing, "vtc.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: \"true\"\n"})
+	commitAll(t, dir, ".vtc/\n")
 	work := filepath.Join(t.TempDir(), "go.work")
 	writeTree(t, filepath.Dir(work), map[string]string{"go.work": "go 1.21\n\nuse " + dir + "\n"})
 	base := runReport(t, cli(t, newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK="+work), "run", "--json"))
@@ -193,11 +193,11 @@ func TestEveryGoEnvironmentKeyThatChangesABuildReachesTheInputs(t *testing.T) {
 				goenv := filepath.Join(t.TempDir(), "goenv")
 				writeTree(t, filepath.Dir(goenv), map[string]string{"goenv": "GOFLAGS=-tags=x\n"})
 				yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: \"true\"\n        env: {GOENV: " + goenv + "}\n"
-				writeTree(t, dir, map[string]string{"shinsoku.yml": yml})
+				writeTree(t, dir, map[string]string{"vtc.yml": yml})
 				first := runReport(t, cli(t, e, "run", "--json"))
 				writeTree(t, filepath.Dir(goenv), map[string]string{"goenv": "GOFLAGS=-tags=y\n"})
 				second := runReport(t, cli(t, e, "run", "--json"))
-				writeTree(t, dir, map[string]string{"shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: \"true\"\n"})
+				writeTree(t, dir, map[string]string{"vtc.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: a\n        run: \"true\"\n"})
 				if cmp := cli(t, e, "compare", first.Name, second.Name); cmp.code != app.ExitFail || !strings.Contains(cmp.stdout, "toolchain or environment") {
 					t.Fatalf("compare %d: a GOENV file a step reads changed\n%s", cmp.code, cmp.stdout)
 				}
@@ -221,8 +221,8 @@ func TestAGoTestPrefixReachesSelectedAndFilteredRuns(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"go.mod":              "module example.com/tags\n\ngo 1.21\n",
-		".gitignore":          ".shinsoku/\n",
-		"shinsoku.yml":        "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -tags=integration -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \"go test -tags=integration {flags} {packages}\"}\n",
+		".gitignore":          ".vtc/\n",
+		"vtc.yml":             "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -tags=integration -count=1 ./...\n        select: gotest\n        split: {by: gotest, local: shards, shards: 2, flags: \"-count=1\", command: \"go test -tags=integration {flags} {packages}\"}\n",
 		"a/a_test.go":         passing,
 		"integ/integ.go":      "//go:build integration\n\npackage integ\n\nfunc N() int { return 1 }\n",
 		"integ/integ_test.go": "//go:build integration\n\npackage integ\n\nimport \"testing\"\n\nfunc TestInteg(t *testing.T) {\n\tif N() != 2 {\n\t\tt.Fatal(N())\n\t}\n}\n",
@@ -257,8 +257,8 @@ func TestAGoTestPrefixReachesSelectedAndFilteredRuns(t *testing.T) {
 }
 
 func TestAPreconditionRefusalPrintsItsReasonAndFixWithoutUsage(t *testing.T) {
-	dir, env := goModule(t, map[string]string{"a/a_test.go": passing, "shinsoku.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: iso\n        run: \"true\"\n        isolate: worktree\n"})
-	commitAll(t, dir, ".shinsoku/\n")
+	dir, env := goModule(t, map[string]string{"a/a_test.go": passing, "vtc.yml": "version: 1\ngates:\n  check:\n    steps:\n      - id: iso\n        run: \"true\"\n        isolate: worktree\n"})
+	commitAll(t, dir, ".vtc/\n")
 	writeTree(t, dir, map[string]string{"a/new.go": "package a\n"})
 	r := cli(t, env, "run")
 	if r.code == app.ExitOK || !strings.Contains(r.stderr, "uncommitted changes") || !strings.Contains(r.stderr, "fix:") || strings.Contains(r.stderr, "--help") || strings.Count(strings.TrimSpace(r.stderr), "\n") != 0 {
@@ -285,11 +285,11 @@ func TestWritesATestIntoB(t *testing.T) {
 
 func TestATestThatWritesAnIgnoredGoFileMakesCompareSayTheTreeChanged(t *testing.T) {
 	_, env := goModule(t, map[string]string{
-		"a/a_test.go":  writesIntoB,
-		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
-		"shinsoku.yml": oneSplitStep,
+		"a/a_test.go": writesIntoB,
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+		"vtc.yml":     oneSplitStep,
 	})
-	commitAll(t, env.Dir, ".shinsoku/\nzz_*\n")
+	commitAll(t, env.Dir, ".vtc/\nzz_*\n")
 	gen := filepath.Join(env.Dir, "b", "zz_gen_test.go")
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
 	if err := os.Remove(gen); err != nil {
@@ -301,7 +301,7 @@ func TestATestThatWritesAnIgnoredGoFileMakesCompareSayTheTreeChanged(t *testing.
 	}
 	cmp := cli(t, env, "compare", serial.Name, parallel.Name)
 	for _, r := range []runJSON{serial, parallel} {
-		data, err := os.ReadFile(filepath.Join(env.Dir, ".shinsoku", "runs", r.Name, "report.json"))
+		data, err := os.ReadFile(filepath.Join(env.Dir, ".vtc", "runs", r.Name, "report.json"))
 		if err != nil || !strings.Contains(string(data), `"end_tree"`) {
 			t.Fatalf("run %s: report.json must record the tree hashed when the steps ended (err %v)", r.Name, err)
 		}
@@ -332,11 +332,11 @@ func TestLinksOutsideMidRun(t *testing.T) {
 
 func TestARunWhoseEndTreeCannotBeHashedIsADiffEvenWithAllowDifferentTree(t *testing.T) {
 	_, env := goModule(t, map[string]string{
-		"a/a_test.go":  fmt.Sprintf(escapesMidRun, strconv.Quote(t.TempDir())),
-		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
-		"shinsoku.yml": oneSplitStep,
+		"a/a_test.go": fmt.Sprintf(escapesMidRun, strconv.Quote(t.TempDir())),
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+		"vtc.yml":     oneSplitStep,
 	})
-	commitAll(t, env.Dir, ".shinsoku/\n")
+	commitAll(t, env.Dir, ".vtc/\n")
 	link := filepath.Join(env.Dir, "escape")
 	serial := runReport(t, cli(t, env, "run", "--serial", "--json"))
 	if err := os.Remove(link); err != nil {

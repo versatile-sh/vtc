@@ -151,7 +151,7 @@ type ShardResults struct {
 }
 
 // Splitter turns a split step into shards that finish together, reads back what each shard ran and checks that
-// every unit ran once; each command it returns writes machine-readable results to $SHINSOKU_RESULTS.
+// every unit ran once; each command it returns writes machine-readable results to $VTC_RESULTS.
 type Splitter interface {
 	Whole(step Step) ([]string, error)
 	Plan(ctx context.Context, req SplitRequest) (SplitPlan, error)
@@ -205,7 +205,7 @@ type StepSource interface {
 	Gate(ctx context.Context, root, arg string, opts SourceOptions) (Gate, error)
 }
 
-// Invocation is one step to execute, with the absolute paths it runs in and writes to; Results is $SHINSOKU_RESULTS, Hold a file
+// Invocation is one step to execute, with the absolute paths it runs in and writes to; Results is $VTC_RESULTS, Hold a file
 // its processes inherit, Shared a TmpDir others use now, and InheritTmp leaves TMPDIR as the environment has it, ignoring TmpDir.
 type Invocation struct {
 	Step    Step
@@ -275,7 +275,7 @@ type ShardView struct {
 	Units    []string
 }
 
-// PlanView is what shinsoku plan shows: the waves of the expanded gate, how each split step was sharded and, with --affected, the selection.
+// PlanView is what vtc plan shows: the waves of the expanded gate, how each split step was sharded and, with --affected, the selection.
 type PlanView struct {
 	Gate      string
 	Waves     []Wave

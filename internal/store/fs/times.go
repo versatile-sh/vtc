@@ -19,7 +19,7 @@ const TimesSchema = 1
 // ErrCorruptTimes is returned by Load when a times file cannot be read as one; callers plan as if none were recorded.
 var ErrCorruptTimes = errors.New("corrupt times file")
 
-// Times keeps the unit times of each split step in Root, normally .shinsoku/times, one <step id>.json per step.
+// Times keeps the unit times of each split step in Root, normally .vtc/times, one <step id>.json per step.
 type Times struct {
 	Root string
 }

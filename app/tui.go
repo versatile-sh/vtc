@@ -92,7 +92,7 @@ func runInTerminal(ctx context.Context, env Env, s sched.Scheduler, g port.Gate,
 	}
 	_ = prog.Replay(after)
 	if uiErr != nil {
-		fmt.Fprintf(after, "shinsoku: the interactive interface stopped: %v; the run was cancelled\n", uiErr)
+		fmt.Fprintf(after, "vtc: the interactive interface stopped: %v; the run was cancelled\n", uiErr)
 	}
 	return out.res
 }

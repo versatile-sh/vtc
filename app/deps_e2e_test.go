@@ -33,9 +33,9 @@ func depsModule(t *testing.T, project string) string {
 		"vendor/example.com/lib/tagged.go": "//go:build fixture\n\npackage lib\n\nconst suffix = \"!\"\n",
 		"a/a.go":                           "package a\n\nimport \"example.com/lib\"\n\nfunc Shout(s string) string { return lib.Upper(s) }\n",
 		"a/a_test.go":                      "package a\n\nimport \"testing\"\n\nfunc TestShout(t *testing.T) {\n\tif Shout(\"a\") == \"\" {\n\t\tt.Fatal(\"empty\")\n\t}\n}\n",
-		"shinsoku.yml":                     project,
+		"vtc.yml":                          project,
 	})
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	return dir
 }
 
@@ -109,7 +109,7 @@ func TestDepsWarmLeavesARunNoDependencyToCompile(t *testing.T) {
 		t.Fatalf("a second deps warm compiled %d packages; it must be idempotent", n)
 	}
 	runJSONCLI(t, env, "run", "--json")
-	assertNothingRecompiled(t, "shinsoku run", depCounts(t, graph))
+	assertNothingRecompiled(t, "vtc run", depCounts(t, graph))
 	if !raceSupported() {
 		return
 	}
