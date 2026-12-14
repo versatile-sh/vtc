@@ -146,7 +146,7 @@ func parseOptions(step port.Step) (options, string, error) {
 			o.packages = vals
 		case "flags":
 			o.flags = strings.Join(strings.Fields(strings.Join(vals, " ")), " ")
-		case "allow-cached", "tests":
+		case "allow-cached", "tests", "subtests":
 			if len(vals) != 1 || (vals[0] != "true" && vals[0] != "false") {
 				return options{}, "", invalid(step.ID, fmt.Sprintf("has a %s that is not true or false", key), fmt.Sprintf("set %s: true, or remove it", key))
 			}
@@ -202,7 +202,7 @@ func parseOptions(step port.Step) (options, string, error) {
 		case "package-env":
 			envRules = vals
 		default:
-			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries, local, engine, timeout-scope, allow-cached, modules, package-flags and package-env")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, subtests, min, overhead, binaries, local, engine, timeout-scope, allow-cached, modules, package-flags and package-env")
 		}
 	}
 	if o.processTime && !o.cutTests {

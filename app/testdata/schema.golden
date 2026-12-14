@@ -259,6 +259,10 @@ shinsoku.ci.plan/1  the plan file plan <task> --shards n writes (default .shinso
   .whole_tests bool
   .cut? array
   .cut[] string
+  .subtests? object
+  .subtests.* object
+  .subtests.*.* array
+  .subtests.*.*[] string
   .listing_digest string
   .method string
   .even? bool
@@ -330,6 +334,11 @@ shinsoku.ci.record/1  the record.json test --shard i writes in its record folder
   .tests.*[] object
   .tests.*[].name string
   .tests.*[].result string
+  .subtests? object
+  .subtests.* array
+  .subtests.*[] object
+  .subtests.*[].name string
+  .subtests.*[].result string
   .failed? array
   .failed[] string
   .cover? bool

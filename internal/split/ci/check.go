@@ -21,6 +21,7 @@ type Verdict struct {
 	Retried       []int
 	MissingShards []int
 	Missing       []string
+	Gone          []string
 }
 
 // OK reports whether the run is complete and every shard counts as passed.
@@ -71,7 +72,8 @@ func Check(p Plan, planID string, all []Record) Verdict {
 			problem("shard %d: %d different records: a retried job uploaded another result, or two jobs were given the same index, so keep exactly one", i, n)
 		}
 	}
-	missing, doubled, unexpected := coverageLists(p, records)
+	missing, doubled, unexpected, gone := coverageLists(p, records)
+	v.Gone = gone
 	if err := balance.Problem(missing, doubled, unexpected); err != nil {
 		problem("%v", err)
 	}
@@ -105,6 +107,12 @@ func (p Plan) Expected(i int) map[string][]string {
 		pkg, test, isTest := strings.Cut(u, " ")
 		switch {
 		case isTest:
+			if _, parent, _, isSub := splitUnit(u); isSub {
+				test = parent
+				if slices.Contains(out[pkg], test) {
+					continue
+				}
+			}
 			out[pkg] = append(out[pkg], test)
 		case p.WholeTests:
 			out[pkg] = slices.Clone(p.Listing.Tests[pkg])
@@ -121,7 +129,7 @@ func (p Plan) Expected(i int) map[string][]string {
 // Coverage fails unless every shard reported exactly its planned packages and every planned top-level test ran in
 // exactly one shard. A failed package owes no tests; a passed package with a TestMain that ran none skipped them.
 func Coverage(p Plan, records []Record) error {
-	missing, doubled, unexpected := coverageLists(p, records)
+	missing, doubled, unexpected, _ := coverageLists(p, records)
 	return balance.Problem(missing, doubled, unexpected)
 }
 
@@ -154,7 +162,7 @@ func Unrun(p Plan, r Record) (packages, tests []string) {
 	return packages, tests
 }
 
-func coverageLists(p Plan, records []Record) (missing, doubled, unexpected []string) {
+func coverageLists(p Plan, records []Record) (missing, doubled, unexpected, gone []string) {
 	seenPkg := map[string]int{}
 	seenTest := map[string]int{}
 	skipped := map[string]bool{}
@@ -222,13 +230,15 @@ func coverageLists(p Plan, records []Record) (missing, doubled, unexpected []str
 		}
 	}
 	for id, n := range seenTest {
-		if n > 1 {
+		if n > 1 && !p.splitParent(id) {
 			doubled = append(doubled, id)
 		}
 	}
-	missing = slices.Compact(slices.Sorted(slices.Values(missing)))
-	unexpected = slices.Compact(slices.Sorted(slices.Values(unexpected)))
-	return missing, doubled, unexpected
+	subMissing, subDoubled, subUnexpected, subGone := subtestCoverage(p, records)
+	missing = slices.Compact(slices.Sorted(slices.Values(append(missing, subMissing...))))
+	unexpected = slices.Compact(slices.Sorted(slices.Values(append(unexpected, subUnexpected...))))
+	doubled = append(doubled, subDoubled...)
+	return missing, doubled, unexpected, slices.Sorted(slices.Values(subGone))
 }
 
 // Accepted reports whether shard r counts as passed, and why not: it passed, or it opted into --flaky-pass, every
