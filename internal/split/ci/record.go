@@ -135,6 +135,7 @@ type Stream struct {
 	Failed   []string
 	Died     []string
 	times    map[string]time.Duration
+	clock    *clocks
 }
 
 // ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
@@ -220,6 +221,7 @@ func ReadStream(data []byte) (Stream, error) {
 	}
 	s.Died = slices.Sorted(maps.Keys(died))
 	s.learnSubtests(clock, subs)
+	s.clock = clock
 	return s, nil
 }
 
@@ -272,6 +274,13 @@ func (s Stream) Timing(p Plan, i int, at time.Time, tests bool) timing.Run {
 			pass[pkg+" "+r.Name] = r.Result != "fail"
 		}
 	}
+	var extra []string
+	var handled map[string]bool
+	if tests {
+		var passed map[string]bool
+		extra, handled, passed = s.learnDescended(p, i)
+		maps.Copy(pass, passed)
+	}
 	for _, u := range p.Shards[i].Units {
 		add(u)
 		if pkg, _, isTest := strings.Cut(u, " "); !isTest && tests {
@@ -281,7 +290,10 @@ func (s Stream) Timing(p Plan, i int, at time.Time, tests bool) timing.Run {
 		}
 	}
 	if tests {
-		s.heavySubtests(p, i, add)
+		for _, u := range extra {
+			add(u)
+		}
+		s.heavySubtests(p, i, handled, add)
 	}
 	return run
 }
@@ -346,13 +358,14 @@ func (s Stream) laneOverhead(units []string, wall time.Duration) (time.Duration,
 	return max(wall-spent, 0), len(pkgs)
 }
 
-func (s Stream) heavySubtests(p Plan, shard int, add func(string)) {
+func (s Stream) heavySubtests(p Plan, shard int, handled map[string]bool, add func(string)) {
 	held := p.splitParents(shard)
 	for pkg, rs := range s.Subtests {
 		heavy := map[string]bool{}
 		for _, r := range rs {
 			test, sub, _ := strings.Cut(r.Name, "/")
 			switch frozen := p.Subtests[pkg][test]; {
+			case handled[pkg+" "+test]:
 			case len(frozen) == 0:
 				if s.times[pkg+" "+test] >= SubtestFloor {
 					heavy[test] = true
@@ -365,7 +378,7 @@ func (s Stream) heavySubtests(p Plan, shard int, add func(string)) {
 			add(pkg + " " + test + remainderSep)
 		}
 		for _, r := range rs {
-			if test, _, _ := strings.Cut(r.Name, "/"); heavy[test] {
+			if test, _, _ := strings.Cut(r.Name, "/"); heavy[test] && !handled[pkg+" "+test] {
 				add(pkg + " " + r.Name)
 			}
 		}
@@ -377,13 +390,19 @@ func (s Stream) PlannedSubtests(p Plan) map[string][]Subtest {
 	var out map[string][]Subtest
 	for pkg, rs := range s.Subtests {
 		for _, r := range rs {
-			if test, _, _ := strings.Cut(r.Name, "/"); len(p.Subtests[pkg][test]) > 0 {
+			if test, _, _ := strings.Cut(r.Name, "/"); len(p.Subtests[pkg][test]) > 0 && parentOf(p.Subtests[pkg][test][0]) == "" {
 				if out == nil {
 					out = map[string][]Subtest{}
 				}
 				out[pkg] = append(out[pkg], r)
 			}
 		}
+	}
+	for pkg, rs := range s.deepSubtests(p) {
+		if out == nil {
+			out = map[string][]Subtest{}
+		}
+		out[pkg] = append(out[pkg], rs...)
 	}
 	return out
 }
