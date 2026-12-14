@@ -628,14 +628,25 @@ func toolVersion() string {
 }
 
 func toolVersionOf(info *debug.BuildInfo, digest func() string) string {
-	if v := formatToolVersion(info, ""); v != "vtc "+Version && !strings.HasSuffix(v, "+dirty") {
+	release, _, _ := strings.Cut(Version, "+")
+	v := formatToolVersion(info, "")
+	if (v != "vtc "+release || cleanModuleVersion(info)) && !strings.HasSuffix(v, "+dirty") {
 		return v
 	}
 	return formatToolVersion(info, digest())
 }
 
+func cleanModuleVersion(info *debug.BuildInfo) bool {
+	if info == nil {
+		return false
+	}
+	v := info.Main.Version
+	return v != "" && v != "(devel)" && !strings.HasSuffix(v, "+dirty")
+}
+
 func formatToolVersion(info *debug.BuildInfo, exeHash string) string {
-	v := "vtc " + Version
+	release, _, _ := strings.Cut(Version, "+")
+	v := "vtc " + release
 	if info == nil {
 		return withExeHash(v, exeHash)
 	}
@@ -658,7 +669,7 @@ func formatToolVersion(info *debug.BuildInfo, exeHash string) string {
 		}
 		return v + " " + rev
 	}
-	if ver := info.Main.Version; ver != "" && ver != "(devel)" {
+	if ver := info.Main.Version; ver != "" && ver != "(devel)" && ver != release {
 		return v + " " + ver
 	}
 	return withExeHash(v, exeHash)

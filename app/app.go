@@ -22,9 +22,6 @@ import (
 	"github.com/versatile-sh/vtc/port"
 )
 
-// Version is the vtc version written into every report.
-const Version = "0.1.0"
-
 // Exit codes: every step passed or runs agree; a step failed or runs differ; a usage or configuration error.
 const (
 	ExitOK    = 0
