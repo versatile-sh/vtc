@@ -1,4 +1,4 @@
-// Command shinsoku runs a project's check as parallel steps, records every step and proves parity with a serial run.
+// Command shinsoku is the former name of vtc, kept as an alias for one release; it runs the same program.
 package main
 
 import (

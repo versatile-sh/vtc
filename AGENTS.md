@@ -6,7 +6,8 @@ How a coding agent drives `shinsoku`: the commands to call, the JSON they print,
 
 ```sh
 git clone https://github.com/versatile-sh/vtc.git && cd vtc
-go build -o ~/.local/bin/shinsoku ./cmd/shinsoku
+go build -o ~/.local/bin/vtc ./cmd/vtc
+ln -sf ~/.local/bin/vtc ~/.local/bin/shinsoku
 shinsoku ls --json          # the tasks of the gate in shinsoku.yml
 shinsoku plan --json        # what a run would do, without running it
 shinsoku run --json         # run the gate; the report on stdout, live lines on stderr
