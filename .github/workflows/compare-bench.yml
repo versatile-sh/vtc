@@ -41,7 +41,7 @@ jobs:
           persist-credentials: false
       - id: matrix
         env:
-          REPOS: ${{ inputs.repos || 'cobra zap echo caddy ghcli' }}
+          REPOS: ${{ inputs.repos || 'ghcli' }}
           CASES: ${{ inputs.cases || 'cold warm leaf core gomod' }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
