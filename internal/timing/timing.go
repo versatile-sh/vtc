@@ -33,10 +33,12 @@ type File struct {
 	Overhead []Sample        `json:"overhead,omitempty"`
 }
 
-// Unit is the sample history of one test unit and Seen, the last plan generation that listed it.
+// Unit is the sample history of one test unit, Seen, the last plan generation that listed it, and NoCut, set once a
+// shard found the test fails when only some of its subtests run, so no plan cuts it again.
 type Unit struct {
 	Samples []Sample `json:"samples"`
 	Seen    int      `json:"seen,omitempty"`
+	NoCut   bool     `json:"nocut,omitempty"`
 }
 
 // Sample is one measured run of a unit: duration in milliseconds, when it ran, whether it passed, and the plan

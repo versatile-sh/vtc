@@ -136,12 +136,14 @@ type Stream struct {
 	Died     []string
 	times    map[string]time.Duration
 	clock    *clocks
+	subFail  map[string]bool
+	noCut    []string
 }
 
 // ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
 // A package reported by several processes is kept once, at its worst result, in the order first seen.
 func ReadStream(data []byte) (Stream, error) {
-	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Subtest{}, times: map[string]time.Duration{}}
+	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Subtest{}, times: map[string]time.Duration{}, subFail: map[string]bool{}}
 	clock := newClocks()
 	var subs []string
 	running := map[string]map[string]bool{}
@@ -176,6 +178,11 @@ func ReadStream(data []byte) (Stream, error) {
 		elapsed := time.Duration(0)
 		if e.Elapsed != nil {
 			elapsed = time.Duration(*e.Elapsed * float64(time.Second))
+		}
+		if top, _, nested := strings.Cut(e.Test, "/"); nested && e.Package != "" {
+			if e.Action == "fail" {
+				s.subFail[e.Package+" "+top] = true
+			}
 		}
 		switch {
 		case e.Package == "":
@@ -298,6 +305,49 @@ func (s Stream) Timing(p Plan, i int, at time.Time, tests bool) timing.Run {
 	return run
 }
 
+// ParentOnlyFailures returns the units "<package> <Test>" of the tests p cut by subtest whose parent failed in this
+// stream with no failing subtest under it: the parent asserts over subtests that this shard did not run, or fails alone.
+func (s Stream) ParentOnlyFailures(p Plan) []string {
+	var out []string
+	for pkg, rs := range s.Tests {
+		if slices.Contains(s.Died, pkg) {
+			continue
+		}
+		for _, r := range rs {
+			key := pkg + " " + r.Name
+			if r.Result == "fail" && len(p.Subtests[pkg][r.Name]) > 0 && !s.subFail[key] {
+				out = append(out, key)
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// Resolve takes passed, the units ParentOnlyFailures returned whose whole run passed: ShardTimes records them as no-cut
+// tests, and the parent's failure becomes a pass, and the package's when nothing else failed in it.
+func (s *Stream) Resolve(passed []string) {
+	s.noCut = slices.Clone(passed)
+	for _, u := range passed {
+		pkg, test, _ := strings.Cut(u, " ")
+		for i := range s.Tests[pkg] {
+			if s.Tests[pkg][i].Name == test {
+				s.Tests[pkg][i].Result = "pass"
+			}
+		}
+		s.Failed = slices.DeleteFunc(s.Failed, func(f string) bool { return f == pkg+"."+test })
+		if slices.ContainsFunc(s.Tests[pkg], func(r Result) bool { return r.Result == "fail" }) {
+			continue
+		}
+		for i := range s.Packages {
+			if s.Packages[i].Name == pkg && s.Packages[i].Result == "fail" {
+				s.Packages[i].Result = "pass"
+			}
+		}
+		s.Failed = slices.DeleteFunc(s.Failed, func(f string) bool { return f == pkg })
+	}
+}
+
 func testNames(rs []Result) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range rs {
@@ -327,6 +377,11 @@ func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Du
 	for _, u := range seen {
 		unit := f.Units[u]
 		unit.Seen = p.Generation
+		f.Units[u] = unit
+	}
+	for _, u := range s.noCut {
+		unit := f.Units[u]
+		unit.Seen, unit.NoCut = p.Generation, true
 		f.Units[u] = unit
 	}
 	var over time.Duration
