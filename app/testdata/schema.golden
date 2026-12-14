@@ -269,6 +269,8 @@ vtc.ci.plan/1  the plan file plan <task> --shards n writes (default .vtc/plan.js
   .unknown? array
   .unknown[] string
   .overhead_ms int
+  .startup_ms? int
+  .single_process? bool
   .estimates_ms? object
   .estimates_ms.* int
   .test_estimates_ms? object
