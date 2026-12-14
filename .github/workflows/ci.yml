@@ -94,6 +94,18 @@ jobs:
           restore-keys: |
             lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', '.config/lint/.golangci.yml') }}-
             lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+      - name: vxc pins are reachable from vxc main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for name in VXLINT_REV VXTEST_REV; do
+            rev=$(sed -n "s/^$name = \"\(.*\)\"$/\1/p" mise.toml)
+            status=$(gh api "repos/versatile-sh/vxc/compare/$rev...main" --jq .status) || status=unknown
+            case "$status" in
+              ahead|identical) echo "$name $rev: $status" ;;
+              *) echo "::error::$name $rev is not reachable from vxc main (compare status: $status)"; exit 1 ;;
+            esac
+          done
       - id: vxlint
         run: echo "rev=$(sed -n 's/^VXLINT_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
