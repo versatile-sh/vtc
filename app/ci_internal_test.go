@@ -70,58 +70,58 @@ func TestInputsReadsTheTaskDirAndShardUnitsOfARealCIPlan(t *testing.T) {
 }
 
 func TestToolVersionFallsBackFromVCSToModuleToExecutable(t *testing.T) {
-	base := "vtc " + Version
+	base := "vtc devel"
 	withRev := &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}, Settings: []debug.BuildSetting{
 		{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"},
 	}}
-	if got := formatToolVersion(withRev, "hash"); got != base+" abc+dirty hash" {
+	if got := formatToolVersion("devel", withRev, "hash"); got != base+" abc+dirty hash" {
 		t.Fatalf("revision: %s", got)
 	}
 	module := &debug.BuildInfo{Main: debug.Module{Version: "v0.9.0"}}
-	if got := formatToolVersion(module, "hash"); got != base+" v0.9.0" {
+	if got := formatToolVersion("devel", module, "hash"); got != base+" v0.9.0" {
 		t.Fatalf("module: %s", got)
 	}
 	for _, ver := range []string{"", "(devel)"} {
 		devel := &debug.BuildInfo{Main: debug.Module{Version: ver}}
-		if got := formatToolVersion(devel, "deadbeef"); got != base+" deadbeef" {
+		if got := formatToolVersion("devel", devel, "deadbeef"); got != base+" deadbeef" {
 			t.Fatalf("version %q: %s", ver, got)
 		}
 	}
-	if got := formatToolVersion(nil, ""); got != base {
+	if got := formatToolVersion("devel", nil, ""); got != base {
 		t.Fatalf("no identity: %s", got)
 	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		t.Fatal("no build info")
 	}
-	if got, want := toolVersion(), formatToolVersion(info, executableDigest()); got != want {
+	if got, want := toolVersion(), formatToolVersion(Version, info, executableDigest()); got != want {
 		t.Fatalf("toolVersion %q, want %q", got, want)
 	}
 }
 
 func TestToolVersionHashesTheExecutableOnlyWithoutARevisionOrModuleVersion(t *testing.T) {
-	base := "vtc " + Version
+	base := "vtc devel"
 	refuse := func() string {
 		t.Fatal("hashed the executable although the build names its revision or module version")
 		return ""
 	}
 	withRev := &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}}}
-	if got := toolVersionOf(withRev, refuse); got != base+" abc" {
+	if got := toolVersionOf("devel", withRev, refuse); got != base+" abc" {
 		t.Fatalf("revision: %s", got)
 	}
-	if got := toolVersionOf(&debug.BuildInfo{Main: debug.Module{Version: "v0.9.0"}}, refuse); got != base+" v0.9.0" {
+	if got := toolVersionOf("devel", &debug.BuildInfo{Main: debug.Module{Version: "v0.9.0"}}, refuse); got != base+" v0.9.0" {
 		t.Fatalf("module: %s", got)
 	}
 	dirty := &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"}}}
-	first := toolVersionOf(dirty, func() string { return "aaaa" })
-	second := toolVersionOf(dirty, func() string { return "bbbb" })
+	first := toolVersionOf("devel", dirty, func() string { return "aaaa" })
+	second := toolVersionOf("devel", dirty, func() string { return "bbbb" })
 	if first != base+" abc+dirty aaaa" || second != base+" abc+dirty bbbb" || first == second {
 		t.Fatalf("two dirty builds at one revision must differ: %q, %q", first, second)
 	}
 	hashed := 0
 	digest := func() string { hashed++; return "deadbeef" }
 	for _, info := range []*debug.BuildInfo{nil, {Main: debug.Module{Version: "(devel)"}}} {
-		if got := toolVersionOf(info, digest); got != base+" deadbeef" {
+		if got := toolVersionOf("devel", info, digest); got != base+" deadbeef" {
 			t.Fatalf("no revision: %s", got)
 		}
 	}
