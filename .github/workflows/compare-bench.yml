@@ -80,8 +80,8 @@ jobs:
           cache: false
       - name: Build vtc and vxtest
         env:
-          NX_VERSION: "24.1.1"
-          NXGO_VERSION: "24.0.0"
+          NX_VERSION: "22.7.12"
+          NXGO_VERSION: "4.1.1"
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/out"
@@ -103,7 +103,7 @@ jobs:
           python3 .github/bench/compare.py \
             --name "${{ matrix.name }}" --repo "${{ matrix.repo }}" --sha "${{ matrix.sha }}" --case "${{ matrix.case }}" \
             --n "$REPS" --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out" \
-            --vtc "$RUNNER_TEMP/bin/vtc" --vxtest "$RUNNER_TEMP/bin/vxtest" --nx 24.1.1 --nxgo 24.0.0
+            --vtc "$RUNNER_TEMP/bin/vtc" --vxtest "$RUNNER_TEMP/bin/vxtest" --nx 22.7.12 --nxgo 4.1.1
       - name: Keep the raw logs of a failing cell
         if: failure()
         run: tar -czf "$RUNNER_TEMP/out/logs-${{ matrix.name }}-${{ matrix.case }}.tgz" -C "$RUNNER_TEMP/work" logs || true
