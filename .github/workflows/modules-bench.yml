@@ -1,0 +1,50 @@
+name: modules-bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: shards of the plan
+        default: "4"
+  push:
+    branches: ["bench/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modules-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  modules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - id: vxtest
+        run: echo "rev=$(sed -n 's/^VXTEST_REV = "\(.*\)"$/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/vtc/vxtest
+          key: vxtest-${{ runner.os }}-${{ steps.vxtest.outputs.rev }}
+      - name: Build shinsoku and the pinned vxtest
+        env:
+          VXTEST_REV: ${{ steps.vxtest.outputs.rev }}
+        run: |
+          set -euo pipefail
+          go build -o "$RUNNER_TEMP/shinsoku" ./cmd/shinsoku
+          echo "VXTEST_BIN=$(tools/vxtest.sh)" >> "$GITHUB_ENV"
+      - name: Plan and run a seven-module fixture through vxtest --all
+        env:
+          SHARDS: ${{ inputs.shards || '4' }}
+        run: |
+          set -euo pipefail
+          tools/modules-bench.sh "$RUNNER_TEMP/shinsoku" "$VXTEST_BIN" "$RUNNER_TEMP/fixture" "$SHARDS" | tee "$RUNNER_TEMP/summary.md" | tee -a "$GITHUB_STEP_SUMMARY"

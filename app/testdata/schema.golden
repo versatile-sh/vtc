@@ -238,6 +238,7 @@ shinsoku.ci.plan/1  the plan file plan <task> --shards n writes (default .shinso
   .identity.tool string
   .identity.runner? string
   .identity.timeout? string
+  .identity.routing? string
   .identity.base? string
   .identity.untracked? object
   .identity.untracked.* string
@@ -248,6 +249,11 @@ shinsoku.ci.plan/1  the plan file plan <task> --shards n writes (default .shinso
   .listing.tests? object
   .listing.tests.* array
   .listing.tests.*[] string
+  .modules? array
+  .modules[] object
+  .modules[].dir string
+  .modules[].packages array
+  .modules[].packages[] string
   .testmain? array
   .testmain[] string
   .whole_tests bool
@@ -306,6 +312,7 @@ shinsoku.ci.record/1  the record.json test --shard i writes in its record folder
   .identity.tool string
   .identity.runner? string
   .identity.timeout? string
+  .identity.routing? string
   .identity.base? string
   .identity.untracked? object
   .identity.untracked.* string

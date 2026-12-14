@@ -104,6 +104,8 @@ type options struct {
 	build         bool
 	engine        string
 	shardsLocally bool
+	modules       []string
+	rules         []Rule
 }
 
 // EngineWord is the first go-test word of a shard run through the vxtest engine; ReuseWord follows it with binaries: reuse.
@@ -123,7 +125,7 @@ func parse(step port.Step) (options, error) {
 	if err != nil {
 		return options{}, err
 	}
-	if len(step.Run) != 1 || strings.Join(strings.Fields(step.Run[0]), " ") != want {
+	if len(o.modules) == 0 && (len(step.Run) != 1 || strings.Join(strings.Fields(step.Run[0]), " ") != want) {
 		return options{}, invalid(step.ID, "has a run that does not match its split options", fmt.Sprintf("set run: %s, so the unsplit run and the shards test the same packages with the same flags", want))
 	}
 	return o, nil
@@ -134,6 +136,7 @@ func parseOptions(step port.Step) (options, string, error) {
 		return options{}, "", invalid(step.ID, "is not a split step", "add split: to the step")
 	}
 	o := options{packages: []string{"./..."}, template: DefaultCommand}
+	var flagRules, envRules []string
 	for key, vals := range step.Split.Options {
 		switch key {
 		case "packages":
@@ -188,13 +191,28 @@ func parseOptions(step port.Step) (options, string, error) {
 				return options{}, "", invalid(step.ID, "has a command without both {flags} and {packages}", "write a template such as "+DefaultCommand+"; the command must accept -json, -run and -skip where {flags} stands")
 			}
 			o.template = strings.Join(strings.Fields(vals[0]), " ")
+		case "modules":
+			mods, err := parseModules(step.ID, vals)
+			if err != nil {
+				return options{}, "", err
+			}
+			o.modules = mods
+		case "package-flags":
+			flagRules = vals
+		case "package-env":
+			envRules = vals
 		default:
-			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries, local, engine, timeout-scope and allow-cached")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, min, overhead, binaries, local, engine, timeout-scope, allow-cached, modules, package-flags and package-env")
 		}
 	}
 	if o.processTime && !o.cutTests {
 		return options{}, "", invalid(step.ID, "has timeout-scope: process without tests: true, so no package is cut into processes", "add tests: true, or remove timeout-scope")
 	}
+	rules, err := parseRules(step.ID, o, flagRules, envRules)
+	if err != nil {
+		return options{}, "", err
+	}
+	o.rules = rules
 	prefix, wrapper, err := checkTemplate(step.ID, templateFields(o.template), o.refusesTimeout())
 	if err != nil {
 		return options{}, "", err
@@ -400,6 +418,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (
 	}
 	if o.wrapper {
 		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, patterns(o, req))}}, Note: wrapperNote, Whole: true}, nil
+	}
+	if len(o.modules) > 0 {
+		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: slices.Clone(req.Step.Run)}}, Note: modulesNote, Whole: true}, nil
 	}
 	if run := s.shardCommand(o); run != "" {
 		o.template = strings.Replace(o.template, "go test", run, 1)

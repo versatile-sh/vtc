@@ -328,8 +328,56 @@
                         "array"
                       ]
                     },
+                    "modules": {
+                      "description": "gotest, plan --shards: the Go module directories, under the step's directory, that one plan lists and balances together; each runs its packages in its own directory.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "overhead": {
                       "description": "gotest: a duration charged to every package in a shard for its test binary.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "package-env": {
+                      "description": "gotest, plan --shards: entries of the form import-path=NAME=value, or import-path/...=NAME=value, set for the matching packages, which run in a go test command of their own.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "package-flags": {
+                      "description": "gotest, plan --shards: entries of the form import-path=go-test-words, or import-path/...=words, added after the step's flags for the matching packages, which run in a go test command of their own.",
                       "items": {
                         "type": [
                           "string",
