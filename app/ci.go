@@ -245,7 +245,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	_, building := trace.Start(ctx, "plan", "build")
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
-		Packages: pkgs, Declared: declared, Modules: res.modules, CutTests: t.cutTests, Times: times, Shards: *shards,
+		Packages: pkgs, Declared: declared, Modules: res.modules, CutTests: t.cutTests, Subtests: t.subtests, Times: times, Shards: *shards,
 		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, ForceCut: forceCut})
 	building.End()
 	if err != nil {
@@ -459,6 +459,7 @@ type ciTarget struct {
 	patterns []string
 	flags    string
 	cutTests bool
+	subtests bool
 	overhead time.Duration
 	runner   gotest.Runner
 	identity ci.Identity
@@ -547,6 +548,7 @@ func ciTaskBase(ctx context.Context, env Env, gateName, id string) (ciTarget, er
 		t.patterns = p
 	}
 	t.cutTests = slices.Equal(s.Split.Options["tests"], []string{"true"})
+	t.subtests = t.cutTests && !slices.Equal(s.Split.Options["subtests"], []string{"false"})
 	if v := s.Split.Options["overhead"]; len(v) == 1 {
 		t.overhead, _ = time.ParseDuration(v[0])
 	}
@@ -825,6 +827,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 			rec.Passed = false
 		}
 	}
+	rec.Subtests = parsed.PlannedSubtests(plan)
 	times, err := parsed.ShardTimes(plan, shard, env.Now().UTC(), t.cutTests, wall, rec.Lanes)
 	if err != nil {
 		return err
@@ -1248,7 +1251,7 @@ func rerunTestMains(ctx context.Context, env Env, t ciTarget, plan ci.Plan, invs
 		}
 		for _, inv := range invs {
 			if slices.Contains(inv.Packages, res.Name) {
-				again = append(again, ci.Invocation{Packages: []string{res.Name}, Run: inv.Run})
+				again = append(again, ci.Invocation{Packages: []string{res.Name}, Run: inv.Run, Skip: inv.Skip})
 			}
 		}
 	}
@@ -1629,6 +1632,9 @@ func checkText(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 	}
 	for _, pr := range v.Problems {
 		fmt.Fprintf(&b, "problem  %s\n", pr)
+	}
+	if n := len(v.Gone); n > 0 {
+		fmt.Fprintf(&b, "gone     %s planned from earlier runs did not run, so they are no longer in the tree: %s\n", plural(n, "subtest"), strings.Join(v.Gone[:min(n, 5)], ", "))
 	}
 	if p.Selection != nil {
 		fmt.Fprintln(&b, p.Selection.Line())

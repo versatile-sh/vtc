@@ -8,6 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `plan --shards` and `test --shard` take a step over several Go modules: `split.modules` lists directories under the step's directory, the plan lists and balances their packages together, and each package runs in its own module directory (#569).
 - `split.package-flags` and `split.package-env` give the packages they match (an import path, or `path/...`) go test words and environment variables, so a package can run with `-count=1` or `VXTEST_SPAWNTRACE=off` while the rest of the step does not; such a package runs in a command of its own. The modules and the rules are recorded in the plan identity (`routing`), and a shard planned with other ones is refused (#569).
+- `plan --shards N` cuts a dominant test by its first-level subtests (#569). A shard records the subtest times of a test over 5s, the next plan freezes them and packs the subtests by their learned times, each shard runs `-run '^Test$/^(a|b)$'` and one shard runs the test with `-skip` of the others, so a subtest the history did not know still runs once. With no history the test stays whole. `subtests: false` on the split step turns it off. `check` counts every subtest once and reports the planned ones that no longer exist as `gone`.
 
 ### Changed
 

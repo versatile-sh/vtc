@@ -70,6 +70,7 @@ var descriptions = map[string]string{
 	"split.flags":         "gotest: the go test flags every shard runs with.",
 	"split.command":       "gotest: the command template, with {flags} and {packages}.",
 	"split.tests":         "gotest: true lets a package over the target be cut by top-level test.",
+	"split.subtests":      "gotest: false keeps a test whole although its subtests are known; with tests: true a dominant test is cut by its first-level subtests.",
 	"split.binaries":      "gotest: reuse, link or build; reuse keeps each test binary and links it again only when its build changes; build makes plan --shards build every test binary once, as plan --build does.",
 	"split.min":           "gotest: a duration under which the step runs unsplit; 0s always splits by target.",
 	"split.overhead":      "gotest: a duration charged to every package in a shard for its test binary.",
@@ -90,7 +91,7 @@ var overrides = map[string]map[string]any{
 	"stepDef.dir":     {"not": map[string]any{"anyOf": []any{map[string]any{"pattern": `^/`}, map[string]any{"pattern": `(^|/)\.\.(/|$)`}}}},
 }
 
-var splitOptions = []string{"packages", "flags", "command", "tests", "binaries", "min", "overhead", "timeout-scope", "local", "modules", "package-flags", "package-env", "args"}
+var splitOptions = []string{"packages", "flags", "command", "tests", "subtests", "binaries", "min", "overhead", "timeout-scope", "local", "modules", "package-flags", "package-env", "args"}
 
 type builder struct{ names Names }
 

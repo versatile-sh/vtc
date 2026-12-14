@@ -64,6 +64,9 @@ func (p Plan) Lanes(shard, workers, procs int) ([]Lane, error) {
 	if workers == 1 || p.Even {
 		return p.finishLanes(shard, []Lane{{Invocations: invs}})
 	}
+	if p.hasSubtestUnits(shard) {
+		return p.finishLanes(shard, pace(invs, workers, procs))
+	}
 	groups := p.shardGroups(shard)
 	if len(groups) == 0 {
 		return p.finishLanes(shard, pace(invs, workers, procs))

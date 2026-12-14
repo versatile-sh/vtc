@@ -393,6 +393,12 @@ func RunPattern(names []string) string {
 	return "^(" + strings.Join(quoted, "|") + ")$"
 }
 
+// SubtestPattern matches the first-level subtests subs of test for -run or -skip: go test matches each "/" element
+// against one level of the name, so as -skip it leaves the parent running and as -run it keeps the parent.
+func SubtestPattern(test string, subs []string) string {
+	return "^" + regexp.QuoteMeta(test) + "$/" + RunPattern(subs)
+}
+
 func packageUnit(pkg string, t Times) balance.Unit {
 	if d, ok := t.Packages[pkg]; ok {
 		return balance.Unit{ID: pkg, Cost: d, Known: true}
