@@ -144,12 +144,17 @@ type Stream struct {
 	last     map[string]time.Time
 	noCut    []string
 	shares   map[string]time.Duration
+	cached   map[string]bool
 }
+
+// Cached returns how many packages the stream shows replayed from the test cache, with a package reported by
+// several processes counted once.
+func (s Stream) Cached() int { return len(s.cached) }
 
 // ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
 // A package reported by several processes is kept once, at its worst result, in the order first seen.
 func ReadStream(data []byte) (Stream, error) {
-	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Subtest{}, times: map[string]time.Duration{}, subFail: map[string]bool{}, first: map[string]time.Time{}, last: map[string]time.Time{}}
+	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Subtest{}, times: map[string]time.Duration{}, subFail: map[string]bool{}, first: map[string]time.Time{}, last: map[string]time.Time{}, cached: map[string]bool{}}
 	clock := newClocks()
 	var subs []string
 	running := map[string]map[string]bool{}
@@ -184,6 +189,9 @@ func ReadStream(data []byte) (Stream, error) {
 			delete(running[e.Package], e.Test)
 		case e.Package != "" && e.Test == "" && e.Action != "output" && len(running[e.Package]) > 0:
 			died[e.Package] = true
+		}
+		if e.Action == "output" && e.Package != "" && e.Test == "" && strings.Contains(e.Output, "\t(cached)") {
+			s.cached[e.Package] = true
 		}
 		clock.observe(e)
 		if e.Action != "pass" && e.Action != "fail" && e.Action != "skip" {
