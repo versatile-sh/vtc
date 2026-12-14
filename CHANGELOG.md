@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `plan --shards N` cuts a test whose subtests fork deeper than the first level (a parallel test with one `fixtures` subtest over hundreds of checks): the units are paths of any depth, learned from the leaf times and balanced across shards, and a shard runs one `go test` per parent of its units, with the remainder skipping each level exactly (#569)
 - A parallel subtest is timed by its active time, the sum of its running intervals without the time between `pause` and `cont`, and the plan packs subtests by that time scaled to the share of the test's wall they used; the record keeps `elapsed_ms` and `active_ms` of each planned subtest (#569).
 - `plan --shards` and `test --shard` take a step over several Go modules: `split.modules` lists directories under the step's directory, the plan lists and balances their packages together, and each package runs in its own module directory (#569).
 - `split.package-flags` and `split.package-env` give the packages they match (an import path, or `path/...`) go test words and environment variables, so a package can run with `-count=1` or `VXTEST_SPAWNTRACE=off` while the rest of the step does not; such a package runs in a command of its own. The modules and the rules are recorded in the plan identity (`routing`), and a shard planned with other ones is refused (#569).

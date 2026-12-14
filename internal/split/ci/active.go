@@ -31,12 +31,14 @@ type topClock struct {
 }
 
 type clocks struct {
-	subs map[string]*subClock
-	tops map[string]*topClock
+	subs  map[string]*subClock
+	tops  map[string]*topClock
+	nodes map[string]*nodeClock
+	tree  map[string]*tree
 }
 
 func newClocks() *clocks {
-	return &clocks{subs: map[string]*subClock{}, tops: map[string]*topClock{}}
+	return &clocks{subs: map[string]*subClock{}, tops: map[string]*topClock{}, nodes: map[string]*nodeClock{}}
 }
 
 func (c *clocks) top(key string) *topClock {
@@ -57,12 +59,19 @@ func (c *clocks) observe(e event) {
 		c.top(e.Package + " " + e.Test).ranAt = e.Time
 		return
 	}
-	if n != 1 {
+	if n < 1 {
 		return
 	}
 	topName, _, _ := strings.Cut(e.Test, "/")
 	topKey := e.Package + " " + topName
 	key := e.Package + " " + e.Test
+	if n <= maxDepth {
+		c.node(key).observe(e)
+	}
+	if n > 1 {
+		c.observeDeep(topKey, e)
+		return
+	}
 	s := c.subs[key]
 	if s == nil {
 		s = &subClock{top: topKey}
