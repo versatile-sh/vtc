@@ -759,7 +759,7 @@ jobs:
         with: {cover: "true"}
       - run: |
           git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
-          cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/shinsoku" ./cmd/shinsoku
+          cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/vtc" ./cmd/vtc
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -767,7 +767,7 @@ jobs:
             !.shinsoku/times.json.lock
           key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}"
           restore-keys: "shinsoku-times-${{ env.TASK }}-"
-      - run: shinsoku plan "$TASK" --shards 4
+      - run: vtc plan "$TASK" --shards 4
       - uses: actions/upload-artifact@v4
         with: {name: plan, path: .shinsoku/plan.json, include-hidden-files: true}
   deps:
@@ -780,10 +780,10 @@ jobs:
         with:
           cover: "true"
           save: "true"
-          shinsoku: ${{ runner.temp }}/bin/shinsoku
+          shinsoku: ${{ runner.temp }}/bin/vtc
           build: |
             git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
-            cd "$RUNNER_TEMP/vtc" && GOCACHE="$RUNNER_TEMP/tool-cache" go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+            cd "$RUNNER_TEMP/vtc" && GOCACHE="$RUNNER_TEMP/tool-cache" go build -o "$RUNNER_TEMP/bin/vtc" ./cmd/vtc
   shard:
     needs: [plan, deps]
     runs-on: ubuntu-latest
@@ -798,10 +798,10 @@ jobs:
         with: {cover: "true"}
       - run: |
           git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
-          cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/shinsoku" ./cmd/shinsoku
+          cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/vtc" ./cmd/vtc
       - uses: actions/download-artifact@v4
         with: {name: plan, path: .shinsoku}
-      - run: shinsoku test --shard ${{ matrix.shard }} --cover --flaky 2 --junit "$RUNNER_TEMP/shard.xml" --summary "$GITHUB_STEP_SUMMARY"
+      - run: vtc test --shard ${{ matrix.shard }} --cover --flaky 2 --junit "$RUNNER_TEMP/shard.xml" --summary "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with: {name: "shard-${{ matrix.shard }}", path: ".shinsoku/shards/${{ matrix.shard }}", include-hidden-files: true}
@@ -815,12 +815,12 @@ jobs:
         with: {go-version-file: go.mod}
       - run: |
           git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc" && git -C "$RUNNER_TEMP/vtc" checkout -q "$SHINSOKU_REF"
-          cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/shinsoku" ./cmd/shinsoku
+          cd "$RUNNER_TEMP/vtc" && go build -o "$(go env GOPATH)/bin/vtc" ./cmd/vtc
       - uses: actions/download-artifact@v4
         with: {name: plan, path: .shinsoku}
       - uses: actions/download-artifact@v4
         with: {pattern: shard-*, path: .shinsoku/shards}
-      - run: shinsoku check .shinsoku/plan.json .shinsoku/shards/shard-* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY" --cover cover.out
+      - run: vtc check .shinsoku/plan.json .shinsoku/shards/shard-* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY" --cover cover.out
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
@@ -837,7 +837,7 @@ jobs:
           key: "shinsoku-times-${{ env.TASK }}-${{ github.run_id }}"
           restore-keys: "shinsoku-times-${{ env.TASK }}-"
       - if: ${{ !cancelled() }}
-        run: shinsoku times merge .shinsoku/times.json .shinsoku/shards/shard-* --task "$TASK"
+        run: vtc times merge .shinsoku/times.json .shinsoku/shards/shard-* --task "$TASK"
       - if: ${{ !cancelled() }}
         uses: actions/cache/save@v4
         with:
@@ -858,7 +858,7 @@ default:
   image: golang:1.27
   before_script:
     - git clone -q https://github.com/versatile-sh/vtc.git /tmp/vtc && git -C /tmp/vtc checkout -q "$SHINSOKU_REF"
-    - (cd /tmp/vtc && go build -o "$CI_PROJECT_DIR/.shinsoku/bin/shinsoku" ./cmd/shinsoku)
+    - (cd /tmp/vtc && go build -o "$CI_PROJECT_DIR/.shinsoku/bin/vtc" ./cmd/vtc)
     - export PATH="$CI_PROJECT_DIR/.shinsoku/bin:$PATH"
 plan:
   stage: plan

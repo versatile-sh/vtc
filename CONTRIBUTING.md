@@ -48,7 +48,8 @@ The adapter and helper folders sit under `internal/`; `app/`, `core/`, `port/`, 
 | `internal/store/fs` | `Store` under `.shinsoku/runs`, unit times under `.shinsoku/times`, the shadow ledger `.shinsoku/shadow/ledger.jsonl` |
 | `internal/gitrepo/` | `Repo` through the git command line, including the files changed since a merge base and the default branch |
 | `app/` | The command table and its help, flag parsing, the registry of adapters, the exit codes |
-| `cmd/shinsoku/` | `main` |
+| `cmd/vtc/` | `main`, the `vtc` command |
+| `cmd/shinsoku/` | `main` of the `shinsoku` alias, removed after one release |
 
 ## Extending shinsoku
 
