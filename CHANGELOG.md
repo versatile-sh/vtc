@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The command is `vtc`: build it from `./cmd/vtc` (or `go install github.com/versatile-sh/vtc/cmd/vtc@latest`). `shinsoku` stays as an alias for one release and runs the same program, built from `./cmd/shinsoku`. The `shinsoku` command and `./cmd/shinsoku` are deprecated and are removed in the release after this one; move scripts and CI to `vtc` (#528).
 - Go test shards run the vxtest engine from the first run, cold or warm; `SHINSOKU_ENGINE=go` and `SHINSOKU_VXTEST=off` keep `go test`. Coverage shards, `-v` and `GOFLAGS` stay on `go test`.
 - The vxtest engine builds its test binaries through `go test -c` (`-build go`) instead of its native builder: the cold first run is 0.94 of `go test`'s time (n=5) instead of 1.10, with the same cold peak memory (256 to 275 MB against 258 to 280 MB for `go test`); with kept caches runs 2 to 4 took 9.2 s against 9.5 s for `go test` (#562).
 

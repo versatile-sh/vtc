@@ -1,4 +1,4 @@
-# shinsoku for agents
+# vtc for agents
 
 How a coding agent drives `shinsoku`: the commands to call, the JSON they print, the exit statuses and the error codes. The [README](README.md) is the full reference; this file is the contract an agent can rely on.
 
@@ -6,13 +6,14 @@ How a coding agent drives `shinsoku`: the commands to call, the JSON they print,
 
 ```sh
 git clone https://github.com/versatile-sh/vtc.git && cd vtc
-go build -o ~/.local/bin/shinsoku ./cmd/shinsoku
-shinsoku ls --json          # the tasks of the gate in shinsoku.yml
-shinsoku plan --json        # what a run would do, without running it
-shinsoku run --json         # run the gate; the report on stdout, live lines on stderr
+go build -o ~/.local/bin/vtc ./cmd/vtc
+ln -sf ~/.local/bin/vtc ~/.local/bin/shinsoku
+vtc ls --json          # the tasks of the gate in shinsoku.yml
+vtc plan --json        # what a run would do, without running it
+vtc run --json         # run the gate; the report on stdout, live lines on stderr
 ```
 
-Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>`. `shinsoku help <command>` prints the flags of a command. To work on shinsoku itself: `go build ./...`, then `mise run check` (lint, race tests, Semgrep).
+Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>`. `vtc help <command>` prints the flags of a command. To work on vtc itself: `go build ./...`, then `mise run check` (lint, race tests, Semgrep).
 
 ## Rules for a reliable caller
 
@@ -44,7 +45,7 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 
 ## JSON schemas
 
-`shinsoku schema` prints every JSON document by name and version (`shinsoku.check/1`), with each key path and its type; `shinsoku schema <name>` prints one, and `--json` prints them as data. Within a version a key is never renamed, removed or retyped; new keys may be added, so ignore keys you do not know. A key marked `?` may be absent; an array may be `null` when it is empty. The documents added for agents (`shinsoku.error`, `check`, `verify`, `inputs`, `shardplan`) carry `"schema": "<name>/<version>"`; the run report carries its own integer `schema`. A test holds every shape against a golden copy: a change of shape fails it, shows as a diff of the golden in review, and its message asks for a new version.
+`vtc schema` prints every JSON document by name and version (`shinsoku.check/1`), with each key path and its type; `vtc schema <name>` prints one, and `--json` prints them as data. Within a version a key is never renamed, removed or retyped; new keys may be added, so ignore keys you do not know. A key marked `?` may be absent; an array may be `null` when it is empty. The documents added for agents (`shinsoku.error`, `check`, `verify`, `inputs`, `shardplan`) carry `"schema": "<name>/<version>"`; the run report carries its own integer `schema`. A test holds every shape against a golden copy: a change of shape fails it, shows as a diff of the golden in review, and its message asks for a new version.
 
 ## Files an agent can read
 
@@ -59,13 +60,13 @@ Every command reads `shinsoku.yml` from the current folder, or from `--cwd <dir>
 
 ## Asking why
 
-`shinsoku explain` answers with the same selection `run` takes:
+`vtc explain` answers with the same selection `run` takes:
 
 ```sh
-shinsoku explain unit --json                     # a task: what it runs, whether it runs next and why, its last pass
-shinsoku explain ./internal/store --affected     # a package: which step covers it and whether the change reaches it
-shinsoku explain store.TestSaveOrder             # a test: selected with its package
-shinsoku explain VTC-E010                        # an error code: cause and fix
+vtc explain unit --json                     # a task: what it runs, whether it runs next and why, its last pass
+vtc explain ./internal/store --affected     # a package: which step covers it and whether the change reaches it
+vtc explain store.TestSaveOrder             # a test: selected with its package
+vtc explain VTC-E010                        # an error code: cause and fix
 ```
 
 A name that is a task of the gate explains the task; `./name` always names a package. The `outcome` of a task is `runs`, `narrowed` (only `units` run) or `skipped`, and `reason` is the rule that decided it.
@@ -77,11 +78,11 @@ A name that is a task of the gate explains the task; `./name` always names a pac
 ## Making the tests faster
 
 ```sh
-shinsoku profile --top 5     # run the gate once, then write .shinsoku/profile/<run>/report.json and report.md
-shinsoku profile --last      # the same for the last finished run, without running anything
+vtc profile --top 5     # run the gate once, then write .shinsoku/profile/<run>/report.json and report.md
+vtc profile --last      # the same for the last finished run, without running anything
 ```
 
-Read `report.md` first: its findings are ordered by the time at stake, each with its evidence, its metrics and the class of fix. `report.json` holds the same facts (schema in the README, "Profiling for agents"). Work one finding at a time and prove each change with `shinsoku run` before and after and `shinsoku compare`. A run of at least 10s prints one `shinsoku hint:` line on stderr when it sees a bottleneck; `VTC_HINTS=0` turns it off. Neither file holds a step command or an environment value.
+Read `report.md` first: its findings are ordered by the time at stake, each with its evidence, its metrics and the class of fix. `report.json` holds the same facts (schema in the README, "Profiling for agents"). Work one finding at a time and prove each change with `vtc run` before and after and `vtc compare`. A run of at least 10s prints one `vtc hint:` line on stderr when it sees a bottleneck; `VTC_HINTS=0` turns it off. Neither file holds a step command or an environment value.
 
 ## Exit status
 
@@ -115,19 +116,19 @@ With `--json` anywhere on the command line, an error is printed as one line on s
 
 | Code | Cause | Fix |
 |---|---|---|
-| `VTC-E001` | The first word is not a shinsoku command | `shinsoku --help` lists the commands |
-| `VTC-E002` | A flag is unknown, misspelled or missing its value | `shinsoku help <command>` |
-| `VTC-E003` | The arguments or flag values do not fit the command | Read the message, then `shinsoku help <command>` |
-| `VTC-E010` | No `shinsoku.yml` in the folder | `shinsoku init`, or `--cwd <dir>` |
-| `VTC-E011` | `shinsoku.yml` breaks a rule, or a revision (`--base`, `--since`) does not exist | Fix the place the message names, then `shinsoku ls` |
+| `VTC-E001` | The first word is not a vtc command | `vtc --help` lists the commands |
+| `VTC-E002` | A flag is unknown, misspelled or missing its value | `vtc help <command>` |
+| `VTC-E003` | The arguments or flag values do not fit the command | Read the message, then `vtc help <command>` |
+| `VTC-E010` | No `shinsoku.yml` in the folder | `vtc init`, or `--cwd <dir>` |
+| `VTC-E011` | `shinsoku.yml` breaks a rule, or a revision (`--base`, `--since`) does not exist | Fix the place the message names, then `vtc ls` |
 | `VTC-E012` | The gate is unknown, or several gates exist and none is called `check` | `--gate <name>` |
-| `VTC-E013` | The folder holds the task runner's configuration, which shinsoku does not read | Write the gate in `shinsoku.yml` |
-| `VTC-E014` | No task, step, package, error code or JSON document has the name given | `shinsoku ls`, `shinsoku ls --packages`, `shinsoku schema` |
-| `VTC-E020` | No run, or no run of that name, is recorded | `shinsoku run` first |
+| `VTC-E013` | The folder holds the task runner's configuration, which vtc does not read | Write the gate in `shinsoku.yml` |
+| `VTC-E014` | No task, step, package, error code or JSON document has the name given | `vtc ls`, `vtc ls --packages`, `vtc schema` |
+| `VTC-E020` | No run, or no run of that name, is recorded | `vtc run` first |
 | `VTC-E021` | The run is still running, or stopped before it wrote its result | Wait, or start a new run |
-| `VTC-E030` | A CI shard refused: this machine does not match the plan | Check out the planned commit; pin the same Go, `GOFLAGS` and shinsoku on every job |
+| `VTC-E030` | A CI shard refused: this machine does not match the plan | Check out the planned commit; pin the same Go, `GOFLAGS` and vtc on every job |
 | `VTC-E031` | A selection file for `plan --select-from` is refused: another schema major, task, splitter or commit, or a unit or test the listing does not hold | Make the selector write a `vtc.selection/1` document for this task, splitter and commit, naming only listed units and tests |
 | `VTC-E040` | Interrupted before it finished | Run the command again |
 | `VTC-E099` | An error with no code of its own: a file, git or tool failure | Fix the cause the message names |
 
-`shinsoku explain --codes` prints this table from the binary itself. A released code never changes meaning; a new class of error gets a new code.
+`vtc explain --codes` prints this table from the binary itself. A released code never changes meaning; a new class of error gets a new code.
