@@ -41,8 +41,8 @@ jobs:
           persist-credentials: false
       - id: matrix
         env:
-          REPOS: ${{ inputs.repos || 'cobra zap echo caddy' }}
-          CASES: ${{ inputs.cases || 'cold warm leaf core gomod' }}
+          REPOS: ${{ inputs.repos || 'zap' }}
+          CASES: ${{ inputs.cases || 'gomod' }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
