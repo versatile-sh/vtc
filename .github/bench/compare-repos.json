@@ -1,0 +1,7 @@
+[
+  {"name": "cobra", "repo": "spf13/cobra", "sha": "adbc8813901bba65827259daa8e22ff94ec1f30e", "sharded": false},
+  {"name": "zap", "repo": "uber-go/zap", "sha": "4892335e05f14bce8a98a69a577fcf3844a42623", "sharded": true},
+  {"name": "echo", "repo": "labstack/echo", "sha": "59aacddc4a13904b8a80a76f1ec838c495b5feca", "sharded": false},
+  {"name": "caddy", "repo": "caddyserver/caddy", "sha": "23ef0d17ecbf79da414e48e2918886d4d1356d34", "sharded": false},
+  {"name": "ghcli", "repo": "cli/cli", "sha": "46f1565c7f32772bc99abba1602d2919135b154e", "sharded": true}
+]

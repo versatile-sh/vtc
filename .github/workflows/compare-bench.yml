@@ -1,0 +1,191 @@
+name: compare-bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: repetitions per tool and cell
+        default: "5"
+      cases:
+        description: space-separated cases among cold warm leaf core gomod
+        default: "cold warm leaf core gomod"
+      repos:
+        description: space-separated names from .github/bench/compare-repos.json
+        default: "cobra zap ghcli echo"
+      vtc_ref:
+        description: vtc ref that builds vtc
+        default: main
+      vxc_ref:
+        description: vxc ref that builds vxtest
+        default: main
+
+  push:
+    branches: ["bench/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compare-bench-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      train: ${{ steps.matrix.outputs.train }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: matrix
+        env:
+          REPOS: ${{ inputs.repos || 'cobra zap ghcli echo' }}
+          CASES: ${{ inputs.cases || 'cold warm leaf core gomod' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          pins = {p["name"]: p for p in json.load(open(".github/bench/compare-repos.json"))}
+          repos = os.environ["REPOS"].split()
+          include = []
+          for r in repos:
+              for c in os.environ["CASES"].split():
+                  for sj in (range(4) if pins[r]["sharded"] else [-1]):
+                      include.append(dict(pins[r], case=c, sj=sj))
+          train = [pins[r] for r in repos if pins[r]["sharded"]]
+          print("matrix=" + json.dumps({"include": include}))
+          print("train=" + json.dumps({"include": train or [dict(pins[repos[0]])]}))
+          PY
+
+  train:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.train) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.sharded
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.sharded
+        with:
+          ref: ${{ inputs.vtc_ref || 'main' }}
+          path: vtc-src
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.sharded
+        with:
+          go-version-file: vtc-src/go.mod
+          cache: false
+      - name: Record the vtc timings once for every shard runner
+        if: matrix.sharded
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/out"
+          (cd vtc-src && go build -o "$RUNNER_TEMP/bin/vtc" ./cmd/vtc)
+          python3 .github/bench/compare.py --train-only \
+            --name "${{ matrix.name }}" --repo "${{ matrix.repo }}" --sha "${{ matrix.sha }}" --case train \
+            --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out" \
+            --vtc "$RUNNER_TEMP/bin/vtc" --vxtest x --nx x --nxgo x
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.sharded
+        with:
+          name: times-${{ matrix.name }}
+          path: ${{ runner.temp }}/out/times-${{ matrix.name }}.json
+
+  bench:
+    needs: [plan, train]
+    if: always() && needs.plan.result == 'success' && needs.train.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.vtc_ref || 'main' }}
+          path: vtc-src
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: versatile-sh/vxc
+          ref: ${{ inputs.vxc_ref || 'main' }}
+          path: vxc-src
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: vtc-src/go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.sharded
+        with:
+          name: times-${{ matrix.name }}
+          path: times
+      - name: Build vtc and vxtest
+        env:
+          NX_VERSION: "22.7.12"
+          NXGO_VERSION: "4.1.1"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/out"
+          (cd vtc-src && go build -o "$RUNNER_TEMP/bin/vtc" ./cmd/vtc)
+          (cd vxc-src/test && go build -o "$RUNNER_TEMP/bin/vxtest" ./cmd/vxtest)
+          {
+            echo "vtc $(git -C vtc-src rev-parse HEAD)"
+            echo "vxc $(git -C vxc-src rev-parse HEAD)"
+            echo "go $(go version)"
+            echo "node $(node --version) npm $(npm --version)"
+            echo "nx $NX_VERSION @nx-go/nx-go $NXGO_VERSION"
+            echo "runner $(nproc) cpu, $(awk '/MemTotal/ {printf "%.0f", $2/1048576}' /proc/meminfo) GB, $ImageOS $ImageVersion"
+          } | tee "$RUNNER_TEMP/out/versions-${{ matrix.name }}-${{ matrix.case }}-s${{ matrix.sj }}.txt"
+      - name: Bench
+        env:
+          REPS: ${{ inputs.n || '5' }}
+          TIMES: ${{ matrix.sharded && format('{0}/times/times-{1}.json', github.workspace, matrix.name) || '' }}
+        run: |
+          set -euo pipefail
+          python3 .github/bench/compare.py \
+            --name "${{ matrix.name }}" --repo "${{ matrix.repo }}" --sha "${{ matrix.sha }}" --case "${{ matrix.case }}" \
+            --shard-job "${{ matrix.sj }}" ${TIMES:+--times "$TIMES"} --n "$REPS" --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out" \
+            --vtc "$RUNNER_TEMP/bin/vtc" --vxtest "$RUNNER_TEMP/bin/vxtest" --nx 22.7.12 --nxgo 4.1.1
+      - name: Keep the raw logs of the first repetition
+        if: always()
+        run: tar -czf "$RUNNER_TEMP/out/logs-${{ matrix.name }}-${{ matrix.case }}-s${{ matrix.sj }}.tgz" -C "$RUNNER_TEMP/work" logs || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: compare-${{ matrix.name }}-${{ matrix.case }}-s${{ matrix.sj }}
+          path: ${{ runner.temp }}/out
+
+  grid:
+    needs: bench
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: compare-*
+          path: results
+      - name: Grid
+        run: |
+          python3 .github/bench/compare_grid.py results | tee grid.md >> "$GITHUB_STEP_SUMMARY"
+          cat results/*/versions-*.txt | sort -u >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compare-grid
+          path: grid.md
