@@ -55,6 +55,9 @@ type Record struct {
 	Died      []string             `json:"died,omitempty"`
 	Lanes     []LaneRun            `json:"lanes,omitempty"`
 	Reran     map[string]string    `json:"reran,omitempty"`
+	Released  []string             `json:"released,omitempty"`
+
+	StepStreams [][]byte `json:"-"`
 }
 
 // LaneRun is what one worker lane of a shard ran, by unit, and how long it took.
@@ -136,12 +139,14 @@ type Stream struct {
 	Died     []string
 	times    map[string]time.Duration
 	clock    *clocks
+	subFail  map[string]bool
+	noCut    []string
 }
 
 // ReadStream parses a go test -json stream. Subtests are left out; a build failure is a package result.
 // A package reported by several processes is kept once, at its worst result, in the order first seen.
 func ReadStream(data []byte) (Stream, error) {
-	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Subtest{}, times: map[string]time.Duration{}}
+	s := Stream{Tests: map[string][]Result{}, Subtests: map[string][]Subtest{}, times: map[string]time.Duration{}, subFail: map[string]bool{}}
 	clock := newClocks()
 	var subs []string
 	running := map[string]map[string]bool{}
@@ -176,6 +181,11 @@ func ReadStream(data []byte) (Stream, error) {
 		elapsed := time.Duration(0)
 		if e.Elapsed != nil {
 			elapsed = time.Duration(*e.Elapsed * float64(time.Second))
+		}
+		if top, _, nested := strings.Cut(e.Test, "/"); nested && e.Package != "" {
+			if e.Action == "fail" {
+				s.subFail[e.Package+" "+top] = true
+			}
 		}
 		switch {
 		case e.Package == "":
@@ -298,6 +308,133 @@ func (s Stream) Timing(p Plan, i int, at time.Time, tests bool) timing.Run {
 	return run
 }
 
+// ParentOnlyFailures returns the units "<package> <Test>" of the tests p cut by subtest whose own fail event is the only
+// failure of the package: no failing subtest under it, no other failing test, no death, no build failure.
+func (s Stream) ParentOnlyFailures(p Plan) []string {
+	var out []string
+	for pkg, rs := range s.Tests {
+		if slices.Contains(s.Died, pkg) || s.packageResult(pkg) != "fail" {
+			continue
+		}
+		var found []string
+		clean := true
+		for _, r := range rs {
+			key := pkg + " " + r.Name
+			switch {
+			case r.Result != "fail":
+			case len(p.Subtests[pkg][r.Name]) > 0 && !s.subFail[key]:
+				found = append(found, key)
+			default:
+				clean = false
+			}
+		}
+		if clean {
+			out = append(out, found...)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func (s Stream) packageResult(pkg string) string {
+	for _, r := range s.Packages {
+		if r.Name == pkg {
+			return r.Result
+		}
+	}
+	return ""
+}
+
+// WholePassed reports whether s, the stream of a whole run of test in pkg, is clean: the package passed, did not die,
+// and neither it nor any test in it failed.
+func (s Stream) WholePassed(pkg, test string) bool {
+	if s.packageResult(pkg) != "pass" || slices.Contains(s.Died, pkg) || len(s.Failed) != 0 {
+		return false
+	}
+	ran := false
+	for _, r := range s.Tests[pkg] {
+		if r.Name == test {
+			ran = true
+		}
+		if r.Result == "fail" {
+			return false
+		}
+	}
+	return ran
+}
+
+// Resolve takes passed, the units ParentOnlyFailures returned whose whole run passed: ShardTimes records them as no-cut
+// tests, and the parent's failure becomes a pass, and the package's when nothing else failed in it.
+func (s *Stream) Resolve(passed []string) {
+	s.noCut = nil
+	for _, u := range passed {
+		pkg, test, _ := strings.Cut(u, " ")
+		failing := slices.ContainsFunc(s.Tests[pkg], func(r Result) bool { return r.Name == test && r.Result == "fail" })
+		if !failing || slices.Contains(s.Died, pkg) || s.packageResult(pkg) != "fail" {
+			continue
+		}
+		s.noCut = append(s.noCut, u)
+		for i := range s.Tests[pkg] {
+			if s.Tests[pkg][i].Name == test {
+				s.Tests[pkg][i].Result = "pass"
+			}
+		}
+		s.Failed = slices.DeleteFunc(s.Failed, func(f string) bool { return f == pkg+"."+test })
+		if slices.ContainsFunc(s.Tests[pkg], func(r Result) bool { return r.Result == "fail" }) {
+			continue
+		}
+		for i := range s.Packages {
+			if s.Packages[i].Name == pkg {
+				s.Packages[i].Result = "pass"
+			}
+		}
+		s.Failed = slices.DeleteFunc(s.Failed, func(f string) bool { return f == pkg })
+	}
+}
+
+// ReleasedUnits returns the units Resolve released, sorted.
+func (s Stream) ReleasedUnits() []string {
+	return slices.Sorted(slices.Values(s.noCut))
+}
+
+// Released returns data, the go test -json stream this Stream read, with the fail events of the tests Resolve released,
+// and of the packages it cleared, turned into passes, for the reports; the stream itself stays as it ran.
+func (s Stream) Released(data []byte) []byte {
+	if len(s.noCut) == 0 {
+		return data
+	}
+	released := map[string]bool{}
+	cleared := map[string]bool{}
+	for _, u := range s.noCut {
+		released[u] = true
+		pkg, _, _ := strings.Cut(u, " ")
+		cleared[pkg] = s.packageResult(pkg) == "pass"
+	}
+	var out bytes.Buffer
+	for line := range bytes.Lines(data) {
+		out.Write(s.release(line, released, cleared))
+	}
+	return out.Bytes()
+}
+
+func (s Stream) release(line []byte, released, cleared map[string]bool) []byte {
+	if !bytes.Contains(line, []byte(`"Action":"fail"`)) {
+		return line
+	}
+	var fields map[string]json.RawMessage
+	var e event
+	if json.Unmarshal(line, &fields) != nil || json.Unmarshal(line, &e) != nil || e.Action != "fail" {
+		return line
+	}
+	if (e.Test == "" && cleared[e.Package] && e.FailedBuild == "") || (e.Test != "" && released[e.Package+" "+e.Test]) {
+		fields["Action"] = json.RawMessage(`"pass"`)
+		if data, err := json.Marshal(fields); err == nil {
+			return append(data, '\n')
+		}
+	}
+	return line
+}
+
 func testNames(rs []Result) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range rs {
@@ -327,6 +464,11 @@ func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Du
 	for _, u := range seen {
 		unit := f.Units[u]
 		unit.Seen = p.Generation
+		f.Units[u] = unit
+	}
+	for _, u := range s.noCut {
+		unit := f.Units[u]
+		unit.Seen, unit.NoCut = p.Generation, true
 		f.Units[u] = unit
 	}
 	var over time.Duration

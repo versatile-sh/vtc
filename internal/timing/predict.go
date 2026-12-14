@@ -133,7 +133,7 @@ func (f File) PackageOverhead() (time.Duration, bool) {
 }
 
 // Prune deletes the units no plan listed in the last keep generations (Seen at or below Plans-keep) and returns their
-// names, sorted. A keep below 1 means DefaultKeepPlans; a file with no plan generation is left whole.
+// names, sorted. A unit marked NoCut is kept. A keep below 1 means DefaultKeepPlans; a file with no plan generation is left whole.
 func (f *File) Prune(keep int) []string {
 	if keep < 1 {
 		keep = DefaultKeepPlans
@@ -143,7 +143,7 @@ func (f *File) Prune(keep int) []string {
 	}
 	var gone []string
 	for name, u := range f.Units {
-		if u.Seen <= f.Plans-keep {
+		if u.Seen <= f.Plans-keep && !u.NoCut {
 			gone = append(gone, name)
 			delete(f.Units, name)
 		}
