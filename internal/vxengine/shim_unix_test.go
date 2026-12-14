@@ -78,7 +78,7 @@ func TestTheEnginePassesTheOutputAndExitCodeOfVxtestThroughUnchanged(t *testing.
 	f := newFake(t)
 	events := "{\"Action\":\"start\",\"Package\":\"m/a\"}\n{\"Action\":\"fail\",\"Package\":\"m/a\"}\n{\"Action\":\"skip\",\"Package\":\"m/b\"}\n"
 	got := f.run(t, shardWords, "1", events, "warning\n")
-	want := []string{"-all", "-no-config", "-remote=", "-build", "native", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
+	want := []string{"-all", "-no-config", "-remote=", "-build", "go", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
 	if got.fellBack || got.code != 1 || got.stdout != events || got.stderr != "warning\n" || !slices.Equal(got.args, want) {
 		t.Fatalf("got %+v, want vxtest's exit 1, its stdout and stderr byte for byte and the args %q", got, want)
 	}
