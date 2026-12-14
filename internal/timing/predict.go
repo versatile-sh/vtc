@@ -118,6 +118,20 @@ func jump(base, v int64) int {
 	return 0
 }
 
+// StartupCost returns the nearest-rank p75 of the recorded fixed cost of starting one shard's step: the time its
+// process took outside the first and last test event. ok is false when no shard recorded one.
+func (f File) StartupCost() (time.Duration, bool) {
+	if len(f.Startup) == 0 {
+		return 0, false
+	}
+	ms := make([]int64, len(f.Startup))
+	for i, s := range f.Startup {
+		ms[i] = s.Milliseconds
+	}
+	slices.Sort(ms)
+	return time.Duration(nearest(ms, 3, 4)) * time.Millisecond, true
+}
+
 // PackageOverhead returns the nearest-rank p75 of the recorded per-package compile, link and start cost of a shard.
 // ok is false when no shard recorded one.
 func (f File) PackageOverhead() (time.Duration, bool) {
