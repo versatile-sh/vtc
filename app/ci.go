@@ -338,13 +338,29 @@ func ciAffected(ctx context.Context, env Env, t ciTarget, base string, force boo
 	}
 	units, narrowed := sel.only[t.step.ID]
 	if !narrowed {
-		return nil, fmt.Sprintf("since %s: every package of task %s", base, t.step.ID), nil
+		return nil, fmt.Sprintf("since %s: every package of task %s%s", base, t.step.ID, notNarrowedWhy(sel, t.step.ID)), nil
 	}
 	keep := make(map[string]bool, len(units))
 	for _, u := range units {
 		keep[u] = true
 	}
 	return keep, fmt.Sprintf("since %s: %s of task %s reached", base, plural(len(keep), "package"), t.step.ID), nil
+}
+
+func notNarrowedWhy(sel selected, step string) string {
+	if sel.selection == nil {
+		return ""
+	}
+	for _, d := range sel.selection.Steps {
+		if d.ID != step || d.Rule == "" {
+			continue
+		}
+		if strings.Contains(d.Rule, "not trusted") {
+			return ": " + d.Rule + "; --force-selection narrows it anyway"
+		}
+		return ": " + d.Rule
+	}
+	return ""
 }
 
 func listTestFiles(ctx context.Context, t ciTarget, dir string) ([]ci.TestFiles, error) {
@@ -692,6 +708,13 @@ func digestFile(path string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+func cachedNote(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (%d cached)", n)
+}
+
 func emptyShardWarning(shards, units int) string {
 	if units >= shards {
 		return ""
@@ -882,7 +905,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	default:
 		verdict = "FAIL"
 	}
-	fmt.Fprintf(stdout, "shard %d of %d: %s in %s, %s; record %s\n", shard, len(plan.Shards), verdict, textDuration(rec.WallMS), plural(len(rec.Packages), "package"), dir)
+	fmt.Fprintf(stdout, "shard %d of %d: %s in %s, %s%s; record %s\n", shard, len(plan.Shards), verdict, textDuration(rec.WallMS), plural(len(rec.Packages), "package"), cachedNote(parsed.Cached()), dir)
 	for _, f := range rec.Failed {
 		fmt.Fprintf(stdout, "fail     %s\n", f)
 	}
