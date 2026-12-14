@@ -9,7 +9,7 @@ import (
 func TestBothCommandNamesRun(t *testing.T) {
 	goTool, err := exec.LookPath("go")
 	if err != nil {
-		t.Skip("go tool not on PATH")
+		t.Fatalf("go tool not on PATH: %v", err)
 	}
 	dir := t.TempDir()
 	var outputs []string
