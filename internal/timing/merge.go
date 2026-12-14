@@ -60,6 +60,7 @@ func (m *Merger) Add(f File) error {
 		}
 		acc.Samples = append(acc.Samples, unit.Samples...)
 		acc.Seen = max(acc.Seen, unit.Seen)
+		acc.NoCut = acc.NoCut || unit.NoCut
 		out.Units[name] = acc
 	}
 	for pkg, cost := range f.Build {
