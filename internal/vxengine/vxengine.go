@@ -326,49 +326,13 @@ func lookup(environ []string, key string) string {
 const EngineVar = "SHINSOKU_ENGINE"
 
 // Selected reports whether the vxtest engine runs by default: a vxtest binary is found or vxtest may run in process, and
-// EngineVar is not go and, unless it is vxtest, the cache is kept (Warm): an empty one measured slower than go test.
+// EngineVar is not go. It runs from the first run, cold or warm.
 func Selected(environ []string) bool {
 	switch lookup(environ, EngineVar) {
-	case "vxtest":
+	case "vxtest", "":
 		return Find(environ) != "" || InProcessAllowed(environ)
-	case "":
-		return (Find(environ) != "" || InProcessAllowed(environ)) && Warm(CacheDir(environ))
 	}
 	return false
-}
-
-// Auto is Selected decided once per process and cache directory: a run that finds the engine available but the cache
-// empty stays on go test for its whole life and leaves a marker (Note), so only the next run starts the engine.
-func Auto(environ []string) bool {
-	dir := CacheDir(environ)
-	key := strings.Join([]string{dir, lookup(environ, EngineVar), lookup(environ, Override), lookup(environ, InProcessVar), lookup(environ, "PATH")}, "\x00")
-	autoMu.Lock()
-	defer autoMu.Unlock()
-	if d, ok := autoSeen[key]; ok {
-		return d
-	}
-	d := Selected(environ)
-	autoSeen[key] = d
-	if !d && lookup(environ, EngineVar) == "" && (Find(environ) != "" || InProcessAllowed(environ)) {
-		Note(dir)
-	}
-	return d
-}
-
-var (
-	autoMu   sync.Mutex
-	autoSeen = map[string]bool{}
-)
-
-// Note leaves the marker that makes Warm true in dir; it is best effort and costs one small file.
-func Note(dir string) {
-	if dir == "" {
-		return
-	}
-	if os.MkdirAll(dir, 0o750) != nil {
-		return
-	}
-	_ = os.WriteFile(filepath.Join(dir, "seen"), nil, 0o600)
 }
 
 // UserCacheDir returns the user cache directory environ names: XDG_CACHE_HOME, or $HOME/.cache on Linux, or the system default.
@@ -390,20 +354,4 @@ func CacheDir(environ []string) string {
 		return ""
 	}
 	return filepath.Join(dir, "shinsoku", "vxtest")
-}
-
-// Warm reports whether dir holds at least one entry, which is what an earlier engine run leaves.
-func Warm(dir string) bool {
-	if dir == "" {
-		return false
-	}
-	entries, err := os.ReadDir(dir)
-	return err == nil && len(entries) > 0
-}
-
-// EndRun forgets the decisions Auto made, as a new process would; tests use it to simulate the next run.
-func EndRun() {
-	autoMu.Lock()
-	defer autoMu.Unlock()
-	clear(autoSeen)
 }
