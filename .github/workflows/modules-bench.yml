@@ -40,7 +40,7 @@ jobs:
           VXTEST_REV: ${{ steps.vxtest.outputs.rev }}
         run: |
           set -euo pipefail
-          go build -o "$RUNNER_TEMP/shinsoku" ./cmd/shinsoku
+          go build -o "$RUNNER_TEMP/shinsoku" ./cmd/vtc
           echo "VXTEST_BIN=$(tools/vxtest.sh)" >> "$GITHUB_ENV"
       - name: Plan and run a seven-module fixture through vxtest --all
         env:

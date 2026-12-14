@@ -36,7 +36,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Build vtc
-        run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/shinsoku
+        run: go build -o "$RUNNER_TEMP/bin/shinsoku" ./cmd/vtc
       - name: Fixtures
         run: tools/bench/fixtures.sh "$RUNNER_TEMP/fixtures"
       - name: Mutations

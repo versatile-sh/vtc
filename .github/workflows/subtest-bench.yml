@@ -32,7 +32,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Build shinsoku
-        run: go build -o "$RUNNER_TEMP/shinsoku" ./cmd/shinsoku
+        run: go build -o "$RUNNER_TEMP/shinsoku" ./cmd/vtc
       - name: Measure
         env:
           SHARDS: ${{ inputs.shards || '4' }}
