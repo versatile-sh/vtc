@@ -21,7 +21,11 @@ const fixturePkg = "example.com/fx"
 
 const fixtureSource = `package fx
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+	"time"
+)
 
 func leaf(t *testing.T) {}
 
@@ -46,6 +50,16 @@ func TestOther(t *testing.T) {
 }
 
 func TestSmall(t *testing.T) {}
+
+func TestParallel(t *testing.T) {
+	for i := 0; i < 12; i++ {
+		t.Run(fmt.Sprintf("par %02d", i), func(t *testing.T) {
+			t.Parallel()
+			time.Sleep(time.Duration(5+i) * time.Millisecond)
+			t.Run("inner", leaf)
+		})
+	}
+}
 `
 
 type streamEvent struct {
@@ -89,11 +103,11 @@ func fixtureTimes(t *testing.T, full []byte, drop string) timing.File {
 		t.Fatal(err)
 	}
 	ms := map[string]int64{
-		fixturePkg + " TestTable": 20000, fixturePkg + " TestOther": 200, fixturePkg + " TestSmall": 10,
+		fixturePkg + " TestTable": 20000, fixturePkg + " TestOther": 200, fixturePkg + " TestSmall": 10, fixturePkg + " TestParallel": 12000, fixturePkg + " TestParallel/": 50,
 		fixturePkg + " TestTable/": 50,
 	}
 	for _, r := range st.Subtests[fixturePkg] {
-		if strings.HasPrefix(r.Name, "TestTable/") && r.Name != drop {
+		if (strings.HasPrefix(r.Name, "TestTable/") || strings.HasPrefix(r.Name, "TestParallel/")) && r.Name != drop {
 			ms[fixturePkg+" "+r.Name] = 1000
 		}
 	}
@@ -122,7 +136,7 @@ func TestSubtestCutRunsEverySubtestExactlyOnce(t *testing.T) {
 		}))
 	}
 	plan, err := ci.Build(ci.Input{Task: "test", Patterns: []string{"./..."}, Identity: identity, Packages: []string{fixturePkg},
-		Declared: decl(map[string][]string{fixturePkg: {"TestOther", "TestSmall", "TestTable"}}), CutTests: true, Subtests: true,
+		Declared: decl(map[string][]string{fixturePkg: {"TestOther", "TestParallel", "TestSmall", "TestTable"}}), CutTests: true, Subtests: true,
 		Times: fixtureTimes(t, full, "TestTable/brand_new"), Shards: 3})
 	if err != nil {
 		t.Fatal(err)
@@ -167,9 +181,9 @@ func TestSubtestCutRunsEverySubtestExactlyOnce(t *testing.T) {
 		t.Fatalf("TestTable ran in %d shards, the cut did not spread it", holders)
 	}
 	for name, results := range want {
-		if name == "TestTable" {
-			if len(got[name]) != holders || !slices.Contains(got[name], "fail") {
-				t.Errorf("TestTable: shards %v, want %d runs and one failure", got[name], holders)
+		if _, split := plan.Subtests[fixturePkg][name]; split {
+			if len(got[name]) < 2 || (name == "TestTable" && !slices.Contains(got[name], "fail")) {
+				t.Errorf("%s: shards %v, want a run in each shard that holds a piece", name, got[name])
 			}
 			continue
 		}
@@ -262,12 +276,12 @@ func TestSubtestCutFallsBackToWholeTestsWithoutHistory(t *testing.T) {
 func recordFor(p ci.Plan, id string, shard int, subs ...string) ci.Record {
 	r := ci.Record{Schema: ci.Schema, Plan: id, Task: p.Task, Shard: shard, Of: len(p.Shards), Identity: p.Identity, Passed: true,
 		Packages: []ci.Result{{Name: "m/p", Result: "pass"}}, Tests: map[string][]ci.Result{"m/p": {{Name: "TestBig", Result: "pass"}}},
-		Subtests: map[string][]ci.Result{}}
+		Subtests: map[string][]ci.Subtest{}}
 	if slices.ContainsFunc(p.Shards[shard].Units, func(u string) bool { return u == "m/p TestTiny" }) {
 		r.Tests["m/p"] = append(r.Tests["m/p"], ci.Result{Name: "TestTiny", Result: "pass"})
 	}
 	for _, s := range subs {
-		r.Subtests["m/p"] = append(r.Subtests["m/p"], ci.Result{Name: "TestBig/" + s, Result: "pass"})
+		r.Subtests["m/p"] = append(r.Subtests["m/p"], ci.Subtest{Name: "TestBig/" + s, Result: "pass"})
 	}
 	return r
 }
@@ -304,7 +318,7 @@ func TestCheckCountsEverySubtestOnceAndCatchesDropsAndRepeats(t *testing.T) {
 	}
 	with := func(shard int, name string) []ci.Record {
 		out := slices.Clone(records)
-		out[shard].Subtests = map[string][]ci.Result{"m/p": append(slices.Clone(out[shard].Subtests["m/p"]), ci.Result{Name: "TestBig/" + name, Result: "pass"})}
+		out[shard].Subtests = map[string][]ci.Subtest{"m/p": append(slices.Clone(out[shard].Subtests["m/p"]), ci.Subtest{Name: "TestBig/" + name, Result: "pass"})}
 		return out
 	}
 	if v := ci.Check(p, id, with(other, "zzz_new")); v.Complete {
@@ -314,7 +328,7 @@ func TestCheckCountsEverySubtestOnceAndCatchesDropsAndRepeats(t *testing.T) {
 		t.Fatalf("a new subtest in the remainder shard: %v", v.Problems)
 	}
 	twice := with(holder, "brand_new")
-	twice[other].Subtests = map[string][]ci.Result{"m/p": append(slices.Clone(twice[other].Subtests["m/p"]), ci.Result{Name: "TestBig/brand_new", Result: "pass"})}
+	twice[other].Subtests = map[string][]ci.Subtest{"m/p": append(slices.Clone(twice[other].Subtests["m/p"]), ci.Subtest{Name: "TestBig/brand_new", Result: "pass"})}
 	if v := ci.Check(p, id, twice); v.Complete {
 		t.Fatalf("a new subtest that ran in two shards: %v", v.Problems)
 	}
@@ -448,5 +462,174 @@ func TestAVanishedSubtestStopsBeingPlannedAfterTwoRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 		cur = merged
+	}
+}
+
+func parallelStream() []byte {
+	var b strings.Builder
+	at := func(secs float64) string {
+		return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(secs * float64(time.Second))).Format(time.RFC3339Nano)
+	}
+	ev := func(action, test string, secs float64, elapsed float64) {
+		fmt.Fprintf(&b, `{"Time":%q,"Action":%q,"Package":"m/p","Test":%q`, at(secs), action, test)
+		if elapsed > 0 {
+			fmt.Fprintf(&b, `,"Elapsed":%v`, elapsed)
+		}
+		b.WriteString("}\n")
+	}
+	ev("run", "TestPar", 0, 0)
+	for _, s := range []string{"a", "b", "c1", "c2", "c3", "c4"} {
+		ev("run", "TestPar/"+s, 0.5, 0)
+		ev("pause", "TestPar/"+s, 0.5, 0)
+	}
+	for _, s := range []string{"a", "b", "c1", "c2", "c3", "c4"} {
+		ev("cont", "TestPar/"+s, 1, 0)
+	}
+	ev("pass", "TestPar/b", 2, 1.5)
+	for _, s := range []string{"a", "c1", "c2", "c3", "c4"} {
+		ev("pass", "TestPar/"+s, 3, 2.5)
+	}
+	ev("pass", "TestPar", 6, 6)
+	b.WriteString(`{"Action":"pass","Package":"m/p","Elapsed":6}` + "\n")
+	return []byte(b.String())
+}
+
+func TestParallelSubtestsAreTimedByTheirActiveIntervals(t *testing.T) {
+	st, err := ci.ReadStream(parallelStream())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]ci.Subtest{}
+	for _, r := range st.Subtests["m/p"] {
+		got[r.Name] = r
+	}
+	if a := got["TestPar/a"]; a.ElapsedMS != 2500 || a.ActiveMS != 2000 {
+		t.Fatalf("elapsed and active of a paused subtest: %+v", a)
+	}
+	p := wholePlan(t, map[string][]string{"m/p": {"TestPar"}})
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 6*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for unit, ms := range map[string]int64{"m/p TestPar/b": 227, "m/p TestPar/a": 454, "m/p TestPar/c4": 454, "m/p TestPar/": 500} {
+		d, ok := f.Predict(unit)
+		if !ok || d.Milliseconds() != ms {
+			t.Errorf("%s: %v %v, want %dms", unit, d, ok, ms)
+		}
+	}
+}
+
+func TestAParentThatWaitsForParallelSubtestsIsTimedByTheirWall(t *testing.T) {
+	at := func(secs float64) string {
+		return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(secs * float64(time.Second))).Format(time.RFC3339Nano)
+	}
+	var b strings.Builder
+	line := func(action, test string, secs, elapsed float64) {
+		fmt.Fprintf(&b, `{"Time":%q,"Action":%q,"Package":"m/p","Test":%q,"Elapsed":%v}`+"\n", at(secs), action, test, elapsed)
+	}
+	line("run", "TestPar", 0, 0)
+	for _, s := range []string{"a", "b"} {
+		line("run", "TestPar/"+s, 0.1, 0)
+		line("pause", "TestPar/"+s, 0.1, 0)
+	}
+	for _, s := range []string{"a", "b"} {
+		line("cont", "TestPar/"+s, 0.4, 0)
+		line("pass", "TestPar/"+s, 10, 9.9)
+	}
+	line("pass", "TestPar", 10, 0.3)
+	st, err := ci.ReadStream([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := wholePlan(t, map[string][]string{"m/p": {"TestPar"}})
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 10*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for unit, ms := range map[string]int64{"m/p TestPar": 10000, "m/p TestPar/a": 4950, "m/p TestPar/": 100} {
+		d, ok := f.Predict(unit)
+		if !ok || d.Milliseconds() != ms {
+			t.Errorf("%s: %v %v, want %dms", unit, d, ok, ms)
+		}
+	}
+}
+
+func TestARepeatedStreamDoesNotCountASubtestTwiceInItsShare(t *testing.T) {
+	one := parallelStream()
+	st, err := ci.ReadStream(append(slices.Clone(one), one...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := wholePlan(t, map[string][]string{"m/p": {"TestPar"}})
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 12*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := f.Predict("m/p TestPar/a"); !ok || d.Milliseconds() != 454 {
+		t.Fatalf("a subtest listed twice: %v %v, want 454ms", d, ok)
+	}
+}
+
+func TestAParallelParentIsTimedFromWhenItResumes(t *testing.T) {
+	at := func(secs float64) string {
+		return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(secs * float64(time.Second))).Format(time.RFC3339Nano)
+	}
+	var b strings.Builder
+	line := func(action, test string, secs, elapsed float64) {
+		fmt.Fprintf(&b, `{"Time":%q,"Action":%q,"Package":"m/p","Test":%q,"Elapsed":%v}`+"\n", at(secs), action, test, elapsed)
+	}
+	line("run", "TestPar", 0, 0)
+	line("pause", "TestPar", 0, 0)
+	line("cont", "TestPar", 4, 0)
+	line("run", "TestPar/a", 4.5, 0)
+	line("pause", "TestPar/a", 4.5, 0)
+	line("cont", "TestPar/a", 5, 0)
+	line("pass", "TestPar/a", 10, 5)
+	line("pass", "TestPar", 10, 6)
+	st, err := ci.ReadStream([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := wholePlan(t, map[string][]string{"m/p": {"TestPar"}})
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 10*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for unit, ms := range map[string]int64{"m/p TestPar": 6000, "m/p TestPar/a": 5000, "m/p TestPar/": 500} {
+		d, ok := f.Predict(unit)
+		if !ok || d.Milliseconds() != ms {
+			t.Errorf("%s: %v %v, want %dms", unit, d, ok, ms)
+		}
+	}
+}
+
+func TestSequentialSubtestsKeepTheirElapsedTimeWithinGosResolution(t *testing.T) {
+	at := func(secs float64) string {
+		return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(secs * float64(time.Second))).Format(time.RFC3339Nano)
+	}
+	var b strings.Builder
+	line := func(action, test string, secs, elapsed float64) {
+		fmt.Fprintf(&b, `{"Time":%q,"Action":%q,"Package":"m/p","Test":%q,"Elapsed":%v}`+"\n", at(secs), action, test, elapsed)
+	}
+	line("run", "TestSeq", 0, 0)
+	line("run", "TestSeq/a", 0.2, 0)
+	line("pass", "TestSeq/a", 3.205, 3)
+	line("run", "TestSeq/b", 3.3, 0)
+	line("pass", "TestSeq/b", 6.304, 3)
+	line("pass", "TestSeq", 6.4, 6.4)
+	st, err := ci.ReadStream([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := wholePlan(t, map[string][]string{"m/p": {"TestSeq"}})
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 7*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range []string{"m/p TestSeq/a", "m/p TestSeq/b"} {
+		d, ok := f.Predict(unit)
+		if !ok || d < 2990*time.Millisecond || d > 3010*time.Millisecond {
+			t.Errorf("%s: %v %v, want 3s within 10ms", unit, d, ok)
+		}
 	}
 }

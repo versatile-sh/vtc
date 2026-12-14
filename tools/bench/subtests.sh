@@ -23,8 +23,9 @@ import (
 func table(t *testing.T, n int) {
 	time.Sleep(300 * time.Millisecond)
 	for i := 0; i < n; i++ {
-		d := time.Duration(10+(i*37)%91) * time.Millisecond
+		d := time.Duration(30+(i*37)%271) * time.Millisecond
 		t.Run(fmt.Sprintf("case %03d", i), func(t *testing.T) {
+			t.Parallel()
 			time.Sleep(d)
 			t.Run("nested", func(t *testing.T) {})
 		})
@@ -118,5 +119,14 @@ EOF
   summary "whole tests" "$out/unsplit-walls.txt"
   summary "subtest cut" "$out/subtests-walls.txt"
   echo
+  echo "Subtests are parallel, so the plan is built from their active time."
   echo "Leaf results compared with the full run: $(wc -l <"$out/full-leaves.txt") tests and subtests, identical in both plans."
 } | tee "$out/summary.md"
+
+python3 - "$out/subtests-walls.txt" <<'PY'
+import sys
+walls = [int(x) for x in open(sys.argv[1]).read().split()]
+ratio = max(walls) / (sum(walls) / len(walls))
+if ratio > 1.1:
+    sys.exit(f"max/mean {ratio:.3f} of the subtest cut is above 1.1")
+PY
