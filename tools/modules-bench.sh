@@ -6,9 +6,10 @@ vxtest="${2:?vxtest binary}"
 work="${3:?work directory}"
 shards="${4:-4}"
 modules=7
+out="$work-out"
 
-rm -rf "$work"
-mkdir -p "$work"
+rm -rf "$work" "$out"
+mkdir -p "$work" "$out"
 cd "$work"
 export GOWORK=off GOFLAGS= GOTOOLCHAIN=local
 
@@ -58,18 +59,18 @@ git commit -q -m fixture
 now() { date +%s%3N; }
 
 start=$(now)
-: > serial.jsonl
+: > "$out/serial.jsonl"
 for m in $(seq 1 "$modules"); do
   if [ "$m" = 7 ]; then
-    (cd "m$m" && VXTEST_SPAWNTRACE=off go test -json -count=1 ./... >> ../serial.jsonl)
+    (cd "m$m" && VXTEST_SPAWNTRACE=off go test -json -count=1 ./... >> "$out/serial.jsonl")
   else
-    (cd "m$m" && go test -json -count=1 ./... >> ../serial.jsonl)
+    (cd "m$m" && go test -json -count=1 ./... >> "$out/serial.jsonl")
   fi
 done
 serial_ms=$(($(now) - start))
 
 round() {
-  "$shinsoku" plan test --shards "$shards" > "plan-$1.txt"
+  "$shinsoku" plan test --shards "$shards" > "$out/plan-$1.txt"
   walls=""
   for i in $(seq 0 $((shards - 1))); do
     "$shinsoku" test --shard "$i" > /dev/null
@@ -85,15 +86,15 @@ stats() {
 first=$(round 1)
 "$shinsoku" times merge .shinsoku/shards/* > /dev/null
 second=$(round 2)
-"$shinsoku" check .shinsoku/plan.json .shinsoku/shards/* | tee check.txt
+"$shinsoku" check .shinsoku/plan.json .shinsoku/shards/* | tee "$out/check.txt"
 
 units() {
   jq -r 'select(.Test != null and (.Action == "pass" or .Action == "fail" or .Action == "skip")) | "\(.Package) \(.Test) \(.Action)"' "$@" | sort
 }
-units serial.jsonl > serial.units
-units .shinsoku/shards/*/test.json > shards.units
-if ! diff -q serial.units shards.units > /dev/null; then
-  diff serial.units shards.units | head -20
+units "$out/serial.jsonl" > "$out/serial.units"
+units .shinsoku/shards/*/test.json > "$out/shards.units"
+if ! diff -q "$out/serial.units" "$out/shards.units" > /dev/null; then
+  diff "$out/serial.units" "$out/shards.units" | head -20
   echo "the union of the shards differs from the serial run" >&2
   exit 1
 fi
@@ -109,9 +110,9 @@ read -r max2 mean2 ratio2 <<< "$(stats "$second")"
   echo "| Shards, no timings | $max1 | $mean1 | $ratio1 |"
   echo "| Shards, after one learning run | $max2 | $mean2 | $ratio2 |"
   echo
-  echo "Tests in the serial run and in the union of the shards: $(wc -l < serial.units) and $(wc -l < shards.units), identical."
+  echo "Tests in the serial run and in the union of the shards: $(wc -l < "$out/serial.units") and $(wc -l < "$out/shards.units"), identical."
   echo
   echo '```'
-  cat plan-2.txt
+  cat "$out/plan-2.txt"
   echo '```'
 }
