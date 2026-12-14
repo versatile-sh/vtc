@@ -94,11 +94,32 @@ Each feature has one state:
   <img src="docs/assets/section-quick-start-light.svg" alt="Quick start" width="100%">
 </picture>
 
-Needs Go 1.27 or later and [mise](https://mise.jdx.dev) for `--from mise`. Linux, macOS and Windows are tested in CI; on Windows `--ui=tui` is not available and falls back to the stream. The command is `vtc` (today still installed as `shinsoku`; the rename is a later change), so every command below is written as it runs today. Install from source:
+Needs [mise](https://mise.jdx.dev) for `--from mise`. Linux, macOS and Windows are tested in CI; on Windows `--ui=tui` is not available and falls back to the stream. The command is `vtc`. `shinsoku`, its former name, stays as an alias for one release and runs the same program, so every command below runs under either name. Pick one way to install it.
+
+**Homebrew** (macOS), once a release is published:
+
+```sh
+brew install versatile-sh/tap/vtc
+```
+
+**Release archive** (Linux, macOS and Windows, amd64 and arm64): download `vtc_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) from the [releases page](https://github.com/versatile-sh/vtc/releases), check it against `checksums.txt` and put `vtc` on your `PATH`. The release also carries `THIRD_PARTY_NOTICES.txt`, and each archive has a build provenance attestation that `gh attestation verify <archive> --repo versatile-sh/vtc` checks.
+
+```sh
+sha256sum --check --ignore-missing checksums.txt
+tar -xzf vtc_<version>_linux_amd64.tar.gz vtc && install vtc ~/.local/bin/vtc
+```
+
+**`go install`** (needs Go 1.27 or later):
+
+```sh
+go install github.com/versatile-sh/vtc/cmd/vtc@latest
+```
+
+**From a clone:**
 
 ```sh
 git clone https://github.com/versatile-sh/vtc.git && cd vtc
-go build -o ~/.local/bin/shinsoku ./cmd/shinsoku
+go build -o ~/.local/bin/vtc ./cmd/vtc
 ```
 
 In a Go project that has a mise step named `check`:
