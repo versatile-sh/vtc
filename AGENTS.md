@@ -97,6 +97,10 @@ Read `report.md` first: its findings are ordered by the time at stake, each with
 
 The shards of a split `go test` step run through `vxtest` by default when a binary is found (`SHINSOKU_VXTEST`, else `PATH`); with no binary it runs in process (not on Windows), because the pinned vxc recovers the panic of every goroutine it starts. On Linux `internal/exec/local` hands such a shard command to the `app` inliner (`app/inline.go`), which runs it in the `run` process when it is the only step running; its usage comes from `getrusage` deltas and a `/proc` sampler (`internal/exec/local/meter_linux.go`). To run `go test` instead, set `engine: go` on the step, `SHINSOKU_ENGINE=go` or `SHINSOKU_VXTEST=off`. The unsplit reference run (`--serial`) is always `go test`.
 
+### Bumping vxc
+
+The in-process engine is the `vxc/test` module that `go.mod` pins, so a bench run measures that pin, not vxc main. A test fails when the pin is over 10 days old. To bump: `go get github.com/versatile-sh/vxc/test@main github.com/versatile-sh/vxc/kit@main github.com/versatile-sh/vxc/parser@main`, then set `VXTEST_REV` in `mise.toml` to the full commit and `port.GoModVersions` to the new pseudo-version; `go build ./...` and the pin tests must pass.
+
 ## Errors
 
 With `--json` anywhere on the command line, an error is printed as one line on stderr:
