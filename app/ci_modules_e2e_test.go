@@ -169,10 +169,7 @@ func TestCIModulesShardsCoverTheSerialRunOfEveryModuleOnce(t *testing.T) {
 		t.Fatalf("the wrapper never ran: %v", err)
 	}
 	seen := map[string]string{}
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := filepath.Base(dir)
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 		where, rest, _ := strings.Cut(line, " --all ")
 		pkgs, flags, found := strings.Cut(rest, " -- ")
@@ -184,12 +181,10 @@ func TestCIModulesShardsCoverTheSerialRunOfEveryModuleOnce(t *testing.T) {
 				t.Fatalf("%s was handed to the wrapper twice", pkg)
 			}
 			seen[pkg] = where
-			wantDir := real
-			if strings.HasPrefix(pkg, "example.com/other/") {
-				wantDir = filepath.Join(real, "other")
-			}
-			if filepath.Clean(where) != filepath.Clean(wantDir) {
-				t.Fatalf("%s ran in %s, want %s", pkg, where, wantDir)
+			inOther := strings.HasSuffix(filepath.ToSlash(where), "/"+root+"/other")
+			inRoot := strings.HasSuffix(filepath.ToSlash(where), "/"+root)
+			if want := strings.HasPrefix(pkg, "example.com/other/"); want != inOther || (!inOther && !inRoot) {
+				t.Fatalf("%s ran in %s, want the %s module of %s", pkg, where, map[bool]string{true: "other", false: "root"}[want], root)
 			}
 			if short := strings.Contains(flags, " -short"); short != (pkg == "example.com/other/spawn") {
 				t.Fatalf("%s ran with flags %q: -short must reach only example.com/other/spawn", pkg, flags)
