@@ -26,7 +26,7 @@ func TestErrorsAreOneJSONLineOnStderrWithJSON(t *testing.T) {
 	}{
 		{project, "VTC-E001", `unknown command "bogus"`, []string{"bogus", "--json"}},
 		{project, "VTC-E002", "flag provided but not defined: -nope", []string{"ls", "--nope", "--json"}},
-		{empty, "VTC-E010", "no shinsoku.yml in", []string{"ls", "--json"}},
+		{empty, "VTC-E010", "no vtc.yml in", []string{"ls", "--json"}},
 		{project, "VTC-E012", `no gate "nope"`, []string{"ls", "--gate", "nope", "--json"}},
 		{project, "VTC-E014", `no step "nope" in gate check`, []string{"plan", "nope", "--json"}},
 		{project, "VTC-E014", "no error code VTC-E777", []string{"explain", "VTC-E777", "--json"}},
@@ -42,7 +42,7 @@ func TestErrorsAreOneJSONLineOnStderrWithJSON(t *testing.T) {
 		if err := json.Unmarshal([]byte(r.stderr), &got); err != nil {
 			t.Fatalf("%v: %v\n%s", c.args, err, r.stderr)
 		}
-		if got.Schema != "shinsoku.error/1" || got.Code != c.code || got.Exit != app.ExitUsage || !strings.Contains(got.Message, c.message) || got.Cause == "" || got.Fix == "" {
+		if got.Schema != "vtc.error/1" || got.Code != c.code || got.Exit != app.ExitUsage || !strings.Contains(got.Message, c.message) || got.Cause == "" || got.Fix == "" {
 			t.Errorf("%v: %+v", c.args, got)
 		}
 	}
@@ -51,10 +51,10 @@ func TestErrorsAreOneJSONLineOnStderrWithJSON(t *testing.T) {
 func TestErrorsWithoutJSONKeepTheirHumanText(t *testing.T) {
 	project := setup(t)
 	for args, want := range map[string]string{
-		"bogus":             "shinsoku: unknown command \"bogus\"\n(see shinsoku --help)\n",
-		"ls --nope":         "shinsoku: flag provided but not defined: -nope (see shinsoku ls --help)\n(see shinsoku --help)\n",
-		"ls --gate nope":    "shinsoku: no gate \"nope\" in the configuration: use one of check\n(see shinsoku --help)\n",
-		"ls --json=false x": "shinsoku: ls takes no arguments (see shinsoku ls --help)\n(see shinsoku --help)\n",
+		"bogus":             "vtc: unknown command \"bogus\"\n(see vtc --help)\n",
+		"ls --nope":         "vtc: flag provided but not defined: -nope (see vtc ls --help)\n(see vtc --help)\n",
+		"ls --gate nope":    "vtc: no gate \"nope\" in the configuration: use one of check\n(see vtc --help)\n",
+		"ls --json=false x": "vtc: ls takes no arguments (see vtc ls --help)\n(see vtc --help)\n",
 	} {
 		r := cli(t, newEnv(t, project), strings.Fields(args)...)
 		if r.code != app.ExitUsage || r.stderr != want {

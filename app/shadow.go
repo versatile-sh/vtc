@@ -40,7 +40,7 @@ func shadowCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage(fmt.Sprintf("shadow takes no task names, got %s (see shinsoku shadow --help)", strings.Join(positional, " ")))
+		return badUsage(fmt.Sprintf("shadow takes no task names, got %s (see vtc shadow --help)", strings.Join(positional, " ")))
 	}
 	jobs, err := concurrency(jobsText, env.CPUs)
 	if err != nil {
@@ -287,7 +287,7 @@ func confirmed(ctx context.Context, r, ref schema.Report) error {
 var errRefused = errors.New("the confirming rerun proves nothing")
 
 func refused(stderr io.Writer, err error) error {
-	fmt.Fprintf(stderr, "shinsoku: %v\n", err)
+	fmt.Fprintf(stderr, "vtc: %v\n", err)
 	return errFailed
 }
 
@@ -375,7 +375,7 @@ func shadowStatusCmd(env Env, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage("shadow status takes no arguments (see shinsoku shadow status --help)")
+		return badUsage("shadow status takes no arguments (see vtc shadow status --help)")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -409,7 +409,7 @@ func shadowStatusCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "gate %s: %s; ledger %s\n", g.Name, trust, shownPath(env, ledger.Path))
 	if len(out) == 0 {
-		fmt.Fprintln(stdout, "no shadow run yet (run: shinsoku shadow)")
+		fmt.Fprintln(stdout, "no shadow run yet (run: vtc shadow)")
 		return nil
 	}
 	width := len("step")

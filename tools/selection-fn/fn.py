@@ -78,7 +78,7 @@ def readpath(cwd):
         with open(os.path.join(cwd, rel), "w") as f:
             f.write(text)
     with open(os.path.join(cwd, ".git", "info", "exclude"), "a") as f:
-        f.write(".shinsoku\n")
+        f.write(".vtc\n")
     git(cwd, "add", "-A")
     git(cwd, "commit", "-qm", "readpath")
 
@@ -87,7 +87,7 @@ def candidates(cwd):
     if os.path.basename(cwd).startswith("readpath"):
         return ["a/a.go"], []
     files = git(cwd, "ls-files", "*.go").split()
-    files = [f for f in files if "testdata/" not in f and not f.startswith("vendor/") and f != "shinsoku.yml"]
+    files = [f for f in files if "testdata/" not in f and not f.startswith("vendor/") and f != "vtc.yml"]
     lib = [f for f in files if not f.endswith("_test.go")]
     tests = [f for f in files if f.endswith("_test.go") and '"testing"' in open(os.path.join(cwd, f), errors="replace").read()]
     return spread(lib, N_LIB), spread(tests, N_TEST)
@@ -123,12 +123,12 @@ def main():
         lib, tests = candidates(cwd)
         truth = {}
         for engine, select in ENGINES.items():
-            with open(os.path.join(cwd, "shinsoku.yml"), "w") as f:
+            with open(os.path.join(cwd, "vtc.yml"), "w") as f:
                 f.write(
                     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n"
                     "%s        select: %s\n        split:\n          by: gotest\n          shards: 2\n          tests: true\n          flags: \"-count=1\"\n" % (STEP_ENV.get(corpus, ""), select)
                 )
-            git(cwd, "add", "shinsoku.yml")
+            git(cwd, "add", "vtc.yml")
             git(cwd, "commit", "-qm", "config " + engine)
             for rel in lib + tests:
                 mutate(cwd, rel)

@@ -66,7 +66,7 @@ func TestTreeStaysTheSameUntilAnInputChanges(t *testing.T) {
 	same(true, "unchanged")
 	write(t, filepath.Join(dir, "test-results", "trace.zip"), "x")
 	write(t, filepath.Join(dir, "node_modules", "x", "index.js"), "x")
-	write(t, filepath.Join(dir, ".shinsoku", "playwright-plan.json"), "{}")
+	write(t, filepath.Join(dir, ".vtc", "playwright-plan.json"), "{}")
 	same(true, "only outputs, node_modules and dot directories changed")
 	write(t, filepath.Join(dir, "tests", "new.spec.ts"), "test('new')")
 	same(false, "a spec file was added")

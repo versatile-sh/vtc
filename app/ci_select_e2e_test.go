@@ -32,7 +32,7 @@ func selectionDoc(t *testing.T, dir string, edit func(m map[string]any), units .
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, ".shinsoku", "selection.json")
+	path := filepath.Join(dir, ".vtc", "selection.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func selectedCycle(t *testing.T, env app.Env, selection string) result {
 	for i := range shards {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
 	}
-	return mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, shards...)...)
+	return mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, shards...)...)
 }
 
 func selectionRepo(t *testing.T) (string, app.Env) {
@@ -117,7 +117,7 @@ func TestCIPlanSelectFromEmptySelectionIsNothingSelectedNeverPassed(t *testing.T
 	for i := range 2 {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
 	}
-	check := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json", "--json"}, ciShardDirs(2)...)...)
+	check := mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json", "--json"}, ciShardDirs(2)...)...)
 
 	if !readPlan(t, dir).Selection.Empty {
 		t.Fatal("the plan does not say it is empty")
@@ -172,7 +172,7 @@ func TestCIPlanSelectFromRefusesWhatItCannotFollow(t *testing.T) {
 			if !strings.Contains(r.stderr, c.message) {
 				t.Fatalf("stderr does not say %q:\n%s", c.message, r.stderr)
 			}
-			if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "plan.json")); err == nil {
+			if _, err := os.Stat(filepath.Join(dir, ".vtc", "plan.json")); err == nil {
 				t.Fatal("a refused selection wrote a plan")
 			}
 		})
@@ -190,7 +190,7 @@ func TestCICheckRefusesRecordsMadeUnderAnotherSelection(t *testing.T) {
 	selectedCycle(t, env, selectionDoc(t, dir, nil, selUnit{ID: chg + "beta"}))
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", strconv.Itoa(changeShards), "--select-from", selectionDoc(t, dir, nil, selUnit{ID: chg + "gamma"}))
 
-	r := mustCLI(t, env, app.ExitFail, append([]string{"check", ".shinsoku/plan.json"}, ciShardDirs(changeShards)...)...)
+	r := mustCLI(t, env, app.ExitFail, append([]string{"check", ".vtc/plan.json"}, ciShardDirs(changeShards)...)...)
 
 	if !strings.Contains(r.stdout, "another plan") {
 		t.Fatalf("check does not name the other plan:\n%s", r.stdout)

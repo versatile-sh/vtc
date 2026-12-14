@@ -159,7 +159,7 @@ func (st *State) header() string {
 	if st.ended {
 		elapsed = st.wall
 	}
-	parts := []string{"shinsoku"}
+	parts := []string{"vtc"}
 	if st.ended {
 		parts = append(parts, st.paint(palette[st.runStatus], strings.ToUpper(string(st.runStatus))))
 	}

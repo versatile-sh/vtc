@@ -189,7 +189,7 @@ func TestAnUnchangedPlanAsksGoOnlyForItsListingAndWritesTheSamePlan(t *testing.T
 	dir := goCacheRepo(t, "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2}\n")
 	goLog := spawnLog(t)
 	env := goCacheEnv(t, dir)
-	plan := filepath.Join(dir, ".shinsoku", "plan.json")
+	plan := filepath.Join(dir, ".vtc", "plan.json")
 	read := func() string {
 		data, err := os.ReadFile(plan)
 		if err != nil {

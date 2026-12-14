@@ -15,7 +15,7 @@ import (
 	"github.com/versatile-sh/vtc/internal/split/playwright"
 )
 
-const fakeNpxEnv = "SHINSOKU_FAKE_NPX"
+const fakeNpxEnv = "VTC_FAKE_NPX"
 
 type staticList []byte
 
@@ -186,10 +186,10 @@ func shQuote(s string) string {
 func playwrightEnv(t *testing.T, extra ...string) app.Env {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(playwrightProject), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(playwrightProject), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	bin := t.TempDir()
 	self, err := os.Executable()
 	if err != nil {
@@ -217,7 +217,7 @@ func TestAPlaywrightStepRunsUnsplitFirstThenBalancedByItsRecordedTimes(t *testin
 		t.Fatalf("first plan: %d\n%s%s", first.code, first.stdout, first.stderr)
 	}
 	run := cli(t, env, "run")
-	if run.code != app.ExitOK || !strings.Contains(run.stdout, "times    e2e  20 units recorded in .shinsoku/times/e2e.json") {
+	if run.code != app.ExitOK || !strings.Contains(run.stdout, "times    e2e  20 units recorded in .vtc/times/e2e.json") {
 		t.Fatalf("first run: %d\n%s%s", run.code, run.stdout, run.stderr)
 	}
 	second := cli(t, env, "plan")
@@ -286,7 +286,7 @@ func TestAShardThatLosesATestFailsTheCompletenessCheck(t *testing.T) {
 		t.Fatalf("seed run: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	lossy := playwrightEnv(t, "FAKE_DROP=pays [card]")
-	if err := os.CopyFS(filepath.Join(lossy.Dir, ".shinsoku"), os.DirFS(filepath.Join(env.Dir, ".shinsoku"))); err != nil {
+	if err := os.CopyFS(filepath.Join(lossy.Dir, ".vtc"), os.DirFS(filepath.Join(env.Dir, ".vtc"))); err != nil {
 		t.Fatal(err)
 	}
 	r := cli(t, lossy, "run")
@@ -298,7 +298,7 @@ func TestAShardThatLosesATestFailsTheCompletenessCheck(t *testing.T) {
 func shardDirs(env app.Env, n int) []string {
 	var out []string
 	for i := range n {
-		out = append(out, filepath.Join(env.Dir, ".shinsoku", "playwright", strconv.Itoa(i)))
+		out = append(out, filepath.Join(env.Dir, ".vtc", "playwright", strconv.Itoa(i)))
 	}
 	return out
 }
@@ -315,11 +315,11 @@ func TestPlaywrightCIFlowPlansRunsShardsChecksAndMerges(t *testing.T) {
 			t.Fatalf("shard %d: %d\n%s%s", i, r.code, r.stdout, r.stderr)
 		}
 	}
-	merged := filepath.Join(env.Dir, ".shinsoku", "playwright-times.json")
+	merged := filepath.Join(env.Dir, ".vtc", "playwright-times.json")
 	if r := cli(t, env, append([]string{"playwright", "times", "merge", "--out", merged}, shardDirs(env, 3)...)...); r.code != app.ExitOK || !strings.Contains(r.stdout, "20 tests merged") {
 		t.Fatalf("merge: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	planFile := filepath.Join(env.Dir, ".shinsoku", "playwright-plan.json")
+	planFile := filepath.Join(env.Dir, ".vtc", "playwright-plan.json")
 	junit, summary := filepath.Join(env.Dir, "junit.xml"), filepath.Join(env.Dir, "summary.md")
 	check := cli(t, env, append([]string{"playwright", "check", planFile, "--junit", junit, "--summary", summary}, shardDirs(env, 3)...)...)
 	if check.code != app.ExitOK || !strings.Contains(check.stdout, "ok       every one of the 20 tests ran exactly once") {
@@ -334,7 +334,7 @@ func TestPlaywrightCIFlowPlansRunsShardsChecksAndMerges(t *testing.T) {
 		t.Fatalf("junit %q %v", xml, err)
 	}
 	second := cli(t, env, "playwright", "plan", "e2e", "--shards", "3")
-	if second.code != app.ExitOK || !strings.Contains(second.stdout, "by test-list (") || !strings.Contains(second.stdout, "20 tests timed in .shinsoku/playwright-times.json") {
+	if second.code != app.ExitOK || !strings.Contains(second.stdout, "by test-list (") || !strings.Contains(second.stdout, "20 tests timed in .vtc/playwright-times.json") {
 		t.Fatalf("second plan: %d\n%s%s", second.code, second.stdout, second.stderr)
 	}
 	for i := range 3 {
@@ -417,7 +417,7 @@ func playwrightSelectEnv(t *testing.T) app.Env {
 	t.Helper()
 	env := playwrightEnv(t)
 	yml := strings.Replace(playwrightProject, "        split:", "        select: playwright\n        split:", 1)
-	if err := os.WriteFile(filepath.Join(env.Dir, "shinsoku.yml"), []byte(yml), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(env.Dir, "vtc.yml"), []byte(yml), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	git(t, env.Dir, "add", ".")

@@ -14,7 +14,7 @@ import (
 	"github.com/versatile-sh/vtc/app"
 )
 
-const helperDir = "SHINSOKU_TEST_HELPER_DIR"
+const helperDir = "VTC_TEST_HELPER_DIR"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeNpxEnv) == "1" {
@@ -23,10 +23,10 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv(helperDir); dir != "" {
 		environ := os.Environ()
 		env := app.Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: 4, Registry: app.DefaultRegistry(environ),
-			Temp: os.Getenv("SHINSOKU_TEST_HELPER_TEMP"), Cache: os.Getenv("SHINSOKU_TEST_HELPER_CACHE")}
+			Temp: os.Getenv("VTC_TEST_HELPER_TEMP"), Cache: os.Getenv("VTC_TEST_HELPER_CACHE")}
 		os.Exit(app.Run(context.Background(), env, []string{"run"}, os.Stdout, os.Stderr))
 	}
-	runAsShinsoku()
+	runAsVtc()
 	os.Exit(m.Run())
 }
 
@@ -62,11 +62,11 @@ func TestNoGhost(t *testing.T) {
 
 func TestAKilledRunsSurvivingProcessNeverWritesIntoTheNextRunsTMPDIR(t *testing.T) {
 	needGo(t)
-	dir := tmpModule(t, map[string]string{"shinsoku.yml": goTestGateYML, "g/g.go": "package g\n", "g/g_test.go": ghostTest})
+	dir := tmpModule(t, map[string]string{"vtc.yml": goTestGateYML, "g/g.go": "package g\n", "g/g_test.go": ghostTest})
 	mark := filepath.Join(t.TempDir(), "mark")
 	env := withEnv(newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off"), "MARK="+mark)
 	first := exec.Command(os.Args[0], "-test.run=^$")
-	first.Env = append(append([]string(nil), env.Environ...), helperDir+"="+dir, "SHINSOKU_TEST_HELPER_TEMP="+env.Temp, "SHINSOKU_TEST_HELPER_CACHE="+env.Cache)
+	first.Env = append(append([]string(nil), env.Environ...), helperDir+"="+dir, "VTC_TEST_HELPER_TEMP="+env.Temp, "VTC_TEST_HELPER_CACHE="+env.Cache)
 	if err := first.Start(); err != nil {
 		t.Fatal(err)
 	}

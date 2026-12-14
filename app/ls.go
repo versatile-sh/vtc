@@ -31,7 +31,7 @@ func lsCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage("ls takes no arguments (see shinsoku ls --help)")
+		return badUsage("ls takes no arguments (see vtc ls --help)")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err

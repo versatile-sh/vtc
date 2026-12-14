@@ -74,7 +74,7 @@ func TestRunFlagsThatCannotGoTogetherAreUsageErrors(t *testing.T) {
 		"bad cpus":              {[]string{"--cpus", "-1"}, `--cpus "-1"`},
 		"bad mem":               {[]string{"--mem", "lots"}, `--mem "lots"`},
 		"negative mem":          {[]string{"--mem", "-1G"}, `--mem "-1G"`},
-		"unknown flag":          {[]string{"--parallel"}, "see shinsoku run --help"},
+		"unknown flag":          {[]string{"--parallel"}, "see vtc run --help"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

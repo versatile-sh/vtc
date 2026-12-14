@@ -114,17 +114,17 @@ func (s recordSink) on() bool {
 func (s recordSink) emit(ctx context.Context, env Env, rec runrec.Record, stderr io.Writer) {
 	if s.keep > 0 {
 		if _, err := runrec.Write(env.store().Root, rec, s.keep); err != nil {
-			fmt.Fprintf(stderr, "shinsoku: warning: %v\n", err)
+			fmt.Fprintf(stderr, "vtc: warning: %v\n", err)
 		}
 	}
 	if s.warn != "" {
-		fmt.Fprintf(stderr, "shinsoku: warning: %s\n", s.warn)
+		fmt.Fprintf(stderr, "vtc: warning: %s\n", s.warn)
 	}
 	if !s.export {
 		return
 	}
 	if err := otlp.Export(context.WithoutCancel(ctx), &http.Client{}, s.otel, rec); err != nil {
-		fmt.Fprintf(stderr, "shinsoku: warning: OpenTelemetry export failed: %v\n", err)
+		fmt.Fprintf(stderr, "vtc: warning: OpenTelemetry export failed: %v\n", err)
 	}
 }
 
@@ -177,7 +177,7 @@ func writeShardRecord(ctx context.Context, env Env, gate string, plan ci.Plan, r
 	if rec.Shard >= 0 && rec.Shard < len(plan.Shards) {
 		step.EstimateMS = plan.Shards[rec.Shard].EstimateMS
 	}
-	report := schema.Report{Tool: "shinsoku", Version: Version, Gate: gate, Mode: schema.ModeParallel, HostCPUs: env.CPUs, Start: start.UTC(), WallMS: rec.WallMS, Status: status,
+	report := schema.Report{Tool: "vtc", Version: Version, Gate: gate, Mode: schema.ModeParallel, HostCPUs: env.CPUs, Start: start.UTC(), WallMS: rec.WallMS, Status: status,
 		Git: &schema.Git{Head: rec.Identity.Commit, Tree: rec.Identity.Tree}, Steps: []schema.StepRun{step}}
 	results := map[string]port.ShardResults{}
 	if sp, ok := env.Registry.Splitters[step.Splitter]; ok {

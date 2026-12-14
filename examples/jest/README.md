@@ -1,8 +1,8 @@
 # Jest example
 
-A Jest project of five test files whose tests only wait a known time, so every number below can be checked by hand. It shows how `shinsoku jest` shards a suite on one machine or across CI jobs, what balance to expect, and how the shards are proven to run what plain `npx jest` runs.
+A Jest project of five test files whose tests only wait a known time, so every number below can be checked by hand. It shows how `vtc jest` shards a suite on one machine or across CI jobs, what balance to expect, and how the shards are proven to run what plain `npx jest` runs.
 
-The command is still installed as `shinsoku` (the rename to `vtc` is a later change). Install the dependencies with `npm ci` first.
+The command is still installed as `vtc` (the rename to `vtc` is a later change). Install the dependencies with `npm ci` first.
 
 ## The suite
 
@@ -39,19 +39,19 @@ Plain `npx jest` runs files in parallel on all CPUs but one, a file per worker, 
 ## Commands
 
 ```sh
-shinsoku jest run --workers 1 --level test             # one shard: records the time of every test in .shinsoku/jest-times.json
-shinsoku jest run --workers 3 --level test             # 3 shards at once on this machine, then the exactly-once check
+vtc jest run --workers 1 --level test             # one shard: records the time of every test in .vtc/jest-times.json
+vtc jest run --workers 3 --level test             # 3 shards at once on this machine, then the exactly-once check
 ```
 
 Across the jobs of a CI matrix every job plans from the same listing and the same times file, so the plans are identical, and a last job checks:
 
 ```sh
-shinsoku jest run --shard 1/3 --level test --times jest-times.json   # on job 1; jobs 2 and 3 run --shard 2/3 and 3/3
-shinsoku jest check .shinsoku/jest/*                                  # every planned file ran exactly once, no Jest process failed
-shinsoku jest times merge .shinsoku/jest/* --out .shinsoku/jest-times.json   # the times for the next plan
+vtc jest run --shard 1/3 --level test --times jest-times.json   # on job 1; jobs 2 and 3 run --shard 2/3 and 3/3
+vtc jest check .vtc/jest/*                                  # every planned file ran exactly once, no Jest process failed
+vtc jest times merge .vtc/jest/* --out .vtc/jest-times.json   # the times for the next plan
 ```
 
-Jest has no `shinsoku compare` yet (it is not a `split` option), so the proof is in two parts: `jest check` proves every planned file ran exactly once, and the `examples` workflow checks test by test that the shards reported the same results as `npx jest`. A ready-to-copy matrix workflow is in [`../workflows/jest-matrix.yml`](../workflows/jest-matrix.yml).
+Jest has no `vtc compare` yet (it is not a `split` option), so the proof is in two parts: `jest check` proves every planned file ran exactly once, and the `examples` workflow checks test by test that the shards reported the same results as `npx jest`. A ready-to-copy matrix workflow is in [`../workflows/jest-matrix.yml`](../workflows/jest-matrix.yml).
 
 ## In CI
 

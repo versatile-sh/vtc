@@ -30,15 +30,15 @@ type scriptHolder struct {
 }
 
 const (
-	variable = `"?\$\{?(?:SHINSOKU|VTC|bin)(?::-[^}]*)?\}?"?`
+	variable = `"?\$\{?(?:VTC|VTC|bin)(?::-[^}]*)?\}?"?`
 	command  = `[ \t]+([a-z][a-z-]*\b[^|><;&\n)]*)`
 )
 
 var (
 	substitution = regexp.MustCompile(`\$\([^()]*\)`)
-	pythonCall   = regexp.MustCompile(`\[\s*(?:binary|vtc|shinsoku|bin)\s*,([^\]]*)\]`)
+	pythonCall   = regexp.MustCompile(`\[\s*(?:binary|vtc|vtc|bin)\s*,([^\]]*)\]`)
 	label        = regexp.MustCompile(`--label "[^"]*"`)
-	bareCommand  = regexp.MustCompile(`(?m)(?:^[ \t]*|[;&|(][ \t]*|--[ \t]+|/)shinsoku"?` + command)
+	bareCommand  = regexp.MustCompile(`(?m)(?:^[ \t]*|[;&|(][ \t]*|--[ \t]+|/)vtc"?` + command)
 	varCommand   = regexp.MustCompile(`(?m)(?:^|[ \t(])` + variable + command)
 	quotedBefore = regexp.MustCompile(`"[ \t]*$`)
 	scopeArray   = regexp.MustCompile(`scope=\(([^)]*)\)`)
@@ -115,7 +115,7 @@ func scriptsOf(t *testing.T, path string) []string {
 	if strings.HasSuffix(path, ".py") {
 		var calls []string
 		for _, m := range pythonCall.FindAllStringSubmatch(string(raw), -1) {
-			words := []string{"shinsoku"}
+			words := []string{"vtc"}
 			for _, w := range strings.Split(m[1], ",") {
 				w = strings.TrimSpace(w)
 				if len(w) > 1 && w[0] == '"' && w[len(w)-1] == '"' {
@@ -184,7 +184,7 @@ func sources(t *testing.T) []string {
 	return out
 }
 
-func TestEveryShinsokuCommandOfAWorkflowActionOrScriptParsesWithTheRealFlags(t *testing.T) {
+func TestEveryVtcCommandOfAWorkflowActionOrScriptParsesWithTheRealFlags(t *testing.T) {
 	dir := t.TempDir()
 	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir}
 	env := app.Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: 1, Temp: dir, Cache: dir, Registry: app.DefaultRegistry(environ)}
@@ -198,7 +198,7 @@ func TestEveryShinsokuCommandOfAWorkflowActionOrScriptParsesWithTheRealFlags(t *
 					app.Run(context.Background(), env, args, &out, &errs)
 					for _, bad := range flagErrors {
 						if strings.Contains(errs.String(), bad) {
-							t.Errorf("%s: shinsoku %s: %s", f, strings.Join(args, " "), strings.TrimSpace(errs.String()))
+							t.Errorf("%s: vtc %s: %s", f, strings.Join(args, " "), strings.TrimSpace(errs.String()))
 						}
 					}
 				}
@@ -207,7 +207,7 @@ func TestEveryShinsokuCommandOfAWorkflowActionOrScriptParsesWithTheRealFlags(t *
 	}
 }
 
-func TestEverySourceKnownToCallShinsokuHoldsScannedInvocations(t *testing.T) {
+func TestEverySourceKnownToCallVtcHoldsScannedInvocations(t *testing.T) {
 	want := []string{"workflows/ci.yml", "action/deps-cache/action.yml", "tools/bench/run.sh", "tools/bench/budget.sh", ".github/bench/shard.py"}
 	counts := map[string]int{}
 	for _, f := range sources(t) {

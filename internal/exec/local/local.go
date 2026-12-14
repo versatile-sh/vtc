@@ -63,12 +63,12 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 		if ctx.Err() != nil {
 			out.Status, out.Reason = interrupted(ctx, inv.Step.Timeout)
 			out.ExitCode = schema.NoExit
-			fmt.Fprintf(log, "shinsoku: %s\n", out.Reason)
+			fmt.Fprintf(log, "vtc: %s\n", out.Reason)
 			return out
 		}
 		if runErr != nil {
 			out.Status, out.Reason = schema.StatusFailed, runErr.Error()
-			fmt.Fprintf(log, "shinsoku: %s\n", runErr)
+			fmt.Fprintf(log, "vtc: %s\n", runErr)
 			return out
 		}
 		if code != 0 {
@@ -80,7 +80,7 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 		return out
 	}
 	if err := tmpslot.RemoveAll(inv.TmpDir); err != nil {
-		fmt.Fprintf(log, "shinsoku: remove TMPDIR: %v\n", err)
+		fmt.Fprintf(log, "vtc: remove TMPDIR: %v\n", err)
 	}
 	return out
 }
@@ -126,7 +126,7 @@ func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, co
 		return rusage{}, schema.NoExit, fmt.Errorf("start %s: %w", shell, err)
 	}
 	if kerr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
-		fmt.Fprintf(log, "shinsoku: kill the process group of %q: %v\n", command, kerr)
+		fmt.Fprintf(log, "vtc: kill the process group of %q: %v\n", command, kerr)
 	}
 	var u rusage
 	if ru, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok {
@@ -148,7 +148,7 @@ func (e Executor) env(inv port.Invocation) []string {
 		env = setEnv(env, "PWD", abs)
 	}
 	if inv.Results != "" {
-		env = setEnv(env, "SHINSOKU_RESULTS", inv.Results)
+		env = setEnv(env, "VTC_RESULTS", inv.Results)
 	}
 	for k, v := range inv.Step.Env {
 		env = setEnv(env, k, v)

@@ -44,7 +44,7 @@ func unlock(f *os.File, _ string) error {
 	return f.Close()
 }
 
-// Root returns <temp>/shinsoku-<uid>, created with mode 0700; it refuses a root that is a symbolic link, not a
+// Root returns <temp>/vtc-<uid>, created with mode 0700; it refuses a root that is a symbolic link, not a
 // directory, owned by another user or open to others, so no other user can steer what a run empties.
 func Root(temp string) (string, error) {
 	uid := os.Getuid()

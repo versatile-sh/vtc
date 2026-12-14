@@ -82,7 +82,7 @@ func timedPlaywrightPlan(t *testing.T, env app.Env) {
 			t.Fatalf("timing shard %d: %d\n%s%s", i, r.code, r.stdout, r.stderr)
 		}
 	}
-	merged := filepath.Join(env.Dir, ".shinsoku", "playwright-times.json")
+	merged := filepath.Join(env.Dir, ".vtc", "playwright-times.json")
 	if r := cli(t, env, append([]string{"playwright", "times", "merge", "--out", merged}, shardDirs(env, 2)...)...); r.code != app.ExitOK {
 		t.Fatalf("merge: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
@@ -108,7 +108,7 @@ func testRuns(t *testing.T, log string) int {
 
 func checkOnce(t *testing.T, env app.Env, what string) {
 	t.Helper()
-	planFile := filepath.Join(env.Dir, ".shinsoku", "playwright-plan.json")
+	planFile := filepath.Join(env.Dir, ".vtc", "playwright-plan.json")
 	if r := cli(t, env, append([]string{"playwright", "check", planFile}, shardDirs(env, 1)...)...); r.code != app.ExitOK || !strings.Contains(r.stdout, "ok       every one of the 20 tests ran exactly once") {
 		t.Fatalf("check %s: %d\n%s%s", what, r.code, r.stdout, r.stderr)
 	}
@@ -136,7 +136,7 @@ func TestPlaywrightShardReplaysUnchangedFilesAndRunsOnlyTheEditedOne(t *testing.
 	if mixed.code != app.ExitOK || !strings.Contains(mixed.stdout, "cache    2 files replayed, 1 file stored") || testRuns(t, log) != runs+1 {
 		t.Fatalf("a helper one spec imports changed: %d\n%s%s", mixed.code, mixed.stdout, mixed.stderr)
 	}
-	ran, err := os.ReadFile(filepath.Join(env.Dir, ".shinsoku", "playwright", "0", "list.txt"))
+	ran, err := os.ReadFile(filepath.Join(env.Dir, ".vtc", "playwright", "0", "list.txt"))
 	if err != nil || !strings.Contains(string(ran), "a.spec.ts") || strings.Contains(string(ran), "b.spec.ts") {
 		t.Fatalf("the run after a helper change listed %q, %v; want only a.spec.ts", ran, err)
 	}

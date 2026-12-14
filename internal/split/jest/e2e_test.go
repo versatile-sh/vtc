@@ -25,8 +25,8 @@ func needNode(t *testing.T) {
 		t.Skip("short mode: skipping the Jest install")
 	}
 	for _, name := range []string{"node", "npx", "npm"} {
-		if _, err := exec.LookPath(name); err != nil || os.Getenv("SHINSOKU_SKIP_JEST_E2E") != "" {
-			t.Skipf("%s is not installed or SHINSOKU_SKIP_JEST_E2E is set", name)
+		if _, err := exec.LookPath(name); err != nil || os.Getenv("VTC_SKIP_JEST_E2E") != "" {
+			t.Skipf("%s is not installed or VTC_SKIP_JEST_E2E is set", name)
 		}
 	}
 }

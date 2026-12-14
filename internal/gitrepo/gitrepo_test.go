@@ -15,7 +15,7 @@ import (
 
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	base := []string{"-C", dir, "-c", "user.email=shinsoku@example.com", "-c", "user.name=shinsoku", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"}
+	base := []string{"-C", dir, "-c", "user.email=vtc@example.com", "-c", "user.name=vtc", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"}
 	out, err := exec.CommandContext(t.Context(), "git", append(base, args...)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)

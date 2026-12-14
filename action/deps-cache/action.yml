@@ -23,11 +23,11 @@ inputs:
     description: Cache GOMODCACHE too; give false where setup-go already restores the modules, the same in every job of one key
     default: "true"
   save:
-    description: On a miss, compile the dependencies with shinsoku deps warm and save them; shards leave it false and only restore
+    description: On a miss, compile the dependencies with vtc deps warm and save them; shards leave it false and only restore
     default: "false"
-  shinsoku:
-    description: The shinsoku command, needed only when save is true and the key missed
-    default: shinsoku
+  vtc:
+    description: The vtc command, needed only when save is true and the key missed
+    default: vtc
   salt:
     description: Text added to the key, so a cache of another purpose never meets this one; the restore-keys stay inside it
     default: ""
@@ -35,7 +35,7 @@ inputs:
     description: Restore the Go build cache with the test results a run saved, in the same step; the scope of those results, all for the job that runs every package or a shard number when the plan splits the same way every run. Empty restores the dependencies only. The key to save it under is the results-key output
     default: ""
   build:
-    description: A bash script that builds shinsoku, run only when save is true and the key missed, so a hit never builds it
+    description: A bash script that builds vtc, run only when save is true and the key missed, so a hit never builds it
     default: ""
 outputs:
   key:
@@ -119,12 +119,12 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        SHINSOKU: ${{ inputs.shinsoku }}
+        VTC: ${{ inputs.vtc }}
         DEPS_FLAGS: ${{ steps.key.outputs.flags }}
         DEPS_PACKAGES: ${{ inputs.packages }}
       run: |
         read -r -a patterns <<< "$DEPS_PACKAGES"
-        "$SHINSOKU" deps warm --flags="$DEPS_FLAGS" "${patterns[@]}"
+        "$VTC" deps warm --flags="$DEPS_FLAGS" "${patterns[@]}"
     - if: ${{ inputs.save == 'true' && steps.restore.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:

@@ -24,7 +24,7 @@ func (c goCLI) list(ctx context.Context, dir, name string, args []string) ([]byt
 	if !ok {
 		return c.cli.Run(ctx, dir, name, args...)
 	}
-	file := filepath.Join(c.cache, "shinsoku", "golist", key)
+	file := filepath.Join(c.cache, "vtc", "golist", key)
 	if data, err := os.ReadFile(filepath.Clean(file)); err == nil {
 		if out, hit := cachedList(data, stamps); hit {
 			return out, nil

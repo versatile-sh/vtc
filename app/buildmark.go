@@ -12,7 +12,7 @@ import (
 	"github.com/versatile-sh/vtc/schema"
 )
 
-const builtMarkFile = "shinsoku-built.txt"
+const builtMarkFile = "vtc-built.txt"
 
 type buildMark struct {
 	file, module string

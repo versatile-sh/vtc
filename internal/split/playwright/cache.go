@@ -252,7 +252,7 @@ func Lockfile(dir string) (string, error) {
 	}
 }
 
-// World digests the repository holding dir but node_modules, .git, .shinsoku, skipped outputs, dot directories outside the
+// World digests the repository holding dir but node_modules, .git, .vtc, skipped outputs, dot directories outside the
 // test directories and, inside them, the keyed step-relative files (specs and their imports); "" when too big to hash.
 func World(dir string, roots CacheRoots, skip, keyed []string) (string, error) {
 	abs, err := filepath.Abs(dir)
@@ -310,7 +310,7 @@ func World(dir string, roots CacheRoots, skip, keyed []string) (string, error) {
 	return hex.EncodeToString(th.h.Sum(nil)), nil
 }
 
-const stateDirName = ".shinsoku"
+const stateDirName = ".vtc"
 
 // Files are the test files of the plan, relative to the report's rootDir, sorted.
 func (p Plan) Files() []string {

@@ -107,7 +107,7 @@ func timesViewCmd(env Env, args []string, stdout io.Writer) error {
 		return printJSON(stdout, timesDoc{Times: rows, FirstFailures: failures})
 	}
 	if len(rows) == 0 {
-		fmt.Fprintln(stdout, "no times recorded (fix: shinsoku run a split step)")
+		fmt.Fprintln(stdout, "no times recorded (fix: vtc run a split step)")
 	} else {
 		renderTimes(stdout, term.PaletteFor(stdout, env.Environ), rows, *steps)
 	}

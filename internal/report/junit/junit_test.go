@@ -280,7 +280,7 @@ func TestJUnitWithGapsAddsAnErrorPerMissingShardAndUnit(t *testing.T) {
 		`<error message="shard 2: no record" type="error">`,
 		`<error message="example.com/q ran in no shard" type="error">`,
 		`name="TestA"`,
-		`name="shinsoku"`,
+		`name="vtc"`,
 	} {
 		if !bytes.Contains(got, []byte(want)) {
 			t.Fatalf("report missing %s\n%s", want, got)
@@ -647,7 +647,7 @@ func TestGapsShowInTheSummaryAsFailedAndNotAsAPackage(t *testing.T) {
 	raw := []byte("{\"Action\":\"pass\",\"Package\":\"example.com/p\",\"Test\":\"TestA\",\"Elapsed\":0.1}\n{\"Action\":\"pass\",\"Package\":\"example.com/p\",\"Elapsed\":0.1}\n")
 	opts := junit.Options{Gaps: []junit.Gap{{Name: "example.com/p.TestB", Message: "planned test did not run in shard 0"}}}
 	md := junit.SummaryWith(opts, junit.Stream{Name: "shard 0", Reader: bytes.NewReader(raw)})
-	for _, want := range []string{"1 package, 2 tests, 1 failed", "| shinsoku | example.com/p.TestB | planned test did not run in shard 0 |"} {
+	for _, want := range []string{"1 package, 2 tests, 1 failed", "| vtc | example.com/p.TestB | planned test did not run in shard 0 |"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("summary missing %q\n%s", want, md)
 		}

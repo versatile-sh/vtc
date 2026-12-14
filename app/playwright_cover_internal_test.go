@@ -80,7 +80,7 @@ func coverStep() port.Step {
 }
 
 func TestACleanFullRunRecordsTheSourcesOfTheSpecsThatPassed(t *testing.T) {
-	repo := &coverRepo{heads: []string{"c1"}, files: []string{"notes.md", ".shinsoku/x"}}
+	repo := &coverRepo{heads: []string{"c1"}, files: []string{"notes.md", ".vtc/x"}}
 	env, dir := coverEnv(t, repo)
 	c := newCollector(env)
 	c.watching(t.Context(), "e2e", port.SplitRequest{Step: coverStep()}, port.SplitPlan{Units: port.Units{All: []string{"a#1", "b#1"}}})

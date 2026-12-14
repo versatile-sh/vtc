@@ -36,7 +36,7 @@ func shardStreams(t *testing.T, dir string, n int) string {
 	t.Helper()
 	var all strings.Builder
 	for i := range n {
-		data, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "shards", strconv.Itoa(i), "test.json"))
+		data, err := os.ReadFile(filepath.Join(dir, ".vtc", "shards", strconv.Itoa(i), "test.json"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,12 +77,12 @@ func runBuiltShards(t *testing.T, place func(*testing.T, string) string) {
 	for i := range 2 {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
 	}
-	r := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, ciShardDirs(2)...)...)
+	r := mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, ciShardDirs(2)...)...)
 	if !strings.Contains(r.stdout, "PASS: every planned unit ran exactly once") {
 		t.Fatalf("check:\n%s", r.stdout)
 	}
-	if stream := shardStreams(t, dir, 2); !strings.Contains(stream, filepath.Join(".shinsoku", "build")) {
-		t.Fatalf("TestWhere did not run from a binary of .shinsoku/build:\n%s", stream)
+	if stream := shardStreams(t, dir, 2); !strings.Contains(stream, filepath.Join(".vtc", "build")) {
+		t.Fatalf("TestWhere did not run from a binary of .vtc/build:\n%s", stream)
 	}
 }
 
@@ -99,8 +99,8 @@ func TestCIPlanBuildsOnceWhenTheStepAsksForBinariesBuild(t *testing.T) {
 	for i := range 2 {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
 	}
-	if stream := shardStreams(t, dir, 2); !strings.Contains(stream, filepath.Join(".shinsoku", "build")) {
-		t.Fatalf("TestWhere did not run from a binary of .shinsoku/build:\n%s", stream)
+	if stream := shardStreams(t, dir, 2); !strings.Contains(stream, filepath.Join(".vtc", "build")) {
+		t.Fatalf("TestWhere did not run from a binary of .vtc/build:\n%s", stream)
 	}
 }
 
@@ -114,7 +114,7 @@ func TestCIPlanBuildsNothingWithoutBinariesBuild(t *testing.T) {
 		if strings.Contains(plan.stdout, "built ") {
 			t.Fatalf("binaries %q built at plan time:\n%s", option, plan.stdout)
 		}
-		if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "build")); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(dir, ".vtc", "build")); !os.IsNotExist(err) {
 			t.Fatalf("binaries %q left a build directory (%v)", option, err)
 		}
 	}
@@ -124,7 +124,7 @@ func TestCIShardsCompileWhenTheBuildIsForAnotherPlan(t *testing.T) {
 	dir := builtRepo(t)
 	env := newEnv(t, dir)
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2", "--build")
-	manifest := filepath.Join(dir, ".shinsoku", "build", "manifest.json")
+	manifest := filepath.Join(dir, ".vtc", "build", "manifest.json")
 	data, err := os.ReadFile(manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -147,8 +147,8 @@ func TestCIShardsCompileWhenTheBuildIsForAnotherPlan(t *testing.T) {
 			t.Fatalf("shard %d did not say why it ignored the build:\n%s", i, r.stderr)
 		}
 	}
-	mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, ciShardDirs(2)...)...)
-	if stream := shardStreams(t, dir, 2); strings.Contains(stream, filepath.Join(".shinsoku", "build")) {
+	mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, ciShardDirs(2)...)...)
+	if stream := shardStreams(t, dir, 2); strings.Contains(stream, filepath.Join(".vtc", "build")) {
 		t.Fatalf("a shard ran a binary built for another plan:\n%s", stream)
 	}
 }

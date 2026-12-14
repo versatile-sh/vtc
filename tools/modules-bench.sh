@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-shinsoku="${1:?usage: modules-bench.sh <shinsoku> <vxtest> <workdir> [shards]}"
+vtc="${1:?usage: modules-bench.sh <vtc> <vxtest> <workdir> [shards]}"
 vxtest="${2:?vxtest binary}"
 work="${3:?work directory}"
 shards="${4:-4}"
@@ -33,7 +33,7 @@ printf 'package spawn\n\nimport (\n\t"os"\n\t"testing"\n)\n\nfunc TestUntraced(t
 
 list=""
 for m in $(seq 1 "$modules"); do list="$list, m$m"; done
-cat > shinsoku.yml <<EOF
+cat > vtc.yml <<EOF
 version: 1
 gates:
   check:
@@ -52,7 +52,7 @@ EOF
 git init -q
 git config user.email bench@example.com
 git config user.name bench
-printf '.shinsoku/\n' > .gitignore
+printf '.vtc/\n' > .gitignore
 git add -A
 git commit -q -m fixture
 
@@ -70,11 +70,11 @@ done
 serial_ms=$(($(now) - start))
 
 round() {
-  "$shinsoku" plan test --shards "$shards" > "$out/plan-$1.txt"
+  "$vtc" plan test --shards "$shards" > "$out/plan-$1.txt"
   walls=""
   for i in $(seq 0 $((shards - 1))); do
-    "$shinsoku" test --shard "$i" > /dev/null
-    walls="$walls $(jq .wall_ms ".shinsoku/shards/$i/record.json")"
+    "$vtc" test --shard "$i" > /dev/null
+    walls="$walls $(jq .wall_ms ".vtc/shards/$i/record.json")"
   done
   echo "$walls"
 }
@@ -84,15 +84,15 @@ stats() {
 }
 
 first=$(round 1)
-"$shinsoku" times merge .shinsoku/shards/* > /dev/null
+"$vtc" times merge .vtc/shards/* > /dev/null
 second=$(round 2)
-"$shinsoku" check .shinsoku/plan.json .shinsoku/shards/* | tee "$out/check.txt"
+"$vtc" check .vtc/plan.json .vtc/shards/* | tee "$out/check.txt"
 
 units() {
   jq -r 'select(.Test != null and (.Action == "pass" or .Action == "fail" or .Action == "skip")) | "\(.Package) \(.Test) \(.Action)"' "$@" | sort
 }
 units "$out/serial.jsonl" > "$out/serial.units"
-units .shinsoku/shards/*/test.json > "$out/shards.units"
+units .vtc/shards/*/test.json > "$out/shards.units"
 if ! diff -q "$out/serial.units" "$out/shards.units" > /dev/null; then
   diff "$out/serial.units" "$out/shards.units" | head -20
   echo "the union of the shards differs from the serial run" >&2

@@ -33,7 +33,7 @@ type jestReplay struct {
 
 func jestResultCache(env Env) string {
 	for _, kv := range env.Environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == "SHINSOKU_RESULT_CACHE" && v == "off" {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == "VTC_RESULT_CACHE" && v == "off" {
 			return ""
 		}
 	}

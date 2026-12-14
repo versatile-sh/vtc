@@ -11,7 +11,7 @@ import (
 
 func TestSnapshotDigestsEveryFileTheTreeHashReadsRelativeToTheProject(t *testing.T) {
 	dir := committed(t, map[string]string{".gitignore": "*.log\ngen.go\nout/\n", "root.txt": "r\n", "sub/a.go": "package a\n"})
-	write(t, dir, map[string]string{"sub/new.txt": "untracked\n", "sub/gen.go": "package a\n", "sub/x.log": "ignored\n", "sub/out/deep/g.go": "package g\n", "local.log": "l\n", "sub/.shinsoku/runs/r": "state\n"})
+	write(t, dir, map[string]string{"sub/new.txt": "untracked\n", "sub/gen.go": "package a\n", "sub/x.log": "ignored\n", "sub/out/deep/g.go": "package g\n", "local.log": "l\n", "sub/.vtc/runs/r": "state\n"})
 	sub := filepath.Join(dir, "sub")
 	git, files, ok := gitrepo.Repo{}.Snapshot(t.Context(), sub)
 	if !ok || git.Tree == "" || git.Tree != treeOf(t, sub) {

@@ -13,11 +13,11 @@ const pFlagProject = "version: 1\ngates:\n  check:\n    steps:\n      - id: test
 func pFlagRepo(t *testing.T) (string, app.Env) {
 	t.Helper()
 	dir, env := goModule(t, map[string]string{
-		"a/a_test.go":  passing,
-		"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
-		"shinsoku.yml": pFlagProject,
+		"a/a_test.go": passing,
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+		"vtc.yml":     pFlagProject,
 	})
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	return dir, env
 }
 
@@ -31,7 +31,7 @@ func TestCIShardsKeepThePackageLimitOfTheStep(t *testing.T) {
 	for i := range shards {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
 	}
-	ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, shards...)...)
+	ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, shards...)...)
 	if !strings.Contains(ok.stdout, "PASS: every planned unit ran exactly once") {
 		t.Fatalf("check output:\n%s", ok.stdout)
 	}

@@ -46,9 +46,9 @@ type Cache struct {
 	now func() time.Time
 }
 
-// Dir is the store directory under a user cache directory, beside the other caches of shinsoku.
+// Dir is the store directory under a user cache directory, beside the other caches of vtc.
 func Dir(userCache string) string {
-	return filepath.Join(userCache, "shinsoku", "results")
+	return filepath.Join(userCache, "vtc", "results")
 }
 
 // Open makes dir if needed, private to the current user (on Windows by an access list its entries inherit), and returns

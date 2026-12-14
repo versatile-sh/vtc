@@ -21,13 +21,13 @@ import (
 )
 
 func (env Env) times() fs.Times {
-	return fs.Times{Root: filepath.Join(env.Dir, ".shinsoku", "times")}
+	return fs.Times{Root: filepath.Join(env.Dir, ".vtc", "times")}
 }
 
 func (env Env) request(step port.Step, jobs int, only []string, tests map[string][]string, warn io.Writer) (port.SplitRequest, error) {
 	times, err := env.times().Load(step.ID, step.Split.By)
 	if errors.Is(err, fs.ErrCorruptTimes) {
-		fmt.Fprintf(warn, "shinsoku: %v; planning %s as if no time were recorded\n", err, step.ID)
+		fmt.Fprintf(warn, "vtc: %v; planning %s as if no time were recorded\n", err, step.ID)
 		times, err = nil, nil
 	}
 	if err != nil {
@@ -41,7 +41,7 @@ func (env Env) request(step port.Step, jobs int, only []string, tests map[string
 	return req, nil
 }
 
-const estimateNote = "estimate: planned before its needs ran; shinsoku run plans it again once they pass"
+const estimateNote = "estimate: planned before its needs ran; vtc run plans it again once they pass"
 
 type validator interface {
 	Validate(ctx context.Context, req port.SplitRequest) error
@@ -267,10 +267,10 @@ func (c *collector) collect(step port.Step, results, logPath string) (port.Shard
 		return port.ShardResults{}, false
 	}
 	defer log.Close()
-	fmt.Fprintf(log, "shinsoku: the test output below is the text of %s\n", filepath.Base(results))
+	fmt.Fprintf(log, "vtc: the test output below is the text of %s\n", filepath.Base(results))
 	got, err := sp.Read(f, log)
 	if err != nil {
-		fmt.Fprintf(log, "shinsoku: %v\n", err)
+		fmt.Fprintf(log, "vtc: %v\n", err)
 		return port.ShardResults{}, false
 	}
 	return got, true
@@ -297,7 +297,7 @@ func (c *collector) save(ctx context.Context, live io.Writer, shown func(string)
 	for _, id := range ids {
 		path, err := c.env.times().Merge(id, c.owner[id], c.times[id], c.layout[id], c.extra[id]...)
 		if err != nil {
-			fmt.Fprintf(live, "shinsoku: record times of %s: %v\n", id, err)
+			fmt.Fprintf(live, "vtc: record times of %s: %v\n", id, err)
 			continue
 		}
 		trace.File(ctx, "write", path)
@@ -367,7 +367,7 @@ func verifyCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return err
 	}
 	if len(positional) > 0 {
-		return badUsage("verify takes no arguments (see shinsoku verify --help)")
+		return badUsage("verify takes no arguments (see vtc verify --help)")
 	}
 	if *prove != "" {
 		return fmt.Errorf("verify --prove %s is not implemented yet, so a wrapper command keeps running unsplit in every parallel run", *prove)

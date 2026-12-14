@@ -16,7 +16,7 @@ gates:
   check:
     steps:
       - id: write
-        run: echo made > generated.txt && test -f tracked.txt && case "$(pwd)" in */shinsoku/worktrees/*/write) true;; *) false;; esac
+        run: echo made > generated.txt && test -f tracked.txt && case "$(pwd)" in */vtc/worktrees/*/write) true;; *) false;; esac
         isolate: worktree
       - id: broken
         run: touch leftover.txt && false
@@ -25,7 +25,7 @@ gates:
 
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	base := []string{"-C", dir, "-c", "user.email=shinsoku@example.com", "-c", "user.name=shinsoku", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false"}
+	base := []string{"-C", dir, "-c", "user.email=vtc@example.com", "-c", "user.name=vtc", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false"}
 	if out, err := exec.CommandContext(t.Context(), "git", append(base, args...)...).CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -44,7 +44,7 @@ func commitAll(t *testing.T, dir, ignore string) {
 func isolatedRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for name, content := range map[string]string{"shinsoku.yml": isolatedProject, "tracked.txt": "tracked\n", ".gitignore": ".shinsoku/\n"} {
+	for name, content := range map[string]string{"vtc.yml": isolatedProject, "tracked.txt": "tracked\n", ".gitignore": ".vtc/\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -93,7 +93,7 @@ func TestIsolationRefusesADirtyTreeUnlessAllowed(t *testing.T) {
 	if refused.code != app.ExitUsage || !strings.Contains(refused.stderr, "uncommitted changes") || !strings.Contains(refused.stderr, "--allow-dirty") {
 		t.Fatalf("dirty tree: %d\n%s", refused.code, refused.stderr)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".shinsoku")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, ".vtc")); !os.IsNotExist(err) {
 		t.Fatal("a run folder was created for a refused run")
 	}
 	allowed := cli(t, newEnv(t, dir), "run", "write", "--allow-dirty")
@@ -104,7 +104,7 @@ func TestIsolationRefusesADirtyTreeUnlessAllowed(t *testing.T) {
 
 func TestIsolationRefusesAProjectOutsideGit(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(isolatedProject), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(isolatedProject), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r := cli(t, newEnv(t, dir), "run")

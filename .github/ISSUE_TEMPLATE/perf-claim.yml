@@ -11,7 +11,7 @@ body:
     id: tool
     attributes:
       label: Tool and version
-      description: Output of `shinsoku version`, plus the peer and its version if you compare.
+      description: Output of `vtc version`, plus the peer and its version if you compare.
     validations:
       required: true
   - type: textarea

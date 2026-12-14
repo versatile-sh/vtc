@@ -58,9 +58,9 @@ func TestAStepWithoutCountOneReplaysOnlyWhatGoTestWouldReplay(t *testing.T) {
 		t.Run(gate, func(t *testing.T) {
 			dir, _ := goModule(t, map[string]string{
 				"envp/e_test.go": replayEnvProbe, "filep/f_test.go": replayFileProbe, "dirp/d_test.go": replayDirProbe,
-				"data/x.txt": "a", "shinsoku.yml": replayProject,
+				"data/x.txt": "a", "vtc.yml": replayProject,
 			})
-			commitAll(t, dir, ".shinsoku/\n")
+			commitAll(t, dir, ".vtc/\n")
 			cache := t.TempDir()
 			run := func(probe string) int {
 				env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off", "GOCACHE="+cache, "REPLAY_PROBE="+probe)

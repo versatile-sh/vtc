@@ -16,7 +16,7 @@ const recordSecret = "rec0rd-s3cret-value"
 
 func runRecords(t *testing.T, dir string) map[string][]byte {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join(dir, ".shinsoku", "runs", "*", runrec.File))
+	paths, err := filepath.Glob(filepath.Join(dir, ".vtc", "runs", "*", runrec.File))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestEveryRunWritesARunRecordWithoutCommandsOrEnvironment(t *testing.T) {
 	dir := t.TempDir()
 	config := "version: 1\ngates:\n  check:\n    steps:\n      - id: ok\n        run: echo ok\n        env: {API_TOKEN: " + recordSecret + "}\n" +
 		"      - id: bad\n        run: test x = " + recordSecret + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(config), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env := newEnv(t, dir, "SECRET_TOKEN="+recordSecret)
@@ -60,7 +60,7 @@ func TestEveryRunWritesARunRecordWithoutCommandsOrEnvironment(t *testing.T) {
 		if rec.Schema != runrec.Schema || rec.ID != name || rec.Kind != runrec.KindRun || rec.Status != "failed" || len(rec.Steps) != 2 || rec.End.Before(rec.Start) {
 			t.Fatalf("record %+v", rec)
 		}
-		if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "runs", name, "report.json")); err != nil {
+		if _, err := os.Stat(filepath.Join(dir, ".vtc", "runs", name, "report.json")); err != nil {
 			t.Fatalf("the record is not beside its report: %v", err)
 		}
 	}
@@ -84,7 +84,7 @@ func TestRunRecordsAreCappedAndCanBeTurnedOff(t *testing.T) {
 	if n := len(runRecords(t, dir)); n != 1 {
 		t.Fatalf("VTC_RUN_RECORDS=1 kept %d records", n)
 	}
-	entries, err := os.ReadDir(filepath.Join(dir, ".shinsoku", "runs"))
+	entries, err := os.ReadDir(filepath.Join(dir, ".vtc", "runs"))
 	if err != nil || len(entries) != 3 {
 		t.Fatalf("pruning records removed run folders: %v %v", entries, err)
 	}
@@ -128,10 +128,10 @@ func TestAShardPassesWhenItsRunRecordCannotBeWritten(t *testing.T) {
 	}
 	env := newEnv(t, dir, "SKEW_MARK="+mark)
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "1")
-	if err := os.RemoveAll(filepath.Join(dir, ".shinsoku", "runs")); err != nil {
+	if err := os.RemoveAll(filepath.Join(dir, ".vtc", "runs")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".shinsoku", "runs"), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".vtc", "runs"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r := mustCLI(t, env, app.ExitOK, "test", "--shard", "0")

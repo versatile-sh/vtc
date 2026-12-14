@@ -131,8 +131,8 @@ func TestRelPathMatchesAProjectReachedThroughASymlink(t *testing.T) {
 }
 
 func TestUserEnvKeysTwoJestProcessesOfOneEnvironmentAlike(t *testing.T) {
-	first := []string{"PATH=/bin", "NODE_ENV=test", "TMPDIR=/tmp/jest-1", "SHINSOKU_JEST_REQUEST=/tmp/a/request.json", "SHINSOKU_JEST_EXE=/x", "JEST_JUNIT_OUTPUT_DIR=/o"}
-	second := []string{"PATH=/bin", "NODE_ENV=test", "TMPDIR=/tmp/jest-2", "SHINSOKU_JEST_REQUEST=/tmp/b/request.json", "SHINSOKU_JEST_EXE=/x", "SHINSOKU_RESULTS=/r"}
+	first := []string{"PATH=/bin", "NODE_ENV=test", "TMPDIR=/tmp/jest-1", "VTC_JEST_REQUEST=/tmp/a/request.json", "VTC_JEST_EXE=/x", "JEST_JUNIT_OUTPUT_DIR=/o"}
+	second := []string{"PATH=/bin", "NODE_ENV=test", "TMPDIR=/tmp/jest-2", "VTC_JEST_REQUEST=/tmp/b/request.json", "VTC_JEST_EXE=/x", "VTC_RESULTS=/r"}
 	if got := jest.UserEnv(first); !slices.Equal(got, []string{"PATH=/bin", "NODE_ENV=test", "TMPDIR=/tmp/jest-1"}) {
 		t.Fatalf("UserEnv = %q", got)
 	}

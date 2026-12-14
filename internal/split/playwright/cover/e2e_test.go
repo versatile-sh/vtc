@@ -29,8 +29,8 @@ test('loads %[1]s', async ({ page }) => {
 `
 
 func TestCollectorRecordsTheSourcesEachSpecLoadedInARealBrowser(t *testing.T) {
-	if testing.Short() || os.Getenv("SHINSOKU_PLAYWRIGHT_E2E") != "1" {
-		t.Skip("SHINSOKU_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
+	if testing.Short() || os.Getenv("VTC_PLAYWRIGHT_E2E") != "1" {
+		t.Skip("VTC_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
 	}
 	dir := browserProject(t)
 	for name, source := range map[string]string{"one": "../src/one.ts", "two": "../src/two.ts"} {
@@ -149,8 +149,8 @@ test('%[1]s', async ({ page }) => {
 `
 
 func TestCollectorLeavesNoRecordForWhatItCannotSeeWholeInARealBrowser(t *testing.T) {
-	if testing.Short() || os.Getenv("SHINSOKU_PLAYWRIGHT_E2E") != "1" {
-		t.Skip("SHINSOKU_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
+	if testing.Short() || os.Getenv("VTC_PLAYWRIGHT_E2E") != "1" {
+		t.Skip("VTC_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
 	}
 	dir := browserProject(t)
 	good := "//# sourceMappingURL=data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(`{"version":3,"sources":["../src/one.ts"],"mappings":"AAAA"}`))
@@ -180,8 +180,8 @@ func TestCollectorLeavesNoRecordForWhatItCannotSeeWholeInARealBrowser(t *testing
 }
 
 func TestCollectorRefusesARunWhereAPageOutlivesItsSpecInARealBrowser(t *testing.T) {
-	if testing.Short() || os.Getenv("SHINSOKU_PLAYWRIGHT_E2E") != "1" {
-		t.Skip("SHINSOKU_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
+	if testing.Short() || os.Getenv("VTC_PLAYWRIGHT_E2E") != "1" {
+		t.Skip("VTC_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
 	}
 	dir := browserProject(t)
 	open := `import { test } from '@playwright/test';
@@ -209,8 +209,8 @@ test('closes', async () => {
 }
 
 func TestCollectorTreatsOnlyAPublicFrameOutsideTheApplicationOriginsAsForeignInARealBrowser(t *testing.T) {
-	if testing.Short() || os.Getenv("SHINSOKU_PLAYWRIGHT_E2E") != "1" {
-		t.Skip("SHINSOKU_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
+	if testing.Short() || os.Getenv("VTC_PLAYWRIGHT_E2E") != "1" {
+		t.Skip("VTC_PLAYWRIGHT_E2E is not 1: skipping the Playwright install")
 	}
 	dir := browserProject(t)
 	good := "//# sourceMappingURL=data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(`{"version":3,"sources":["../src/one.ts"],"mappings":"AAAA"}`))

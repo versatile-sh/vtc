@@ -109,7 +109,7 @@ func learnImpact(ctx context.Context, env Env, gate, stepID string, warn io.Writ
 		return err
 	}
 	if !sameFiles(ctx, snap, env.Dir, rec.Files) {
-		fmt.Fprintln(warn, "shinsoku: the tree changed while learning the impact map; it was discarded")
+		fmt.Fprintln(warn, "vtc: the tree changed while learning the impact map; it was discarded")
 		return nil
 	}
 	return m.Save(path)

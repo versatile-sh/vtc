@@ -147,12 +147,12 @@ type changesRepo struct {
 }
 
 func (r changesRepo) Changes(context.Context, string, string) (port.Changes, error) {
-	return port.Changes{Base: r.base, Files: []string{"src/app.ts", ".shinsoku/x"}}, nil
+	return port.Changes{Base: r.base, Files: []string{"src/app.ts", ".vtc/x"}}, nil
 }
 
 func TestOpenCoverageAcceptsAMapMadeOnAnAbbreviatedCommit(t *testing.T) {
 	root := t.TempDir()
-	state := filepath.Join(root, ".shinsoku")
+	state := filepath.Join(root, ".vtc")
 	m := cover.Map{Step: "e2e", Commit: "8f42132", Facts: "f", Specs: map[string][]string{"tests/a.spec.ts": {"src/app.ts"}}}
 	if err := cover.Write(cover.Path(state, "e2e"), m); err != nil {
 		t.Fatal(err)

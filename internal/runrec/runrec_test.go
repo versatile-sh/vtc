@@ -21,7 +21,7 @@ const planted = "pl4nted-s3cret-value"
 func input() runrec.Input {
 	start := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 	rep := schema.Report{
-		Schema: schema.Version, Tool: "shinsoku", Version: "0.1.0", Name: "20261208T100000Z-abc1234-parallel", Gate: "check",
+		Schema: schema.Version, Tool: "vtc", Version: "0.1.0", Name: "20261208T100000Z-abc1234-parallel", Gate: "check",
 		Git: &schema.Git{Head: "abc1234", Tree: "t1", Dirty: true}, Mode: schema.ModeParallel, HostCPUs: 8, Start: start, WallMS: 4_000, Status: schema.StatusFailed,
 		Steps: []schema.StepRun{
 			{ID: "test#1", SplitOf: "test", Splitter: "gotest", Status: schema.StatusFailed, ExitCode: 1, WallMS: 3_000, UserCPUMS: 2_000, SystemCPUMS: 500, PeakRSSKiB: 90_000,
@@ -171,10 +171,10 @@ func TestLoadRefusesAnotherSchema(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "20261201T000000Z-r-parallel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "20261201T000000Z-r-parallel", runrec.File), []byte(`{"schema":"shinsoku.run/9"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "20261201T000000Z-r-parallel", runrec.File), []byte(`{"schema":"vtc.run/9"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runrec.Load(root, "20261201T000000Z-r-parallel"); err == nil || !strings.Contains(err.Error(), "shinsoku.run/9") {
+	if _, err := runrec.Load(root, "20261201T000000Z-r-parallel"); err == nil || !strings.Contains(err.Error(), "vtc.run/9") {
 		t.Fatalf("another schema: %v", err)
 	}
 }
@@ -199,7 +199,7 @@ func TestOnlyARunNameReachesTheDisk(t *testing.T) {
 	if err := os.MkdirAll(outside, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(outside, runrec.File), []byte(`{"schema":"shinsoku.run/1"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(outside, runrec.File), []byte(`{"schema":"vtc.run/1"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"../x", "../../x", "/etc", "20261201T000000Z-a/../../x", "20261201T000000Z-A-parallel", ".", ""} {

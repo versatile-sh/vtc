@@ -2,7 +2,7 @@ package fs
 
 import "github.com/versatile-sh/vtc/schema"
 
-// Ledger keeps the shadow comparisons of a project, one JSON line each, at Path, normally .shinsoku/shadow/ledger.jsonl.
+// Ledger keeps the shadow comparisons of a project, one JSON line each, at Path, normally .vtc/shadow/ledger.jsonl.
 type Ledger struct {
 	Path string
 }

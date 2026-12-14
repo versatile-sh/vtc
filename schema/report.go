@@ -1,4 +1,4 @@
-// Package schema holds the run record every layer shares: the versioned report.json written for each shinsoku run.
+// Package schema holds the run record every layer shares: the versioned report.json written for each vtc run.
 package schema
 
 import "time"
@@ -44,7 +44,7 @@ type Git struct {
 // Unhashable starts the EndTree of a run whose tree could not be hashed when its steps ended.
 const Unhashable = "unhashable: "
 
-// Report is report.json: one shinsoku run and every step it scheduled; Status is empty while the run has not finished.
+// Report is report.json: one vtc run and every step it scheduled; Status is empty while the run has not finished.
 // Inputs hashes the go toolchain, the go env keys that change results and the env of every step.
 type Report struct {
 	Schema       int        `json:"schema"`

@@ -44,7 +44,7 @@ type point struct {
 
 func points(rec runrec.Record) []point {
 	at := nanos(rec.End)
-	run := attrs{}.str("shinsoku.run.kind", rec.Kind).str("shinsoku.gate", rec.Gate).str("shinsoku.task", rec.Task).str("shinsoku.status", rec.Status).
+	run := attrs{}.str("vtc.run.kind", rec.Kind).str("vtc.gate", rec.Gate).str("vtc.task", rec.Task).str("vtc.status", rec.Status).
 		str("vcs.ref.head.name", rec.Git.Branch)
 	var out []point
 	n := func(name, unit string, a attrs, v int64) {
@@ -57,28 +57,28 @@ func points(rec runrec.Record) []point {
 			failed++
 		}
 	}
-	n("shinsoku.run.duration", "ms", run, rec.WallMS)
-	n("shinsoku.run.cpu", "ms", run, rec.CPUMS)
-	n("shinsoku.run.peak_rss", "KiBy", run, rec.PeakRSSKiB)
-	n("shinsoku.run.tests", "{test}", run, int64(len(rec.Tests)))
-	n("shinsoku.run.tests.failed", "{test}", run, int64(failed))
-	n("shinsoku.run.tests.flaky", "{test}", run, int64(flaky))
-	n("shinsoku.cache.hits", "{package}", run, int64(rec.Cache.Hits))
-	n("shinsoku.cache.misses", "{package}", run, int64(rec.Cache.Misses))
-	n("shinsoku.cache.saved", "ms", run, rec.Cache.SavedMS)
+	n("vtc.run.duration", "ms", run, rec.WallMS)
+	n("vtc.run.cpu", "ms", run, rec.CPUMS)
+	n("vtc.run.peak_rss", "KiBy", run, rec.PeakRSSKiB)
+	n("vtc.run.tests", "{test}", run, int64(len(rec.Tests)))
+	n("vtc.run.tests.failed", "{test}", run, int64(failed))
+	n("vtc.run.tests.flaky", "{test}", run, int64(flaky))
+	n("vtc.cache.hits", "{package}", run, int64(rec.Cache.Hits))
+	n("vtc.cache.misses", "{package}", run, int64(rec.Cache.Misses))
+	n("vtc.cache.saved", "ms", run, rec.Cache.SavedMS)
 	rate := rec.Cache.HitRate
-	out = append(out, point{"shinsoku.cache.hit_rate", "1", dataPoint{Attributes: run, TimeUnixNano: at, AsDouble: &rate}})
+	out = append(out, point{"vtc.cache.hit_rate", "1", dataPoint{Attributes: run, TimeUnixNano: at, AsDouble: &rate}})
 	for _, s := range rec.Steps {
-		a := attrs{}.str("shinsoku.run.kind", rec.Kind).str("shinsoku.gate", rec.Gate).str("shinsoku.step.id", s.ID).str("shinsoku.step.split_of", s.SplitOf).
-			str("shinsoku.status", s.Status)
-		n("shinsoku.step.duration", "ms", a, s.WallMS)
-		n("shinsoku.step.cpu", "ms", a, s.CPUMS)
-		n("shinsoku.step.peak_rss", "KiBy", a, s.PeakRSSKiB)
+		a := attrs{}.str("vtc.run.kind", rec.Kind).str("vtc.gate", rec.Gate).str("vtc.step.id", s.ID).str("vtc.step.split_of", s.SplitOf).
+			str("vtc.status", s.Status)
+		n("vtc.step.duration", "ms", a, s.WallMS)
+		n("vtc.step.cpu", "ms", a, s.CPUMS)
+		n("vtc.step.peak_rss", "KiBy", a, s.PeakRSSKiB)
 	}
 	for _, t := range rec.Tests {
-		a := attrs{}.str("shinsoku.gate", rec.Gate).str("shinsoku.step.id", t.Step).str("shinsoku.test.name", t.Name).str("code.namespace", t.Package).
-			str("shinsoku.test.outcome", t.Outcome)
-		n("shinsoku.test.duration", "ms", a, t.MS)
+		a := attrs{}.str("vtc.gate", rec.Gate).str("vtc.step.id", t.Step).str("vtc.test.name", t.Name).str("code.namespace", t.Package).
+			str("vtc.test.outcome", t.Outcome)
+		n("vtc.test.duration", "ms", a, t.MS)
 	}
 	return out
 }

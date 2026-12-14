@@ -81,7 +81,7 @@ func TestCIRefusedShardStillWritesAFailReport(t *testing.T) {
 	dir := skewRepo(t, skewProject, skewFiles)
 	env := newEnv(t, dir)
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
-	yml := filepath.Join(dir, "shinsoku.yml")
+	yml := filepath.Join(dir, "vtc.yml")
 	changed := strings.ReplaceAll(skewProject, "-count=1 -covermode=set", "-count=1 -covermode=set -short")
 	if err := os.WriteFile(yml, []byte(changed), 0o644); err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestCIStaleReportAtThePlanRootNeverMakesAShardRefuse(t *testing.T) {
 	for _, shard := range []string{"0", "1"} {
 		mustCLI(t, env, app.ExitOK, append([]string{"test", "--shard", shard}, flags...)...)
 	}
-	mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, ciShardDirs(2)...)...)
+	mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, ciShardDirs(2)...)...)
 
 	extra := filepath.Join(dir, "fast1", "extra.go")
 	if err := os.WriteFile(extra, []byte("package fast1\n"), 0o644); err != nil {
@@ -159,7 +159,7 @@ func TestCIPlanWithoutBaseKeepsTheStrictTreeComparison(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "2")
-	planPath := filepath.Join(dir, ".shinsoku", "plan.json")
+	planPath := filepath.Join(dir, ".vtc", "plan.json")
 	var doc map[string]any
 	if err := json.Unmarshal([]byte(readText(t, planPath)), &doc); err != nil {
 		t.Fatal(err)

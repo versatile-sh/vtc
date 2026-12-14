@@ -70,19 +70,19 @@ func worstShard(t *testing.T, dir string, k, reps int, env []string, cmdOf shard
 }
 
 func TestBench(t *testing.T) {
-	dir := os.Getenv("SHINSOKU_JEST_BENCH_DIR")
+	dir := os.Getenv("VTC_JEST_BENCH_DIR")
 	if dir == "" {
-		t.Fatal("set SHINSOKU_JEST_BENCH_DIR to a Jest project with its dependencies installed")
+		t.Fatal("set VTC_JEST_BENCH_DIR to a Jest project with its dependencies installed")
 	}
-	reps, _ := strconv.Atoi(os.Getenv("SHINSOKU_JEST_BENCH_REPS"))
+	reps, _ := strconv.Atoi(os.Getenv("VTC_JEST_BENCH_REPS"))
 	if reps == 0 {
 		reps = 3
 	}
 	var env []string
-	if tz := os.Getenv("SHINSOKU_JEST_BENCH_ENV"); tz != "" {
+	if tz := os.Getenv("VTC_JEST_BENCH_ENV"); tz != "" {
 		env = strings.Fields(tz)
 	}
-	args := strings.Fields(os.Getenv("SHINSOKU_JEST_BENCH_ARGS"))
+	args := strings.Fields(os.Getenv("VTC_JEST_BENCH_ARGS"))
 	tests, err := jest.New(jest.Exec())
 	if err != nil {
 		t.Fatal(err)
@@ -192,11 +192,11 @@ func runShard(t *testing.T, dir string, plan jest.Plan, i, reps int, env []strin
 }
 
 func TestBenchCut(t *testing.T) {
-	dir := os.Getenv("SHINSOKU_JEST_BENCH_CUTDIR")
+	dir := os.Getenv("VTC_JEST_BENCH_CUTDIR")
 	if dir == "" {
-		t.Fatal("set SHINSOKU_JEST_BENCH_CUTDIR to a Jest project with one dominating file")
+		t.Fatal("set VTC_JEST_BENCH_CUTDIR to a Jest project with one dominating file")
 	}
-	reps, _ := strconv.Atoi(os.Getenv("SHINSOKU_JEST_BENCH_REPS"))
+	reps, _ := strconv.Atoi(os.Getenv("VTC_JEST_BENCH_REPS"))
 	if reps == 0 {
 		reps = 3
 	}

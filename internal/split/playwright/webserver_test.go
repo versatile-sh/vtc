@@ -45,7 +45,7 @@ func TestShardCommandNeverEntersTheWebServerFileLock(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(argv) < 3 || argv[0] != "npx" || argv[1] != "playwright" || argv[2] != "test" {
-			t.Fatalf("shard %d runs %v: a scheduler shard must be a plain playwright test, so it never takes the file lock of shinsoku playwright test under the scheduler lock", i, argv)
+			t.Fatalf("shard %d runs %v: a scheduler shard must be a plain playwright test, so it never takes the file lock of vtc playwright test under the scheduler lock", i, argv)
 		}
 	}
 }

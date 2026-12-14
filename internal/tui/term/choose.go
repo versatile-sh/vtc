@@ -50,7 +50,7 @@ func Choose(r Request) (string, string, error) {
 	if auto {
 		return UIStream, "", nil
 	}
-	return UIStream, "shinsoku: --ui=tui unavailable (" + why + "), using --ui=stream", nil
+	return UIStream, "vtc: --ui=tui unavailable (" + why + "), using --ui=stream", nil
 }
 
 // Color says whether to paint: always, never, or auto (a terminal and NO_COLOR not set to a non-empty value).

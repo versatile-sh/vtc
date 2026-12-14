@@ -81,7 +81,7 @@ func withEnv(env app.Env, extra ...string) app.Env {
 
 func TestAGoTestStepGetsTheSameEmptyTMPDIRInEveryRun(t *testing.T) {
 	needGo(t)
-	dir := tmpModule(t, map[string]string{"shinsoku.yml": goTestGateYML, "rec/rec.go": "package rec\n", "rec/rec_test.go": tmpRecorderTest})
+	dir := tmpModule(t, map[string]string{"vtc.yml": goTestGateYML, "rec/rec.go": "package rec\n", "rec/rec_test.go": tmpRecorderTest})
 	record := filepath.Join(t.TempDir(), "record.txt")
 	env := withEnv(newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off"), "RECORD="+record)
 	if r := cli(t, env, "run"); r.code != 0 {
@@ -136,8 +136,8 @@ func TestAPackageThatMovesToAnotherShardKeepsItsTMPDIRAndReplaysFromGoCache(t *t
 	needGo(t)
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2, local: shards}\n"
 	dir := tmpModule(t, map[string]string{
-		"shinsoku.yml": yml,
-		"a/a.go":       "package a\n", "a/a_test.go": fmt.Sprintf(tmpReaderTest, "a", "a"),
+		"vtc.yml": yml,
+		"a/a.go":  "package a\n", "a/a_test.go": fmt.Sprintf(tmpReaderTest, "a", "a"),
 		"b/b.go": "package b\n", "b/b_test.go": fmt.Sprintf(tmpReaderTest, "b", "b"),
 	})
 	record := filepath.Join(t.TempDir(), "record.txt")
@@ -164,7 +164,7 @@ func TestAStepThatWritesIntoTMPDIRBeforeGoTestNeverReplaysAStalePass(t *testing.
 	needGo(t)
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: t\n        run: ['echo \"$V\" > \"$TMPDIR/cfg\"', 'go test ./b']\n"
 	test := "package b\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\nfunc TestCfg(t *testing.T) {\n\tdata, err := os.ReadFile(filepath.Join(os.Getenv(\"TMPDIR\"), \"cfg\"))\n\tif err != nil || string(data) != \"good\\n\" {\n\t\tt.Fatalf(\"cfg %q %v\", data, err)\n\t}\n}\n"
-	dir := tmpModule(t, map[string]string{"shinsoku.yml": yml, "b/b.go": "package b\n", "b/b_test.go": test})
+	dir := tmpModule(t, map[string]string{"vtc.yml": yml, "b/b.go": "package b\n", "b/b_test.go": test})
 	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off")
 	if r := cli(t, withEnv(env, "V=good"), "run"); r.code != 0 {
 		t.Fatalf("good run: %s%s", r.stdout, r.stderr)
@@ -177,7 +177,7 @@ func TestAStepThatWritesIntoTMPDIRBeforeGoTestNeverReplaysAStalePass(t *testing.
 func TestAReadOnlyFolderLeftInTMPDIRBreaksNoLaterRun(t *testing.T) {
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: t\n        run: 'mkdir \"$TMPDIR/rod\" && echo z > \"$TMPDIR/rod/f\" && chmod 555 \"$TMPDIR/rod\" && echo \"$TMPDIR\" >> \"$PWD/tmpdirs.txt\"'\n"
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"shinsoku.yml": yml})
+	writeTree(t, dir, map[string]string{"vtc.yml": yml})
 	env := newEnv(t, dir)
 	for i := range 3 {
 		if r := cli(t, env, "run"); r.code != 0 {
@@ -196,8 +196,8 @@ func TestTwoGoTestStepsOfOneGateShareTheirTMPDIRSoASecondStepReplaysTheFirstOnes
 	needGo(t)
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: warm\n        run: go test ./...\n      - id: changed\n        run: go test ./...\n"
 	dir := tmpModule(t, map[string]string{
-		"shinsoku.yml": yml,
-		"a/a.go":       "package a\n", "a/a_test.go": fmt.Sprintf(tmpReaderTest, "a", "a"),
+		"vtc.yml": yml,
+		"a/a.go":  "package a\n", "a/a_test.go": fmt.Sprintf(tmpReaderTest, "a", "a"),
 	})
 	record := filepath.Join(t.TempDir(), "record.txt")
 	env := withEnv(newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off", "GOCACHE="+t.TempDir()), "RECORD="+record)

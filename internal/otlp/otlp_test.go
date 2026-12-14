@@ -21,7 +21,7 @@ const planted = "0tlp-s3cret-value"
 
 func record(tests int) runrec.Record {
 	start := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
-	rep := schema.Report{Tool: "shinsoku", Version: "0.1.0", Name: "r1", Gate: "check", Git: &schema.Git{Head: "abc1234"}, Start: start, WallMS: 2_000, Status: schema.StatusFailed,
+	rep := schema.Report{Tool: "vtc", Version: "0.1.0", Name: "r1", Gate: "check", Git: &schema.Git{Head: "abc1234"}, Start: start, WallMS: 2_000, Status: schema.StatusFailed,
 		Steps: []schema.StepRun{{ID: "test#1", SplitOf: "test", Splitter: "gotest", Status: schema.StatusFailed, WallMS: 1_500, StartOffsetMS: 100,
 			Run: []string{"sh", "-c", "TOKEN=" + planted + " go test ./..."}, Reason: planted}}}
 	got := port.ShardResults{Times: map[string]time.Duration{}}
@@ -115,13 +115,13 @@ func TestExportSendsSpansAndMetricsAsOTLPJSONWithoutSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	spans := traces.ResourceSpans[0].ScopeSpans[0].Spans
-	if len(spans) != 5 || spans[0].Name != "shinsoku run check" || spans[1].ParentSpanID != spans[0].SpanID || spans[2].ParentSpanID != spans[1].SpanID {
+	if len(spans) != 5 || spans[0].Name != "vtc run check" || spans[1].ParentSpanID != spans[0].SpanID || spans[2].ParentSpanID != spans[1].SpanID {
 		t.Fatalf("spans %+v: want the run, its step and the step's 3 tests", spans)
 	}
 	if len(spans[0].TraceID) != 32 || len(spans[0].SpanID) != 16 || spans[0].Status == nil || spans[0].Status.Code != 2 || spans[2].StartTimeUnixNano != spans[1].StartTimeUnixNano {
 		t.Fatalf("root %+v test %+v", spans[0], spans[2])
 	}
-	for _, name := range []string{`"shinsoku.run.duration"`, `"shinsoku.step.peak_rss"`, `"shinsoku.test.duration"`, `"shinsoku.cache.hit_rate"`, `"asInt":"2000"`} {
+	for _, name := range []string{`"vtc.run.duration"`, `"vtc.step.peak_rss"`, `"vtc.test.duration"`, `"vtc.cache.hit_rate"`, `"asInt":"2000"`} {
 		if !strings.Contains(c.bodies["/v1/metrics"][0], name) {
 			t.Errorf("metrics lack %s:\n%s", name, c.bodies["/v1/metrics"][0])
 		}

@@ -13,11 +13,11 @@ func TestAFailingPackageInTheOneMachineRunFailsAsTheSerialRunDoes(t *testing.T) 
 	needGo(t)
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test ./...\n        split: {by: gotest, shards: 2}\n"
 	dir := tmpModule(t, map[string]string{
-		"shinsoku.yml": yml,
-		"a/a.go":       "package a\n", "a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestPasses(t *testing.T) {}\n",
+		"vtc.yml": yml,
+		"a/a.go":  "package a\n", "a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestPasses(t *testing.T) {}\n",
 		"b/b.go": "package b\n", "b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestBreaks(t *testing.T) { t.Fatal(\"broken on purpose\") }\n",
 	})
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	env := newEnv(t, dir, "GOTOOLCHAIN=local", "GOFLAGS=", "GOWORK=off", "GOCACHE="+t.TempDir())
 	parallel := cli(t, env, "run", "--jobs", "2", "--json")
 	if parallel.code != app.ExitFail || !strings.Contains(parallel.stderr, "would share this machine") {

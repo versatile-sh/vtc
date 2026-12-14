@@ -105,11 +105,11 @@ func TestATrustedUnchangedRunGivesWhatGoTestGives(t *testing.T) {
 			dir := t.TempDir()
 			test := "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestReads(t *testing.T) {\n\tdata, err := os.ReadFile(" + strconv.Quote(outside) + ")\n\tif err != nil || string(data) != \"ok\" {\n\t\tt.Fatalf(\"fixture %q %v\", data, err)\n\t}\n}\n"
 			writeFiles(t, dir, map[string]string{
-				"go.mod": "module example.com/parity\n\ngo 1.21\n", "shinsoku.yml": trustedProject,
+				"go.mod": "module example.com/parity\n\ngo 1.21\n", "vtc.yml": trustedProject,
 				"a/a.go": "package a\n", "a/a_test.go": test,
 				"b/b.go": "package b\n", "b/b_test.go": "package b\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestB(t *testing.T) {\n\tif os.Getenv(\"TERM\") != \"xterm-parity\" {\n\t\tt.Fatal(os.Getenv(\"TERM\"))\n\t}\n}\n",
 			})
-			commitAll(t, dir, ".shinsoku/\n")
+			commitAll(t, dir, ".vtc/\n")
 			env := goCacheEnv(t, dir)
 			if c.goflags != "" {
 				env.Environ = append(env.Environ, c.goflags)
@@ -139,7 +139,7 @@ func TestATrustedUnchangedRunGivesWhatGoTestGives(t *testing.T) {
 			goOut, goErr := plainGoTest()
 			got := cli(t, r.env, "run")
 			if (goErr == nil) != (got.code == app.ExitOK) {
-				t.Fatalf("go test ./... exits %v, shinsoku run %d: a trusted run must give what go test gives\n%s\n%s%s", goErr, got.code, goOut, got.stdout, got.stderr)
+				t.Fatalf("go test ./... exits %v, vtc run %d: a trusted run must give what go test gives\n%s\n%s%s", goErr, got.code, goOut, got.stdout, got.stderr)
 			}
 		})
 	}
@@ -165,7 +165,7 @@ func TestEachInputClassEndsTheTrustedSkip(t *testing.T) {
 		},
 		"the configuration": func(t *testing.T, r trustedRepo) {
 			t.Helper()
-			appendTo(t, filepath.Join(r.dir, "shinsoku.yml"), "\n")
+			appendTo(t, filepath.Join(r.dir, "vtc.yml"), "\n")
 		},
 	}
 	for name, mutate := range cases {

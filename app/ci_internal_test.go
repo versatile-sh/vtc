@@ -70,7 +70,7 @@ func TestInputsReadsTheTaskDirAndShardUnitsOfARealCIPlan(t *testing.T) {
 }
 
 func TestToolVersionFallsBackFromVCSToModuleToExecutable(t *testing.T) {
-	base := "shinsoku " + Version
+	base := "vtc " + Version
 	withRev := &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}, Settings: []debug.BuildSetting{
 		{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"},
 	}}
@@ -100,7 +100,7 @@ func TestToolVersionFallsBackFromVCSToModuleToExecutable(t *testing.T) {
 }
 
 func TestToolVersionHashesTheExecutableOnlyWithoutARevisionOrModuleVersion(t *testing.T) {
-	base := "shinsoku " + Version
+	base := "vtc " + Version
 	refuse := func() string {
 		t.Fatal("hashed the executable although the build names its revision or module version")
 		return ""
@@ -132,7 +132,7 @@ func TestToolVersionHashesTheExecutableOnlyWithoutARevisionOrModuleVersion(t *te
 
 func TestDigestFileIsTheSHA256OfTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bin")
-	body := []byte("shinsoku-identity")
+	body := []byte("vtc-identity")
 	if err := os.WriteFile(path, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestDigestFileIsTheSHA256OfTheFile(t *testing.T) {
 }
 
 func TestIdentityRefusalHintsAtBuildVCSWhenTheToolDiffers(t *testing.T) {
-	tool := identityRefusal(1, []string{`tool: "shinsoku 0.1.0 abc" in the plan, "shinsoku 0.1.0 def" here`})
+	tool := identityRefusal(1, []string{`tool: "vtc 0.1.0 abc" in the plan, "vtc 0.1.0 def" here`})
 	if tool == nil || !strings.Contains(tool.Error(), "-buildvcs") || !strings.Contains(tool.Error(), "shard 1 refused") {
 		t.Fatal(tool)
 	}
@@ -161,7 +161,7 @@ func TestEmptyShardWarningOnlyWhenShardsOutnumberUnits(t *testing.T) {
 		t.Fatal("a plan that can fill its shards warned")
 	}
 	got := emptyShardWarning(8, 5)
-	if got != "shinsoku: warning: --shards 8 is above the 5 units, so 3 shards will be empty\n" {
+	if got != "vtc: warning: --shards 8 is above the 5 units, so 3 shards will be empty\n" {
 		t.Fatalf("warning %q", got)
 	}
 }

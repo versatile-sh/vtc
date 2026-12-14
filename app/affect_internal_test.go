@@ -16,10 +16,10 @@ func TestOnlyTheProcessRegistryNarrowsToTestLevelAndOnlyWhenAskedFor(t *testing.
 		t.Fatalf("a registry built for any environment runs no in-process vxc: %+v", sel.Narrower)
 	}
 	if off := base.WithTestLevel([]string{"PATH=/bin"}); off.Selectors[gotestselect.Name].(gotestselect.Selector).Narrower != nil {
-		t.Fatal("WithTestLevel narrows without SHINSOKU_SELECT_TESTS=vxc")
+		t.Fatal("WithTestLevel narrows without VTC_SELECT_TESTS=vxc")
 	}
 	if off := base.WithTestLevel([]string{vxcselect.EnableVar + "=off"}); off.Selectors[gotestselect.Name].(gotestselect.Selector).Narrower != nil {
-		t.Fatal("WithTestLevel narrows with SHINSOKU_SELECT_TESTS=off")
+		t.Fatal("WithTestLevel narrows with VTC_SELECT_TESTS=off")
 	}
 	full := base.WithTestLevel(environ)
 	n, ok := full.Selectors[gotestselect.Name].(gotestselect.Selector).Narrower.(vxcselect.Narrower)

@@ -158,7 +158,7 @@ func TestAlwaysAndUnknownChangesReachEveryStep(t *testing.T) {
 		want string
 	}{
 		{port.Changes{Files: []string{"tools/versions.txt"}}, `always: "tools/**" matched tools/versions.txt`},
-		{port.Changes{Files: []string{"shinsoku.yml"}}, `always: "shinsoku.yml" matched shinsoku.yml`},
+		{port.Changes{Files: []string{"vtc.yml"}}, `always: "vtc.yml" matched vtc.yml`},
 		{port.Changes{Files: []string{"mise.toml"}}, `always: "mise.toml" matched mise.toml`},
 		{port.Changes{Unknown: "no merge base"}, "changed files unknown: no merge base"},
 	} {

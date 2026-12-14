@@ -20,7 +20,7 @@ import (
 // ReportFile is the name of the run record inside a run folder.
 const ReportFile = "report.json"
 
-// Store implements port.Store under Root, normally .shinsoku/runs.
+// Store implements port.Store under Root, normally .vtc/runs.
 type Store struct {
 	Root string
 }
@@ -95,7 +95,7 @@ func (s Store) LatestWhere(keep func(schema.Report) bool) (schema.Report, port.R
 		return schema.Report{}, port.RunDir{}, err
 	}
 	if len(runs) == 0 {
-		return schema.Report{}, port.RunDir{}, fmt.Errorf("no run in %s: %w (fix: shinsoku run)", s.Root, port.ErrNotFound)
+		return schema.Report{}, port.RunDir{}, fmt.Errorf("no run in %s: %w (fix: vtc run)", s.Root, port.ErrNotFound)
 	}
 	last := runs[len(runs)-1]
 	return last.report, last.dir, nil
@@ -206,7 +206,7 @@ func read(dir string) (schema.Report, port.RunDir, error) {
 		return schema.Report{}, port.RunDir{}, fmt.Errorf("read %s: %w", filepath.Join(dir, ReportFile), err)
 	}
 	if r.Schema > schema.Version {
-		return schema.Report{}, port.RunDir{}, fmt.Errorf("%s has schema %d, newer than %d (fix: upgrade shinsoku): %w", dir, r.Schema, schema.Version, port.ErrInvalid)
+		return schema.Report{}, port.RunDir{}, fmt.Errorf("%s has schema %d, newer than %d (fix: upgrade vtc): %w", dir, r.Schema, schema.Version, port.ErrInvalid)
 	}
 	return r, port.RunDir{Name: filepath.Base(dir), Path: dir}, nil
 }

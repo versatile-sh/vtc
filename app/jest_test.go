@@ -19,7 +19,7 @@ import (
 func TestJestUsage(t *testing.T) {
 	env := newEnv(t, t.TempDir())
 	help := cli(t, env, "jest")
-	if help.code != app.ExitOK || !strings.Contains(help.stdout, "usage: shinsoku jest") {
+	if help.code != app.ExitOK || !strings.Contains(help.stdout, "usage: vtc jest") {
 		t.Fatalf("jest help: %d\n%s%s", help.code, help.stdout, help.stderr)
 	}
 	cases := []struct {
@@ -50,8 +50,8 @@ func jestReady(t *testing.T) {
 		t.Skip("short mode: skipping the Jest install")
 	}
 	for _, name := range []string{"node", "npx", "npm"} {
-		if _, err := exec.LookPath(name); err != nil || os.Getenv("SHINSOKU_SKIP_JEST_E2E") != "" {
-			t.Skipf("%s is not installed or SHINSOKU_SKIP_JEST_E2E is set", name)
+		if _, err := exec.LookPath(name); err != nil || os.Getenv("VTC_SKIP_JEST_E2E") != "" {
+			t.Skipf("%s is not installed or VTC_SKIP_JEST_E2E is set", name)
 		}
 	}
 }
@@ -131,11 +131,11 @@ func TestJestRunWorkersFailsAndProves(t *testing.T) {
 		t.Fatalf("stdout:\n%s", got.stdout)
 	}
 	for _, n := range []string{"1", "2", "3"} {
-		if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "jest", n, "record.json")); err != nil {
+		if _, err := os.Stat(filepath.Join(dir, ".vtc", "jest", n, "record.json")); err != nil {
 			t.Errorf("record %s: %v", n, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".shinsoku", "jest-times.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, ".vtc", "jest-times.json")); err != nil {
 		t.Fatalf("times file: %v", err)
 	}
 	summary, err := os.ReadFile(summaryPath)
@@ -186,7 +186,7 @@ func TestJestShardCheckAndMerge(t *testing.T) {
 	if !shardFail {
 		t.Fatal("neither shard failed the broken test")
 	}
-	check := cli(t, fresh, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2", "--junit", "out/junit.xml", "--summary", "out/s.md")
+	check := cli(t, fresh, "jest", "check", ".vtc/jest/1", ".vtc/jest/2", "--junit", "out/junit.xml", "--summary", "out/s.md")
 	if check.code != app.ExitFail {
 		t.Fatalf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
 	}
@@ -198,7 +198,7 @@ func TestJestShardCheckAndMerge(t *testing.T) {
 		t.Fatalf("summary %q %v", summary, err)
 	}
 	merged := filepath.Join(dir2, "out", "times.json")
-	r := cli(t, fresh, "jest", "times", "merge", ".shinsoku/jest/1", ".shinsoku/jest/2", "--out", "out/times.json")
+	r := cli(t, fresh, "jest", "times", "merge", ".vtc/jest/1", ".vtc/jest/2", "--out", "out/times.json")
 	if r.code != app.ExitOK || !strings.Contains(r.stdout, "merged into") {
 		t.Fatalf("merge: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
@@ -219,7 +219,7 @@ func TestJestCheckGuards(t *testing.T) {
 	if err := os.Remove(report); err != nil {
 		t.Fatal(err)
 	}
-	missing := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2")
+	missing := cli(t, env, "jest", "check", ".vtc/jest/1", ".vtc/jest/2")
 	if missing.code == app.ExitOK || !strings.Contains(missing.stdout, "FAIL") {
 		t.Fatalf("missing report: %d\n%s%s", missing.code, missing.stdout, missing.stderr)
 	}
@@ -235,14 +235,14 @@ func TestJestCheckGuards(t *testing.T) {
 			t.Fatalf("reshard %s: %d\n%s%s", spec, r.code, r.stdout, r.stderr)
 		}
 	}
-	if err := os.RemoveAll(filepath.Join(dir, ".shinsoku", "jest", "2")); err != nil {
+	if err := os.RemoveAll(filepath.Join(dir, ".vtc", "jest", "2")); err != nil {
 		t.Fatal(err)
 	}
-	gone := cli(t, env, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2")
+	gone := cli(t, env, "jest", "check", ".vtc/jest/1", ".vtc/jest/2")
 	if gone.code == app.ExitOK || !strings.Contains(gone.stdout+gone.stderr, "has no record") {
 		t.Fatalf("deleted dir: %d\n%s%s", gone.code, gone.stdout, gone.stderr)
 	}
-	only := cli(t, env, "jest", "check", ".shinsoku/jest/1")
+	only := cli(t, env, "jest", "check", ".vtc/jest/1")
 	if only.code == app.ExitOK || !strings.Contains(only.stdout+only.stderr, "has no record") {
 		t.Fatalf("one shard: %d\n%s%s", only.code, only.stdout, only.stderr)
 	}
@@ -254,9 +254,9 @@ func TestJestCheckGuards(t *testing.T) {
 	if r := cli(t, mismatch, "jest", "run", "--shard", "2/3"); r.code != app.ExitOK && r.code != app.ExitFail {
 		t.Fatalf("shard 2/3: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	bad := cli(t, mismatch, "jest", "check", ".shinsoku/jest/1", ".shinsoku/jest/2")
+	bad := cli(t, mismatch, "jest", "check", ".vtc/jest/1", ".vtc/jest/2")
 	text := bad.stdout + bad.stderr
-	if bad.code == app.ExitOK || !strings.Contains(text, ".shinsoku/jest/1") || !strings.Contains(text, ".shinsoku/jest/2") || !strings.Contains(text, "different plans") {
+	if bad.code == app.ExitOK || !strings.Contains(text, ".vtc/jest/1") || !strings.Contains(text, ".vtc/jest/2") || !strings.Contains(text, "different plans") {
 		t.Fatalf("mismatch: %d\n%s", bad.code, text)
 	}
 }
@@ -267,7 +267,7 @@ func TestJestNonzeroExitWithPassingReports(t *testing.T) {
 	if pass.code != app.ExitOK || !strings.Contains(pass.stdout, "test files ran exactly once") {
 		t.Fatalf("passing run: %d\n%s%s", pass.code, pass.stdout, pass.stderr)
 	}
-	record := filepath.Join(dir, ".shinsoku", "jest", "1", "record.json")
+	record := filepath.Join(dir, ".vtc", "jest", "1", "record.json")
 	raw, err := os.ReadFile(record)
 	if err != nil {
 		t.Fatal(err)
@@ -289,7 +289,7 @@ func TestJestNonzeroExitWithPassingReports(t *testing.T) {
 	if err := os.WriteFile(record, append(encoded, '\n'), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := cli(t, env, "jest", "check", ".shinsoku/jest/1")
+	got := cli(t, env, "jest", "check", ".vtc/jest/1")
 	if got.code != app.ExitFail || !strings.Contains(got.stdout, "exited nonzero") {
 		t.Fatalf("nonzero: %d\n%s%s", got.code, got.stdout, got.stderr)
 	}
@@ -358,7 +358,7 @@ func oneJestReport(t *testing.T, dir string) (string, []string) {
 	t.Helper()
 	var found string
 	var files []string
-	root := filepath.Join(dir, ".shinsoku", "jest")
+	root := filepath.Join(dir, ".vtc", "jest")
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || found != "" {
 			return err
@@ -404,11 +404,11 @@ func TestJestRunDefaultsToOneProcessAndProvesIt(t *testing.T) {
 	if cases, failed := junitTally(t, dir, merged); cases != junitCount(t, dir, plain) || !maps.Equal(failed, junitFailures(t, dir, plain)) {
 		t.Fatalf("junit cases %d failures %v\nplain cases %d failures %v", cases, failed, junitCount(t, dir, plain), junitFailures(t, dir, plain))
 	}
-	report := filepath.Join(dir, ".shinsoku", "jest", "1", "report-0.json")
+	report := filepath.Join(dir, ".vtc", "jest", "1", "report-0.json")
 	if err := os.WriteFile(report, []byte(`{"testResults":[]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	missing := cli(t, env, "jest", "check", ".shinsoku/jest/1")
+	missing := cli(t, env, "jest", "check", ".vtc/jest/1")
 	if missing.code != app.ExitFail || !strings.Contains(missing.stdout, "FAIL") || !strings.Contains(missing.stdout, "tests/math.test.js") {
 		t.Fatalf("emptied report: %d\n%s%s", missing.code, missing.stdout, missing.stderr)
 	}

@@ -48,7 +48,7 @@ func secretProject(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	config := "version: 1\ngates:\n  check:\n    steps:\n      - id: ok\n        run: echo " + exportSecret + "\n        env: {API_TOKEN: " + exportSecret + "}\n"
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(config), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -74,7 +74,7 @@ func TestARunExportsSpansAndMetricsWithoutSecrets(t *testing.T) {
 			t.Fatalf("%s: Authorization %q", c.paths[i], c.auth[i])
 		}
 	}
-	if !strings.Contains(c.bodies[0], `"name":"shinsoku run check"`) || !strings.Contains(c.bodies[1], `"shinsoku.step.duration"`) {
+	if !strings.Contains(c.bodies[0], `"name":"vtc run check"`) || !strings.Contains(c.bodies[1], `"vtc.step.duration"`) {
 		t.Fatalf("traces:\n%s\nmetrics:\n%s", c.bodies[0], c.bodies[1])
 	}
 }

@@ -72,7 +72,7 @@ func TestAShardInAnotherCheckoutRunsGoTest(t *testing.T) {
 	}
 	flags := []string{"-json", "-count=1"}
 	log := countingGo(t)
-	same(t, goTest(t, moved, []string{"m/a"}, flags), run(t, moved, filepath.Join(moved, ".shinsoku", "build"), os.Environ(), []string{"m/a"}, flags))
+	same(t, goTest(t, moved, []string{"m/a"}, flags), run(t, moved, filepath.Join(moved, ".vtc", "build"), os.Environ(), []string{"m/a"}, flags))
 	if got := compiles(calls(t, log)); !slices.Contains(got, "test -json -count=1 m/a") {
 		t.Fatalf("a build made for %s must not run in %s: %q", dir, moved, got)
 	}

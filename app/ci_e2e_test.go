@@ -43,7 +43,7 @@ func skewSource(pkg string) string {
 func skewRepo(t *testing.T, project string, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	all := map[string]string{"go.mod": "module example.com/skew\n\ngo 1.21\n", "shinsoku.yml": project}
+	all := map[string]string{"go.mod": "module example.com/skew\n\ngo 1.21\n", "vtc.yml": project}
 	for _, p := range []string{"slow", "mid", "fast1", "fast2", "nofiles"} {
 		all[p+"/"+p+".go"] = skewSource(p)
 	}
@@ -59,7 +59,7 @@ func skewRepo(t *testing.T, project string, files map[string]string) string {
 			t.Fatal(err)
 		}
 	}
-	commitAll(t, dir, ".shinsoku/\n")
+	commitAll(t, dir, ".vtc/\n")
 	return dir
 }
 
@@ -73,7 +73,7 @@ var skewFiles = map[string]string{
 func ciShardDirs(n int) []string {
 	out := make([]string, n)
 	for i := range out {
-		out[i] = filepath.Join(".shinsoku", "shards", strconv.Itoa(i))
+		out[i] = filepath.Join(".vtc", "shards", strconv.Itoa(i))
 	}
 	return out
 }
@@ -82,14 +82,14 @@ func mustCLI(t *testing.T, env app.Env, want int, args ...string) result {
 	t.Helper()
 	r := cli(t, env, args...)
 	if r.code != want {
-		t.Fatalf("shinsoku %s: exit %d, want %d\nstdout:\n%s\nstderr:\n%s", strings.Join(args, " "), r.code, want, r.stdout, r.stderr)
+		t.Fatalf("vtc %s: exit %d, want %d\nstdout:\n%s\nstderr:\n%s", strings.Join(args, " "), r.code, want, r.stdout, r.stderr)
 	}
 	return r
 }
 
 func readPlan(t *testing.T, dir string) ci.Plan {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, ".shinsoku", "plan.json"))
+	data, err := os.ReadFile(filepath.Join(dir, ".vtc", "plan.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 	}
 	out := t.TempDir()
 	junitPath, coverPath, summaryPath := filepath.Join(out, "junit.xml"), filepath.Join(out, "cover.out"), filepath.Join(out, "summary.md")
-	ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json", "--junit", junitPath, "--summary", summaryPath, "--cover", coverPath}, shards...)...)
+	ok := mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json", "--junit", junitPath, "--summary", summaryPath, "--cover", coverPath}, shards...)...)
 	if !strings.Contains(ok.stdout, "PASS: every planned unit ran exactly once") {
 		t.Fatalf("check output:\n%s", ok.stdout)
 	}
@@ -186,7 +186,7 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 	}
 
 	t.Run("a dropped record fails", func(t *testing.T) {
-		r := mustCLI(t, env, app.ExitFail, append([]string{"check", ".shinsoku/plan.json"}, shards[:2]...)...)
+		r := mustCLI(t, env, app.ExitFail, append([]string{"check", ".vtc/plan.json"}, shards[:2]...)...)
 		if !strings.Contains(r.stdout, "shard 2: no record") {
 			t.Fatalf("stdout:\n%s", r.stdout)
 		}
@@ -194,7 +194,7 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 	t.Run("an identical record uploaded twice by a retried job counts once", func(t *testing.T) {
 		again := filepath.Join(t.TempDir(), "2")
 		copyRecord(t, filepath.Join(dir, shards[2]), again, func(*ci.Record) {})
-		r := mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, append(shards, again)...)...)
+		r := mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, append(shards, again)...)...)
 		if !strings.Contains(r.stdout, "retried  shard 2: the same record twice, counted once") {
 			t.Fatalf("stdout:\n%s", r.stdout)
 		}
@@ -202,7 +202,7 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 	t.Run("a retried job with another result fails", func(t *testing.T) {
 		again := filepath.Join(t.TempDir(), "2")
 		copyRecord(t, filepath.Join(dir, shards[2]), again, func(r *ci.Record) { r.WallMS++ })
-		r := mustCLI(t, env, app.ExitFail, append([]string{"check", ".shinsoku/plan.json"}, append(shards, again)...)...)
+		r := mustCLI(t, env, app.ExitFail, append([]string{"check", ".vtc/plan.json"}, append(shards, again)...)...)
 		if !strings.Contains(r.stdout, "shard 2: 2 different records: a retried job uploaded another result") {
 			t.Fatalf("stdout:\n%s", r.stdout)
 		}
@@ -210,7 +210,7 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 	t.Run("a record from another plan fails", func(t *testing.T) {
 		other := filepath.Join(t.TempDir(), "1")
 		copyRecord(t, filepath.Join(dir, shards[1]), other, func(r *ci.Record) { r.Plan = "sha256:another" })
-		r := mustCLI(t, env, app.ExitFail, "check", ".shinsoku/plan.json", shards[0], other, shards[2])
+		r := mustCLI(t, env, app.ExitFail, "check", ".vtc/plan.json", shards[0], other, shards[2])
 		if !strings.Contains(r.stdout, "shard 1: its record was made from another plan (sha256:another") {
 			t.Fatalf("stdout:\n%s", r.stdout)
 		}
@@ -230,7 +230,7 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 			partial := filepath.Join(t.TempDir(), "1")
 			copyRecord(t, filepath.Join(dir, shards[1]), partial, func(*ci.Record) {})
 			c.edit(t, partial)
-			r := mustCLI(t, env, app.ExitFail, "check", ".shinsoku/plan.json", shards[0], partial, shards[2])
+			r := mustCLI(t, env, app.ExitFail, "check", ".vtc/plan.json", shards[0], partial, shards[2])
 			if !strings.Contains(r.stdout, c.want) || !strings.Contains(r.stdout, "shard 1: no record") {
 				t.Fatalf("stdout:\n%s", r.stdout)
 			}
@@ -244,7 +244,7 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 		t.Run("a record from another "+field+" fails", func(t *testing.T) {
 			edited := filepath.Join(t.TempDir(), "1")
 			copyRecord(t, filepath.Join(dir, shards[1]), edited, edit)
-			r := mustCLI(t, env, app.ExitFail, "check", ".shinsoku/plan.json", shards[0], edited, shards[2])
+			r := mustCLI(t, env, app.ExitFail, "check", ".vtc/plan.json", shards[0], edited, shards[2])
 			if !strings.Contains(r.stdout, "shard 1: ran on another commit, tree, toolchain or build environment, or with other flags: "+field) {
 				t.Fatalf("stdout:\n%s", r.stdout)
 			}
@@ -262,7 +262,7 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 		}
 	})
 	t.Run("changed flags are refused before they run", func(t *testing.T) {
-		yml := filepath.Join(dir, "shinsoku.yml")
+		yml := filepath.Join(dir, "vtc.yml")
 		changed := strings.ReplaceAll(skewProject, "-count=1 -covermode=set", "-count=1 -covermode=set -short")
 		if err := os.WriteFile(yml, []byte(changed), 0o644); err != nil {
 			t.Fatal(err)
@@ -301,7 +301,7 @@ func TestCIShardWritesItsOwnJUnitAndSummaryCoveringItsPlannedTestsOnce(t *testin
 		if err != nil {
 			t.Fatal(err)
 		}
-		head := "## shinsoku test: test, shard " + strconv.Itoa(i) + " of 2\n\n**PASS** in "
+		head := "## vtc test: test, shard " + strconv.Itoa(i) + " of 2\n\n**PASS** in "
 		if !strings.HasPrefix(string(md), head) || !bytes.Contains(md, []byte("| shard "+strconv.Itoa(i)+" |")) {
 			t.Fatalf("shard %d summary:\n%s", i, md)
 		}
@@ -398,14 +398,14 @@ func TestCIFlakyRerunsNeverPassAShardUnlessOptedIn(t *testing.T) {
 	if !strings.Contains(r.stdout, "passes-alone") || !strings.Contains(r.stdout, "FAIL") {
 		t.Fatalf("without --flaky-pass:\n%s", r.stdout)
 	}
-	mustCLI(t, env, app.ExitFail, "check", ".shinsoku/plan.json", ciShardDirs(1)[0])
+	mustCLI(t, env, app.ExitFail, "check", ".vtc/plan.json", ciShardDirs(1)[0])
 
 	os.Remove(mark)
 	r = mustCLI(t, env, app.ExitOK, "test", "--shard", "0", "--flaky", "2", "--flaky-pass")
 	if !strings.Contains(r.stdout, "PASS by --flaky-pass") {
 		t.Fatalf("with --flaky-pass:\n%s", r.stdout)
 	}
-	c := mustCLI(t, env, app.ExitOK, "check", ".shinsoku/plan.json", ciShardDirs(1)[0])
+	c := mustCLI(t, env, app.ExitOK, "check", ".vtc/plan.json", ciShardDirs(1)[0])
 	if !strings.Contains(c.stdout, "PASS by --flaky-pass") {
 		t.Fatalf("check:\n%s", c.stdout)
 	}
@@ -416,5 +416,5 @@ func TestCIFlakyRerunsNeverPassAShardUnlessOptedIn(t *testing.T) {
 	if !strings.Contains(r.stdout, "failing") {
 		t.Fatalf("a test failing on every rerun:\n%s", r.stdout)
 	}
-	mustCLI(t, broken, app.ExitFail, "check", ".shinsoku/plan.json", ciShardDirs(1)[0])
+	mustCLI(t, broken, app.ExitFail, "check", ".vtc/plan.json", ciShardDirs(1)[0])
 }

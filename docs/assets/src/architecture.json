@@ -5,7 +5,7 @@
   "alt": "vtc architecture. A gate file or a mise task gives the steps; git gives the changed files; the project code gives the import graphs. The plan orders the steps in waves. The selection narrows them to what the change reaches, through the Go reverse import closure and the JavaScript import graph, and only after shadow runs have agreed with the full run. The shard planner cuts each split step into shards balanced by the recorded unit times, using one partitioner for go test, Jest and Playwright. The scheduler runs the steps within jobs, locks and a CPU and memory budget, starting go test, Jest and Playwright shards. Results go to the run record. A completeness check fails the step when a package or test ran in no shard or in two, a compare prints SAME or DIFF per step against the serial run, and reports render text, JSON, JUnit and OTLP.",
   "rows": 5,
   "nodes": [
-    {"id": "cfg", "cat": "input", "title": "Gate config", "sub": "shinsoku.yml or mise task", "at": [0, 0]},
+    {"id": "cfg", "cat": "input", "title": "Gate config", "sub": "vtc.yml or mise task", "at": [0, 0]},
     {"id": "git", "cat": "input", "title": "Git tree", "sub": "HEAD, dirty, changed files", "at": [1, 0]},
     {"id": "code", "cat": "input", "title": "Project code", "sub": "go list, import graph", "at": [2, 0]},
 

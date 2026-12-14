@@ -42,7 +42,7 @@ func TestSmallTwo(t *testing.T) { time.Sleep(200 * time.Millisecond) }
 
 func TestSmallThree(t *testing.T) { time.Sleep(200 * time.Millisecond) }
 EOF
-  cat >"$dir/shinsoku.yml" <<EOF
+  cat >"$dir/vtc.yml" <<EOF
 version: 1
 gates:
   check:
@@ -56,7 +56,7 @@ gates:
           subtests: ${subtests}
           flags: "-count=1 -timeout=0"
 EOF
-  printf '.shinsoku/\n' >"$dir/.gitignore"
+  printf '.vtc/\n' >"$dir/.gitignore"
   git -C "$dir" init -q
   git -C "$dir" -c user.name=bench -c user.email=bench@example.com add -A
   git -C "$dir" -c user.name=bench -c user.email=bench@example.com commit -q -m fixture
@@ -68,9 +68,9 @@ run_shards() {
   for i in $(seq 0 $((shards - 1))); do
     "$bin" test --shard "$i" --cwd "$dir"
   done
-  "$bin" check "$dir/.shinsoku/plan.json" "$dir"/.shinsoku/shards/* --cwd "$dir" | tee "$out/$label-check.txt"
+  "$bin" check "$dir/.vtc/plan.json" "$dir"/.vtc/shards/* --cwd "$dir" | tee "$out/$label-check.txt"
   for i in $(seq 0 $((shards - 1))); do
-    jq -r '.wall_ms' "$dir/.shinsoku/shards/$i/record.json"
+    jq -r '.wall_ms' "$dir/.vtc/shards/$i/record.json"
   done >"$out/$label-walls.txt"
 }
 
@@ -87,20 +87,20 @@ fixture "$off" false "$shards"
 for i in $(seq 0 $((shards - 1))); do
   "$bin" test --shard "$i" --cwd "$on"
 done
-"$bin" times merge "$on"/.shinsoku/shards/* --cwd "$on" --out "$on/.shinsoku/times.json"
-mkdir -p "$off/.shinsoku"
-cp "$on/.shinsoku/times.json" "$off/.shinsoku/times.json"
-rm -rf "$on/.shinsoku/shards" "$on/.shinsoku/plan.json"
+"$bin" times merge "$on"/.vtc/shards/* --cwd "$on" --out "$on/.vtc/times.json"
+mkdir -p "$off/.vtc"
+cp "$on/.vtc/times.json" "$off/.vtc/times.json"
+rm -rf "$on/.vtc/shards" "$on/.vtc/plan.json"
 
 run_shards "$off" unsplit
 run_shards "$on" subtests
 
 (cd "$on" && go test -json -count=1 ./... >"$out/full.json" || true)
-cat "$on"/.shinsoku/shards/*/test.json >"$out/union.json"
+cat "$on"/.vtc/shards/*/test.json >"$out/union.json"
 leaves "$out/full.json" | grep -v '^TestAlpha \|^TestBeta ' >"$out/full-leaves.txt"
 leaves "$out/union.json" | grep -v '^TestAlpha \|^TestBeta ' >"$out/union-leaves.txt"
 cmp "$out/full-leaves.txt" "$out/union-leaves.txt"
-cat "$off"/.shinsoku/shards/*/test.json >"$out/off-union.json"
+cat "$off"/.vtc/shards/*/test.json >"$out/off-union.json"
 leaves "$out/off-union.json" | grep -v '^TestAlpha \|^TestBeta ' | cmp - "$out/full-leaves.txt"
 
 summary() {

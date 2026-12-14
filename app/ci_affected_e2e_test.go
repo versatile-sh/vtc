@@ -34,12 +34,12 @@ func affectedCycle(t *testing.T, env app.Env, base string) {
 	for i := range shards {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i))
 	}
-	mustCLI(t, env, app.ExitOK, append([]string{"check", ".shinsoku/plan.json"}, shards...)...)
+	mustCLI(t, env, app.ExitOK, append([]string{"check", ".vtc/plan.json"}, shards...)...)
 }
 
 func TestCIPlanAffectedPlansOnlyThePackagesTheChangeReaches(t *testing.T) {
 	dir := changeRepo(t, false)
-	if err := os.WriteFile(filepath.Join(dir, "shinsoku.yml"), []byte(affectedProject), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(affectedProject), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	git(t, dir, "add", ".")

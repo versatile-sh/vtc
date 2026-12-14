@@ -32,7 +32,7 @@ type checkDoc struct {
 }
 
 func newCheckDoc(p ci.Plan, shards []shardFiles, v ci.Verdict) checkDoc {
-	d := checkDoc{Schema: "shinsoku.check/1", Task: p.Task, Verdict: "fail", Summary: verdictWord(p, v), Complete: v.Complete, Passed: v.Passed,
+	d := checkDoc{Schema: "vtc.check/1", Task: p.Task, Verdict: "fail", Summary: verdictWord(p, v), Complete: v.Complete, Passed: v.Passed,
 		Planned: len(p.Shards), Shards: []checkShardDoc{}, Retried: nonNil(v.Retried), Missing: nonNil(v.Missing), Problems: nonNil(v.Problems)}
 	if v.OK() {
 		d.Verdict = "pass"
@@ -79,7 +79,7 @@ type inputsDoc struct {
 }
 
 func newInputsDoc(task string, set inputSet, hash string) inputsDoc {
-	d := inputsDoc{Schema: "shinsoku.inputs/1", Task: task, Files: make([]string, len(set.files)), Env: nonNil(set.envNames()), Hash: hash}
+	d := inputsDoc{Schema: "vtc.inputs/1", Task: task, Files: make([]string, len(set.files)), Env: nonNil(set.envNames()), Hash: hash}
 	for i, f := range set.files {
 		d.Files[i] = f.Path
 	}
@@ -102,7 +102,7 @@ type shardPlanDoc struct {
 }
 
 func newShardPlanDoc(task, file, times string, p ci.Plan) shardPlanDoc {
-	d := shardPlanDoc{Schema: "shinsoku.shardplan/1", Task: task, File: file, Times: times, Summary: p.Summary(), Shards: make([]shardPlanShardDoc, len(p.Shards))}
+	d := shardPlanDoc{Schema: "vtc.shardplan/1", Task: task, File: file, Times: times, Summary: p.Summary(), Shards: make([]shardPlanShardDoc, len(p.Shards))}
 	for i, s := range p.Shards {
 		d.Shards[i] = shardPlanShardDoc{Index: s.Index, Units: len(s.Units), EstimateMS: s.EstimateMS}
 	}
@@ -117,7 +117,7 @@ func nonNil[T any](s []T) []T {
 }
 
 func verifyJSON(ctx context.Context, env Env, gate string, steps []port.Step, jobs int, stdout io.Writer) error {
-	d := verifyDoc{Schema: "shinsoku.verify/1", Gate: gate, Verdict: "ok", Steps: []verifyStepDoc{}}
+	d := verifyDoc{Schema: "vtc.verify/1", Gate: gate, Verdict: "ok", Steps: []verifyStepDoc{}}
 	for _, s := range steps {
 		row := verifyStepDoc{ID: s.ID, OK: true, Splitter: s.Split.By}
 		n, err := verifyStep(ctx, env, s, jobs, io.Discard)

@@ -20,7 +20,7 @@ func Hint(r Report) (string, bool) {
 	for _, f := range r.Findings {
 		for _, k := range hintKinds {
 			if f.Kind == k {
-				return fmt.Sprintf("shinsoku hint: %s; run \"shinsoku profile --last\" for details", f.Detail), true
+				return fmt.Sprintf("vtc hint: %s; run \"vtc profile --last\" for details", f.Detail), true
 			}
 		}
 	}

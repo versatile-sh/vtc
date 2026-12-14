@@ -14,19 +14,19 @@ import (
 func TestBinariesReuseRunsTheShardsThroughGoTestOfThisBinary(t *testing.T) {
 	s := step(port.Split{Target: 2 * time.Minute})
 	s.Split.Options["binaries"] = []string{"reuse"}
-	p, err := gotest.Splitter{Runner: runner(), Self: "/opt/vt c/shinsoku"}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 3})
+	p, err := gotest.Splitter{Runner: runner(), Self: "/opt/vt c/vtc"}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		`'/opt/vt c/shinsoku' go-test -json -race -count=1 -timeout 75m m/a m/d > "$SHINSOKU_RESULTS"`,
-		`'/opt/vt c/shinsoku' go-test -json -race -count=1 -timeout 75m m/b m/e > "$SHINSOKU_RESULTS"`,
-		`'/opt/vt c/shinsoku' go-test -json -race -count=1 -timeout 75m m/c > "$SHINSOKU_RESULTS"`,
+		`'/opt/vt c/vtc' go-test -json -race -count=1 -timeout 75m m/a m/d > "$VTC_RESULTS"`,
+		`'/opt/vt c/vtc' go-test -json -race -count=1 -timeout 75m m/b m/e > "$VTC_RESULTS"`,
+		`'/opt/vt c/vtc' go-test -json -race -count=1 -timeout 75m m/c > "$VTC_RESULTS"`,
 	}
 	if got := commands(p); !slices.Equal(got, want) {
 		t.Fatalf("commands =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	whole, err := gotest.Splitter{Self: "/opt/shinsoku"}.Whole(s)
+	whole, err := gotest.Splitter{Self: "/opt/vtc"}.Whole(s)
 	if err != nil || !strings.HasPrefix(whole[0], "go test ") {
 		t.Fatalf("the unsplit reference run %q (%v) must stay go test", whole, err)
 	}
@@ -49,7 +49,7 @@ func TestBinariesRefusesAnUnknownValueAndAWrapper(t *testing.T) {
 func TestBinariesBuildKeepsTheShardsOnGoTest(t *testing.T) {
 	s := step(port.Split{Target: 2 * time.Minute})
 	s.Split.Options["binaries"] = []string{gotest.BinariesBuild}
-	p, err := gotest.Splitter{Runner: runner(), Self: "/opt/shinsoku"}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 3})
+	p, err := gotest.Splitter{Runner: runner(), Self: "/opt/vtc"}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 3})
 	if err != nil {
 		t.Fatal(err)
 	}

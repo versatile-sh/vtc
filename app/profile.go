@@ -30,7 +30,7 @@ const (
 var profileOwn = []option{
 	{[]string{"top"}, "<n>", "how many packages, tests, flaky tests and regressions to list (default " + strconv.Itoa(insight.DefaultTop) + ")"},
 	{[]string{"runs"}, "<n>", "how many earlier runs of the gate form the history (default " + strconv.Itoa(defaultRuns) + ")"},
-	{[]string{"out"}, "<dir>", "where to write report.json and report.md (default .shinsoku/profile/<run>)"},
+	{[]string{"out"}, "<dir>", "where to write report.json and report.md (default .vtc/profile/<run>)"},
 	{[]string{"rerun"}, "<n>", "rerun the n slowest Go packages once each with CPU and memory profiles, 0 for none (default " + strconv.Itoa(defaultRerun) + ")"},
 	{[]string{"last"}, "", "profile the last finished run instead of running the gate"},
 	{[]string{"prompt"}, "", "print a compact brief for an AI agent on stdout (the top findings and the paths of the report and profiles); the run lines go to stderr"},
@@ -40,11 +40,11 @@ var profileOwn = []option{
 var profileCommand = command{
 	name:    "profile",
 	args:    "[step...]",
-	example: "shinsoku profile --top 5",
+	example: "vtc profile --top 5",
 	summary: "Run the gate and write where its time goes and what to fix first, for an agent or a person.",
 	about: "Writes report.json (schema " + strconv.Itoa(insight.Schema) + ") and report.md in one folder: wall, CPU and memory per step, the slowest\n" +
 		"packages and tests with their share, shard balance, the test cache, flaky tests, tests slower than their history,\n" +
-		"and findings with their evidence and class of fix. The run flags are those of shinsoku run. VTC_PROFILE=<dir>\n" +
+		"and findings with their evidence and class of fix. The run flags are those of vtc run. VTC_PROFILE=<dir>\n" +
 		"writes the same report after any run; a run of at least 10s prints one hint line on stderr when it sees a\n" +
 		"bottleneck, unless VTC_HINTS=0.",
 	options: append(slices.Clone(profileOwn), runCommand.options[:len(runCommand.options)-1]...),
@@ -70,7 +70,7 @@ func profileCmd(ctx context.Context, env Env, args []string, stdout, stderr io.W
 	var ran error
 	if o.last {
 		if len(rest) > 0 {
-			return badUsage("profile --last takes no run flags or steps (see shinsoku help profile)")
+			return badUsage("profile --last takes no run flags or steps (see vtc help profile)")
 		}
 	} else {
 		env.Hints, env.Profile = false, ""
@@ -130,7 +130,7 @@ func parseProfile(args []string) (profileOptions, []string, error) {
 		}
 		if !hasValue {
 			if i+1 >= len(args) {
-				return o, nil, badUsage(fmt.Sprintf("--%s needs a value (see shinsoku help profile)", name))
+				return o, nil, badUsage(fmt.Sprintf("--%s needs a value (see vtc help profile)", name))
 			}
 			i++
 			value = args[i]
@@ -179,7 +179,7 @@ func writeProfile(ctx context.Context, env Env, out string, top, runs, rerun int
 		return "", insight.Report{}, err
 	}
 	if len(recent) == 0 {
-		return "", insight.Report{}, errors.New("no finished run to profile (fix: shinsoku profile, or shinsoku run first)")
+		return "", insight.Report{}, errors.New("no finished run to profile (fix: vtc profile, or vtc run first)")
 	}
 	cur := recent[len(recent)-1]
 	var past []insight.Run
@@ -198,7 +198,7 @@ func writeProfile(ctx context.Context, env Env, out string, top, runs, rerun int
 	}
 	r := insight.Analyze(env.loadRun(cur), past, flaky, insight.Options{Top: top})
 	if out == "" {
-		out = filepath.Join(env.Dir, ".shinsoku", "profile", cur.Name)
+		out = filepath.Join(env.Dir, ".vtc", "profile", cur.Name)
 	} else if !filepath.IsAbs(out) {
 		out = filepath.Join(env.Dir, out)
 	}
@@ -259,7 +259,7 @@ func afterRun(ctx context.Context, env Env, report schema.Report, seen *runResul
 	if env.Profile != "" {
 		out, _, err := writeProfile(ctx, env, env.Profile, insight.DefaultTop, defaultRuns, defaultRerun)
 		if err != nil {
-			fmt.Fprintf(stderr, "shinsoku: %s: %v\n", profileVar, err)
+			fmt.Fprintf(stderr, "vtc: %s: %v\n", profileVar, err)
 			return
 		}
 		fmt.Fprintf(stderr, "profile  %s\n", filepath.ToSlash(filepath.Join(out, profileMarkdown)))

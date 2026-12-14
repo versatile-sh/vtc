@@ -26,7 +26,7 @@ import (
 )
 
 // Override is the environment variable naming the vxtest binary to run instead of vxtest on PATH; off runs none.
-const Override = "SHINSOKU_VXTEST"
+const Override = "VTC_VXTEST"
 
 // Request is one go test invocation, the vxtest binary to run it with, or in this process when Binary is empty and InProcess
 // is set, and the absolute directory of vxtest's caches.
@@ -84,7 +84,7 @@ func executable(path string) string {
 }
 
 // InProcessVar set to on lets vxtest run inside this process when recoveryPinned is false.
-const InProcessVar = "SHINSOKU_INPROCESS"
+const InProcessVar = "VTC_INPROCESS"
 
 const (
 	recoveryPinned = true
@@ -323,7 +323,7 @@ func lookup(environ []string, key string) string {
 }
 
 // EngineVar is the environment variable that picks the engine of every split go test step: go runs go test, vxtest or empty runs vxtest.
-const EngineVar = "SHINSOKU_ENGINE"
+const EngineVar = "VTC_ENGINE"
 
 // Selected reports whether the vxtest engine runs by default: a vxtest binary is found or vxtest may run in process, and
 // EngineVar is not go. It runs from the first run, cold or warm.
@@ -353,5 +353,5 @@ func CacheDir(environ []string) string {
 	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, "shinsoku", "vxtest")
+	return filepath.Join(dir, "vtc", "vxtest")
 }

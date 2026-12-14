@@ -47,7 +47,7 @@ func TestTrustedProbeMatchesOnlyAnEarnedStreak(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			run := filepath.Join(dir, ".shinsoku", "runs", "r1")
+			run := filepath.Join(dir, ".vtc", "runs", "r1")
 			if err := os.MkdirAll(run, 0o755); err != nil {
 				t.Fatal(err)
 			}

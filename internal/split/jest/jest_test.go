@@ -67,7 +67,7 @@ func TestListReturnsSortedRelativeFilesWithSizes(t *testing.T) {
 	}
 }
 
-func TestListRefusesFlagsShinsokuOwnsAndPositionals(t *testing.T) {
+func TestListRefusesFlagsVtcOwnsAndPositionals(t *testing.T) {
 	tests, _ := jest.New(&fakeRunner{})
 	for _, arg := range []string{"--shard=1/2", "-t", "--runTestsByPath", "--json", "src/a", "--outputFile=x"} {
 		if _, err := tests.List(t.Context(), t.TempDir(), []string{arg}); !errors.Is(err, jest.ErrInvalidInput) {
@@ -703,7 +703,7 @@ func TestSummaryCountsTestsListsFailuresAndTheSlowestFiles(t *testing.T) {
 }
 
 func TestExecRejectsAMissingProgram(t *testing.T) {
-	_, err := jest.Exec().Run(t.Context(), t.TempDir(), "shinsoku-jest-missing")
+	_, err := jest.Exec().Run(t.Context(), t.TempDir(), "vtc-jest-missing")
 	if !errors.Is(err, jest.ErrInvalidInput) {
 		t.Fatalf("program: %v", err)
 	}

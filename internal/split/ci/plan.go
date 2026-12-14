@@ -615,7 +615,7 @@ func ParsePlan(data []byte) (Plan, error) {
 		return Plan{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if p.Schema != Schema {
-		return Plan{}, fmt.Errorf("%w: schema %d, this shinsoku reads %d", ErrInvalid, p.Schema, Schema)
+		return Plan{}, fmt.Errorf("%w: schema %d, this vtc reads %d", ErrInvalid, p.Schema, Schema)
 	}
 	if got := digest(p); got != p.Digest {
 		return Plan{}, fmt.Errorf("%w: the listing does not match its digest %s", ErrInvalid, p.Digest)

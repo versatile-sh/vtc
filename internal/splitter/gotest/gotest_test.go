@@ -91,7 +91,7 @@ func TestWholeIsRunWithItsStreamCaptured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{`go test -json -race -count=1 -timeout 75m ./... > "$SHINSOKU_RESULTS"`}; !slices.Equal(got, want) {
+	if want := []string{`go test -json -race -count=1 -timeout 75m ./... > "$VTC_RESULTS"`}; !slices.Equal(got, want) {
 		t.Fatalf("whole = %q, want %q", got, want)
 	}
 }
@@ -126,9 +126,9 @@ func TestPlanWithoutTimesSpreadsEvenlyAndSaysUnbalanced(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		`go test -json -race -count=1 -timeout 75m m/a m/d > "$SHINSOKU_RESULTS"`,
-		`go test -json -race -count=1 -timeout 75m m/b m/e > "$SHINSOKU_RESULTS"`,
-		`go test -json -race -count=1 -timeout 75m m/c > "$SHINSOKU_RESULTS"`,
+		`go test -json -race -count=1 -timeout 75m m/a m/d > "$VTC_RESULTS"`,
+		`go test -json -race -count=1 -timeout 75m m/b m/e > "$VTC_RESULTS"`,
+		`go test -json -race -count=1 -timeout 75m m/c > "$VTC_RESULTS"`,
 	}
 	if got := commands(p); !slices.Equal(got, want) {
 		t.Fatalf("commands =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -187,10 +187,10 @@ func TestBuildFlagsReachTheListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		`go test -json -tags integration -race -count=1 -mod=mod -run '^(TestOnlyTagged)$' m/tagged > "$SHINSOKU_RESULTS"`,
-		`go test -json -tags integration -race -count=1 -mod=mod -run '^(TestTagged)$' m/tagged > "$SHINSOKU_RESULTS"`,
-		`go test -json -tags integration -race -count=1 -mod=mod m/a > "$SHINSOKU_RESULTS"`,
-		`go test -json -tags integration -race -count=1 -mod=mod -skip '^(TestOnlyTagged|TestTagged)$' m/tagged > "$SHINSOKU_RESULTS"`,
+		`go test -json -tags integration -race -count=1 -mod=mod -run '^(TestOnlyTagged)$' m/tagged > "$VTC_RESULTS"`,
+		`go test -json -tags integration -race -count=1 -mod=mod -run '^(TestTagged)$' m/tagged > "$VTC_RESULTS"`,
+		`go test -json -tags integration -race -count=1 -mod=mod m/a > "$VTC_RESULTS"`,
+		`go test -json -tags integration -race -count=1 -mod=mod -skip '^(TestOnlyTagged|TestTagged)$' m/tagged > "$VTC_RESULTS"`,
 	}
 	if got := commands(p); !slices.Equal(got, want) {
 		t.Fatalf("commands =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -271,7 +271,7 @@ func TestAPackageAddedAfterThePlanIsNeitherRunNorChecked(t *testing.T) {
 	for i, sh := range p.Shards {
 		results := filepath.Join(t.TempDir(), "r.json")
 		cmd := exec.CommandContext(t.Context(), "sh", "-c", sh.Run[0])
-		cmd.Dir, cmd.Env = dir, append(environ, "SHINSOKU_RESULTS="+results)
+		cmd.Dir, cmd.Env = dir, append(environ, "VTC_RESULTS="+results)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("shard %d %q: %v\n%s", i, sh.Run[0], err, out)
 		}
@@ -385,8 +385,8 @@ func TestListingErrorsShowTheEndOfStderr(t *testing.T) {
 }
 
 func TestListingRunsWithTheStepEnv(t *testing.T) {
-	r := gotest.CLI{Environ: []string{"PATH=" + os.Getenv("PATH"), "SHINSOKU_X=base"}}.WithEnv(map[string]string{"SHINSOKU_X": "step"})
-	out, err := r.Run(t.Context(), t.TempDir(), "sh", "-c", "echo $SHINSOKU_X")
+	r := gotest.CLI{Environ: []string{"PATH=" + os.Getenv("PATH"), "VTC_X=base"}}.WithEnv(map[string]string{"VTC_X": "step"})
+	out, err := r.Run(t.Context(), t.TempDir(), "sh", "-c", "echo $VTC_X")
 	if err != nil || strings.TrimSpace(string(out)) != "step" {
 		t.Fatalf("out %q err %v", out, err)
 	}
@@ -438,13 +438,13 @@ func TestCommandTemplateShapesTheWholeAndTheShards(t *testing.T) {
 	s.Split.Options = map[string][]string{"flags": {"-count=1"}, "command": {".bin/vxtest --all {packages} -- {flags}"}}
 	s.Run = []string{".bin/vxtest --all ./... -- -count=1"}
 	whole, err := gotest.Splitter{}.Whole(s)
-	if err != nil || whole[0] != `.bin/vxtest --all ./... -- -json -count=1 > "$SHINSOKU_RESULTS"` {
+	if err != nil || whole[0] != `.bin/vxtest --all ./... -- -json -count=1 > "$VTC_RESULTS"` {
 		t.Fatalf("whole %q err %v", whole, err)
 	}
 	r := fakeRunner{"/repo/sub|go list ./...": "m/a\nm/b\n"}
 	p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 2})
 	if err != nil || len(p.Shards) != 1 || !p.Whole || p.Shards[0].Run[0] != whole[0] || !strings.Contains(p.Note, "wrapper command runs unsplit") {
-		t.Fatalf("plan %+v err %v: a wrapper selects what shinsoku cannot list, so it runs unsplit until proven", p, err)
+		t.Fatalf("plan %+v err %v: a wrapper selects what vtc cannot list, so it runs unsplit until proven", p, err)
 	}
 	v, err := gotest.Splitter{Runner: r}.Verify(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 2})
 	if err != nil || !v.Whole {
@@ -457,7 +457,7 @@ func TestANarrowedWrapperRunsOnlyTheSelectedPackages(t *testing.T) {
 	s.Split.Options = map[string][]string{"flags": {"-count=1"}, "command": {"./tw {packages} -- {flags}"}}
 	s.Run = []string{"./tw ./... -- -count=1"}
 	p, err := gotest.Splitter{Runner: fakeRunner{}}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Fallback: 2, Only: []string{"m/p1"}})
-	want := `./tw m/p1 -- -json -count=1 > "$SHINSOKU_RESULTS"`
+	want := `./tw m/p1 -- -json -count=1 > "$VTC_RESULTS"`
 	if err != nil || len(p.Shards) != 1 || !p.Whole || p.Shards[0].Run[0] != want {
 		t.Fatalf("plan %+v err %v, want the one wrapper run %q", p, err, want)
 	}
@@ -468,7 +468,7 @@ func TestAGoTestPrefixIsMergedInFrontOfTheFlagsEverywhere(t *testing.T) {
 	s.Split.Options = map[string][]string{"flags": {"-tags=b -count=1"}, "command": {"go test -tags=a {flags} {packages}"}}
 	s.Run = []string{"go test -tags=a -tags=b -count=1 ./..."}
 	whole, err := gotest.Splitter{}.Whole(s)
-	if err != nil || whole[0] != `go test -json -tags=a -tags=b -count=1 ./... > "$SHINSOKU_RESULTS"` {
+	if err != nil || whole[0] != `go test -json -tags=a -tags=b -count=1 ./... > "$VTC_RESULTS"` {
 		t.Fatalf("whole %q err %v: the prefix stays in front of flags, so the last -tags wins as in the run", whole, err)
 	}
 	r := fakeRunner{"/repo/sub|go list -tags=a -tags=b ./...": "m/a\nm/b\n"}
@@ -908,7 +908,7 @@ func TestASplitThatCannotPayRunsAsOneCheckedUnsplitGoTest(t *testing.T) {
 				}
 				return
 			}
-			want := []string{`go test -json -race -count=1 -timeout 75m m/a m/b m/c m/d m/e > "$SHINSOKU_RESULTS"`}
+			want := []string{`go test -json -race -count=1 -timeout 75m m/a m/b m/c m/d m/e > "$VTC_RESULTS"`}
 			if got := commands(p); !slices.Equal(got, want) || p.Whole || !p.Balanced || !strings.Contains(p.Note, "runs unsplit as one go test") || !strings.Contains(p.Note, c.unsplit) {
 				t.Fatalf("plan %+v, want one unsplit go test that is still checked, saying %q", p, c.unsplit)
 			}
