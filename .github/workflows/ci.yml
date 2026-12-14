@@ -660,11 +660,13 @@ jobs:
           go build -o "$RUNNER_TEMP/bin/vtc" ./cmd/vtc
           plans=$(find "$RUNNER_TEMP/shards" -mindepth 2 -maxdepth 2 -name plan.json)
           [ "$(sha256sum $plans | awk '{print $1}' | sort -u | wc -l)" = 1 ] || { echo "::error::the shards planned differently"; exit 1; }
-          "$RUNNER_TEMP/bin/vtc" check "$(echo "$plans" | head -1)" $(find "$RUNNER_TEMP/shards" -mindepth 3 -maxdepth 3 -type d -path "$RUNNER_TEMP/shards/*/shards/*") --summary "$GITHUB_STEP_SUMMARY"
+          mapfile -t records < <(find "$RUNNER_TEMP/shards" -mindepth 3 -maxdepth 3 -type d -path "$RUNNER_TEMP/shards/*/shards/*")
+          "$RUNNER_TEMP/bin/vtc" check "$(echo "$plans" | head -1)" "${records[@]}" --summary "$GITHUB_STEP_SUMMARY"
       - name: Merge the timings for the next plan
         if: ${{ !cancelled() }}
         run: |
-          "$RUNNER_TEMP/bin/vtc" times merge .vtc/times.json $(find "$RUNNER_TEMP/shards" -mindepth 3 -maxdepth 3 -type d -path "$RUNNER_TEMP/shards/*/shards/*") --out .vtc/times.json
+          mapfile -t records < <(find "$RUNNER_TEMP/shards" -mindepth 3 -maxdepth 3 -type d -path "$RUNNER_TEMP/shards/*/shards/*")
+          "$RUNNER_TEMP/bin/vtc" times merge .vtc/times.json "${records[@]}" --out .vtc/times.json
       - if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
