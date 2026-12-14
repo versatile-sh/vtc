@@ -1046,7 +1046,7 @@ func shardCommand(t ciTarget, inv ci.Invocation, extra []string) string {
 		return inv.WrapperCommand(t.wrapper, t.flags, extra...)
 	}
 	command := inv.Command(t.flags, extra...)
-	if t.built == "" && !pinnedToGo(t.step) && !writesCoverProfile(extra) && (pinnedToEngine(t.step) || vxengine.Selected(t.environ)) {
+	if t.built == "" && !pinnedToGo(t.step) && !writesCoverProfile(extra) && (pinnedToEngine(t.step) || vxengine.Auto(t.environ)) {
 		return engineCommand(command)
 	}
 	return builtCommand(command, t.built)

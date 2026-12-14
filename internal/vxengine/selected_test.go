@@ -38,3 +38,34 @@ func TestTheEngineIsSelectedByDefaultOnlyOnAKeptCache(t *testing.T) {
 		t.Fatal("a kept cache selects the engine unless go is asked for")
 	}
 }
+
+func TestTheFirstRunOnAnEmptyCacheLeavesTheMarkerThatStartsTheEngineNext(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the in-process engine is off on Windows")
+	}
+	environ := []string{"XDG_CACHE_HOME=" + t.TempDir()}
+	for call := 0; call < 3; call++ {
+		if vxengine.Auto(environ) {
+			t.Fatalf("call %d of the first run started the engine on an empty cache", call+1)
+		}
+	}
+	vxengine.EndRun()
+	if !vxengine.Warm(vxengine.CacheDir(environ)) {
+		t.Fatal("the first run left no marker")
+	}
+	for run := 2; run <= 3; run++ {
+		if !vxengine.Auto(environ) {
+			t.Fatalf("run %d must start the engine", run)
+		}
+		vxengine.EndRun()
+	}
+}
+
+func TestARunThatKeepsTheEngineOffLeavesNoMarker(t *testing.T) {
+	for name, extra := range map[string]string{"go asked": "SHINSOKU_ENGINE=go", "engine switched off": "SHINSOKU_VXTEST=off"} {
+		environ := []string{"XDG_CACHE_HOME=" + t.TempDir(), extra}
+		if vxengine.Auto(environ) || vxengine.Warm(vxengine.CacheDir(environ)) {
+			t.Fatalf("%s: the run started the engine or left a marker", name)
+		}
+	}
+}

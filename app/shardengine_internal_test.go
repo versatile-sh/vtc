@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/internal/split/ci"
+	"github.com/versatile-sh/vtc/internal/vxengine"
 	"github.com/versatile-sh/vtc/port"
 )
 
@@ -84,5 +85,20 @@ func TestAShardOnAnEmptyEngineCacheRunsGoTestUnlessTheEngineIsAsked(t *testing.T
 				t.Fatalf("engine %v, want %v", got, c.engine)
 			}
 		})
+	}
+}
+
+func TestAShardSequenceOnAFreshRunnerStartsTheEngineFromTheSecondRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the in-process engine is off on Windows")
+	}
+	target := engineTarget("XDG_CACHE_HOME=" + t.TempDir())
+	for run, engine := range []bool{false, true, true} {
+		for call := 0; call < 3; call++ {
+			if got := strings.Contains(shardCommand(target, oneInvocation(), nil), "-engine=vxtest"); got != engine {
+				t.Fatalf("run %d call %d: engine %v, want %v", run+1, call+1, got, engine)
+			}
+		}
+		vxengine.EndRun()
 	}
 }

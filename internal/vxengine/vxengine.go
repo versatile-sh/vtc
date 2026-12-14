@@ -337,6 +337,40 @@ func Selected(environ []string) bool {
 	return false
 }
 
+// Auto is Selected decided once per process and cache directory: a run that finds the engine available but the cache
+// empty stays on go test for its whole life and leaves a marker (Note), so only the next run starts the engine.
+func Auto(environ []string) bool {
+	dir := CacheDir(environ)
+	key := strings.Join([]string{dir, lookup(environ, EngineVar), lookup(environ, Override), lookup(environ, InProcessVar), lookup(environ, "PATH")}, "\x00")
+	autoMu.Lock()
+	defer autoMu.Unlock()
+	if d, ok := autoSeen[key]; ok {
+		return d
+	}
+	d := Selected(environ)
+	autoSeen[key] = d
+	if !d && lookup(environ, EngineVar) == "" && (Find(environ) != "" || InProcessAllowed(environ)) {
+		Note(dir)
+	}
+	return d
+}
+
+var (
+	autoMu   sync.Mutex
+	autoSeen = map[string]bool{}
+)
+
+// Note leaves the marker that makes Warm true in dir; it is best effort and costs one small file.
+func Note(dir string) {
+	if dir == "" {
+		return
+	}
+	if os.MkdirAll(dir, 0o750) != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(dir, "seen"), nil, 0o600)
+}
+
 // UserCacheDir returns the user cache directory environ names: XDG_CACHE_HOME, or $HOME/.cache on Linux, or the system default.
 func UserCacheDir(environ []string) string {
 	if dir := lookup(environ, "XDG_CACHE_HOME"); filepath.IsAbs(dir) {
@@ -365,4 +399,11 @@ func Warm(dir string) bool {
 	}
 	entries, err := os.ReadDir(dir)
 	return err == nil && len(entries) > 0
+}
+
+// EndRun forgets the decisions Auto made, as a new process would; tests use it to simulate the next run.
+func EndRun() {
+	autoMu.Lock()
+	defer autoMu.Unlock()
+	clear(autoSeen)
 }
