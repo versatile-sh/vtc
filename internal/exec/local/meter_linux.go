@@ -57,18 +57,28 @@ func subreaper(on uintptr) {
 }
 
 func statOf(pid int) (state byte, ppid, pgid int) {
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
+	var buf [128]byte
+	raw := readProc(buf[:], pid, "stat")
+	end := -1
+	for i := len(raw) - 1; i >= 0; i-- {
+		if raw[i] == ')' {
+			end = i
+			break
+		}
+	}
+	if end < 0 || end+2 > len(raw) {
 		return 0, 0, 0
 	}
-	s := string(raw)
-	fields := strings.Fields(s[strings.LastIndexByte(s, ')')+2:])
-	if len(fields) < 3 {
+	st, rest := nextField(raw[end+2:])
+	pp, rest := nextField(rest)
+	pg, _ := nextField(rest)
+	var ok1, ok2 bool
+	ppid, ok1 = atoiBytes(pp)
+	pgid, ok2 = atoiBytes(pg)
+	if len(st) == 0 || !ok1 || !ok2 {
 		return 0, 0, 0
 	}
-	ppid, _ = strconv.Atoi(fields[1])
-	pgid, _ = strconv.Atoi(fields[2])
-	return fields[0][0], ppid, pgid
+	return st[0], ppid, pgid
 }
 
 const reapTries = 5000
@@ -79,21 +89,17 @@ type member struct {
 }
 
 func membersOf(groups map[int]bool) []member {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil
-	}
 	var out []member
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
+	var buf [8192]byte
+	self := os.Getpid()
+	if !procPIDs(buf[:], func(pid int) {
 		state, ppid, pgid := statOf(pid)
-		if !groups[pgid] || (state == 'Z' && ppid != os.Getpid()) {
-			continue
+		if !groups[pgid] || (state == 'Z' && ppid != self) {
+			return
 		}
 		out = append(out, member{pid, pgid, state == 'Z'})
+	}) {
+		return nil
 	}
 	return out
 }
@@ -147,16 +153,14 @@ func largestRSSKiB(root int) int64 {
 }
 
 func residentKiB(pid int) int64 {
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/statm")
-	if err != nil {
+	var buf [96]byte
+	_, rest := nextField(readProc(buf[:], pid, "statm"))
+	f, _ := nextField(rest)
+	pages, ok := atoiBytes(f)
+	if !ok {
 		return 0
 	}
-	fields := strings.Fields(string(raw))
-	if len(fields) < 2 {
-		return 0
-	}
-	pages, _ := strconv.ParseInt(fields[1], 10, 64)
-	return pages * int64(os.Getpagesize()) / 1024
+	return int64(pages) * int64(os.Getpagesize()) / 1024
 }
 
 func childrenOf(pid int) []int {
