@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `plan --shards` and `test --shard` take a step over several Go modules: `split.modules` lists directories under the step's directory, the plan lists and balances their packages together, and each package runs in its own module directory (#569).
+- `split.package-flags` and `split.package-env` give the packages they match (an import path, or `path/...`) go test words and environment variables, so a package can run with `-count=1` or `VXTEST_SPAWNTRACE=off` while the rest of the step does not; such a package runs in a command of its own. The modules and the rules are recorded in the plan identity (`routing`), and a shard planned with other ones is refused (#569).
+
 ### Changed
 
 - Go test shards run the vxtest engine from the first run, cold or warm; `SHINSOKU_ENGINE=go` and `SHINSOKU_VXTEST=off` keep `go test`. Coverage shards, `-v` and `GOFLAGS` stay on `go test`.
