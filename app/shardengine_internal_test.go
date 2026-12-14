@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/vtc/internal/split/ci"
+	"github.com/versatile-sh/vtc/internal/vxengine"
 	"github.com/versatile-sh/vtc/port"
 )
 
@@ -93,8 +94,11 @@ func TestAShardSequenceOnAFreshRunnerStartsTheEngineFromTheSecondRun(t *testing.
 	}
 	target := engineTarget("XDG_CACHE_HOME=" + t.TempDir())
 	for run, engine := range []bool{false, true, true} {
-		if got := strings.Contains(shardCommand(target, oneInvocation(), nil), "-engine=vxtest"); got != engine {
-			t.Fatalf("run %d: engine %v, want %v", run+1, got, engine)
+		for call := 0; call < 3; call++ {
+			if got := strings.Contains(shardCommand(target, oneInvocation(), nil), "-engine=vxtest"); got != engine {
+				t.Fatalf("run %d call %d: engine %v, want %v", run+1, call+1, got, engine)
+			}
 		}
+		vxengine.EndRun()
 	}
 }

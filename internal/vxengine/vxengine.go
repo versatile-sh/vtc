@@ -337,17 +337,28 @@ func Selected(environ []string) bool {
 	return false
 }
 
-// Auto is Selected for a run that may start the engine: when the engine is available and only an empty cache keeps it off,
-// the run leaves a marker in the cache (Note), so the next run starts the engine instead of go test again.
+// Auto is Selected decided once per process and cache directory: a run that finds the engine available but the cache
+// empty stays on go test for its whole life and leaves a marker (Note), so only the next run starts the engine.
 func Auto(environ []string) bool {
-	if Selected(environ) {
-		return true
+	dir := CacheDir(environ)
+	key := dir + "\x00" + lookup(environ, EngineVar)
+	autoMu.Lock()
+	defer autoMu.Unlock()
+	if d, ok := autoSeen[key]; ok {
+		return d
 	}
-	if lookup(environ, EngineVar) == "" && (Find(environ) != "" || InProcessAllowed(environ)) {
-		Note(CacheDir(environ))
+	d := Selected(environ)
+	autoSeen[key] = d
+	if !d && lookup(environ, EngineVar) == "" && (Find(environ) != "" || InProcessAllowed(environ)) {
+		Note(dir)
 	}
-	return false
+	return d
 }
+
+var (
+	autoMu   sync.Mutex
+	autoSeen = map[string]bool{}
+)
 
 // Note leaves the marker that makes Warm true in dir; it is best effort and costs one small file.
 func Note(dir string) {
@@ -388,4 +399,11 @@ func Warm(dir string) bool {
 	}
 	entries, err := os.ReadDir(dir)
 	return err == nil && len(entries) > 0
+}
+
+// EndRun forgets the decisions Auto made, as a new process would; tests use it to simulate the next run.
+func EndRun() {
+	autoMu.Lock()
+	defer autoMu.Unlock()
+	clear(autoSeen)
 }

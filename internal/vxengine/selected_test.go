@@ -44,9 +44,12 @@ func TestTheFirstRunOnAnEmptyCacheLeavesTheMarkerThatStartsTheEngineNext(t *test
 		t.Skip("the in-process engine is off on Windows")
 	}
 	environ := []string{"XDG_CACHE_HOME=" + t.TempDir()}
-	if vxengine.Auto(environ) {
-		t.Fatal("the first run started the engine on an empty cache")
+	for call := 0; call < 3; call++ {
+		if vxengine.Auto(environ) {
+			t.Fatalf("call %d of the first run started the engine on an empty cache", call+1)
+		}
 	}
+	vxengine.EndRun()
 	if !vxengine.Warm(vxengine.CacheDir(environ)) {
 		t.Fatal("the first run left no marker")
 	}
@@ -54,6 +57,7 @@ func TestTheFirstRunOnAnEmptyCacheLeavesTheMarkerThatStartsTheEngineNext(t *test
 		if !vxengine.Auto(environ) {
 			t.Fatalf("run %d must start the engine", run)
 		}
+		vxengine.EndRun()
 	}
 }
 
