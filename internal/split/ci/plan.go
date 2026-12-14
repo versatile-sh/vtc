@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -146,6 +147,7 @@ type Input struct {
 	Modules  []Module
 	CutTests bool
 	Subtests bool
+	NoCut    []string
 	Times    timing.File
 	Shards   int
 	Overhead time.Duration
@@ -163,6 +165,11 @@ func Build(in Input) (Plan, error) {
 	}
 	if in.Task == "" {
 		return Plan{}, fmt.Errorf("%w: no task", ErrInvalid)
+	}
+	for _, pat := range in.NoCut {
+		if _, err := path.Match(pat, ""); err != nil {
+			return Plan{}, fmt.Errorf("%w: nocut pattern %q: %w", ErrInvalid, pat, err)
+		}
 	}
 	pkgs := slices.Compact(slices.Sorted(slices.Values(in.Packages)))
 	listing := Listing{Packages: pkgs, Tests: map[string][]string{}}

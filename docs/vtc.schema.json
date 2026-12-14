@@ -344,6 +344,22 @@
                         "array"
                       ]
                     },
+                    "nocut": {
+                      "description": "gotest: patterns of tests never cut by subtest, each a test name or \"<package> <Test>\" with path.Match wildcards; use it for a test that asserts over all its subtests after they ran.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "overhead": {
                       "description": "gotest: a duration charged to every package in a shard for its test binary.",
                       "items": {

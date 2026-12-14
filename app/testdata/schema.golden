@@ -365,6 +365,8 @@ vtc.ci.record/1  the record.json test --shard i writes in its record folder
   .lanes[].wall_ms int
   .reran? object
   .reran.* string
+  .released? array
+  .released[] string
 vtc.run/1  the run.json every run and test --shard writes under .vtc/runs/<run>/
   .schema string
   .id string
