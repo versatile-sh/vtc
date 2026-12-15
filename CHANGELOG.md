@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `vtc cache status [--json]` lists the kept test binaries (build flags, binaries, size, last use) and the stores earlier versions left in the user cache, and `vtc clean [--all]` deletes the project's `.vxc/vtc` folder and prints the bytes freed (#614).
 - `vtc test --shard` counts the packages go test replayed from its cache in its summary line (`3 packages (2 cached)`), and `vtc plan --affected` says why it kept every package (no `select`, or a selection not trusted yet, with `--force-selection` named) (#605).
 - `vtc --version`, `vtc version` and the `version` of every run report print the version of the build, read from the build information: the module version (a tag or the pseudo-version of a `go install ...@<rev>`), else `devel+<short commit>` with `+dirty` for a modified tree, else `devel`, instead of the constant `0.1.0`; the output format is unchanged (#610).
 - Parallel top-level tests of one package are timed by shares of their group: a shard scales the walls of two or more overlapping parallel tests by the span of the group over the sum of their walls, so a package whose parallel tests overlap can be cut by test instead of staying one unit because their walls add up to far more than the package time (#569).
@@ -20,6 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- **Fixed unbounded disk growth** of the test-binary cache (`binaries: reuse`, #614): the binaries now live in `.vxc/vtc/testbin` of the project (with `.vxc/.gitignore` containing `*`), keyed by build flags and `GOFLAGS` only, so a checkout owns its cache and deleting the checkout deletes it. A store unused for 7 days is deleted, and the least recently used ones are deleted while a project's stores pass 10 GiB (`VTC_TESTBIN_MAX_SIZE`). vtc also cleans up the user-cache folder it used under its old name: the first run moves the store of the checkout into the project, deletes other old stores after 7 days, and moves `githashes`, `goenv`, `golist` and `jsgraph` from `shinsoku/` to `vtc/` in the user cache; the shinsoku runner's `results` is never touched.
 - **Breaking:** the command is `vtc` only; the `shinsoku` command and `./cmd/shinsoku` are gone, because the name clashes with the separate versatile-sh/shinsoku program. Build it from `./cmd/vtc` or `go install github.com/versatile-sh/vtc/cmd/vtc@latest`.
 - The configuration file is `vtc.yml`. A project that still has `shinsoku.yml` and no `vtc.yml` keeps working: vtc reads the old file and prints one deprecation warning on stderr. Rename it.
 - The state folder is `.vtc/`. A project with only `.shinsoku/` keeps its earlier runs, times and passes: vtc copies the folder to `.vtc/` once, prints a deprecation warning and writes only `.vtc/` from then on. Move plan and shard paths in CI to `.vtc/`.

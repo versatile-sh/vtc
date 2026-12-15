@@ -25,16 +25,18 @@ import (
 	"github.com/versatile-sh/vtc/internal/trace"
 )
 
-// Request is one go test invocation: the directory it runs in, the words after go test, the process environment, the
-// clock, where the output goes and the directory that keeps the test binaries.
+// Request is one go test invocation: where it runs, its words, environment, clock and output, the Cache of test binaries
+// with its MaxBytes cap (0 means DefaultMaxBytes), and Legacy, the user-cache store of earlier versions.
 type Request struct {
-	Dir     string
-	Args    []string
-	Environ []string
-	Now     func() time.Time
-	Stdout  io.Writer
-	Stderr  io.Writer
-	Cache   string
+	Dir      string
+	Args     []string
+	Environ  []string
+	Now      func() time.Time
+	Stdout   io.Writer
+	Stderr   io.Writer
+	Cache    string
+	MaxBytes int64
+	Legacy   string
 }
 
 var buildBool = []string{"race", "msan", "asan", "x", "work", "a", "trimpath", "modcacherw", "buildvcs"}
@@ -145,6 +147,7 @@ func Run(ctx context.Context, r Request) int {
 	if err != nil {
 		return goTest(ctx, r)
 	}
+	settle(r, key(r, p))
 	jctx, locating := trace.Start(ctx, "test2json", "locate")
 	tool, err := testJSON(jctx, r)
 	locating.End()
@@ -239,6 +242,12 @@ func buildFlags(r Request, p plan) []string {
 
 func key(r Request, p plan) string {
 	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s", strings.Join(buildFlags(r, p), "\x00"), goflags(r))
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+func legacyKey(r Request, p plan) string {
+	h := sha256.New()
 	fmt.Fprintf(h, "%s\x00%s\x00%s", r.Dir, strings.Join(buildFlags(r, p), "\x00"), goflags(r))
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
@@ -251,9 +260,11 @@ func name(path string) string {
 func build(ctx context.Context, r Request, p plan, pkgs []pkg) (map[string]string, error) {
 	store := filepath.Join(r.Cache, key(r, p))
 	work := filepath.Join(store, "tmp")
+	adopt(r, p, store)
 	if err := os.MkdirAll(work, 0o750); err != nil {
 		return nil, err
 	}
+	markUsed(store, strings.Join(buildFlags(r, p), " "), r.Now())
 	bins := map[string]string{}
 	for _, group := range groups(pkgs) {
 		dir, err := os.MkdirTemp(work, "c")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 
 	"github.com/versatile-sh/vtc/internal/gobin"
@@ -28,11 +29,15 @@ func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		root = filepath.Join(dir, "vtc")
 	}
 	goRoute := func() int {
-		cache := ""
+		cache, legacy := "", ""
 		if reuse {
-			cache = subdir(root, "testbin")
+			cache, legacy = localTestbin(env.Dir), subdir(root, "testbin")
+			ignoreVxc(env.Dir)
+			if root != "" {
+				gobin.MigrateLegacy(filepath.Dir(root))
+			}
 		}
-		return gobin.Run(ctx, gobin.Request{Dir: env.Dir, Args: args, Environ: env.Environ, Now: env.Now, Stdout: stdout, Stderr: stderr, Cache: cache})
+		return gobin.Run(ctx, gobin.Request{Dir: env.Dir, Args: args, Environ: env.Environ, Now: env.Now, Stdout: stdout, Stderr: stderr, Cache: cache, MaxBytes: testbinMax(env.Environ), Legacy: legacy})
 	}
 	if !engine {
 		return goRoute()
@@ -47,4 +52,30 @@ func subdir(root, name string) string {
 		return ""
 	}
 	return filepath.Join(root, name)
+}
+
+func testbinMax(environ []string) int64 {
+	if v, ok := lookupEnv(environ, "VTC_TESTBIN_MAX_SIZE"); ok {
+		if n, err := gobin.ParseSize(v); err == nil {
+			return n
+		}
+	}
+	return gobin.DefaultMaxBytes
+}
+
+func localTestbin(dir string) string {
+	return filepath.Join(dir, ".vxc", "vtc", "testbin")
+}
+
+func ignoreVxc(dir string) {
+	root := filepath.Join(dir, ".vxc")
+	if os.MkdirAll(root, 0o750) != nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(root, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return
+	}
+	_, _ = f.WriteString("*\n")
+	_ = f.Close()
 }
