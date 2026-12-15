@@ -640,18 +640,29 @@ func ciBuildEnv(goenv map[string]string) string {
 
 func toolVersion() string {
 	info, _ := debug.ReadBuildInfo()
-	return toolVersionOf(info, executableDigest)
+	return toolVersionOf(Version, info, executableDigest)
 }
 
-func toolVersionOf(info *debug.BuildInfo, digest func() string) string {
-	if v := formatToolVersion(info, ""); v != "vtc "+Version && !strings.HasSuffix(v, "+dirty") {
+func toolVersionOf(version string, info *debug.BuildInfo, digest func() string) string {
+	release, _, _ := strings.Cut(version, "+")
+	v := formatToolVersion(version, info, "")
+	if (v != "vtc "+release || cleanModuleVersion(info)) && !strings.HasSuffix(v, "+dirty") {
 		return v
 	}
-	return formatToolVersion(info, digest())
+	return formatToolVersion(version, info, digest())
 }
 
-func formatToolVersion(info *debug.BuildInfo, exeHash string) string {
-	v := "vtc " + Version
+func cleanModuleVersion(info *debug.BuildInfo) bool {
+	if info == nil {
+		return false
+	}
+	v := info.Main.Version
+	return v != "" && v != "(devel)" && !strings.HasSuffix(v, "+dirty")
+}
+
+func formatToolVersion(version string, info *debug.BuildInfo, exeHash string) string {
+	release, _, _ := strings.Cut(version, "+")
+	v := "vtc " + release
 	if info == nil {
 		return withExeHash(v, exeHash)
 	}
@@ -674,7 +685,10 @@ func formatToolVersion(info *debug.BuildInfo, exeHash string) string {
 		}
 		return v + " " + rev
 	}
-	if ver := info.Main.Version; ver != "" && ver != "(devel)" {
+	if ver := info.Main.Version; ver != "" && ver != "(devel)" && ver != release {
+		if strings.HasSuffix(ver, "+dirty") {
+			return withExeHash(v+" "+ver, exeHash)
+		}
 		return v + " " + ver
 	}
 	return withExeHash(v, exeHash)
