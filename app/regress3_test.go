@@ -105,18 +105,18 @@ func fixedEnv(t *testing.T, dir, yml string, shards ...string) app.Env {
 }
 
 func TestTheTimeoutOfASplitStepBindsAllItsShardsTogether(t *testing.T) {
-	shard := `sleep 1 && : > "$VTC_RESULTS"`
-	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        timeout: 1500ms\n        split: {by: gotest, local: shards, shards: 3, flags: \"-count=1\"}\n      - id: after\n        needs: [test]\n        run: \"true\"\n"
-	env := fixedEnv(t, t.TempDir(), yml, shard, shard, shard)
+	quick, slow := `: > "$VTC_RESULTS"`, `while :; do :; done`
+	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        timeout: 4s\n        split: {by: gotest, local: shards, shards: 3, flags: \"-count=1\"}\n      - id: after\n        needs: [test]\n        run: \"true\"\n"
+	env := fixedEnv(t, t.TempDir(), yml, quick, slow, slow)
 	rep := runReport(t, cli(t, env, "run", "--jobs", "1", "--json"))
 	got := map[string]schema.StepRun{}
 	for _, s := range rep.Steps {
 		got[s.ID] = s
 	}
 	if got["test#01"].Status != schema.StatusPassed || got["test#02"].Status != schema.StatusTimedOut || got["test#03"].Status != schema.StatusTimedOut {
-		t.Fatalf("shards %+v: the second shard must be killed at 1.5s and the third never run", rep.Steps)
+		t.Fatalf("shards %+v: the second shard must be killed at 4s and the third never run", rep.Steps)
 	}
-	if !strings.Contains(got["test#03"].Reason, "the timeout of 1.5s for all shards of test expired") || !strings.Contains(got["after"].Reason, "needs test, which timed out") {
+	if !strings.Contains(got["test#03"].Reason, "the timeout of 4s for all shards of test expired") || !strings.Contains(got["after"].Reason, "needs test, which timed out") {
 		t.Fatalf("reasons %q, %q", got["test#03"].Reason, got["after"].Reason)
 	}
 }
