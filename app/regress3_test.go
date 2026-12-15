@@ -105,7 +105,7 @@ func fixedEnv(t *testing.T, dir, yml string, shards ...string) app.Env {
 }
 
 func TestTheTimeoutOfASplitStepBindsAllItsShardsTogether(t *testing.T) {
-	quick, slow := `: > "$VTC_RESULTS"`, `sleep 20 && : > "$VTC_RESULTS"`
+	quick, slow := `: > "$VTC_RESULTS"`, `while :; do :; done`
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        timeout: 4s\n        split: {by: gotest, local: shards, shards: 3, flags: \"-count=1\"}\n      - id: after\n        needs: [test]\n        run: \"true\"\n"
 	env := fixedEnv(t, t.TempDir(), yml, quick, slow, slow)
 	rep := runReport(t, cli(t, env, "run", "--jobs", "1", "--json"))
