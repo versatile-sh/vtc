@@ -7,7 +7,6 @@ import statistics
 import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ET
 
 SHARDS = 4
 TIMEOUT = 2700
@@ -25,7 +24,9 @@ def run(argv, cwd, env, out=None):
 
 
 def must(argv, cwd, env=None):
-    subprocess.run(argv, cwd=cwd, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if p.returncode:
+        raise SystemExit(f"{' '.join(argv)} exited {p.returncode} in {cwd}:\n{p.stderr.strip()}")
 
 
 def git(cwd, *args):
@@ -62,42 +63,25 @@ def parse_json_lines(lines):
     return verdict, tests, cached, text
 
 
-def parse_junit(path):
-    verdict, tests = {}, {}
-    try:
-        root = ET.parse(path).getroot()
-    except (OSError, ET.ParseError):
-        return verdict, tests
-    for suite in root.iter("testsuite"):
-        name = suite.get("name")
-        cases = list(suite.iter("testcase"))
-        if not cases:
-            continue
-        bad = any(c.find("failure") is not None or c.find("error") is not None for c in cases)
-        verdict[name] = "fail" if bad else "pass"
-        for c in cases:
-            n = c.get("name", "")
-            if "/" in n:
-                continue
-            st = "fail" if (c.find("failure") is not None or c.find("error") is not None) else ("skip" if c.find("skipped") is not None else "pass")
-            tests[(name, n)] = st
-    return verdict, tests
+RANK = {"skip": 0, "pass": 1, "fail": 2}
 
 
-def load(files, kind):
+def merge_status(into, new):
+    for k, s in new.items():
+        if k not in into or RANK.get(s, 1) > RANK.get(into[k], 1):
+            into[k] = s
+
+
+def load(files):
     verdict, tests, cached = {}, {}, set()
     for f in files:
-        if kind == "junit":
-            v, t = parse_junit(f)
-            c = set()
-        else:
-            try:
-                with open(f, errors="replace") as fh:
-                    v, t, c, _ = parse_json_lines(fh)
-            except OSError:
-                continue
-        verdict.update(v)
-        tests.update(t)
+        try:
+            with open(f, errors="replace") as fh:
+                v, t, c, _ = parse_json_lines(fh)
+        except OSError:
+            continue
+        merge_status(verdict, v)
+        merge_status(tests, t)
         cached |= c
     return verdict, tests, cached
 
@@ -135,7 +119,7 @@ class Bench:
         git(self.src, "init", "-q")
         git(self.src, "fetch", "-q", "--depth", "1", f"https://github.com/{a.repo}.git", a.sha)
         git(self.src, "checkout", "-q", "FETCH_HEAD")
-        for t in TREES:
+        for t in ["vtc"] if a.train_only else TREES:
             shutil.copytree(self.src, self.tree(t), symlinks=True)
             with open(os.path.join(self.tree(t), ".git/info/exclude"), "a") as f:
                 f.write(".vtc/\n.nx/\nnode_modules/\n")
@@ -262,7 +246,7 @@ class Bench:
         os.makedirs(log, exist_ok=True)
         if tool == "gotest":
             w, rc = run(["go", "test", "-json", "./..."], tr, self.env("gotest"), log + "/o.json")
-            return dict(wall=w, runner=w, rc=rc, files=[log + "/o.json"], kind="json")
+            return dict(wall=w, runner=w, rc=rc, files=[log + "/o.json"])
         if tool == "gonaive":
             lw, _ = run(["go", "list", "./..."], tr, self.env("gonaive", "plan"), log + "/list.txt")
             pk = open(log + "/list.txt").read().split()
@@ -273,10 +257,10 @@ class Bench:
                     continue
                 w, rc = run(["go", "test", "-json", *part], tr, self.env("gonaive", i), f"{log}/s{i}.json")
                 ws.append(w), rcs.append(rc), files.append(f"{log}/s{i}.json")
-            return dict(wall=lw + max(ws), runner=lw + sum(ws), shards=ws, rc=max(rcs), files=files, kind="json")
+            return dict(wall=lw + max(ws), runner=lw + sum(ws), shards=ws, rc=max(rcs), files=files)
         if tool == "vxtest":
             w, rc = run([a.vxtest, "--all", "--no-config", "--", "-json"], tr, self.env("vxtest"), log + "/o.json")
-            return dict(wall=w, runner=w, rc=rc, files=[log + "/o.json"], kind="json")
+            return dict(wall=w, runner=w, rc=rc, files=[log + "/o.json"])
         if tool in ("vtc", "vtc-aff"):
             plan = [a.vtc, "plan", "test", "--shards", str(SHARDS)]
             if tool == "vtc-aff" and not prime:
@@ -284,11 +268,15 @@ class Bench:
             pw, prc = run(plan, tr, self.env(tool, "plan"), log + "/plan.txt")
             ws, rcs, files = [], [prc], []
             for i in self.shard_ids():
-                x = f"{log}/j{i}.xml"
-                w, rc = run([a.vtc, "test", "--shard", str(i), "--out", f".vtc/{tag}-{i}", "--junit", x], tr, self.env(tool, i), f"{log}/s{i}.txt")
+                out = f".vtc/{tool}-{tag}-{i}"
+                shutil.rmtree(os.path.join(tr, out), ignore_errors=True)
+                x = os.path.join(tr, out, "test.json")
+                w, rc = run([a.vtc, "test", "--shard", str(i), "--out", out], tr, self.env(tool, i), f"{log}/s{i}.txt")
                 ws.append(w), rcs.append(rc)
                 if os.path.exists(x):
                     files.append(x)
+                else:
+                    rcs.append(1)
             shard_cached = 0
             for i in self.shard_ids():
                 try:
@@ -297,7 +285,7 @@ class Bench:
                     continue
                 for m in re.finditer(r"(\d+) packages? \((\d+) cached\)", text):
                     shard_cached += int(m.group(2))
-            return dict(wall=pw + max(ws), runner=pw + sum(ws), plan=pw, shards=ws, rc=max(rcs), files=files, kind="junit", shard_cached=shard_cached)
+            return dict(wall=pw + max(ws), runner=pw + sum(ws), plan=pw, shards=ws, rc=max(rcs), files=files, shard_cached=shard_cached)
         nx = os.path.join(tr, "node_modules/.bin/nx")
         if tool == "nx-aff" and not prime:
             others = [n for n in self.nx_projects if n != self.proj]
@@ -307,7 +295,7 @@ class Bench:
         else:
             cmd = [nx, "run-many", "-t", "test", "-p", self.proj, "--outputStyle=stream-without-prefixes"]
         w, rc = run(cmd, tr, self.env(tool), log + "/o.txt")
-        return dict(wall=w, runner=w, rc=rc, files=[log + "/o.txt"], kind="json")
+        return dict(wall=w, runner=w, rc=rc, files=[log + "/o.txt"])
 
     def tools_for(self, case):
         edit = case in ("leaf", "core", "gomod")
@@ -324,7 +312,7 @@ class Bench:
 
     def cell(self, tool, case, tag, rep):
         r = self.exec(tool, case, tag)
-        v, t, c = load(r["files"], r["kind"])
+        v, t, c = load(r["files"])
         if rep > 0:
             shutil.rmtree(os.path.join(self.logs, f"{tool}-{tag}"), ignore_errors=True)
         r.update(tool=tool, rep=rep, verdict=v, tests=-1 if tool.startswith("nx") else len(t), pkgs=len(v), cached=r.pop("shard_cached", len(c)),
@@ -333,28 +321,7 @@ class Bench:
         return r
 
     def judge(self, rows):
-        g = next((r for r in rows if r["tool"] == "gotest"), None)
-        if g is None:
-            return
-        gv = g["verdict"]
-        for r in rows:
-            rv = r["verdict"]
-            if self.sj >= 0 and (r["tool"] in SHARDED or r["tool"] == "gotest"):
-                r["parity"] = "pending"
-                continue
-            if r["tool"] == "gotest":
-                r["parity"] = "ref"
-            elif rv == gv and (g["rc"] == 0) == (r["rc"] == 0):
-                r["parity"] = "same" if (r["tool"].startswith("nx") or r["tests_map"] == g["tests_map"]) else "same-pkgs-tests-differ"
-            elif r["tool"].endswith("-aff") and rv and all(gv.get(p) == s for p, s in rv.items()):
-                r["parity"] = "subset"
-            else:
-                r["parity"] = "DIFF"
-                r["diff"] = sorted(p for p in set(gv) | set(rv) if gv.get(p) != rv.get(p))[:12]
-        for r in rows:
-            if r["parity"] != "pending":
-                r.pop("verdict")
-                r.pop("tests_map")
+        judge(rows, self.sj)
 
     def checkpoint(self, rows):
         os.makedirs(self.a.out, exist_ok=True)
@@ -390,6 +357,31 @@ SHARDED = ("gonaive", "vtc", "vtc-aff")
 TOOLS = ["gotest", "gonaive", "vxtest", "vtc", "vtc-aff", "nx", "nx-aff"]
 TREES = ["gotest", "gonaive", "vxtest", "vtc", "nx"]
 TREE_OF = {"vtc-aff": "vtc", "nx-aff": "nx"}
+
+
+def judge(rows, sj):
+    g = next((r for r in rows if r["tool"] == "gotest"), None)
+    if g is None:
+        return
+    gv = g["verdict"]
+    for r in rows:
+        rv = r["verdict"]
+        if sj >= 0 and (r["tool"] in SHARDED or r["tool"] == "gotest"):
+            r["parity"] = "pending"
+            continue
+        if r["tool"] == "gotest":
+            r["parity"] = "ref"
+        elif rv == gv and (g["rc"] == 0) == (r["rc"] == 0):
+            r["parity"] = "same" if (r["tool"].startswith("nx") or r["tests_map"] == g["tests_map"]) else "same-pkgs-tests-differ"
+        elif r["tool"].endswith("-aff") and rv and all(gv.get(p) == s for p, s in rv.items()):
+            r["parity"] = "subset"
+        else:
+            r["parity"] = "DIFF"
+            r["diff"] = sorted(p for p in set(gv) | set(rv) if gv.get(p) != rv.get(p))[:12]
+    for r in rows:
+        if r["parity"] != "pending":
+            r.pop("verdict")
+            r.pop("tests_map")
 
 
 def main():

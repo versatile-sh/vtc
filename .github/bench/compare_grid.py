@@ -4,6 +4,8 @@ import os
 import statistics
 import sys
 
+from compare import merge_status
+
 ORDER = ["gotest", "gonaive", "vxtest", "vtc", "vtc-aff", "nx", "nx-aff"]
 HEAD = {
     "gotest": "go test",
@@ -77,8 +79,8 @@ def combine(files):
     for (rep, tool), rs in sorted(groups.items()):
         v, t = {}, {}
         for r in rs:
-            v.update(r["verdict"])
-            t.update(r["tests_map"])
+            merge_status(v, r["verdict"])
+            merge_status(t, r["tests_map"])
         out = {"tool": tool, "rep": rep, "wall": max(r["wall"] for r in rs), "runner": sum(r["runner"] for r in rs),
                "rc": max(r["rc"] for r in rs), "pkgs": len(v), "tests": len(t), "cached": sum(r["cached"] for r in rs), "jobs": len(rs)}
         g = ref.get(rep)
