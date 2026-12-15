@@ -608,6 +608,22 @@ vtc.doctor/1  doctor --json
   .checks[].detail string
   .checks[].fix? string
   .ok bool
+vtc.cache.status/1  cache status --json
+  .dir string
+  .stores array
+  .stores[] object
+  .stores[].key string
+  .stores[].flags string
+  .stores[].binaries int
+  .stores[].bytes int
+  .stores[].last_used string
+  .legacy array
+  .legacy[] object
+  .legacy[].key string
+  .legacy[].flags string
+  .legacy[].binaries int
+  .legacy[].bytes int
+  .legacy[].last_used string
 vtc.version/1  version --json
   .version string
   .commit string
