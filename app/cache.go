@@ -104,7 +104,7 @@ func cacheRun(env Env, c command, verb string, args []string, stdout io.Writer) 
 		freed = freed.Add(old)
 		line += " and " + plural(old.Stores, "test binary store") + " of the user cache"
 	}
-	fmt.Fprintf(stdout, "%s, freed %s\n", line, gib(uint64(freed.Bytes)))
+	fmt.Fprintf(stdout, "%s, freed %s\n", line, sizeText(freed.Bytes))
 	return nil
 }
 
@@ -143,10 +143,17 @@ func cacheStatus(env Env, local string, asJSON bool, stdout io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "%s: %s\n", local, plural(len(doc.Stores), "test binary store"))
 	for _, s := range doc.Stores {
-		fmt.Fprintf(stdout, "  %s  %s  %s  last used %s  flags %q\n", s.Key, plural(s.Binaries, "binary"), gib(uint64(s.Bytes)), s.LastUsed, s.Flags)
+		fmt.Fprintf(stdout, "  %s  %s  %s  last used %s  flags %q\n", s.Key, plural(s.Binaries, "binary"), sizeText(s.Bytes), s.LastUsed, s.Flags)
 	}
 	for i, s := range doc.Legacy {
-		fmt.Fprintf(stdout, "user cache %s: %s  %s  last used %s (vtc clean --all removes it)\n", filepath.Join(roots[i], s.Key), plural(s.Binaries, "binary"), gib(uint64(s.Bytes)), s.LastUsed)
+		fmt.Fprintf(stdout, "user cache %s: %s  %s  last used %s (vtc clean --all removes it)\n", filepath.Join(roots[i], s.Key), plural(s.Binaries, "binary"), sizeText(s.Bytes), s.LastUsed)
 	}
 	return nil
+}
+
+func sizeText(n int64) string {
+	if n < 1<<30 {
+		return fmt.Sprintf("%d MB", n>>20)
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
 }

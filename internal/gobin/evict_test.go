@@ -202,3 +202,18 @@ func TestInspectListsEachStoreNewestFirst(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestCopyStoreKeepsTheFilesAndTheirMode(t *testing.T) {
+	from, to := filepath.Join(t.TempDir(), "s"), filepath.Join(t.TempDir(), "s")
+	write(t, filepath.Join(from, "x.test"), "bin")
+	if err := os.Chmod(filepath.Join(from, "x.test"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyStore(from, to); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(to, "x.test"))
+	if err != nil || read(filepath.Join(to, "x.test")) != "bin" || info.Mode().Perm() != 0o700 {
+		t.Fatalf("%v %v", info, err)
+	}
+}

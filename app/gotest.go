@@ -72,7 +72,7 @@ func ignoreVxc(dir string) {
 	if os.MkdirAll(root, 0o750) != nil {
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(root, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := os.OpenFile(filepath.Clean(filepath.Join(root, ".gitignore")), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return
 	}

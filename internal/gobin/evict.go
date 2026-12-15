@@ -3,6 +3,7 @@ package gobin
 import (
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -143,7 +144,7 @@ func Inspect(root string) []Info {
 		}
 		dir := filepath.Join(root, e.Name())
 		n, size := measure(dir)
-		flags, _ := os.ReadFile(filepath.Join(dir, flagsFile))
+		flags, _ := os.ReadFile(filepath.Clean(filepath.Join(dir, flagsFile)))
 		out = append(out, Info{Key: e.Name(), Flags: string(flags), Binaries: n, Bytes: size, Used: readUsed(dir)})
 	}
 	slices.SortFunc(out, func(a, b Info) int { return b.Used.Compare(a.Used) })
@@ -190,7 +191,7 @@ func recordSize(dir string) int64 {
 }
 
 func readSize(dir string) int64 {
-	if b, err := os.ReadFile(filepath.Join(dir, sizeFile)); err == nil {
+	if b, err := os.ReadFile(filepath.Clean(filepath.Join(dir, sizeFile))); err == nil {
 		if n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err == nil && n >= 0 {
 			return n
 		}
@@ -199,7 +200,7 @@ func readSize(dir string) int64 {
 }
 
 func readUsed(dir string) time.Time {
-	if b, err := os.ReadFile(filepath.Join(dir, usedFile)); err == nil {
+	if b, err := os.ReadFile(filepath.Clean(filepath.Join(dir, usedFile))); err == nil {
 		if t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(string(b))); err == nil {
 			return t
 		}
@@ -304,13 +305,32 @@ func copyStore(from, to string) error {
 		if !e.Type().IsRegular() {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(from, e.Name()))
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(to, e.Name()), b, 0o700); err != nil {
+		if err := copyFile(filepath.Clean(filepath.Join(from, e.Name())), filepath.Join(to, e.Name())); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func copyFile(from, to string) (err error) {
+	in, err := os.Open(filepath.Clean(from))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(filepath.Clean(to), os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	_, err = io.Copy(out, in)
+	return err
 }
