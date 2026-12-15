@@ -1,6 +1,9 @@
 package app
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestFullRunEventNamesTheEventsThatRunEverything(t *testing.T) {
 	cases := []struct {
@@ -23,8 +26,13 @@ func TestFullRunEventNamesTheEventsThatRunEverything(t *testing.T) {
 		if c.want == "a push, and the default branch is unknown" {
 			name = ""
 		}
-		if got := fullRunEvent(Env{Environ: c.environ}, name); got != c.want {
+		asked := false
+		got := fullRunEvent(Env{Environ: c.environ}, func() string { asked = true; return name })
+		if got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+		if asked != slices.Contains(c.environ, "GITHUB_EVENT_NAME=push") {
+			t.Errorf("%s: the default branch was asked for: %v; git names it only for a push", c.name, asked)
 		}
 	}
 }

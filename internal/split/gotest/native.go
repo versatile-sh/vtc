@@ -10,12 +10,15 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/versatile-sh/vxc/kit/load"
 )
 
 var errUnsure = errors.New("unsure")
@@ -27,36 +30,63 @@ func (g *Go) nativeList(ctx context.Context, dir string, patterns []string) ([]l
 	if l, ok := run.(listing); ok {
 		run, flags = l.inner, l.flags
 	}
-	out, err := run.Run(ctx, dir, "go", append([]string{"env", "-json"}, nativeEnvNames...)...)
-	if err != nil {
-		return nil, "go env failed"
+	l, real, why := openNative(ctx, run, dir, flags)
+	if why == "" && l.mod.local {
+		why = "go.mod replaces a module by a folder"
 	}
-	var env map[string]string
-	if json.Unmarshal(out, &env) != nil {
-		return nil, "go env output unreadable"
-	}
-	tags, why := newBuildTags(env, flags)
 	if why != "" {
 		return nil, why
 	}
-	m, why := openModule(env)
-	if why != "" {
-		return nil, why
-	}
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return nil, "the step folder cannot be resolved"
-	}
-	l := &nativeLoader{mod: m, tags: tags, goroot: env["GOROOT"], pkgs: map[string]*nativePackage{}, std: map[string]bool{}}
 	roots, why := l.match(real, orAll(patterns))
 	if why != "" {
 		return nil, why
 	}
-	pkgs, why := l.list(roots)
+	return l.list(slices.Sorted(slices.Values(roots)))
+}
+
+// NativePackages answers go list of folder patterns from the files of the main module, plus the external packages they import.
+// why is not empty when in doubt.
+func NativePackages(ctx context.Context, run Runner, dir string, flags, patterns []string) (pkgs, external []string, why string) {
+	l, real, why := openNative(ctx, run, dir, flags)
 	if why != "" {
-		return nil, why
+		return nil, nil, why
 	}
-	return pkgs, ""
+	l.embeds = true
+	roots, why := l.match(real, orAll(patterns))
+	if why != "" {
+		return nil, nil, why
+	}
+	if len(roots) == 0 {
+		return nil, nil, "no package matches"
+	}
+	if _, why := l.list(roots); why != "" {
+		return nil, nil, why
+	}
+	return roots, slices.Sorted(maps.Keys(l.external)), ""
+}
+
+func openNative(ctx context.Context, run Runner, dir string, flags []string) (*nativeLoader, string, string) {
+	out, err := run.Run(ctx, dir, "go", append([]string{"env", "-json"}, nativeEnvNames...)...)
+	if err != nil {
+		return nil, "", "go env failed"
+	}
+	var env map[string]string
+	if json.Unmarshal(out, &env) != nil {
+		return nil, "", "go env output unreadable"
+	}
+	tags, why := newBuildTags(env, flags)
+	if why != "" {
+		return nil, "", why
+	}
+	m, why := openModule(env)
+	if why != "" {
+		return nil, "", why
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, "", "the step folder cannot be resolved"
+	}
+	return &nativeLoader{mod: m, tags: tags, goroot: env["GOROOT"], pkgs: map[string]*nativePackage{}, std: map[string]bool{}, external: map[string]bool{}}, real, ""
 }
 
 type buildTags struct {
@@ -243,6 +273,7 @@ func (t buildTags) goodOSArchFile(name string) (bool, error) {
 type module struct {
 	path, root string
 	requires   []string
+	local      bool
 }
 
 func (m module) requiresPath(imp string) bool {
@@ -292,9 +323,11 @@ func openModule(env map[string]string) (module, string) {
 			}
 			m.path = p
 		case "replace":
-			if i := slices.Index(words, "=>"); i < 0 || i+1 >= len(words) || localPath(words[i+1]) {
-				return module{}, "go.mod replaces a module by a folder"
+			i := slices.Index(words, "=>")
+			if i < 0 || i+1 >= len(words) {
+				return module{}, "go.mod replace line unreadable"
 			}
+			m.local = m.local || localPath(strings.Trim(words[i+1], "\"`"))
 		case "require":
 			if len(words) > 0 {
 				m.requires = append(m.requires, words[0])
@@ -353,14 +386,19 @@ type nativeLoader struct {
 	tags buildTags
 	pkgs map[string]*nativePackage
 
-	goroot string
-	std    map[string]bool
+	goroot   string
+	std      map[string]bool
+	external map[string]bool
+	embeds   bool
 }
 
 func (l *nativeLoader) match(dir string, patterns []string) ([]string, string) {
 	var roots []string
 	for _, p := range patterns {
 		wild := strings.HasSuffix(p, "/...") || p == "..."
+		if !wild && strings.HasSuffix(p, "...") {
+			return nil, "the pattern " + p + " is not a folder pattern"
+		}
 		base := strings.TrimSuffix(strings.TrimSuffix(p, "..."), "/")
 		if base == "" {
 			base = "."
@@ -390,8 +428,12 @@ func (l *nativeLoader) match(dir string, patterns []string) ([]string, string) {
 		}
 		roots = append(roots, found...)
 	}
-	slices.Sort(roots)
-	return slices.Compact(roots), ""
+	seen := map[string]bool{}
+	return slices.DeleteFunc(roots, func(r string) bool {
+		again := seen[r]
+		seen[r] = true
+		return again
+	}), ""
 }
 
 func (l *nativeLoader) importPath(abs string) (string, bool) {
@@ -574,7 +616,12 @@ func (l *nativeLoader) addFile(p *nativePackage, fset *token.FileSet, file, name
 		case ip == "C":
 			return name + " uses cgo"
 		case ip == "embed":
-			return name + " may embed files"
+			if !l.embeds {
+				return name + " may embed files"
+			}
+			if why := embedsResolve(filepath.Dir(file), name, src); why != "" {
+				return why
+			}
 		case strings.HasPrefix(ip, ".") || strings.HasPrefix(ip, "/"):
 			return name + " has a relative import"
 		}
@@ -590,6 +637,24 @@ func (l *nativeLoader) addFile(p *nativePackage, fset *token.FileSet, file, name
 	default:
 		p.goFiles = append(p.goFiles, name)
 		p.imports = append(p.imports, imports...)
+	}
+	return ""
+}
+
+func embedsResolve(dir, name string, src []byte) string {
+	var patterns []string
+	for line := range bytes.Lines(src) {
+		_, args, found := bytes.Cut(line, []byte("//go:embed"))
+		if !found {
+			continue
+		}
+		if bytes.ContainsAny(args, "\"`") || !bytes.HasPrefix(line, []byte("//go:embed ")) {
+			return name + " has an embed directive go may read another way"
+		}
+		patterns = append(patterns, strings.Fields(string(args))...)
+	}
+	if _, err := load.ResolveEmbedPatterns(dir, patterns); err != nil {
+		return name + " embeds files go may refuse"
 	}
 	return ""
 }
@@ -821,6 +886,7 @@ func (l *nativeLoader) outside(from, imp string) string {
 		if !l.mod.requiresPath(imp) {
 			return "the import " + imp + " is not required by go.mod"
 		}
+		l.external[imp] = true
 		return ""
 	}
 	ok, seen := l.std[imp]

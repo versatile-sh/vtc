@@ -283,3 +283,93 @@ func TestAssignDoesNotCutWhenTheInvocationCostMakesTheSlowestShardWorse(t *testi
 		everyUnitOnce(t, in, a)
 	}
 }
+
+func TestMergesLeavesTheShardCountAndTheCutAsTheSearchForTheBestPackingDoes(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	cutSeen, wholeSeen := 0, 0
+	for round := range 300 {
+		in := gotest.AssignInput{Count: 2 + rng.IntN(6), Overhead: ms(1 + rng.IntN(400)), Tests: map[string][]string{},
+			Times: gotest.Times{Packages: map[string]time.Duration{}, Tests: map[string]map[string]time.Duration{}}}
+		for p := range 1 + rng.IntN(12) {
+			pkg := fmt.Sprintf("m/p%02d", p)
+			in.Packages = append(in.Packages, pkg)
+			in.Times.Tests[pkg] = map[string]time.Duration{}
+			var sum time.Duration
+			for i := range rng.IntN(8) {
+				name, d := fmt.Sprintf("Test%d", i), ms(rng.IntN(1500))
+				in.Tests[pkg] = append(in.Tests[pkg], name)
+				in.Times.Tests[pkg][name] = d
+				sum += d
+			}
+			in.Times.Packages[pkg] = sum + ms(rng.IntN(50))
+		}
+		best, err := gotest.Assign(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if round%3 == 0 {
+			in.Previous = nil
+			for _, b := range best.Bins {
+				if len(b.Units) > 0 {
+					in.Previous = append(in.Previous, b.Units)
+				}
+			}
+			for name := range in.Times.Tests[in.Packages[0]] {
+				in.Times.Tests[in.Packages[0]][name] /= 2
+			}
+			if best, err = gotest.Assign(in); err != nil {
+				t.Fatal(err)
+			}
+		}
+		in.Merges = true
+		quick, err := gotest.Assign(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(best.Cut) > 0 {
+			cutSeen++
+			if !reflect.DeepEqual(quick, best) {
+				t.Fatalf("round %d: a plan that cuts %v changed:\n%+v\n%+v", round, best.Cut, best, quick)
+			}
+			continue
+		}
+		wholeSeen++
+		if len(quick.Cut) != 0 || full(quick) != full(best) {
+			t.Fatalf("round %d: %d shards cutting %v, want %d shards and no cut", round, full(quick), quick.Cut, full(best))
+		}
+	}
+	if cutSeen < 30 || wholeSeen < 30 {
+		t.Fatalf("%d plans with a cut and %d without: the inputs do not cover both", cutSeen, wholeSeen)
+	}
+}
+
+func full(a gotest.Assignment) int {
+	n := 0
+	for _, b := range a.Bins {
+		if len(b.Units) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+func TestMergesDoesNotSearchForTheBestPacking(t *testing.T) {
+	in := gotest.AssignInput{Count: 4, Times: gotest.Times{Packages: map[string]time.Duration{}}}
+	for i := range 30 {
+		pkg := fmt.Sprintf("m/p%02d", i)
+		in.Packages = append(in.Packages, pkg)
+		in.Times.Packages[pkg] = ms(100 + i*i*7)
+	}
+	best, err := gotest.Assign(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Merges = true
+	quick, err := gotest.Assign(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if best.Method == "lpt" || quick.Method != "lpt" {
+		t.Fatalf("methods %q and %q, want the search only when the shards are kept", best.Method, quick.Method)
+	}
+}

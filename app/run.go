@@ -479,11 +479,13 @@ func printScope(w io.Writer, why string) {
 }
 
 func runEveryThing(ctx context.Context, env Env) string {
-	name, err := defaultBase(ctx, env)
-	if err != nil {
-		name = ""
-	}
-	return fullRunEvent(env, name)
+	return fullRunEvent(env, func() string {
+		name, err := defaultBase(ctx, env)
+		if err != nil {
+			return ""
+		}
+		return name
+	})
 }
 
 func printWhole(w io.Writer, lines []filterLine) {

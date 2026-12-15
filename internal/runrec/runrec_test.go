@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -228,6 +229,49 @@ func TestOnlyARunNameReachesTheDisk(t *testing.T) {
 	for _, name := range []string{"20261208T101500Z-4f3a9c1-parallel", "20261208T101500Z-nogit-serial-reference-2", "20261208T101500Z-0123abc-shard3-unit"} {
 		if !runrec.ValidName(name) {
 			t.Errorf("%q refused", name)
+		}
+	}
+}
+
+func TestLoadOutcomeReadsInFullOnlyARecordWithAFailure(t *testing.T) {
+	root := t.TempDir()
+	names := map[string]func(r *runrec.Record){
+		"20260101T000000Z-a-passed":  func(*runrec.Record) {},
+		"20260101T000001Z-a-step":    func(r *runrec.Record) { r.Steps[0].Status = string(schema.StatusFailed) },
+		"20260101T000002Z-a-late":    func(r *runrec.Record) { r.Steps[0].Status = string(schema.StatusTimedOut) },
+		"20260101T000003Z-a-package": func(r *runrec.Record) { r.Packages[0].Outcome = "fail" },
+		"20260101T000004Z-a-test":    func(r *runrec.Record) { r.Tests[0].Outcome = "fail" },
+	}
+	for name, change := range names {
+		r := runrec.Record{Schema: runrec.Schema, ID: name, Kind: runrec.KindRun, Gate: "check", Steps: []runrec.Step{{ID: "test", Status: string(schema.StatusPassed)}},
+			Packages: []runrec.Unit{{Name: "m/a", Outcome: "pass"}}, Tests: []runrec.Unit{{Name: "m/a.TestX", Outcome: "pass"}}}
+		change(&r)
+		if _, err := runrec.Write(root, r, runrec.DefaultKeep); err != nil {
+			t.Fatal(err)
+		}
+		whole, err := runrec.Load(root, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := runrec.LoadOutcome(root, name)
+		if err != nil || got.Gate != "check" || got.Kind != runrec.KindRun || got.Schema != runrec.Schema {
+			t.Fatalf("%s: %+v, %v", name, got, err)
+		}
+		if failed := !strings.HasSuffix(name, "passed"); got.Failed != failed || failed && !reflect.DeepEqual(got.Record, whole) {
+			t.Fatalf("%s: read %+v, the record is %+v", name, got, whole)
+		}
+	}
+	cut := filepath.Join(root, "20260101T000000Z-a-passed", runrec.File)
+	data, err := os.ReadFile(cut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, broken := range []string{string(data[:len(data)/2]), strings.Replace(string(data), runrec.Schema, "vtc.run/9", 1), "{}\n", ""} {
+		if err := os.WriteFile(cut, []byte(broken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := runrec.LoadOutcome(root, "20260101T000000Z-a-passed"); err == nil {
+			t.Fatalf("%q read as %+v, want the error Load gives", broken, got)
 		}
 	}
 }

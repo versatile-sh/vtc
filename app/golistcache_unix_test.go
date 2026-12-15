@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/versatile-sh/vtc/internal/split/gotest"
 	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 )
 
@@ -21,6 +23,13 @@ import (
 	"path/filepath"
 	"strings"
 )
+
+func goVersion() string {
+	if v := os.Getenv("FAKE_RELEASE"); v != "" {
+		return v
+	}
+	return "devel"
+}
 
 func main() {
 	exe, err := os.Executable()
@@ -49,12 +58,12 @@ func main() {
 	}
 	switch os.Args[1] {
 	case "env":
-		out, _ := json.Marshal(map[string]string{"GOVERSION": "go1.27.3", "GOMOD": filepath.Join(wd, "go.mod"), "GOWORK": os.Getenv("GOWORK"), "GOFLAGS": os.Getenv("GOFLAGS"), "GOMODCACHE": os.Getenv("GOMODCACHE")})
+		out, _ := json.Marshal(map[string]string{"GOVERSION": goVersion(), "GOOS": "linux", "GOARCH": "amd64", "CGO_ENABLED": "0", "GOROOT": root, "GOMOD": filepath.Join(wd, "go.mod"), "GOWORK": os.Getenv("GOWORK"), "GOFLAGS": os.Getenv("GOFLAGS"), "GOMODCACHE": os.Getenv("GOMODCACHE")})
 		os.Stdout.Write(append(out, '\n'))
 	case "list":
 		entries, _ := os.ReadDir(wd)
 		for _, e := range entries {
-			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !strings.HasPrefix(e.Name(), "_") {
 				os.Stdout.WriteString("m/" + e.Name() + "\n")
 			}
 		}
@@ -143,7 +152,11 @@ func TestAnUnchangedTreeIsListedByGoOnce(t *testing.T) {
 
 func TestEveryChangeGoListCouldSeeAsksGoAgain(t *testing.T) {
 	changes := map[string]func(f *listFixture){
-		"a .go file edited":        func(f *listFixture) { f.write("a/a.go", "package a\n\nvar X = 1\n") },
+		"an import added":          func(f *listFixture) { f.write("a/a.go", "package a\n\nimport _ \"fmt\"\n") },
+		"a build line added":       func(f *listFixture) { f.write("a/a.go", "//go:build ignore\n\npackage a\n") },
+		"a package renamed":        func(f *listFixture) { f.write("a/a.go", "package b\n") },
+		"a header broken":          func(f *listFixture) { f.write("a/a.go", "package a\n\nimport (\n") },
+		"a C file added":           func(f *listFixture) { f.write("a/x.c", "int x;\n") },
 		"a package added":          func(f *listFixture) { f.write("b/b.go", "package b\n") },
 		"a folder without go file": func(f *listFixture) { f.write("c/README", "c\n") },
 		"go.mod edited":            func(f *listFixture) { f.write("go.mod", "module m\n\ngo 1.27\n") },
@@ -159,6 +172,70 @@ func TestEveryChangeGoListCouldSeeAsksGoAgain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newListFixture(t, true)
 			f.list("./...")
+			change(f)
+			f.list("./...")
+			if n := f.lists(); n != 2 {
+				t.Fatalf("go list ran %d times, want 2: the change must ask go again", n)
+			}
+		})
+	}
+}
+
+func TestEveryCaseThatMustMissAsksGoAgainAfterAWarmCache(t *testing.T) {
+	const source = "//go:build linux || !linux\n\npackage a\n\nimport _ \"fmt\"\n\nvar X = 1\n"
+	const embed = "package e\n\nimport \"embed\"\n\n//go:embed data/*.txt\nvar X embed.FS\n"
+	rename := func(f *listFixture, from, to string) {
+		if err := os.Rename(filepath.Join(f.dir, from), filepath.Join(f.dir, to)); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	cases := map[string]func(f *listFixture){
+		"a file added":                   func(f *listFixture) { f.write("a/b.go", "package a\n") },
+		"a file removed":                 func(f *listFixture) { rename(f, "a/b_test.go", "../gone") },
+		"a file renamed":                 func(f *listFixture) { rename(f, "a/b_test.go", "a/c_test.go") },
+		"a file renamed out of go's eye": func(f *listFixture) { rename(f, "a/b_test.go", "a/_b_test.go") },
+		"a folder renamed":               func(f *listFixture) { rename(f, "a", "z") },
+		"an import changed":              func(f *listFixture) { f.write("a/a.go", strings.Replace(source, "fmt", "log", 1)) },
+		"a build line changed":           func(f *listFixture) { f.write("a/a.go", strings.Replace(source, "!linux", "plan9", 1)) },
+		"a package clause changed":       func(f *listFixture) { f.write("a/a.go", strings.Replace(source, "package a", "package b", 1)) },
+		"an embed pattern changed":       func(f *listFixture) { f.write("e/e.go", strings.Replace(embed, "*.txt", "*.md", 1)) },
+		"a new file an embed matches":    func(f *listFixture) { f.write("e/data/2.txt", "2") },
+		"an embedded file removed":       func(f *listFixture) { rename(f, "e/data/1.txt", "../gone") },
+		"go.mod":                         func(f *listFixture) { f.write("go.mod", "module m\n\ngo 1.27\n") },
+		"go.sum":                         func(f *listFixture) { f.write("go.sum", "x v1.0.0 h1:x\n") },
+		"go.work":                        func(f *listFixture) { f.write("go.work", "go 1.27\n\nuse .\n") },
+		"vendor/modules.txt":             func(f *listFixture) { f.write("vendor/modules.txt", "# x v1.0.0\n") },
+		"GOFLAGS":                        func(f *listFixture) { f.setEnv("GOFLAGS=-mod=mod") },
+		"tags in GOFLAGS":                func(f *listFixture) { f.setEnv("GOFLAGS=-tags=x") },
+		"GOOS":                           func(f *listFixture) { f.setEnv("GOOS=plan9") },
+		"a file with its old size and old time": func(f *listFixture) {
+			path := filepath.Join(f.dir, "a", "a.go")
+			before, err := os.Stat(path)
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			f.write("a/a.go", strings.Replace(source, "fmt", "log", 1))
+			if err := os.Chtimes(path, before.ModTime(), before.ModTime()); err != nil {
+				f.t.Fatal(err)
+			}
+			after, err := os.Stat(path)
+			if err != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+				f.t.Fatalf("the edit shows in size or time: %v", err)
+			}
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newListFixture(t, true)
+			f.write("a/a.go", source)
+			f.write("a/b_test.go", "package a\n")
+			f.write("e/e.go", embed)
+			f.write("e/data/1.txt", "1")
+			f.list("./...")
+			f.list("./...")
+			if n := f.lists(); n != 1 {
+				t.Fatalf("go list ran %d times before the change, want 1", n)
+			}
 			change(f)
 			f.list("./...")
 			if n := f.lists(); n != 2 {
@@ -188,18 +265,59 @@ func TestAFolderReachedThroughASymlinkIsWalkedWhereItLeads(t *testing.T) {
 	}
 }
 
-func TestAModuleReplacedByAFolderAlwaysAsksGo(t *testing.T) {
-	for _, target := range []string{"../dep", "./dep", "/abs/dep"} {
-		t.Run(target, func(t *testing.T) {
+func TestAPatternInsideAFolderGoSkipsWalksIt(t *testing.T) {
+	for _, pattern := range []string{"./testdata/...", "./_x/...", "./testdata/a"} {
+		t.Run(pattern, func(t *testing.T) {
 			f := newListFixture(t, true)
-			f.write("go.mod", "module m\n\nrequire d v1.0.0\n\nreplace d => "+target+"\n")
-			f.list("./...")
-			f.list("./...")
+			f.write("testdata/a/a.go", "package a\n")
+			f.write("_x/a/a.go", "package a\n")
+			f.list(pattern)
+			f.list(pattern)
+			if n := f.lists(); n != 1 {
+				t.Fatalf("go list ran %d times on an unchanged tree, want 1", n)
+			}
+			f.write("testdata/a/b.go", "package a\n")
+			f.write("_x/b/b.go", "package b\n")
+			f.list(pattern)
 			if n := f.lists(); n != 2 {
-				t.Fatalf("go list ran %d times, want 2: a folder outside the walk can break the listing", n)
+				t.Fatalf("go list ran %d times, want 2: a file was added where the pattern looks", n)
 			}
 		})
 	}
+}
+
+func TestAModuleReplacedByAFolderIsPartOfTheWalk(t *testing.T) {
+	for _, target := range []string{"../dep", "./dep", "./_third/dep", "./testdata/dep", `"../dep"`} {
+		t.Run(target, func(t *testing.T) {
+			f := newListFixture(t, true)
+			folder := strings.Trim(target, `"`)
+			f.write(folder+"/go.mod", "module d\n")
+			f.write(folder+"/d.go", "package d\n\nvar D = 1\n")
+			f.write("go.mod", "module m\n\nrequire d v1.0.0\n\nreplace d => "+target+"\n")
+			f.list("./...")
+			f.write(folder+"/d.go", "package d\n\nvar D = 2\n")
+			f.list("./...")
+			if n := f.lists(); n != 1 {
+				t.Fatalf("go list ran %d times, want 1: only a body of the replaced module changed", n)
+			}
+			f.write(folder+"/d.go", "package d\n\nimport _ \"fmt\"\n")
+			f.list("./...")
+			f.write(folder+"/e.go", "package d\n")
+			f.list("./...")
+			if n := f.lists(); n != 3 {
+				t.Fatalf("go list ran %d times, want 3: an import, then a file, changed in the replaced module", n)
+			}
+		})
+	}
+	t.Run("a folder that is not there", func(t *testing.T) {
+		f := newListFixture(t, true)
+		f.write("go.mod", "module m\n\nrequire d v1.0.0\n\nreplace d => ../gone\n")
+		f.list("./...")
+		f.list("./...")
+		if n := f.lists(); n != 2 {
+			t.Fatalf("go list ran %d times, want 2", n)
+		}
+	})
 	f := newListFixture(t, true)
 	f.write("go.mod", "module m\n\nrequire d v1.0.0\n\nreplace d => e.com/d v1.0.1\n")
 	f.list("./...")
@@ -232,6 +350,36 @@ func TestAListingGoCannotBeCachedRunsGoEveryTime(t *testing.T) {
 				t.Fatalf("go list ran %d times, want 2", n)
 			}
 		})
+	}
+}
+
+func TestTheTestFilesOfACutPackageAreListedOnceUntilAFileComesOrGoes(t *testing.T) {
+	f := newListFixture(t, true)
+	f.write("a/a_test.go", "package a\n")
+	for _, args := range [][]string{{gotest.TestFilesJSON, "m/a", "m"}, {gotest.PackageTestFilesJSON, "m/a"}} {
+		f.list(args...)
+		before := f.lists()
+		f.write("a/a_test.go", "package a\n\nfunc helper() {}\n")
+		f.list(args...)
+		if n := f.lists(); n != before {
+			t.Fatalf("%v: a body edit listed the test files again", args)
+		}
+		f.write("a/b_test.go", "package a\n")
+		f.list(args...)
+		if n := f.lists(); n != before+1 {
+			t.Fatalf("%v: go list ran %d times more, want 1: a test file was added", args, n-before)
+		}
+		if err := os.Remove(filepath.Join(f.dir, "a", "b_test.go")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{gotest.PackageTestFilesJSON, "other.org/x"}, {gotest.PackageTestFilesJSON, "mm/a"}, {gotest.PackageTestFilesJSON, "m/..."}, {gotest.PackageTestFilesJSON, "m/a@v1"}, {gotest.PackageTestFilesJSON, "m/testdata/a"}} {
+		before := f.lists()
+		f.list(args...)
+		f.list(args...)
+		if n := f.lists(); n != before+2 {
+			t.Fatalf("%v: go list ran %d times, want 2: the files are not all in the walked tree", args, n-before)
+		}
 	}
 }
 
@@ -332,7 +480,7 @@ func TestEveryInputOfTheKeyAsksGoAgainWhenItAloneChanges(t *testing.T) {
 		}},
 		"a symlinked .go file retargeted": {
 			setup:  func(f *listFixture) { f.link(outside(f.t, "package a\n"), "a/l.go") },
-			change: func(f *listFixture) { f.link(outside(f.t, "package a\n"), "a/l.go") },
+			change: func(f *listFixture) { f.link(outside(f.t, "package a\n\nimport _ \"fmt\"\n"), "a/l.go") },
 		},
 		"the target of a symlinked .go file edited": {
 			setup: func(f *listFixture) { f.link(outside(f.t, "package a\n"), "a/l.go") },
@@ -341,7 +489,7 @@ func TestEveryInputOfTheKeyAsksGoAgainWhenItAloneChanges(t *testing.T) {
 				if err != nil {
 					f.t.Fatal(err)
 				}
-				if err := os.WriteFile(target, []byte("package a\n\nvar Y = 2\n"), 0o644); err != nil {
+				if err := os.WriteFile(target, []byte("package a\n\nimport _ \"fmt\"\n"), 0o644); err != nil {
 					f.t.Fatal(err)
 				}
 			},
@@ -367,19 +515,10 @@ func TestEveryInputOfTheKeyAsksGoAgainWhenItAloneChanges(t *testing.T) {
 	}
 }
 
-func TestAWorkspaceAnUnsafeGOFLAGSOrAnEmbedAlwaysAsksGo(t *testing.T) {
+func TestAWorkspaceOrAnUnsafeGOFLAGSAlwaysAsksGo(t *testing.T) {
 	cases := map[string]func(f *listFixture){
 		"a workspace":   func(f *listFixture) { f.setEnv("GOWORK=" + filepath.Join(f.dir, "go.work")) },
 		"GOFLAGS=-json": func(f *listFixture) { f.setEnv("GOFLAGS=-json") },
-		"an embed of a testdata file": func(f *listFixture) {
-			f.write("a/e.go", "package a\n\nimport _ \"embed\"\n\n//go:embed testdata/x.txt\nvar X string\n")
-		},
-		"an embed of an underscore dir": func(f *listFixture) {
-			f.write("a/e.go", "package a\n\nimport \"embed\"\n\n//go:embed _x\nvar X embed.FS\n")
-		},
-		"an embed through a grouped, renamed import": func(f *listFixture) {
-			f.write("a/e.go", "package a\n\nimport (\n\tfs \"embed\"\n)\n\n//go:embed _x\nvar X fs.FS\n")
-		},
 	}
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -401,5 +540,189 @@ func TestAGoEmbedNamedOnlyInACommentStillAnswersFromTheCache(t *testing.T) {
 	f.list("./...")
 	if n := f.lists(); n != 1 {
 		t.Fatalf("go list ran %d times, want 1: go reads //go:embed only in a file that imports embed", n)
+	}
+}
+
+func TestAnEditGoListCannotSeeIsAnsweredFromTheCache(t *testing.T) {
+	const head = "// Package a is one.\npackage a\n\nimport (\n\t\"fmt\"\n)\n\n"
+	changes := map[string]func(f *listFixture){
+		"a body edited":              func(f *listFixture) { f.write("a/a.go", head+"func F() { fmt.Println(2) }\n") },
+		"the first comment edited":   func(f *listFixture) { f.write("a/a.go", head+"// F prints.\nfunc F() { fmt.Println(1) }\n") },
+		"a function added":           func(f *listFixture) { f.write("a/a.go", head+"func F() { fmt.Println(1) }\n\nfunc G() {}\n") },
+		"a body broken":              func(f *listFixture) { f.write("a/a.go", head+"func F() { fmt.Println(1 }\n") },
+		"a file go does not list":    func(f *listFixture) { f.write("cover.out", "mode: set\n") },
+		"a file tests made and left": func(f *listFixture) { f.write("a/tmp.txt", "x") },
+		"a file made and removed": func(f *listFixture) {
+			f.write("tmp.txt", "x")
+			if err := os.Remove(filepath.Join(f.dir, "tmp.txt")); err != nil {
+				f.t.Fatal(err)
+			}
+		},
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			f := newListFixture(t, true)
+			f.write("a/a.go", head+"func F() { fmt.Println(1) }\n")
+			first := f.list("./...")
+			change(f)
+			for range 2 {
+				if got := f.list("./..."); got != first {
+					t.Fatalf("listed %q, first %q", got, first)
+				}
+			}
+			if n := f.lists(); n != 1 {
+				t.Fatalf("go list ran %d times, want 1: go list reads no further than the imports", n)
+			}
+		})
+	}
+}
+
+func TestAnEmbedIsCachedUntilItsFilesChange(t *testing.T) {
+	embeds := map[string]string{
+		"a testdata file":                    "import _ \"embed\"\n\n//go:embed testdata/x.txt\nvar X string\n",
+		"an underscore folder":               "import \"embed\"\n\n//go:embed _x\nvar X embed.FS\n",
+		"a grouped and renamed import":       "import (\n\tfs \"embed\"\n)\n\n//go:embed _x\nvar X fs.FS\n",
+		"a raw string import":                "import _ `embed`\n\n//go:embed _x/*\nvar X string\n",
+		"a quoted pattern":                   "import _ \"embed\"\n\n//go:embed \"testdata/x.txt\"\nvar X string\n",
+		"a pattern that starts with a glob":  "import _ \"embed\"\n\n//go:embed *\nvar X string\n",
+		"two patterns and a hidden one, all": "import \"embed\"\n\n//go:embed testdata all:_x\nvar X embed.FS\n",
+	}
+	for name, source := range embeds {
+		t.Run(name, func(t *testing.T) {
+			f := newListFixture(t, true)
+			f.write("a/testdata/x.txt", "1")
+			f.write("a/_x/y.txt", "1")
+			f.write("a/e.go", "package a\n\n"+source)
+			f.list("./...")
+			f.list("./...")
+			if n := f.lists(); n != 1 {
+				t.Fatalf("go list ran %d times on an unchanged tree, want 1", n)
+			}
+			for _, dir := range []string{"a/testdata", "a/_x"} {
+				if err := os.RemoveAll(filepath.Join(f.dir, dir)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.list("./...")
+			if n := f.lists(); n != 2 {
+				t.Fatalf("go list ran %d times, want 2: the embedded files are gone", n)
+			}
+			f.write("a/e.go", "package a\n\n"+source+"\n//go:embed b/c.txt\nvar Y string\n")
+			f.list("./...")
+			f.write("a/b/c.txt", "1")
+			f.list("./...")
+			if n := f.lists(); n != 4 {
+				t.Fatalf("go list ran %d times, want 4: an embed was added, then its file", n)
+			}
+		})
+	}
+}
+
+func TestATreeChangedWhileGoListRunsIsNotCached(t *testing.T) {
+	f := newListFixture(t, true)
+	calls := 0
+	f.cli.stamp = func(path string) (string, time.Time, bool) {
+		if filepath.Base(path) == "go.mod" {
+			calls++
+		}
+		if (calls == 3 || calls == 4) && filepath.Base(path) == "a" {
+			return "another time", time.Time{}, true
+		}
+		return "one", time.Time{}, true
+	}
+	f.list("./...")
+	f.list("./...")
+	if n := f.lists(); n != 2 {
+		t.Fatalf("go list ran %d times, want 2: a folder that moved while go list ran can hide a file that came and went", n)
+	}
+}
+
+func TestAListingGoConfirmedOnceIsReadFromTheFilesAfterAnEdit(t *testing.T) {
+	f := newListFixture(t, true)
+	f.setEnv("FAKE_RELEASE=go1.27.3", "GOFLAGS=")
+	f.write("go.mod", "module m\n\nrequire (\n\te.com/d v1.0.0\n\te.com/x v1.0.0\n)\n")
+	f.write("a/a.go", "package a\n\nimport _ \"e.com/d\"\n")
+	steps := []struct {
+		name   string
+		change func()
+		want   string
+		lists  int
+	}{
+		{"the first listing", func() {}, "m/a\n", 1},
+		{"a package added", func() { f.write("b/b.go", "package b\n\nimport _ \"m/a\"\n") }, "m/a\nm/b\n", 1},
+		{"a test added", func() { f.write("c/c_test.go", "package c_test\n") }, "m/a\nm/b\nm/c\n", 1},
+		{"a known package of another module imported", func() { f.write("b/b.go", "package b\n\nimport _ \"e.com/d\"\n") }, "m/a\nm/b\nm/c\n", 1},
+		{"a new package of another module imported", func() { f.write("b/b.go", "package b\n\nimport _ \"e.com/x\"\n") }, "m/a\nm/b\nm/c\n", 2},
+		{"an import of a package that is not there", func() { f.write("b/b.go", "package b\n\nimport _ \"m/gone\"\n") }, "m/a\nm/b\nm/c\n", 3},
+		{"and mended", func() { f.write("b/b.go", "package b\n") }, "m/a\nm/b\nm/c\n", 4},
+		{"go.sum changed with an import", func() {
+			f.write("go.sum", "e.com/d v1.0.0 h1:x=\n")
+			f.write("b/b.go", "package b\n\nimport _ \"m/a\"\n")
+		}, "m/a\nm/b\nm/c\n", 5},
+	}
+	for _, s := range steps {
+		s.change()
+		if got := f.list("./..."); got != s.want || f.lists() != s.lists {
+			t.Fatalf("%s: listed %q after %d go list runs, want %q after %d", s.name, got, f.lists(), s.want, s.lists)
+		}
+	}
+}
+
+func TestAChangeInAReplacedFolderIsGosToConfirm(t *testing.T) {
+	f := newListFixture(t, true)
+	f.setEnv("FAKE_RELEASE=go1.27.3", "GOFLAGS=")
+	f.write("go.mod", "module m\n\nrequire e.com/d v1.0.0\n\nreplace e.com/d => ./_third/d\n")
+	f.write("_third/d/go.mod", "module e.com/d\n")
+	f.write("_third/d/d.go", "package d\n\nvar D = 1\n")
+	f.write("a/a.go", "package a\n\nimport _ \"e.com/d\"\n")
+	steps := []struct {
+		name, file, source string
+		lists              int
+	}{
+		{"the first listing", "a/a.go", "package a\n\nimport _ \"e.com/d\"\n", 1},
+		{"a package of the main module added", "b/b.go", "package b\n\nimport _ \"e.com/d\"\n", 1},
+		{"a body of the replaced module edited", "_third/d/d.go", "package d\n\nvar D = 2\n", 1},
+		{"its import changed", "_third/d/d.go", "package d\n\nimport _ \"e.com/gone\"\n", 2},
+		{"the main module edited after that", "b/b.go", "package b\n", 2},
+		{"a file added to the replaced module", "_third/d/e.go", "package d\n", 3},
+		{"its go.mod changed", "_third/d/go.mod", "module e.com/d\n\ngo 1.27\n", 4},
+	}
+	for _, s := range steps {
+		f.write(s.file, s.source)
+		f.list("./...")
+		if n := f.lists(); n != s.lists {
+			t.Fatalf("%s: go list ran %d times, want %d", s.name, n, s.lists)
+		}
+	}
+}
+
+func TestFilesThatReadOtherwiseThanGoListAreNeverTrusted(t *testing.T) {
+	f := newListFixture(t, true)
+	f.setEnv("FAKE_RELEASE=go1.27.3", "GOFLAGS=")
+	f.write("a/deep/d.go", "package deep\n")
+	for i, name := range []string{"b", "c", "d"} {
+		f.write(name+"/x.go", "package "+name+"\n")
+		f.list("./...")
+		if n := f.lists(); n != i+1 {
+			t.Fatalf("go list ran %d times, want %d: its answer lacks m/a/deep, so the files do not read as go does", n, i+1)
+		}
+	}
+}
+
+func TestAListingReadWhileTheTreeMovedAsksGo(t *testing.T) {
+	f := newListFixture(t, true)
+	f.setEnv("FAKE_RELEASE=go1.27.3", "GOFLAGS=")
+	f.list("./...")
+	f.write("b/b.go", "package b\n")
+	scans := 0
+	f.cli.stamp = func(path string) (string, time.Time, bool) {
+		if filepath.Base(path) == "go.mod" {
+			scans++
+		}
+		return "scan " + strconv.Itoa(scans), time.Time{}, true
+	}
+	f.list("./...")
+	if n := f.lists(); n != 2 {
+		t.Fatalf("go list ran %d times, want 2: files that moved while they were read prove nothing", n)
 	}
 }

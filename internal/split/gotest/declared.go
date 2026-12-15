@@ -18,6 +18,13 @@ import (
 	"unicode/utf8"
 )
 
+// TestFilesJSON and PackageTestFilesJSON are the -json flags of the go list calls that name the test files of packages to cut: of
+// several at once, and of one.
+const (
+	TestFilesJSON        = "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles"
+	PackageTestFilesJSON = "-json=Dir,TestGoFiles,XTestGoFiles"
+)
+
 type testFiles struct {
 	ImportPath   string
 	Dir          string
@@ -29,7 +36,7 @@ func (g *Go) testFilesOf(ctx context.Context, dir string, pkgs []string) map[str
 	if len(pkgs) < 2 {
 		return nil
 	}
-	out, err := g.run.Run(ctx, dir, "go", append([]string{"list", "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles"}, pkgs...)...)
+	out, err := g.run.Run(ctx, dir, "go", append([]string{"list", TestFilesJSON}, pkgs...)...)
 	if err != nil {
 		return nil
 	}
@@ -51,7 +58,7 @@ func (g *Go) testFilesOf(ctx context.Context, dir string, pkgs []string) map[str
 func (g *Go) declared(ctx context.Context, dir, pkg string, known map[string]testFiles) ([]string, error) {
 	files, ok := known[pkg]
 	if !ok {
-		out, err := g.run.Run(ctx, dir, "go", "list", "-json=Dir,TestGoFiles,XTestGoFiles", pkg)
+		out, err := g.run.Run(ctx, dir, "go", "list", PackageTestFilesJSON, pkg)
 		if err != nil {
 			return nil, fmt.Errorf("go list the test files of %s: %w", pkg, err)
 		}

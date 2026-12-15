@@ -41,9 +41,9 @@ func recentRuns(root, gate string, n int) []runrec.Record {
 	names := runrec.List(root)
 	var out []runrec.Record
 	for i := len(names) - 1; i >= 0 && len(out) < n; i-- {
-		r, err := runrec.Load(root, names[i])
+		r, err := runrec.LoadOutcome(root, names[i])
 		if err == nil && r.Gate == gate && r.Kind == runrec.KindRun {
-			out = append(out, r)
+			out = append(out, r.Record)
 		}
 	}
 	return out

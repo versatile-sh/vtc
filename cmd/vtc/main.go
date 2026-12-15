@@ -5,8 +5,10 @@ import (
 	"os"
 
 	"github.com/versatile-sh/vtc/app"
+	"github.com/versatile-sh/vxc/test/spawntrace"
 )
 
 func main() {
+	spawntrace.Serve(os.Args)
 	os.Exit(app.Main(os.Args[1:], os.Stdout, os.Stderr))
 }

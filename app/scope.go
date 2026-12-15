@@ -18,17 +18,17 @@ func changedScope(ctx context.Context, env Env, all bool) runScope {
 	if err != nil {
 		return runScope{all: true, why: "no base revision: the default branch is unknown (fix: pass --base <rev>)"}
 	}
-	if why := fullRunEvent(env, name); why != "" {
+	if why := fullRunEvent(env, func() string { return name }); why != "" {
 		return runScope{all: true, why: why}
 	}
 	return runScope{}
 }
 
-func fullRunEvent(env Env, defaultBranch string) string {
-	branch := strings.TrimPrefix(defaultBranch, "origin/")
+func fullRunEvent(env Env, defaultBranch func() string) string {
 	if event, _ := env.lookup("GITHUB_EVENT_NAME"); event == "schedule" {
 		return "a scheduled run"
 	} else if event == "push" {
+		branch := strings.TrimPrefix(defaultBranch(), "origin/")
 		if branch == "" {
 			return "a push, and the default branch is unknown"
 		}

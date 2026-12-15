@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -86,17 +87,73 @@ func (r Repo) inProcess(dir string) (snapshot, error) {
 	return nativeOmitting(dir, r.Now(), r.Environ, r.Cache, r.Omit)
 }
 
-func (r Repo) headNative(ctx context.Context, dir string, snap snapshot) (schema.Git, bool) {
+func (r Repo) headNative(ctx context.Context, dir string, snap snapshot, collect bool) (schema.Git, map[string]string, error) {
 	n := snap.native
 	out := schema.Git{Head: snap.head, Dirty: n.list.dirty}
 	pre := prefetched{head: snap.head, top: n.top, prefix: n.prefix, f: n.f, paths: n.paths, gitlinks: map[string]string{}, native: n}
-	hash, err := tree(ctx, dir, 0, n.list, r.now(), nil, &pre)
+	var files map[string]string
+	if collect {
+		files = map[string]string{}
+	}
+	hash, err := tree(ctx, dir, 0, n.list, r.now(), files, &pre)
 	if err != nil {
 		out.TreeError = err.Error()
-		return out, true
+		collect, files = false, nil
+	} else {
+		out.Tree = hash
 	}
-	out.Tree = hash
-	return out, true
+	if collect {
+		if err := n.ignoredFiles(files); err != nil {
+			return schema.Git{}, nil, err
+		}
+	}
+	return out, files, nil
+}
+
+func (n *nativeState) ignoredFiles(files map[string]string) error {
+	name := relativeTo(n.top, n.prefix)
+	add := func(p string, d fs.DirEntry) error {
+		if d != nil && !d.Type().IsRegular() && d.Type()&fs.ModeSymlink == 0 {
+			return fallback("%s is a special file", p)
+		}
+		key := name(p)
+		if _, seen := files[key]; seen {
+			return nil
+		}
+		if fi, err := os.Lstat(filepath.Join(n.top, filepath.FromSlash(p))); err == nil {
+			files[key] = ignoredDigest(fi)
+		}
+		return nil
+	}
+	for _, p := range n.list.ignored {
+		folder, isFolder := strings.CutSuffix(p, "/")
+		if !isFolder {
+			if err := add(p, nil); err != nil {
+				return err
+			}
+			continue
+		}
+		err := filepath.WalkDir(filepath.Join(n.top, filepath.FromSlash(folder)), func(full string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return fallback("the ignored folder %s cannot be read", folder)
+			}
+			if d.Name() == ".git" {
+				return fallback("%s holds a nested repository", folder)
+			}
+			if d.IsDir() {
+				return nil
+			}
+			return add(repoPath(n.top, full), d)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ignoredDigest(fi fs.FileInfo) string {
+	return fmt.Sprintf("ignored %o %d %d", fi.Mode(), fi.Size(), fi.ModTime().UnixNano())
 }
 
 const ignoreState = ":(exclude).vtc"
@@ -123,10 +180,11 @@ func (r Repo) Snapshot(ctx context.Context, dir string) (schema.Git, map[string]
 }
 
 func (r Repo) head(ctx context.Context, dir string, collect bool) (schema.Git, map[string]string, bool) {
-	if !collect {
+	if !collect || len(r.Omit) == 0 {
 		if snap, err := r.inProcess(dir); err == nil {
-			git, ok := r.headNative(ctx, dir, snap)
-			return git, nil, ok
+			if git, files, err := r.headNative(ctx, dir, snap, collect); err == nil {
+				return git, files, true
+			}
 		}
 	}
 	if pre, ok := probe(ctx, dir); ok {
@@ -261,7 +319,7 @@ func ignoredFiles(ctx context.Context, dir string, files map[string]string, pre 
 		if err != nil {
 			continue
 		}
-		files[key] = fmt.Sprintf("ignored %o %d %d", fi.Mode(), fi.Size(), fi.ModTime().UnixNano())
+		files[key] = ignoredDigest(fi)
 	}
 	return nil
 }

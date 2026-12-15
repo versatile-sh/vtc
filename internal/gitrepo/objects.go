@@ -171,12 +171,27 @@ func (p packIndex) offset(i int, size int) (int64, bool) {
 	return int64(v), true
 }
 
+const (
+	packCommit = 1
+	packTree   = 2
+)
+
 func (s *store) commitTree(oid []byte) ([]byte, error) {
+	var tree []byte
+	err := s.object(oid, packCommit, func(r io.Reader, loose bool) error {
+		var err error
+		tree, err = s.treeLine(r, loose)
+		return err
+	})
+	return tree, err
+}
+
+func (s *store) object(oid []byte, kind byte, read func(r io.Reader, loose bool) error) error {
 	hexID := hex.EncodeToString(oid)
 	file, err := openFile(filepath.Join(s.objectsDir(), hexID[:2], hexID[2:]))
 	if err == nil {
 		defer file.Close()
-		return s.treeLine(file, true)
+		return read(file, true)
 	}
 	for _, p := range s.packs {
 		i, ok := p.search(oid, s.f.size)
@@ -185,29 +200,85 @@ func (s *store) commitTree(oid []byte) ([]byte, error) {
 		}
 		off, ok := p.offset(i, s.f.size)
 		if !ok {
-			return nil, fallback("a pack offset is out of range")
+			return fallback("a pack offset is out of range")
 		}
 		pack, err := openFile(p.name)
 		if err != nil {
-			return nil, fallback("a pack cannot be opened")
+			return fallback("a pack cannot be opened")
 		}
 		defer pack.Close()
 		r := bufio.NewReader(io.NewSectionReader(pack, off, 1<<62))
 		b, err := r.ReadByte()
 		if err != nil {
-			return nil, fallback("a pack entry cannot be read")
+			return fallback("a pack entry cannot be read")
 		}
-		if (b>>4)&7 != 1 {
-			return nil, fallback("the commit is stored as a delta")
+		if (b>>4)&7 != kind {
+			return fallback("the object %s is stored as a delta", hexID)
 		}
 		for b&0x80 != 0 {
 			if b, err = r.ReadByte(); err != nil {
-				return nil, fallback("a pack entry cannot be read")
+				return fallback("a pack entry cannot be read")
 			}
 		}
-		return s.treeLine(r, false)
+		return read(r, false)
 	}
-	return nil, fallback("the commit object is not found")
+	return fallback("the object %s is not found", hexID)
+}
+
+const treeLimit = 16 << 20
+
+func (s *store) treeHolds(root []byte, path string) (bool, error) {
+	at := root
+	for elem := range strings.SplitSeq(path, "/") {
+		var body []byte
+		err := s.object(at, packTree, func(r io.Reader, loose bool) error {
+			z, err := zlib.NewReader(r)
+			if err != nil {
+				return fallback("an object cannot be inflated")
+			}
+			defer z.Close()
+			body, err = io.ReadAll(io.LimitReader(z, treeLimit))
+			if err != nil || len(body) == treeLimit {
+				return fallback("a tree cannot be inflated")
+			}
+			if loose {
+				rest, ok := bytes.CutPrefix(body, []byte("tree "))
+				nul := bytes.IndexByte(rest, 0)
+				if !ok || nul < 0 {
+					return fallback("an object is not a tree")
+				}
+				body = rest[nul+1:]
+			}
+			return nil
+		})
+		if err != nil {
+			return false, err
+		}
+		next, err := treeEntry(body, elem, s.f.size)
+		if err != nil || next == nil {
+			return false, err
+		}
+		at = next
+	}
+	return true, nil
+}
+
+func treeEntry(body []byte, name string, size int) ([]byte, error) {
+	for len(body) > 0 {
+		nul := bytes.IndexByte(body, 0)
+		if nul < 0 || len(body) < nul+1+size {
+			return nil, fallback("a tree is truncated")
+		}
+		_, entry, ok := bytes.Cut(body[:nul], []byte(" "))
+		if !ok {
+			return nil, fallback("a tree entry has no mode")
+		}
+		if string(entry) == name {
+			return body[nul+1 : nul+1+size], nil
+		}
+		body = body[nul+1+size:]
+	}
+	return nil, nil
 }
 
 func (s *store) treeLine(r io.Reader, loose bool) ([]byte, error) {

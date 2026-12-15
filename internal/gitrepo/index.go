@@ -3,7 +3,9 @@ package gitrepo
 import (
 	"bytes"
 	"encoding/binary"
+	"slices"
 	"strconv"
+	"strings"
 )
 
 type indexEntry struct {
@@ -122,9 +124,21 @@ func parseIndex(data []byte, f format) (gitIndex, error) {
 		return gitIndex{}, fallback("the index has trailing bytes")
 	}
 	if ix.root == nil {
-		return gitIndex{}, fallback("the index has no valid tree cache")
+		ix.root = ix.tree(f)
 	}
 	return ix, nil
+}
+
+func (ix gitIndex) tree(f format) []byte {
+	entries := make([]entry, len(ix.entries))
+	for i, e := range ix.entries {
+		entries[i] = entry{mode: strconv.FormatUint(uint64(e.mode), 8), path: e.path, sha: e.sha}
+	}
+	return writeTree(f, entries)
+}
+
+func (ix gitIndex) holds(dir string) bool {
+	return slices.ContainsFunc(ix.entries, func(e indexEntry) bool { return e.path == dir || strings.HasPrefix(e.path, dir+"/") })
 }
 
 func rootTree(ext []byte, f format) ([]byte, int) {

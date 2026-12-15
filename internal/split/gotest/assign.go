@@ -15,7 +15,7 @@ import (
 const DefaultOverhead = 300 * time.Millisecond
 
 // AssignInput is what Assign packs: the listed packages, the listed tests of each package it may cut, the recorded
-// times, the shard count, the cost of one package invocation (DefaultOverhead when zero) and the previous Plan.Layout.
+// times, the shard count, the cost of one package invocation (DefaultOverhead when zero), the previous Plan.Layout and Merges.
 type AssignInput struct {
 	Packages []string
 	Tests    map[string][]string
@@ -23,6 +23,7 @@ type AssignInput struct {
 	Count    int
 	Overhead time.Duration
 	Previous [][]string
+	Merges   bool
 }
 
 // Call is one go test invocation of a bin: whole packages, or Tests of the one cut package it names, and its cost.
@@ -96,13 +97,17 @@ func Assign(in AssignInput) (Assignment, error) {
 	if cur, err = m.spread(cur, cuts); err != nil {
 		return Assignment{}, err
 	}
+	prev, kept := m.previous(in.Previous)
 	method := partition.MethodLPT
+	if in.Merges && len(cuts) == 0 && !(kept && hasCut(prev)) {
+		return m.result(cur, method), nil
+	}
 	if exact, how, err := m.pack(cuts, true); err != nil {
 		return Assignment{}, err
 	} else if maxCost(exact) <= maxCost(cur) {
 		cur, method = exact, how
 	}
-	if prev, ok := m.previous(in.Previous); ok && maxCost(prev) <= maxCost(cur)+m.margin(cur) {
+	if kept && maxCost(prev) <= maxCost(cur)+m.margin(cur) {
 		cur, method = prev, methodKept
 	}
 	return m.result(cur, method), nil
@@ -142,6 +147,12 @@ func (m *model) spread(cur []Bin, cuts map[string]int) ([]Bin, error) {
 		}
 	}
 	return cur, nil
+}
+
+func hasCut(bins []Bin) bool {
+	return slices.ContainsFunc(bins, func(b Bin) bool {
+		return slices.ContainsFunc(b.Calls, func(c Call) bool { return c.Tests != nil })
+	})
 }
 
 func filled(bins []Bin) int {
