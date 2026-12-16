@@ -1,0 +1,39 @@
+name: security-insights
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "security-insights.yml"
+      - ".github/workflows/security-insights.yml"
+  pull_request:
+    paths:
+      - "security-insights.yml"
+      - ".github/workflows/security-insights.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: security-insights.yml matches the 2.2.0 schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SCHEMA_COMMIT: 701ac2a02ef17fc8b316f5df685428773c51372a
+      SCHEMA_SHA256: 4e4b61470b5484fc8969f2a8a77ffbe0712a7c8a870c2079188f246c14cd58b1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: the schema of the v2.2.0 tag, checked by hash
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/ossf/security-insights-spec/$SCHEMA_COMMIT/spec/schema.cue" -o "$RUNNER_TEMP/schema.cue"
+          echo "$SCHEMA_SHA256  $RUNNER_TEMP/schema.cue" | sha256sum -c -
+      - name: validate
+        run: go run cuelang.org/go/cmd/cue@v0.13.2 vet -d '#SecurityInsights' "$RUNNER_TEMP/schema.cue" security-insights.yml

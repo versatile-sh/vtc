@@ -124,6 +124,10 @@ linters:
       - path: '^(\.\./\.\./)?internal/gitrepo/gitrepo\.go$'
         linters: [gosec]
         text: 'G505'
+      # The release SBOM tool reads the binaries, module folders and licence files the release script names, and runs go tool nm on the binaries it built; it runs only in the release workflow and tools/licence-check.sh.
+      - path: '^(\.\./\.\./)?tools/release/sbom/main\.go$'
+        linters: [gosec]
+        text: 'G(204|304)'
 formatters:
   enable: [gofmt, goimports]
 issues:

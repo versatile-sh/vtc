@@ -1,0 +1,28 @@
+vtc
+Copyright (c) 2026 versatile.sh
+
+This product is licensed under the MIT License (see LICENSE).
+
+The vtc binary links third-party software. THIRD_PARTY_NOTICES.txt, in every release archive and as a release asset,
+reproduces the licence and NOTICE files of every linked module; tools/release/sbom writes it from the binary itself.
+
+go.yaml.in/yaml/v3 is licensed under the Apache License 2.0 and the MIT License. Its NOTICE file reads:
+
+  Copyright 2011-2016 Canonical Ltd.
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+
+github.com/versatile-sh/vxc/test/app/test2json, part of the linked vxtest engine, holds code derived from
+cmd/internal/test2json of the Go source tree, Copyright The Go Authors, under the BSD-3-Clause licence of Go.
+tools/release/copied-code.json lists it, and tools/release/sbom fails a release that links third-party code that list
+does not name.

@@ -118,6 +118,8 @@ jobs:
       - run: git fetch --no-tags origin main:refs/remotes/origin/main
       - run: go build ./...
       - run: mise run lint
+      - run: tools/no-network.sh
+      - run: tools/licence-check.sh
       - run: mise run bench:test
       - run: pipx install semgrep
       - run: mise run semgrep

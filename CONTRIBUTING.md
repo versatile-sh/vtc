@@ -157,4 +157,4 @@ Do not open a public issue for a vulnerability; follow [SECURITY.md](SECURITY.md
 
 ## Releases
 
-Each release has an entry in [CHANGELOG.md](CHANGELOG.md) and an annotated tag `vX.Y.Z` on `main`.
+Each release has an entry in [CHANGELOG.md](CHANGELOG.md) and an annotated tag `vX.Y.Z` on `main`. The release workflow builds and attests its assets; the steps are in [GOVERNANCE.md](GOVERNANCE.md#releases).
