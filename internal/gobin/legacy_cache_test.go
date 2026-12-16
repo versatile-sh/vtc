@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -154,8 +155,11 @@ func TestCopyStoreKeepsTheFilesAndTheirMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(to, "x.test"))
-	if err != nil || read(filepath.Join(to, "x.test")) != "bin" || info.Mode().Perm() != 0o700 {
+	if err != nil || read(filepath.Join(to, "x.test")) != "bin" {
 		t.Fatalf("%v %v", info, err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		t.Fatalf("mode %v, want 0700", info.Mode().Perm())
 	}
 }
 
