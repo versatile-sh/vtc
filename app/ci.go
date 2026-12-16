@@ -245,7 +245,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	_, building := trace.Start(ctx, "plan", "build")
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
-		Packages: pkgs, Declared: declared, Modules: res.modules, CutTests: t.cutTests, Subtests: t.subtests, NoCut: t.nocut, Single: t.singleProcess(), Times: times, Shards: *shards,
+		Packages: pkgs, Declared: declared, Modules: res.modules, CutTests: t.cutTests, Subtests: t.subtests, NoCut: t.nocut, Single: t.singleProcess(), Beside: t.beside(), Times: times, Shards: *shards,
 		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, ForceCut: forceCut})
 	building.End()
 	if err != nil {
@@ -269,6 +269,9 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		units += len(s.Units)
 	}
 	if w := emptyShardWarning(*shards, units); w != "" && !*affected && chosen == nil {
+		fmt.Fprint(stderr, w)
+	}
+	if w := lopsidedShardWarning(plan.Shards); w != "" {
 		fmt.Fprint(stderr, w)
 	}
 	if *asJSON {
@@ -736,6 +739,32 @@ func emptyShardWarning(shards, units int) string {
 	return fmt.Sprintf("vtc: warning: --shards %d is above the %d units, so %s will be empty\n", shards, units, plural(shards-units, "shard"))
 }
 
+const lopsidedShardFactor = 2
+
+func lopsidedShardWarning(shards []ci.Shard) string {
+	var est []int64
+	for _, s := range shards {
+		if s.EstimateMS > 0 {
+			est = append(est, s.EstimateMS)
+		}
+	}
+	if len(est) < 3 {
+		return ""
+	}
+	slices.Sort(est)
+	median, longest := est[(len(est)-1)/2], est[len(est)-1]
+	if longest <= median*lopsidedShardFactor {
+		return ""
+	}
+	for _, s := range shards {
+		if s.EstimateMS == longest {
+			return fmt.Sprintf("vtc: warning: shard %d is estimated at %s, more than %dx the median %s: the plan could not cut its biggest unit or the times are stale\n",
+				s.Index, estimateLabel(longest), lopsidedShardFactor, estimateLabel(median))
+		}
+	}
+	return ""
+}
+
 func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) (err error) {
 	c := testCommand
 	fs := flagSet(c)
@@ -846,6 +875,14 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	wall := env.Now().Sub(start)
 	rec.WallMS = wall.Milliseconds()
+	together, err := rerunTogether(ctx, env, t, ci.FailedApart(plan, shard, rec.StepStreams, rec.ExitCodes), &rec, parts, dir, stderr)
+	if err != nil {
+		return err
+	}
+	if len(together) > 0 {
+		stream = slices.Concat(rec.StepStreams...)
+	}
+	rec.WallMS = env.Now().Sub(start).Milliseconds()
 	_, merging := trace.Start(ctx, "report", "stream")
 	rec.StreamSHA = ci.StreamDigest(stream)
 	if err := writeFile(filepath.Join(dir, ci.StreamFile), stream); err != nil {
@@ -858,6 +895,8 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
+	parsed.KeepWhole(together)
+	rec.Released = together
 	reportStream := stream
 	if owned, ok := ci.OwnedSteps(plan, rec.StepStreams, rec.ExitCodes); ok {
 		passed, err := rerunWhole(ctx, env, t, ci.OwnedUnits(owned), dir, shard, stderr)
@@ -878,7 +917,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		}
 	}
 	rec.Subtests = parsed.PlannedSubtests(plan)
-	times, err := parsed.ShardTimes(plan, shard, env.Now().UTC(), t.cutTests, wall, rec.Lanes)
+	times, err := parsed.ShardTimes(plan, shard, env.Now().UTC(), t.cutTests, wall, rec.Lanes, t.host(len(lanes), use))
 	if err != nil {
 		return err
 	}
@@ -1146,11 +1185,17 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 	runner.gate = "ci"
 	defer runner.pruneSlots()
 	var steps []port.Step
-	var laneOf []int
+	var laneTracks [][][]int
 	var results, parts, stepDirs []string
-	for li, lane := range lanes {
-		for _, inv := range lane.Invocations {
-			for _, run := range t.route(inv) {
+	var launch [][]int
+	built := map[int]string{}
+	for _, lane := range lanes {
+		var tracks [][]int
+		planned := t.tracks(lane, len(lanes) == 1)
+		order := launchOrder(planned)
+		for ti, track := range planned {
+			first := len(steps)
+			for _, run := range t.routeAll(track) {
 				k := len(steps)
 				var extra []string
 				if withCover {
@@ -1166,9 +1211,20 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 					Timeout: t.step.Timeout,
 				})
 				stepDirs = append(stepDirs, filepath.Join(t.dir, run.dir))
-				laneOf = append(laneOf, li)
 			}
+			if ti != order[len(order)-1] && len(steps) > first {
+				mark := filepath.Join(dir, fmt.Sprintf("built-%d", first))
+				if command, ok := markBuilt(steps[first].Run[0], mark); ok {
+					steps[first].Run[0], built[first] = command, mark
+				}
+			}
+			ks := make([]int, len(steps)-first)
+			for i := range ks {
+				ks[i] = first + i
+			}
+			tracks = append(tracks, ks)
 		}
+		laneTracks, launch = append(laneTracks, tracks), append(launch, order)
 	}
 	if err := runner.scripts(steps); err != nil {
 		return nil, nil, err
@@ -1179,14 +1235,22 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 	if use != nil {
 		*use = *newShardUse(len(steps))
 	}
-	logs := make([]string, len(lanes))
+	var logs []string
+	laneLogs := make([][]string, len(lanes))
 	units := make([][]string, len(lanes))
 	if len(lanes) > 0 {
 		rec.Lanes = make([]ci.LaneRun, len(lanes))
 	}
 	for li, lane := range lanes {
-		logs[li] = filepath.Join(dir, fmt.Sprintf("test-lane-%d.log", li))
 		units[li] = lane.Units()
+		for ti := range laneTracks[li] {
+			name := fmt.Sprintf("test-lane-%d.log", li)
+			if ti > 0 {
+				name = fmt.Sprintf("test-lane-%d-%d.log", li, ti)
+			}
+			laneLogs[li] = append(laneLogs[li], filepath.Join(dir, name))
+		}
+		logs = append(logs, laneLogs[li]...)
 	}
 	now := env.Now
 	if now == nil {
@@ -1194,16 +1258,41 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 	}
 	errs := make([]error, len(lanes))
 	inherit := len(lanes) == 1
-	var wg sync.WaitGroup
-	for li := range lanes {
-		var ks []int
-		for k, owner := range laneOf {
-			if owner == li {
-				ks = append(ks, k)
+	runTrack := func(ctx context.Context, ks []int, log string, beside bool) error {
+		for _, k := range ks {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			var tmp stepTmp
+			if !inherit {
+				var err error
+				if tmp, err = runner.takeTmp(steps[k], steps[k].ID); err != nil {
+					return err
+				}
+			}
+			sctx, stepping := trace.Start(ctx, "step", steps[k].ID)
+			o := ex.Execute(sctx, port.Invocation{Step: steps[k], Dir: stepDirs[k], Log: log, TmpDir: tmp.path, Hold: tmp.hold(), Shared: tmp.base != "", Results: results[k], InheritTmp: inherit, Beside: beside})
+			stepping.Int("exit", int64(o.ExitCode))
+			stepping.End()
+			if !inherit {
+				runner.dropTmp(tmp, tmp.base != "" && o.Status == schema.StatusPassed)
+			}
+			code := o.ExitCode
+			if o.Status != schema.StatusPassed && code == 0 {
+				code = -1
+			}
+			rec.ExitCodes[k] = code
+			use.add(k, o)
+			if err := ctx.Err(); err != nil {
+				return err
 			}
 		}
+		return nil
+	}
+	var wg sync.WaitGroup
+	for li, tracks := range laneTracks {
 		wg.Add(1)
-		go func(li int, ks []int) {
+		go func() {
 			defer wg.Done()
 			ctx, laning := trace.Start(ctx, "lane", t.step.ID)
 			laning.Int("lane", int64(li))
@@ -1212,38 +1301,27 @@ func runShard(ctx context.Context, env Env, t ciTarget, lanes []ci.Lane, dir str
 			defer func() {
 				rec.Lanes[li] = ci.LaneRun{Units: units[li], WallMS: now().Sub(start).Milliseconds()}
 			}()
-			for _, k := range ks {
-				if err := ctx.Err(); err != nil {
-					errs[li] = err
-					return
-				}
-				var tmp stepTmp
-				if !inherit {
-					var err error
-					if tmp, err = runner.takeTmp(steps[k], steps[k].ID); err != nil {
-						errs[li] = err
-						return
-					}
-				}
-				sctx, stepping := trace.Start(ctx, "step", steps[k].ID)
-				o := ex.Execute(sctx, port.Invocation{Step: steps[k], Dir: stepDirs[k], Log: logs[li], TmpDir: tmp.path, Hold: tmp.hold(), Shared: tmp.base != "", Results: results[k], InheritTmp: inherit})
-				stepping.Int("exit", int64(o.ExitCode))
-				stepping.End()
-				if !inherit {
-					runner.dropTmp(tmp, tmp.base != "" && o.Status == schema.StatusPassed)
-				}
-				code := o.ExitCode
-				if o.Status != schema.StatusPassed && code == 0 {
-					code = -1
-				}
-				rec.ExitCodes[k] = code
-				use.add(k, o)
-				if err := ctx.Err(); err != nil {
-					errs[li] = err
-					return
+			trackErrs := make([]error, len(tracks))
+			slots := make(chan struct{}, shardPackageFactor*runtime.GOMAXPROCS(0))
+			var beside sync.WaitGroup
+			for _, ti := range launch[li] {
+				ks := tracks[ti]
+				beside.Add(1)
+				slots <- struct{}{}
+				over := make(chan struct{})
+				go func() {
+					defer beside.Done()
+					defer func() { <-slots }()
+					defer close(over)
+					trackErrs[ti] = runTrack(ctx, ks, laneLogs[li][ti], len(tracks) > 1)
+				}()
+				if len(ks) > 0 && built[ks[0]] != "" {
+					awaitBuilt(built[ks[0]], over)
 				}
 			}
-		}(li, ks)
+			beside.Wait()
+			errs[li] = cmp.Or(trackErrs...)
+		}()
 	}
 	wg.Wait()
 	var first error
@@ -1759,6 +1837,81 @@ func checkMarkdown(p ci.Plan, shards []shardFiles, v ci.Verdict) string {
 }
 
 const shardPackageFactor = 2
+
+func (t ciTarget) beside() bool {
+	return t.wrapper == nil && !t.modular() && len(t.routing.Rules) == 0 && !t.packageLimit && !goflagsSetP(t.identity.GOFLAGS)
+}
+
+func (t ciTarget) host(lanes int, use *shardUse) ci.Host {
+	if lanes != 1 || !t.beside() {
+		return ci.Host{}
+	}
+	user, system, _ := use.totals()
+	procs := runtime.GOMAXPROCS(0)
+	return ci.Host{Cores: procs, SideBySide: shardPackageFactor * procs, CPU: time.Duration(user+system) * time.Millisecond}
+}
+
+func (t ciTarget) tracks(lane ci.Lane, alone bool) [][]ci.Invocation {
+	if !alone || !t.beside() {
+		return [][]ci.Invocation{lane.Invocations}
+	}
+	var out [][]ci.Invocation
+	at := map[string]int{}
+	for _, inv := range lane.Invocations {
+		key := ""
+		if inv.Run != "" {
+			key = inv.Packages[0]
+		}
+		i, ok := at[key]
+		if !ok {
+			i = len(out)
+			at[key] = i
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], inv)
+	}
+	return out
+}
+
+// launchOrder is the order the tracks start in: the cut packages first, the command of the whole packages, which tests while it builds, last.
+func launchOrder(tracks [][]ci.Invocation) []int {
+	var cut, whole []int
+	for i, track := range tracks {
+		if len(track) > 0 && track[0].Run != "" {
+			cut = append(cut, i)
+		} else {
+			whole = append(whole, i)
+		}
+	}
+	return append(cut, whole...)
+}
+
+// markBuilt makes an engine command write mark once its first test runs; ok is false for any other command.
+func markBuilt(command, mark string) (string, bool) {
+	engine := ci.Quote(self()) + " go-test " + gotestsplit.EngineWord + " "
+	rest, ok := strings.CutPrefix(command, engine)
+	return engine + ci.Quote(gotestsplit.BuiltWord+mark) + " " + rest, ok
+}
+
+const builtPoll = 5 * time.Millisecond
+
+// awaitBuilt returns once mark exists or over is closed: the commands of a shard test side by side, but two of them never compile
+// and link at the same time, which would take the memory of both.
+func awaitBuilt(mark string, over <-chan struct{}) {
+	tick := time.NewTicker(builtPoll)
+	defer tick.Stop()
+	defer func() { _ = os.Remove(mark) }()
+	for {
+		if _, err := os.Stat(mark); err == nil {
+			return
+		}
+		select {
+		case <-over:
+			return
+		case <-tick.C:
+		}
+	}
+}
 
 func goflagsSetP(goflags string) bool {
 	for _, w := range strings.Fields(goflags) {

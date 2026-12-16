@@ -32,6 +32,7 @@ type File struct {
 	Build    map[string]Cost `json:"build,omitempty"`
 	Overhead []Sample        `json:"overhead,omitempty"`
 	Startup  []Sample        `json:"startup,omitempty"`
+	Machines []Machine       `json:"machines,omitempty"`
 }
 
 // Unit is the sample history of one test unit, Seen, the last plan generation that listed it, and NoCut, set once a

@@ -56,6 +56,18 @@ func TestTheEngineTakesOnlyWhatItCanRunAsGoTestWould(t *testing.T) {
 	if args, ok := vxengine.Args(beside); !ok || !slices.Equal(args, slices.Insert(slices.Clone(want), 7, "-overlap")) {
 		t.Fatalf("args %q (%v), want -overlap before the packages and nothing else changed", args, ok)
 	}
+	debug := r
+	debug.Debug = true
+	if args, ok := vxengine.Args(debug); !ok || !slices.Equal(args, slices.Insert(slices.Clone(want), 7, "-debug")) {
+		t.Fatalf("args %q (%v), want -debug before the packages and nothing else changed", args, ok)
+	}
+	cut := r
+	if cut.Cut = true; !slices.Equal(argsOf(t, cut), want) {
+		t.Fatalf("args %q, want no split that is not reported", argsOf(t, cut))
+	}
+	if cut.CutReport = "/r/way"; !slices.Equal(argsOf(t, cut), slices.Insert(slices.Clone(want), 7, "-split=auto", "-split-report", "/r/way")) {
+		t.Fatalf("args %q, want -split=auto with its report before the packages", argsOf(t, cut))
+	}
 	for name, rr := range map[string]vxengine.Request{
 		"no binary": {Dir: "/m", Args: r.Args, Cache: "/c"},
 		"no cache":  {Binary: "/bin/vxtest", Dir: "/m", Args: r.Args},
@@ -65,6 +77,15 @@ func TestTheEngineTakesOnlyWhatItCanRunAsGoTestWould(t *testing.T) {
 			t.Fatalf("%s: the engine must fall back to go test", name)
 		}
 	}
+}
+
+func argsOf(t *testing.T, r vxengine.Request) []string {
+	t.Helper()
+	args, ok := vxengine.Args(r)
+	if !ok {
+		t.Fatal("the engine refuses the request")
+	}
+	return args
 }
 
 func TestTheEngineRunsInProcessWhenThereIsNoBinaryAndOnlyThen(t *testing.T) {

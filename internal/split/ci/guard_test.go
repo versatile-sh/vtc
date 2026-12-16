@@ -517,6 +517,12 @@ func TestBuildLeavesNoCutPackageInAShardItCouldLeave(t *testing.T) {
 				}
 			}
 		}
+		var cutPeak int64
+		for _, in := range holders {
+			for _, a := range in {
+				cutPeak = max(cutPeak, p.Shards[a].EstimateMS)
+			}
+		}
 		for pkg, in := range holders {
 			for _, a := range in {
 				var sum int64
@@ -526,8 +532,8 @@ func TestBuildLeavesNoCutPackageInAShardItCouldLeave(t *testing.T) {
 					}
 				}
 				for _, b := range in {
-					if b != a && p.Shards[b].EstimateMS+sum <= p.PredictedMS {
-						t.Fatalf("seed %d: %s runs in shard %d for %dms of tests that fit in shard %d (%dms of %dms)", seed, pkg, a, sum, b, p.Shards[b].EstimateMS, p.PredictedMS)
+					if b != a && p.Shards[b].EstimateMS+sum <= cutPeak {
+						t.Fatalf("seed %d: %s runs in shard %d for %dms of tests that fit in shard %d (%dms of %dms)", seed, pkg, a, sum, b, p.Shards[b].EstimateMS, cutPeak)
 					}
 				}
 			}

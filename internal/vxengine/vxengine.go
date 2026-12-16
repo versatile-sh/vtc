@@ -31,7 +31,8 @@ const Override = "VTC_VXTEST"
 
 // Request is one go test invocation, the vxtest binary to run it with, or in this process when Binary is empty and InProcess
 // is set, the absolute directory of vxtest's caches, State, the absolute folder vtc writes its records to while tests run, and
-// Overlap, which passes -overlap to a vxtest that knows it.
+// Overlap, which passes -overlap to a vxtest that knows it, and Debug, which passes -debug to link the test binaries with debug information. Cut lets one that can report it to the file CutReport run a long package, known to
+// pass in one process as it is, in several processes. Started is told when a test binary runs, at once for a Binary.
 type Request struct {
 	Binary    string
 	InProcess bool
@@ -42,8 +43,12 @@ type Request struct {
 	Stderr    io.Writer
 	Cache     string
 	Overlap   bool
+	Debug     bool
+	Cut       bool
+	CutReport string
 	Groups    func(pgid int)
 	State     string
+	Started   func()
 }
 
 const waitDelay = 5 * time.Second
@@ -128,13 +133,16 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 // basic is r as every vxtest understands it: built by go test -c, with no option that an older one lacks.
 func (r Request) basic() Request {
 	r.Environ = append(slices.Clone(r.Environ), BuildVar+"="+BuildGo)
-	r.State, r.Overlap = "", false
+	r.State, r.Overlap, r.Debug, r.Cut = "", false, false, false
 	return r
 }
 
 func run(ctx context.Context, r Request, args []string, fallback func() int) int {
 	errs := &heldErrors{w: r.Stderr, text: !asJSON(r.Args)}
 	out := &watched{w: r.Stdout, first: func() { errs.release(false) }, want: requested(r.Args), done: map[string]bool{}, text: !asJSON(r.Args)}
+	if r.Binary != "" && r.Started != nil {
+		r.Started()
+	}
 	if r.Binary == "" {
 		return inProcess(ctx, r, args, out, errs, fallback)
 	}
@@ -178,6 +186,9 @@ func recovered(ctx context.Context, r Request, args []string, out *watched, errs
 	}
 	if r.Groups != nil {
 		ctx = app.WithProcessGroups(ctx, r.Groups)
+	}
+	if r.Started != nil {
+		ctx = app.WithTestStarted(ctx, r.Started)
 	}
 	return appTest(ctx, r.Dir, args, out, errs)
 }
@@ -349,6 +360,12 @@ func Args(r Request) ([]string, bool) {
 	}
 	if r.Overlap {
 		own = append(own, "-overlap")
+	}
+	if r.Debug {
+		own = append(own, "-debug")
+	}
+	if r.Cut && r.CutReport != "" {
+		own = append(own, "-split=auto", "-split-report", r.CutReport)
 	}
 	return slices.Concat(own, p.pkgs, []string{"--"}, p.flags), true
 }

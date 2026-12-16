@@ -102,6 +102,27 @@ type Step struct {
 	PeakRSSKiB    int64  `json:"peak_rss_kib"`
 	EstimateMS    int64  `json:"estimate_ms,omitempty"`
 	ReusedFrom    string `json:"reused_from,omitempty"`
+	Way           *Way   `json:"way,omitempty"`
+}
+
+// Way is the processes of each package the engine cut by test on one machine, and how long the tests were expected to take without and with
+// the cut, and took.
+type Way struct {
+	Cut        map[string]int `json:"cut"`
+	PlainMS    int64          `json:"plain_ms"`
+	ExpectedMS int64          `json:"expected_ms"`
+	TookMS     int64          `json:"took_ms"`
+}
+
+func wayOf(w *port.Way) *Way {
+	if w == nil {
+		return nil
+	}
+	out := &Way{Cut: map[string]int{}, PlainMS: w.Plain.Milliseconds(), ExpectedMS: w.Expected.Milliseconds(), TookMS: w.Took.Milliseconds()}
+	for _, c := range w.Cut {
+		out.Cut[c.Name] = c.Processes
+	}
+	return out
 }
 
 // Unit is one package or top-level test: its outcome, time, whether the test cache replayed it and the estimated time that saved.
@@ -182,7 +203,7 @@ func Build(in Input) Record {
 		r.CPUMS += cpu
 		r.PeakRSSKiB = max(r.PeakRSSKiB, s.PeakRSSKiB)
 		r.Steps = append(r.Steps, Step{ID: s.ID, SplitOf: s.SplitOf, Status: string(s.Status), ExitCode: s.ExitCode, StartOffsetMS: s.StartOffsetMS,
-			WallMS: s.WallMS, CPUMS: cpu, PeakRSSKiB: s.PeakRSSKiB, EstimateMS: s.EstimateMS, ReusedFrom: s.ReusedFrom})
+			WallMS: s.WallMS, CPUMS: cpu, PeakRSSKiB: s.PeakRSSKiB, EstimateMS: s.EstimateMS, ReusedFrom: s.ReusedFrom, Way: wayOf(in.Results[s.ID].Way)})
 		got, ok := in.Results[s.ID]
 		if !ok {
 			continue

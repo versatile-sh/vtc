@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -35,6 +36,7 @@ const (
 	wrapperNote    = "a wrapper command runs unsplit, because vtc cannot see which packages and tests the wrapper selects; proving its split (vtc verify --prove) is not implemented yet"
 	unsplitNote    = "runs unsplit as one go test, with go's own parallelism, because "
 	overlapNote    = "overlap does nothing here, because only the vxtest engine, without binaries: reuse, runs waiting packages beside the others"
+	cutInsideNote  = "with tests: true the engine may cut the one package that holds up the run into processes, once it has passed in one process as it is now"
 	emptyNote      = "no package listed, so it runs unsplit, as the serial run does"
 	oneMachineNote = "its %d shards would share this machine, %d at a time, each go test compiling the shared packages again; go's own -p already runs as many packages as there are CPUs"
 )
@@ -108,18 +110,27 @@ type options struct {
 	engine        string
 	shardsLocally bool
 	overlap       bool
+	debug         bool
+	cutInside     bool
 	modules       []string
 	rules         []Rule
 }
 
 // EngineWord is the first go-test word of a shard run through the vxtest engine; ReuseWord follows it with binaries: reuse,
-// OverlapWord with overlap: true, and StateWord with the folder vtc keeps its records in, which the engine is told apart from the project.
+// OverlapWord with overlap: true, CutWord with tests: true on one machine, StateWord with the folder vtc keeps its records in, which the engine is told apart from the project, and
+// BuiltWord with a file to make once the first test binary of the command is built and started, or nothing more will be built.
 const (
 	EngineWord  = "-engine=vxtest"
 	ReuseWord   = "-binaries=reuse"
 	OverlapWord = "-overlap"
+	DebugWord   = "-debug"
+	CutWord     = "-cut"
 	StateWord   = "-state="
+	BuiltWord   = "-built="
 )
+
+// WaySuffix ends the name of the file beside the results in which the engine says which packages it cut.
+const WaySuffix = ".way"
 
 // BinariesBuild is the binaries option that makes vtc plan build the test binaries of the plan, as plan --build does.
 const BinariesBuild = "build"
@@ -153,7 +164,7 @@ func parseOptions(step port.Step) (options, string, error) {
 			o.packages = vals
 		case "flags":
 			o.flags = strings.Join(strings.Fields(strings.Join(vals, " ")), " ")
-		case "allow-cached", "tests", "subtests", "overlap":
+		case "allow-cached", "tests", "subtests", "overlap", "debug":
 			if len(vals) != 1 || (vals[0] != "true" && vals[0] != "false") {
 				return options{}, "", invalid(step.ID, fmt.Sprintf("has a %s that is not true or false", key), fmt.Sprintf("set %s: true, or remove it", key))
 			}
@@ -162,6 +173,8 @@ func parseOptions(step port.Step) (options, string, error) {
 				o.cutTests = vals[0] == "true"
 			case "overlap":
 				o.overlap = vals[0] == "true"
+			case "debug":
+				o.debug = vals[0] == "true"
 			}
 		case "nocut":
 			for _, pat := range vals {
@@ -246,6 +259,9 @@ func parseOptions(step port.Step) (options, string, error) {
 	}
 	if o.overlap && (wrapper || o.engine == "go" || o.reuse || o.build) {
 		return options{}, "", invalid(step.ID, "has overlap: true on a step the vxtest engine does not run", "remove overlap, or remove the wrapper command, engine: go and binaries")
+	}
+	if o.debug && (wrapper || o.engine == "go" || o.reuse || o.build) {
+		return options{}, "", invalid(step.ID, "has debug: true on a step the vxtest engine does not run", "remove debug, or remove the wrapper command, engine: go and binaries")
 	}
 	if err := checkFlags(step.ID, o); err != nil {
 		return options{}, "", err
@@ -442,8 +458,14 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (
 		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: slices.Clone(req.Step.Run)}}, Note: modulesNote, Whole: true}, nil
 	}
 	o.overlap = local && (o.overlap || req.Overlap)
-	if run := s.shardCommand(o); run != "" {
+	o.debug = o.debug || req.Debug
+	o.cutInside = local && req.OneMachine && !o.shardsLocally && o.cutTests && !o.reuse
+	run := s.shardCommand(o)
+	if run != "" {
 		o.template = strings.Replace(o.template, "go test", run, 1)
+	}
+	if o.cutInside = strings.HasSuffix(run, " "+CutWord); o.cutInside {
+		o.cutTests = false
 	}
 	g, err := s.gotest(o.flags, req.Step.Env)
 	if err != nil {
@@ -483,6 +505,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (
 	}
 	if o.overlap && !strings.Contains(o.template, " "+OverlapWord) {
 		out.Note = appendNote(out.Note, overlapNote)
+	}
+	if o.cutInside {
+		out.Note = appendNote(out.Note, cutInsideNote)
 	}
 	if len(req.OnlyTests) > 0 {
 		if out.Units.Parts == nil {
@@ -822,7 +847,7 @@ func packageResult(e event) string {
 
 // Check fails unless each package of req.Units, the listing frozen when the step became ready, ran in exactly one
 // shard, no shard ran another, and each listed test of a cut package, or of req.OnlyTests, ran once.
-func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.ShardResults) error {
+func (s Splitter) Check(ctx context.Context, req port.SplitRequest, ran []port.ShardResults) error {
 	if _, err := parse(req.Step); err != nil {
 		return err
 	}
@@ -851,10 +876,83 @@ func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.Shard
 		listing.Tests[pkg] = append([]string(nil), req.OnlyTests[pkg]...)
 		listing.Narrowed = append(listing.Narrowed, pkg)
 	}
-	if err := gotest.CheckRan(listing, shards, req.Cut); err != nil {
+	cut, err := s.listCut(ctx, req, ran, listing.Tests)
+	if err != nil {
+		return err
+	}
+	if err := gotest.CheckRan(listing, shards, append(cut, req.Cut...)); err != nil {
 		return fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	return nil
+}
+
+// listCut adds to tests those of each package the engine cut, as its sources declare them, and returns these packages. A package of which
+// a test file changed since the tests began is left out: what ran cannot be held against the tests of now.
+func (s Splitter) listCut(ctx context.Context, req port.SplitRequest, ran []port.ShardResults, tests map[string][]string) ([]string, error) {
+	var cut []string
+	var began time.Time
+	for _, r := range ran {
+		if r.Way == nil {
+			continue
+		}
+		if began.IsZero() || r.Way.Began.Before(began) {
+			began = r.Way.Began
+		}
+		for _, c := range r.Way.Cut {
+			cut = append(cut, c.Name)
+		}
+	}
+	if len(cut) == 0 {
+		return nil, nil
+	}
+	o, err := parse(req.Step)
+	if err != nil {
+		return nil, err
+	}
+	goflags, err := s.goflags(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	g, err := s.gotest(o.flags, req.Step.Env)
+	if err != nil {
+		return nil, err
+	}
+	found, err := g.WithOverlay(overlay(o.flags, goflags)).DeclaredTests(ctx, filepath.Join(req.Root, req.Step.Dir), cut, began)
+	if err != nil {
+		return nil, fmt.Errorf("step %q: the engine cut %s by test, and whether each test ran once cannot be told: %w", req.Step.ID, strings.Join(cut, ", "), err)
+	}
+	maps.Copy(tests, found)
+	return slices.Collect(maps.Keys(found)), nil
+}
+
+// ReadWay reads what the engine wrote beside results about the packages it cut, nil when it cut none.
+func ReadWay(results string) *port.Way {
+	name := filepath.Clean(results + WaySuffix)
+	raw, err := os.ReadFile(name)
+	if err != nil {
+		return nil
+	}
+	info, err := os.Stat(name)
+	var w struct {
+		Schema   string  `json:"schema"`
+		Plain    float64 `json:"plain_seconds"`
+		Expected float64 `json:"expected_seconds"`
+		Took     float64 `json:"took_seconds"`
+		Split    []struct {
+			Package   string  `json:"package"`
+			Processes int     `json:"processes"`
+			Seconds   float64 `json:"recorded_seconds"`
+		} `json:"split"`
+	}
+	if err != nil || json.Unmarshal(raw, &w) != nil || w.Schema != "vxtest.split/1" || len(w.Split) == 0 {
+		return nil
+	}
+	seconds := func(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
+	out := &port.Way{Plain: seconds(w.Plain), Expected: seconds(w.Expected), Took: seconds(w.Took), Began: info.ModTime().Add(-seconds(w.Took))}
+	for _, p := range w.Split {
+		out.Cut = append(out.Cut, port.CutPackage{Name: p.Package, Processes: p.Processes, Recorded: seconds(p.Seconds)})
+	}
+	return out
 }
 
 // Read parses a go test -json stream: unit times, the result of every test and subtest, and the stream as text in log.
@@ -894,9 +992,15 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 			if e.Test != "" {
 				break
 			}
-			if name, ok := flakyTest(e.Output); ok && !flaky[e.Package+"."+name] {
-				flaky[e.Package+"."+name] = true
-				out.Flaky = append(out.Flaky, port.TestResult{Name: e.Package + "." + name, Result: "flaky", Package: e.Package})
+			if name, how, ok := flakyTest(e.Output); ok {
+				if name = e.Package + "." + name; strings.HasSuffix(name, "."+flakyWhole) {
+					name = e.Package
+				}
+				if flaky[name] {
+					break
+				}
+				flaky[name] = true
+				out.Flaky = append(out.Flaky, port.TestResult{Name: name, Result: how, Package: e.Package})
 			}
 			if f := strings.Fields(e.Output); len(f) == 3 && (f[0] == "ok" || f[0] == "FAIL") && f[2] == "(cached)" {
 				cached[f[1]] = true
@@ -921,17 +1025,29 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 	return out, nil
 }
 
+// flakyWhole stands for the test when the engine cannot tell which one failed.
 const (
 	flakyStart = "vxtest: flaky: "
-	flakyEnd   = " failed beside waiting packages and passed without them\n"
+	flakyWhole = "the package"
 )
 
-func flakyTest(line string) (string, bool) {
-	name, ok := strings.CutPrefix(line, flakyStart)
+// flakyHow is how the engine says a test failed and then passed, and how vtc does.
+var flakyHow = map[string]string{
+	" failed beside waiting packages and passed without them\n": "failed beside waiting packages and passed when its package ran again without them",
+	" failed with its package split and passed with it whole\n": "failed with its package cut into processes and passed when it ran again whole; it is not cut again",
+}
+
+func flakyTest(line string) (name, how string, ok bool) {
+	rest, ok := strings.CutPrefix(line, flakyStart)
 	if !ok {
-		return "", false
+		return "", "", false
 	}
-	return strings.CutSuffix(name, flakyEnd)
+	for end, how := range flakyHow {
+		if name, ok := strings.CutSuffix(rest, end); ok {
+			return name, how, true
+		}
+	}
+	return "", "", false
 }
 
 func flatten(t gotest.Times) map[string]time.Duration {
@@ -975,10 +1091,17 @@ func (s Splitter) shardCommand(o options) string {
 	case o.reuse:
 		return quote(s.Self) + " go-test " + EngineWord + " " + ReuseWord
 	}
+	run := quote(s.Self) + " go-test " + EngineWord
 	if o.overlap {
-		return quote(s.Self) + " go-test " + EngineWord + " " + OverlapWord
+		run += " " + OverlapWord
 	}
-	return quote(s.Self) + " go-test " + EngineWord
+	if o.debug {
+		run += " " + DebugWord
+	}
+	if o.cutInside {
+		run += " " + CutWord
+	}
+	return run
 }
 
 func quote(s string) string {

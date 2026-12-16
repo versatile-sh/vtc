@@ -157,12 +157,16 @@ func consolidate(bins [][]string, weights map[string]time.Duration, overhead tim
 	for {
 		costs := make([]time.Duration, len(bins))
 		holders := map[string][]int{}
+		cutBin := make([]bool, len(bins))
 		var peak time.Duration
 		for i, b := range bins {
 			costs[i] = shardCost(b, weights, overhead)
-			peak = max(peak, costs[i])
 			for _, pkg := range cutPackages(b) {
 				holders[pkg] = append(holders[pkg], i)
+				cutBin[i] = true
+			}
+			if cutBin[i] {
+				peak = max(peak, costs[i])
 			}
 		}
 		from, best := -1, consolidation{}
@@ -171,7 +175,7 @@ func consolidate(bins [][]string, weights map[string]time.Duration, overhead tim
 				if len(holders[pkg]) < 2 {
 					continue
 				}
-				c := place(b, pkg, a, holders[pkg], costs, weights, overhead)
+				c := place(b, pkg, a, holders[pkg], costs, cutBin, weights, overhead)
 				if c.peak <= peak && (from < 0 || c.peak < best.peak) {
 					from, best = a, c
 				}
@@ -201,7 +205,7 @@ type consolidation struct {
 	peak    time.Duration
 }
 
-func place(units []string, pkg string, from int, holders []int, costs []time.Duration, weights map[string]time.Duration, overhead time.Duration) consolidation {
+func place(units []string, pkg string, from int, holders []int, costs []time.Duration, cutBin []bool, weights map[string]time.Duration, overhead time.Duration) consolidation {
 	var moving []string
 	var sum time.Duration
 	for _, u := range units {
@@ -225,7 +229,11 @@ func place(units []string, pkg string, from int, holders []int, costs []time.Dur
 		c.to[u] = to
 		c.targets[to] = true
 	}
-	c.peak = slices.Max(next)
+	for i, v := range next {
+		if cutBin[i] {
+			c.peak = max(c.peak, v)
+		}
+	}
 	return c
 }
 

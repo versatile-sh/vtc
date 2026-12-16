@@ -141,7 +141,7 @@ func TestACutParentThatAssertsOverAllItsSubtestsIsRerunWholeAndNeverCutAgain(t *
 		if len(st.Failed) == 0 || packageResult(st, fixturePkg) != "fail" {
 			t.Fatalf("shard %d: before the rerun the shard is %q with %v failed", i, packageResult(st, fixturePkg), st.Failed)
 		}
-		untouched, err := st.ShardTimes(plan, i, time.Unix(200, 0).UTC(), true, time.Minute, nil)
+		untouched, err := st.ShardTimes(plan, i, time.Unix(200, 0).UTC(), true, time.Minute, nil, ci.Host{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +166,7 @@ func TestACutParentThatAssertsOverAllItsSubtestsIsRerunWholeAndNeverCutAgain(t *
 		if sum := junit.SummaryWith(junit.Options{}, junit.Stream{Reader: bytes.NewReader(st.Released(streams[i]))}); !strings.Contains(sum, ", 0 failed,") {
 			t.Errorf("shard %d: the released summary is %q", i, sum)
 		}
-		f, err := st.ShardTimes(plan, i, time.Unix(200, 0).UTC(), true, time.Minute, nil)
+		f, err := st.ShardTimes(plan, i, time.Unix(200, 0).UTC(), true, time.Minute, nil, ci.Host{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -340,7 +340,7 @@ func TestAFailingTestMainIsNeverReleasedWithACutParentWhoseSubtestsPass(t *testi
 		if !bytes.Equal(st.Released(raw), raw) {
 			t.Errorf("shard %d: the report stream changed with nothing released", i)
 		}
-		f, err := st.ShardTimes(plan, i, time.Unix(200, 0).UTC(), true, time.Minute, nil)
+		f, err := st.ShardTimes(plan, i, time.Unix(200, 0).UTC(), true, time.Minute, nil, ci.Host{})
 		if err != nil {
 			t.Fatal(err)
 		}

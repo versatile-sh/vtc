@@ -280,6 +280,22 @@
                         "array"
                       ]
                     },
+                    "debug": {
+                      "description": "gotest, vtc run: true links the test binaries of the vxtest engine with debug information, which they are built without by default; VTC_DEBUG=1 does the same.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "flags": {
                       "description": "gotest: the go test flags every shard runs with.",
                       "items": {

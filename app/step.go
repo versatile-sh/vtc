@@ -464,7 +464,10 @@ func (r *stepRunner) keepResults(step port.Step, got port.ShardResults, passed b
 		r.observe(step.ID, got)
 	}
 	for _, t := range got.Flaky {
-		fmt.Fprintf(r.live, "flaky    %s  failed beside waiting packages and passed when its package ran again without them\n", t.Name)
+		fmt.Fprintf(r.live, "flaky    %s  %s\n", t.Name, t.Result)
+	}
+	if line := wayLine(got.Way); line != "" {
+		fmt.Fprintf(r.live, "way      %s  %s\n", step.ID, line)
 	}
 	r.mu.Lock()
 	g, grouped := r.groups[step.SplitOf]

@@ -94,11 +94,11 @@ func TestShardTimesSamplesOverheadPerLane(t *testing.T) {
 	at := time.Unix(50, 0)
 	wall := 1000 * time.Millisecond
 	whole := ci.Plan{Task: "test", Generation: 4, Shards: []ci.Shard{{Units: []string{"m/a", "m/b"}}}}
-	none, err := s.ShardTimes(whole, 0, at, false, wall, nil)
+	none, err := s.ShardTimes(whole, 0, at, false, wall, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	one, err := s.ShardTimes(whole, 0, at, false, wall, []ci.LaneRun{{Units: whole.Shards[0].Units, WallMS: wall.Milliseconds()}})
+	one, err := s.ShardTimes(whole, 0, at, false, wall, []ci.LaneRun{{Units: whole.Shards[0].Units, WallMS: wall.Milliseconds()}}, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestShardTimesSamplesOverheadPerLane(t *testing.T) {
 	two, err := s.ShardTimes(whole, 0, at, false, wall, []ci.LaneRun{
 		{Units: []string{"m/a"}, WallMS: 800},
 		{Units: []string{"m/b"}, WallMS: 400},
-	})
+	}, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestShardTimesSamplesOverheadPerLane(t *testing.T) {
 		t.Fatalf("two lanes %v, want 225ms: (800-500 + 400-250)/2", two.Overhead)
 	}
 	cut := ci.Plan{Task: "test", Generation: 4, Shards: []ci.Shard{{Units: []string{"m/x TestA", "m/x TestB"}}}}
-	split, err := s.ShardTimes(cut, 0, at, true, wall, []ci.LaneRun{{Units: []string{"m/x TestA", "m/x TestB"}, WallMS: 800}})
+	split, err := s.ShardTimes(cut, 0, at, true, wall, []ci.LaneRun{{Units: []string{"m/x TestA", "m/x TestB"}, WallMS: 800}}, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestShardTimesSamplesOverheadPerLane(t *testing.T) {
 	across, err := s.ShardTimes(cut, 0, at, true, wall, []ci.LaneRun{
 		{Units: []string{"m/x TestA"}, WallMS: 500},
 		{Units: []string{"m/x TestB"}, WallMS: 200},
-	})
+	}, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}

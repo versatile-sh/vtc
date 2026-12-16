@@ -389,7 +389,7 @@ func (s Stream) WholePassed(pkg, test string) bool {
 // Resolve takes passed, the units ParentOnlyFailures returned whose whole run passed: ShardTimes records them as no-cut
 // tests, and the parent's failure becomes a pass, and the package's when nothing else failed in it.
 func (s *Stream) Resolve(passed []string) {
-	s.noCut = nil
+	s.noCut = slices.DeleteFunc(s.noCut, func(u string) bool { return strings.Contains(u, " ") })
 	for _, u := range passed {
 		pkg, test, _ := strings.Cut(u, " ")
 		failing := slices.ContainsFunc(s.Tests[pkg], func(r Result) bool { return r.Name == test && r.Result == "fail" })
@@ -429,8 +429,11 @@ func (s Stream) Released(data []byte) []byte {
 	released := map[string]bool{}
 	cleared := map[string]bool{}
 	for _, u := range s.noCut {
+		pkg, _, isTest := strings.Cut(u, " ")
+		if !isTest {
+			continue
+		}
 		released[u] = true
-		pkg, _, _ := strings.Cut(u, " ")
 		cleared[pkg] = s.packageResult(pkg) == "pass"
 	}
 	var out bytes.Buffer
@@ -467,8 +470,8 @@ func testNames(rs []Result) map[string]bool {
 }
 
 // ShardTimes is the timing file of shard i: its unit times, every unit of the plan seen, and one overhead sample:
-// per package from the lanes or the shard wall, or for a single-process plan the startup outside the events.
-func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Duration, lanes []LaneRun) (timing.File, error) {
+// per package from the lanes or the shard wall, or for a single-process plan the startup. on is the machine, zero if unknown.
+func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Duration, lanes []LaneRun, on Host) (timing.File, error) {
 	f := timing.File{Schema: timing.Schema, Step: p.Task, Splitter: Splitter, Plans: p.Generation}
 	run := s.Timing(p, i, at, tests)
 	run.Gen = p.Generation
@@ -484,6 +487,7 @@ func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Du
 	for _, r := range run.Units {
 		seen = append(seen, r.Unit)
 	}
+	seen = append(seen, p.Cut...)
 	for _, u := range seen {
 		unit := f.Units[u]
 		unit.Seen = p.Generation
@@ -494,9 +498,19 @@ func (s Stream) ShardTimes(p Plan, i int, at time.Time, tests bool, wall time.Du
 		unit.Seen, unit.NoCut = p.Generation, true
 		f.Units[u] = unit
 	}
+	if m, ok := s.machine(p.Shards[i].Units, at, on); ok {
+		m.Gen = p.Generation
+		f.Machines = []timing.Machine{m}
+	}
 	if p.Single {
 		if d, ok := s.startup(p.Shards[i].Units, wall, lanes); ok {
 			f.Startup = []timing.Sample{{Milliseconds: d.Milliseconds(), At: at.UTC(), Pass: true, Gen: p.Generation}}
+		}
+		return f, nil
+	}
+	if on.SideBySide > 0 {
+		if per, ok := s.besideOverhead(p.Shards[i].Units, wall, on); ok {
+			f.Overhead = []timing.Sample{{Milliseconds: per.Milliseconds(), At: at.UTC(), Pass: true, Gen: p.Generation}}
 		}
 		return f, nil
 	}
@@ -542,6 +556,52 @@ func (s Stream) startup(units []string, wall time.Duration, lanes []LaneRun) (ti
 		out = max(out, time.Duration(lane.WallMS)*time.Millisecond-last.Sub(first))
 	}
 	return max(out, 0), found
+}
+
+// Host is the machine of a shard that ran its commands side by side: its cores, the packages go test ran at once and the
+// CPU the commands used.
+type Host struct {
+	Cores      int
+	SideBySide int
+	CPU        time.Duration
+}
+
+func (s Stream) chains(units []string) (pkgs int, longest, sum time.Duration) {
+	by := map[string]time.Duration{}
+	for _, u := range units {
+		pkg, _, _ := strings.Cut(u, " ")
+		if s.cached[pkg] {
+			continue
+		}
+		d := s.times[u]
+		if share, ok := s.shares[u]; ok {
+			d = share
+		}
+		by[pkg] += d
+		sum += d
+	}
+	for _, d := range by {
+		longest = max(longest, d)
+	}
+	return len(by), longest, sum
+}
+
+func (s Stream) machine(units []string, at time.Time, on Host) (timing.Machine, bool) {
+	_, _, sum := s.chains(units)
+	if on.SideBySide < 1 || on.Cores < 1 || sum < time.Millisecond {
+		return timing.Machine{}, false
+	}
+	return timing.Machine{Cores: on.Cores, SideBySide: on.SideBySide, TestsMS: sum.Milliseconds(), CPUMS: on.CPU.Milliseconds(), At: at.UTC()}, true
+}
+
+func (s Stream) besideOverhead(units []string, wall time.Duration, on Host) (time.Duration, bool) {
+	pkgs, longest, sum := s.chains(units)
+	if pkgs == 0 {
+		return 0, false
+	}
+	places := timing.PlacesOf(on.SideBySide, on.Cores, sum, on.CPU)
+	tests := max(longest, time.Duration(float64(sum)/places))
+	return max(wall-tests, 0) / time.Duration(pkgs), true
 }
 
 func (s Stream) laneOverhead(units []string, wall time.Duration) (time.Duration, int) {

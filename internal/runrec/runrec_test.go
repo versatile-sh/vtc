@@ -127,6 +127,19 @@ func TestBuildLabelsTheTestsThatPassedOnlyWithoutExtraPackages(t *testing.T) {
 	}
 }
 
+func TestBuildKeepsWhatTheEngineCut(t *testing.T) {
+	in := input()
+	if r := runrec.Build(in); r.Steps[0].Way != nil {
+		t.Fatalf("way %+v of a step that cut nothing", r.Steps[0].Way)
+	}
+	got := in.Results["test#1"]
+	got.Way = &port.Way{Plain: 7 * time.Second, Expected: 3 * time.Second, Took: 4 * time.Second, Cut: []port.CutPackage{{Name: "m/a", Processes: 3, Recorded: 6 * time.Second}}}
+	in.Results["test#1"] = got
+	if w := runrec.Build(in).Steps[0].Way; w == nil || w.PlainMS != 7000 || w.ExpectedMS != 3000 || w.TookMS != 4000 || len(w.Cut) != 1 || w.Cut["m/a"] != 3 {
+		t.Fatalf("way %+v", w)
+	}
+}
+
 func TestWriteKeepsTheNewestRecordsAndNothingElse(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"20261201T000000Z-a-parallel", "20261202T000000Z-b-parallel"} {

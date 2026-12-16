@@ -270,6 +270,7 @@ vtc.ci.plan/1  the plan file plan <task> --shards n writes (default .vtc/plan.js
   .unknown[] string
   .overhead_ms int
   .startup_ms? int
+  .places? number
   .single_process? bool
   .estimates_ms? object
   .estimates_ms.* int
@@ -411,6 +412,12 @@ vtc.run/1  the run.json every run and test --shard writes under .vtc/runs/<run>/
   .steps[].peak_rss_kib int
   .steps[].estimate_ms? int
   .steps[].reused_from? string
+  .steps[].way? object
+  .steps[].way.cut object
+  .steps[].way.cut.* int
+  .steps[].way.plain_ms int
+  .steps[].way.expected_ms int
+  .steps[].way.took_ms int
   .packages array
   .packages[] object
   .packages[].name string

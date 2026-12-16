@@ -11,13 +11,15 @@ const (
 	JumpFactor = 3
 	JumpFloor  = 50 * time.Millisecond
 	Window     = 4
+	WildFactor = 100
 )
 
 // DefaultKeepPlans is how many recent plan generations keep a unit's timing alive when Prune is given no count.
 const DefaultKeepPlans = 5
 
 // Predict returns the p75 of unit's last Window+1 samples, raised at once to a jump up or a level confirmed since the
-// last jump; it falls only as that p75 falls. A unit that jumped twice lately gets that p75 alone.
+// last jump; it falls only as that p75 falls. A unit that jumped twice lately gets that p75 alone, and a newest sample
+// WildFactor times below every earlier one in the window is trusted alone.
 func (f File) Predict(unit string) (time.Duration, bool) {
 	u, ok := f.Units[unit]
 	if !ok || len(u.Samples) == 0 {
@@ -39,11 +41,27 @@ func (f File) Predict(unit string) (time.Duration, bool) {
 
 func predict(ms []int64) int64 {
 	tail := ms[max(len(ms)-Window-1, 0):]
+	if wildlyBelow(tail) {
+		return tail[len(tail)-1]
+	}
 	floor := nearest(slices.Sorted(slices.Values(tail)), 3, 4)
 	if jumps(tail) >= 2 {
 		return floor
 	}
 	return max(floor, byLevel(ms))
+}
+
+func wildlyBelow(tail []int64) bool {
+	if len(tail) < 2 {
+		return false
+	}
+	last := tail[len(tail)-1]
+	for _, v := range tail[:len(tail)-1] {
+		if last*WildFactor >= v || v-last < JumpFloor.Milliseconds() {
+			return false
+		}
+	}
+	return true
 }
 
 func byLevel(ms []int64) int64 {

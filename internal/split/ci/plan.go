@@ -34,11 +34,29 @@ const minCutPayback = 0.35
 
 func beats(try, best layout) bool {
 	if len(try.cut) > len(best.cut) {
+		if try.predicted == best.predicted {
+			return restBeats(try, best)
+		}
 		saved := best.predicted - try.predicted
 		paid := try.extra - best.extra
 		return float64(try.predicted) < float64(best.predicted)*(1-minCutGain) && float64(saved) >= float64(paid)*minCutPayback
 	}
-	return try.predicted < best.predicted
+	if try.predicted != best.predicted {
+		return try.predicted < best.predicted
+	}
+	return slices.Compare(try.costs, best.costs) < 0
+}
+
+func restBeats(try, best layout) bool {
+	for i := 1; i < min(len(try.costs), len(best.costs)); i++ {
+		if try.costs[i] == best.costs[i] {
+			continue
+		}
+		saved := best.costs[i] - try.costs[i]
+		paid := try.extra - best.extra
+		return float64(try.costs[i]) < float64(best.costs[i])*(1-minCutGain) && float64(saved) >= float64(paid)*minCutPayback
+	}
+	return false
 }
 
 // ErrInvalid reports a plan or a record that cannot be used.
@@ -126,6 +144,7 @@ type Plan struct {
 	Unknown     []string                       `json:"unknown,omitempty"`
 	OverheadMS  int64                          `json:"overhead_ms"`
 	StartupMS   int64                          `json:"startup_ms,omitempty"`
+	Places      float64                        `json:"places,omitempty"`
 	Single      bool                           `json:"single_process,omitempty"`
 	EstimatesMS map[string]int64               `json:"estimates_ms,omitempty"`
 	// TestEstimatesMS is the estimated milliseconds of each top-level test of a package the plan left whole.
@@ -136,8 +155,8 @@ type Plan struct {
 	Shards          []Shard                     `json:"shards"`
 }
 
-// Input is what Build plans from: the task, its packages, what each one's test files declare, the timings, the shard
-// count, the step's pinned overhead and the overhead learned from local runs (zero when none).
+// Input is what Build plans from: the task, its packages, what each one's test files declare, the timings, the shard count,
+// the pinned and the locally learned overhead (zero when none), and whether a shard runs its commands side by side.
 type Input struct {
 	Gate     string
 	Task     string
@@ -155,6 +174,7 @@ type Input struct {
 	Overhead time.Duration
 	Local    time.Duration
 	Single   bool
+	Beside   bool
 
 	Selection *Selection
 	ForceCut  []string
@@ -192,7 +212,10 @@ func Build(in Input) (Plan, error) {
 	if in.Single {
 		startup, _ = in.Times.StartupCost()
 	}
-	l := layouter{in: in, pkgs: pkgs, tests: listing.Tests, est: est, overhead: overhead, even: est.none()}
+	l := layouter{in: in, pkgs: pkgs, tests: listing.Tests, est: est, overhead: overhead, even: est.none(), machine: machine{overhead: overhead}}
+	if places, ok := in.Times.Places(); ok && in.Beside && !l.even {
+		l.machine.places = places
+	}
 	if in.Subtests && in.CutTests && in.Shards > 1 && !l.even {
 		l.subs = l.freeze()
 	}
@@ -202,8 +225,16 @@ func Build(in Input) (Plan, error) {
 	}
 	best := whole
 	if !l.even && in.CutTests && in.Shards > 1 {
-		for _, c := range l.candidates() {
-			try, err := l.layout(append(slices.Clone(best.cut), c), false)
+		names := l.candidates()
+		for i, c := range names {
+			cut := append(slices.Clone(best.cut), c)
+			if l.machine.known() {
+				if i >= maxCutTries {
+					break
+				}
+				cut = names[:i+1]
+			}
+			try, err := l.layout(slices.Clone(cut), false)
 			if err != nil {
 				return Plan{}, err
 			}
@@ -227,7 +258,7 @@ func Build(in Input) (Plan, error) {
 	}
 	p.Unknown = best.unknown
 	p.OverheadMS = overhead.Milliseconds()
-	p.StartupMS, p.Single = startup.Milliseconds(), in.Single
+	p.StartupMS, p.Single, p.Places = startup.Milliseconds(), in.Single, l.machine.places
 	p.EstimatesMS = map[string]int64{}
 	var total, largest time.Duration
 	for _, u := range best.units {
@@ -239,10 +270,13 @@ func Build(in Input) (Plan, error) {
 		}
 		largest = max(largest, w)
 	}
-	total += overhead * time.Duration(len(pkgs))
-	p.IdealMS = (max(total/time.Duration(in.Shards), largest) + startup).Milliseconds()
+	ideal := (total + overhead*time.Duration(len(pkgs))) / time.Duration(in.Shards)
+	if l.machine.known() {
+		ideal = l.evenShare(total, len(pkgs))
+	}
+	p.IdealMS = (max(ideal, largest) + startup).Milliseconds()
 	for i := range p.Shards {
-		p.Shards[i].EstimateMS = shardCost(p.Shards[i].Units, best.weights, overhead).Milliseconds()
+		p.Shards[i].EstimateMS = l.machine.cost(p.Shards[i].Units, best.weights).Milliseconds()
 		if len(p.Shards[i].Units) > 0 {
 			p.Shards[i].EstimateMS += startup.Milliseconds()
 		}
@@ -304,6 +338,12 @@ type layouter struct {
 	est      *estimator
 	overhead time.Duration
 	even     bool
+	machine  machine
+}
+
+func (l layouter) evenShare(tests time.Duration, pkgs int) time.Duration {
+	k := time.Duration(l.in.Shards)
+	return l.overhead*time.Duration(pkgs)/k + time.Duration(float64(tests/k)/l.machine.places)
 }
 
 type layout struct {
@@ -315,6 +355,7 @@ type layout struct {
 	method    string
 	predicted time.Duration
 	extra     time.Duration
+	costs     []time.Duration
 }
 
 func (l layouter) final(whole, cut layout) (layout, error) {
@@ -375,18 +416,22 @@ func (l layouter) candidates() []string {
 		pkg string
 		w   time.Duration
 	}
-	var total time.Duration
+	var total, sum time.Duration
 	var all []cand
 	for _, p := range l.pkgs {
 		d, timed := l.est.estimate(p)
 		total += d + l.overhead
+		sum += d
 		tests := l.tests[p]
-		if slices.Contains(l.in.ForceCut, p) || !timed || (len(tests) < 2 && len(l.subs[p]) == 0) || len(gotest.RunPattern(tests)) > gotest.PatternBudget {
+		if slices.Contains(l.in.ForceCut, p) || l.keepWhole(p) || !timed || (len(tests) < 2 && len(l.subs[p]) == 0) || len(gotest.RunPattern(tests)) > gotest.PatternBudget {
 			continue
 		}
 		all = append(all, cand{p, d + l.overhead})
 	}
 	target := total / time.Duration(l.in.Shards)
+	if l.machine.known() {
+		target = l.evenShare(sum, len(l.pkgs))
+	}
 	slices.SortFunc(all, func(a, b cand) int {
 		if a.w != b.w {
 			return cmp.Compare(b.w, a.w)
@@ -444,12 +489,20 @@ func (l layouter) layout(cut []string, exact bool) (layout, error) {
 		}
 		items = append(items, partition.Item{ID: u, Weight: w})
 	}
-	bins, method, err := pack(items, l.in.Shards, exact)
-	if err != nil {
-		return layout{}, fmt.Errorf("partition %d units into %d shards: %w", len(items), l.in.Shards, err)
+	var bins [][]string
+	method := "side-by-side"
+	if l.machine.known() {
+		bins = l.machine.pack(out.units, l.withSetup(out, pieces), l.in.Shards)
+	} else {
+		var err error
+		if bins, method, err = pack(items, l.in.Shards, exact); err != nil {
+			return layout{}, fmt.Errorf("partition %d units into %d shards: %w", len(items), l.in.Shards, err)
+		}
 	}
 	if len(cut) > 0 && !l.even {
-		consolidate(bins, out.weights, l.overhead)
+		if !l.machine.known() {
+			consolidate(bins, out.weights, l.overhead)
+		}
 		if whole := slices.DeleteFunc(alone(bins, cut), func(p string) bool { return slices.Contains(l.in.ForceCut, p) }); len(whole) > 0 {
 			return l.layout(slices.DeleteFunc(slices.Clone(cut), func(p string) bool { return slices.Contains(whole, p) }), exact)
 		}
@@ -457,11 +510,25 @@ func (l layouter) layout(cut []string, exact bool) (layout, error) {
 	out.bins, out.method = bins, method
 	runs := 0
 	for _, b := range bins {
-		out.predicted = max(out.predicted, shardCost(b, out.weights, l.overhead))
+		c := l.machine.cost(b, out.weights)
+		out.predicted = max(out.predicted, c)
+		out.costs = append(out.costs, c)
 		runs += len(packagesOf(b))
 	}
+	slices.SortFunc(out.costs, func(a, b time.Duration) int { return cmp.Compare(b, a) })
 	out.extra = l.overhead * time.Duration(max(runs-len(l.pkgs), 0))
 	return out, nil
+}
+
+func (l layouter) withSetup(lay layout, pieces map[string]int) map[string]time.Duration {
+	out := maps.Clone(lay.weights)
+	for u, d := range lay.weights {
+		if pkg, _, isTest := strings.Cut(u, " "); isTest {
+			n := pieces[pkg]
+			out[u] = d + l.setup(u)*time.Duration(min(n, l.in.Shards))/time.Duration(n)
+		}
+	}
+	return out
 }
 
 type estimator struct {

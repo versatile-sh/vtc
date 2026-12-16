@@ -94,7 +94,7 @@ type rusage struct {
 }
 
 func (e Executor) inline(ctx context.Context, inv port.Invocation, env []string, command string, log *os.File) (rusage, int, bool) {
-	if e.Inline == nil || active.Load() != 1 {
+	if e.Inline == nil || inv.Beside || active.Load() != 1 {
 		return rusage{}, 0, false
 	}
 	m := startMeter()

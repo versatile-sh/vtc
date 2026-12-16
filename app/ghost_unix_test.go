@@ -17,6 +17,9 @@ import (
 const helperDir = "VTC_TEST_HELPER_DIR"
 
 func TestMain(m *testing.M) {
+	if _, set := os.LookupEnv("VXTEST_PATCH_LINK"); !set {
+		_ = os.Setenv("VXTEST_PATCH_LINK", "off")
+	}
 	if os.Getenv(fakeNpxEnv) == "1" {
 		os.Exit(fakeNpx(os.Args[1:]))
 	}

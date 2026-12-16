@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-// cold reports whether a run of p on a CI machine would have to compile everything itself: such a machine starts with the
-// go build cache at most, and the scheduled build takes no package from it. Elsewhere the machine stays, and the first
-// run pays for the next ones.
+// cold reports whether a run of p happens on a CI machine that holds nothing an earlier scheduled build compiled: such a machine
+// is gone after the run, so it builds through go, which is as fast there and fills no second store. Elsewhere the machine
+// stays, and the first run also prepares the next ones.
 func cold(environ []string, p parsed) bool {
 	if ci := lookup(environ, "CI"); ci == "" || ci == "false" || ci == "0" {
 		return false

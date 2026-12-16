@@ -43,7 +43,7 @@ func TestOverlappingParallelTopTestsAreTimedBySharesOfTheirGroupSpan(t *testing.
 		t.Fatal(err)
 	}
 	p := wholePlan(t, map[string][]string{"m/p": {"TestSerial", "TestA", "TestB", "TestC"}})
-	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, time.Hour, nil)
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, time.Hour, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestParallelTopTestsThatDoNotOverlapKeepTheirWalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := wholePlan(t, map[string][]string{"m/p": {"TestA", "TestB"}})
-	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 200*time.Second, nil)
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 200*time.Second, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestSharesOfOverlappingTestsLetThePlanCutThePackageByTest(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := wholePlan(t, map[string][]string{"m/p": {"TestSerial", "TestA", "TestB", "TestC"}})
-	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, time.Hour, nil)
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, time.Hour, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
