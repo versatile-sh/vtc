@@ -742,7 +742,6 @@ type node struct {
 	name  string
 	mode  string
 	sha   []byte
-	sort  string
 	child map[string]*node
 }
 
@@ -754,12 +753,12 @@ func writeTree(f format, entries []entry) []byte {
 		for {
 			dir, tail, more := strings.Cut(rest, "/")
 			if !more {
-				n.child[dir] = &node{name: dir, mode: e.mode, sha: e.sha, sort: dir}
+				n.child[dir] = &node{name: dir, mode: e.mode, sha: e.sha}
 				break
 			}
 			c, ok := n.child[dir]
 			if !ok {
-				c = &node{name: dir, mode: "40000", sort: dir + "/", child: map[string]*node{}}
+				c = &node{name: dir, mode: "40000", child: map[string]*node{}}
 				n.child[dir] = c
 			}
 			n, rest = c, tail
@@ -778,7 +777,7 @@ func (n *node) hash(f format) []byte {
 		kids = append(kids, c)
 		size += len(c.mode) + len(c.name) + len(c.sha) + 2
 	}
-	slices.SortFunc(kids, func(a, b *node) int { return strings.Compare(a.sort, b.sort) })
+	slices.SortFunc(kids, (*node).compare)
 	body := make([]byte, 0, size)
 	for _, c := range kids {
 		body = append(body, c.mode...)
@@ -792,6 +791,24 @@ func (n *node) hash(f format) []byte {
 	h.Write(head)
 	h.Write(body)
 	return h.Sum(nil)
+}
+
+func (n *node) compare(o *node) int {
+	short := min(len(n.name), len(o.name))
+	if c := strings.Compare(n.name[:short], o.name[:short]); c != 0 {
+		return c
+	}
+	return int(n.at(short)) - int(o.at(short))
+}
+
+func (n *node) at(i int) byte {
+	switch {
+	case i < len(n.name):
+		return n.name[i]
+	case n.child != nil:
+		return '/'
+	}
+	return 0
 }
 
 func outsideLink(top, p string) (string, error) {
