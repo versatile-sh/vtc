@@ -36,36 +36,48 @@ type timesFile struct {
 // KeepOverhead is how many of the latest per-package overhead samples a times file keeps.
 const KeepOverhead = 20
 
-// Load returns the recorded unit times of step, or none when nothing was recorded for its splitter.
-func (t Times) Load(step, splitter string) (map[string]time.Duration, error) {
+// Recorded is what one reading of a times file gives a plan: the unit times, the nearest-rank p75 of the per-package overhead
+// samples (HasOverhead is false with none) and the layout of the last plan, nil when none.
+type Recorded struct {
+	Units       map[string]time.Duration
+	Overhead    time.Duration
+	HasOverhead bool
+	Layout      [][]string
+}
+
+// Recorded reads the times file of step once; the zero value means nothing was recorded for its splitter.
+func (t Times) Recorded(step, splitter string) (Recorded, error) {
 	f, ok, err := t.read(step, splitter)
 	if err != nil || !ok {
-		return nil, err
+		return Recorded{}, err
 	}
-	out := make(map[string]time.Duration, len(f.UnitsMS))
+	out := Recorded{Units: make(map[string]time.Duration, len(f.UnitsMS)), Layout: f.Layout}
 	for k, v := range f.UnitsMS {
-		out[k] = time.Duration(v) * time.Millisecond
+		out.Units[k] = time.Duration(v) * time.Millisecond
+	}
+	if n := len(f.OverheadMS); n > 0 {
+		ms := slices.Sorted(slices.Values(f.OverheadMS))
+		out.Overhead, out.HasOverhead = time.Duration(ms[(3*n+3)/4-1])*time.Millisecond, true
 	}
 	return out, nil
 }
 
+// Load returns the recorded unit times of step, or none when nothing was recorded for its splitter.
+func (t Times) Load(step, splitter string) (map[string]time.Duration, error) {
+	r, err := t.Recorded(step, splitter)
+	return r.Units, err
+}
+
 // Overhead returns the nearest-rank p75 of the per-package overhead samples recorded for step; ok is false with none.
 func (t Times) Overhead(step, splitter string) (time.Duration, bool) {
-	f, ok, err := t.read(step, splitter)
-	if err != nil || !ok || len(f.OverheadMS) == 0 {
-		return 0, false
-	}
-	ms := slices.Sorted(slices.Values(f.OverheadMS))
-	return time.Duration(ms[(3*len(ms)+3)/4-1]) * time.Millisecond, true
+	r, err := t.Recorded(step, splitter)
+	return r.Overhead, err == nil && r.HasOverhead
 }
 
 // Layout returns the layout of the last plan recorded for step, nil when none.
 func (t Times) Layout(step, splitter string) [][]string {
-	f, ok, err := t.read(step, splitter)
-	if err != nil || !ok {
-		return nil
-	}
-	return f.Layout
+	r, _ := t.Recorded(step, splitter)
+	return r.Layout
 }
 
 func (t Times) read(step, splitter string) (timesFile, bool, error) {
@@ -87,9 +99,12 @@ func (t Times) read(step, splitter string) (timesFile, bool, error) {
 }
 
 // Merge writes the units of fresh over those recorded for step, the plan layout unless nil, and appends the overhead
-// samples, keeping the latest KeepOverhead, through a unique temporary file, and returns the file path.
+// samples, keeping the latest KeepOverhead, through a unique temporary file, and returns the file path; with nothing new it writes nothing.
 func (t Times) Merge(step, splitter string, fresh map[string]time.Duration, layout [][]string, overhead ...time.Duration) (string, error) {
-	prev, _, _ := t.read(step, splitter)
+	prev, recorded, _ := t.read(step, splitter)
+	if recorded && len(fresh) == 0 && len(overhead) == 0 && (layout == nil || slices.EqualFunc(layout, prev.Layout, slices.Equal[[]string])) {
+		return t.path(step), nil
+	}
 	f := timesFile{Schema: TimesSchema, Step: step, Splitter: splitter, UnitsMS: make(map[string]int64, len(prev.UnitsMS)+len(fresh))}
 	maps.Copy(f.UnitsMS, prev.UnitsMS)
 	f.OverheadMS = slices.Clone(prev.OverheadMS)

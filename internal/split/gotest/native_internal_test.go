@@ -267,6 +267,7 @@ func compareOracle(t *testing.T, root string, c oracleCase) {
 		t.Fatalf("native listing fell back: %s", why)
 	}
 	listed := goList(t, WithBuildFlags(tool, c.flags), dir, c.patterns)
+	comparePackages(t, dir, c)
 	want, got := graphOf(t, root, listed), graphOf(t, root, native)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("native graph differs from go list:\n%s", graphDiff(got, want))
@@ -278,6 +279,65 @@ func compareOracle(t *testing.T, root string, c oracleCase) {
 				t.Fatalf("change %s strict %v: native %+v, go list %+v", f, strict, a, b)
 			}
 		}
+	}
+}
+
+func comparePackages(t *testing.T, dir string, c oracleCase) {
+	t.Helper()
+	tool := goTool{env: c.env}
+	got, _, why := NativePackages(t.Context(), tool, dir, c.flags, c.patterns)
+	if why != "" {
+		t.Fatalf("the plain listing fell back: %s", why)
+	}
+	g := &Go{run: WithBuildFlags(tool, c.flags)}
+	want, err := g.ListPackages(t.Context(), dir, c.patterns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("listed %q, go list %q", got, want)
+	}
+}
+
+func TestNativePackagesAnswersAnEmbedOnlyWhenGoListWould(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs go list")
+	}
+	const head = "package a\n\nimport \"embed\"\n\n"
+	cases := map[string]struct {
+		source string
+		files  map[string]string
+		native bool
+	}{
+		"a file":                  {head + "//go:embed x.txt\nvar X embed.FS\n", map[string]string{"x.txt": "1"}, true},
+		"a glob":                  {head + "//go:embed d/*.txt x.txt\nvar X embed.FS\n", map[string]string{"x.txt": "1", "d/y.txt": "1"}, true},
+		"a folder":                {head + "//go:embed d\nvar X embed.FS\n", map[string]string{"d/e/y.txt": "1"}, true},
+		"a hidden folder":         {head + "//go:embed all:_d\nvar X embed.FS\n", map[string]string{"_d/.y": "1"}, true},
+		"an import and no use":    {head + "var X embed.FS\n", nil, true},
+		"no such file":            {head + "//go:embed x.txt\nvar X embed.FS\n", nil, false},
+		"a folder of hidden ones": {head + "//go:embed d\nvar X embed.FS\n", map[string]string{"d/.y": "1"}, false},
+		"another module":          {head + "//go:embed d/y.txt\nvar X embed.FS\n", map[string]string{"d/y.txt": "1", "d/go.mod": "module d\n"}, false},
+		"a bad pattern":           {head + "//go:embed ../x\nvar X embed.FS\n", nil, false},
+		"a quoted pattern":        {head + "//go:embed \"x.txt\"\nvar X embed.FS\n", map[string]string{"x.txt": "1"}, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTree(t, root, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n", "a/a.go": c.source, "b/b.go": "package b\n", "a-b/c.go": "package c\n", "a/z/z.go": "package z\n"})
+			for file, body := range c.files {
+				writeTree(t, root, map[string]string{"a/" + file: body})
+			}
+			tool := goTool{env: []string{"GOFLAGS=", "GOWORK=off"}}
+			got, _, why := NativePackages(t.Context(), tool, root, nil, nil)
+			if (why == "") != c.native {
+				t.Fatalf("answered %q, fell back because %q, want an answer: %v", got, why, c.native)
+			}
+			g := &Go{run: tool}
+			want, err := g.ListPackages(t.Context(), root, nil)
+			if c.native && (err != nil || !slices.Equal(got, want)) {
+				t.Fatalf("listed %q, go list %q, %v", got, want, err)
+			}
+		})
 	}
 }
 
@@ -335,6 +395,9 @@ func TestNativeListReadsRequiredExternalImportsAsGoListDoes(t *testing.T) {
 	env := []string{"GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH, "CGO_ENABLED=0", "GOFLAGS=-mod=mod", "GOWORK=off", "GOPROXY=" + proxyURL, "GOSUMDB=off", "GOMODCACHE=" + cache, "GOTOOLCHAIN=local"}
 	t.Cleanup(func() { _, _ = goTool{env: env}.Run(context.Background(), root, "go", "clean", "-modcache") })
 	compareOracle(t, root, oracleCase{name: "external", env: env})
+	if _, external, _ := NativePackages(t.Context(), goTool{env: env}, root, nil, nil); !slices.Equal(external, []string{"example.org/dep"}) {
+		t.Fatalf("named the packages of other modules %q, want example.org/dep: only go can say go.sum covers them", external)
+	}
 }
 
 func changesOf(t *testing.T, root string) []string {
@@ -453,7 +516,20 @@ func TestNativeListLeavesToGoListWhatItCannotAnswerExactly(t *testing.T) {
 			if !strings.Contains(why, c.why) {
 				t.Fatalf("fell back because %q, want %q", why, c.why)
 			}
+			if _, _, why := NativePackages(t.Context(), envRunner{env: env}, root, c.flags, nil); c.name != "embed" && c.name != "a local replace" && !strings.Contains(why, c.why) {
+				t.Fatalf("the plain listing fell back because %q, want %q", why, c.why)
+			}
 		})
+	}
+}
+
+func TestAPatternThatEndsInsideANameIsLeftToGoList(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n", "foo/a.go": "package foo\n", "foobar/a.go": "package foobar\n"})
+	env := map[string]string{"GOOS": "linux", "GOARCH": "amd64", "CGO_ENABLED": "0", "GOVERSION": "go1.27.3", "GOWORK": "off", "GOROOT": build.Default.GOROOT, "GOMOD": filepath.Join(root, "go.mod")}
+	g := &Go{run: envRunner{env: env}}
+	if pkgs, why := g.nativeList(t.Context(), root, []string{"./foo..."}); !strings.Contains(why, "not a folder pattern") {
+		t.Fatalf("answered %d packages, %q; go list ./foo... names foobar too", len(pkgs), why)
 	}
 }
 

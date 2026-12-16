@@ -2,7 +2,6 @@
 package gitrepo
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -10,6 +9,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -86,17 +86,73 @@ func (r Repo) inProcess(dir string) (snapshot, error) {
 	return nativeOmitting(dir, r.Now(), r.Environ, r.Cache, r.Omit)
 }
 
-func (r Repo) headNative(ctx context.Context, dir string, snap snapshot) (schema.Git, bool) {
+func (r Repo) headNative(ctx context.Context, dir string, snap snapshot, collect bool) (schema.Git, map[string]string, error) {
 	n := snap.native
 	out := schema.Git{Head: snap.head, Dirty: n.list.dirty}
 	pre := prefetched{head: snap.head, top: n.top, prefix: n.prefix, f: n.f, paths: n.paths, gitlinks: map[string]string{}, native: n}
-	hash, err := tree(ctx, dir, 0, n.list, r.now(), nil, &pre)
+	var files map[string]string
+	if collect {
+		files = map[string]string{}
+	}
+	hash, err := tree(ctx, dir, 0, n.list, r.now(), files, &pre)
 	if err != nil {
 		out.TreeError = err.Error()
-		return out, true
+		collect, files = false, nil
+	} else {
+		out.Tree = hash
 	}
-	out.Tree = hash
-	return out, true
+	if collect {
+		if err := n.ignoredFiles(files); err != nil {
+			return schema.Git{}, nil, err
+		}
+	}
+	return out, files, nil
+}
+
+func (n *nativeState) ignoredFiles(files map[string]string) error {
+	name := relativeTo(n.top, n.prefix)
+	add := func(p string, d fs.DirEntry) error {
+		if d != nil && !d.Type().IsRegular() && d.Type()&fs.ModeSymlink == 0 {
+			return fallback("%s is a special file", p)
+		}
+		key := name(p)
+		if _, seen := files[key]; seen {
+			return nil
+		}
+		if fi, err := os.Lstat(filepath.Join(n.top, filepath.FromSlash(p))); err == nil {
+			files[key] = ignoredDigest(fi)
+		}
+		return nil
+	}
+	for _, p := range n.list.ignored {
+		folder, isFolder := strings.CutSuffix(p, "/")
+		if !isFolder {
+			if err := add(p, nil); err != nil {
+				return err
+			}
+			continue
+		}
+		err := filepath.WalkDir(filepath.Join(n.top, filepath.FromSlash(folder)), func(full string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return fallback("the ignored folder %s cannot be read", folder)
+			}
+			if d.Name() == ".git" {
+				return fallback("%s holds a nested repository", folder)
+			}
+			if d.IsDir() {
+				return nil
+			}
+			return add(repoPath(n.top, full), d)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ignoredDigest(fi fs.FileInfo) string {
+	return fmt.Sprintf("ignored %o %d %d", fi.Mode(), fi.Size(), fi.ModTime().UnixNano())
 }
 
 const ignoreState = ":(exclude).vtc"
@@ -123,10 +179,11 @@ func (r Repo) Snapshot(ctx context.Context, dir string) (schema.Git, map[string]
 }
 
 func (r Repo) head(ctx context.Context, dir string, collect bool) (schema.Git, map[string]string, bool) {
-	if !collect {
+	if !collect || len(r.Omit) == 0 {
 		if snap, err := r.inProcess(dir); err == nil {
-			git, ok := r.headNative(ctx, dir, snap)
-			return git, nil, ok
+			if git, files, err := r.headNative(ctx, dir, snap, collect); err == nil {
+				return git, files, true
+			}
 		}
 	}
 	if pre, ok := probe(ctx, dir); ok {
@@ -261,7 +318,7 @@ func ignoredFiles(ctx context.Context, dir string, files map[string]string, pre 
 		if err != nil {
 			continue
 		}
-		files[key] = fmt.Sprintf("ignored %o %d %d", fi.Mode(), fi.Size(), fi.ModTime().UnixNano())
+		files[key] = ignoredDigest(fi)
 	}
 	return nil
 }
@@ -685,6 +742,7 @@ type node struct {
 	name  string
 	mode  string
 	sha   []byte
+	sort  string
 	child map[string]*node
 }
 
@@ -692,46 +750,48 @@ func writeTree(f format, entries []entry) []byte {
 	root := &node{child: map[string]*node{}}
 	for _, e := range entries {
 		n := root
-		parts := strings.Split(e.path, "/")
-		for _, dir := range parts[:len(parts)-1] {
+		rest := e.path
+		for {
+			dir, tail, more := strings.Cut(rest, "/")
+			if !more {
+				n.child[dir] = &node{name: dir, mode: e.mode, sha: e.sha, sort: dir}
+				break
+			}
 			c, ok := n.child[dir]
 			if !ok {
-				c = &node{name: dir, mode: "40000", child: map[string]*node{}}
+				c = &node{name: dir, mode: "40000", sort: dir + "/", child: map[string]*node{}}
 				n.child[dir] = c
 			}
-			n = c
+			n, rest = c, tail
 		}
-		name := parts[len(parts)-1]
-		n.child[name] = &node{name: name, mode: e.mode, sha: e.sha}
 	}
 	return root.hash(f)
 }
 
 func (n *node) hash(f format) []byte {
 	kids := make([]*node, 0, len(n.child))
+	size := 0
 	for _, c := range n.child {
 		if c.child != nil {
 			c.sha = c.hash(f)
 		}
 		kids = append(kids, c)
+		size += len(c.mode) + len(c.name) + len(c.sha) + 2
 	}
-	slices.SortFunc(kids, func(a, b *node) int { return strings.Compare(a.key(), b.key()) })
-	var body bytes.Buffer
+	slices.SortFunc(kids, func(a, b *node) int { return strings.Compare(a.sort, b.sort) })
+	body := make([]byte, 0, size)
 	for _, c := range kids {
-		body.WriteString(c.mode + " " + c.name + "\x00")
-		body.Write(c.sha)
+		body = append(body, c.mode...)
+		body = append(body, ' ')
+		body = append(body, c.name...)
+		body = append(body, 0)
+		body = append(body, c.sha...)
 	}
 	h := f.new()
-	h.Write([]byte("tree " + strconv.Itoa(body.Len()) + "\x00"))
-	h.Write(body.Bytes())
+	head := append(strconv.AppendInt(append(make([]byte, 0, 24), "tree "...), int64(len(body)), 10), 0)
+	h.Write(head)
+	h.Write(body)
 	return h.Sum(nil)
-}
-
-func (n *node) key() string {
-	if n.child != nil {
-		return n.name + "/"
-	}
-	return n.name
 }
 
 func outsideLink(top, p string) (string, error) {

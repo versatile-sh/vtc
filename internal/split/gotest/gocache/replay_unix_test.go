@@ -191,3 +191,31 @@ func TestStampChangesWithEveryWriteAndNotWithAMereRead(t *testing.T) {
 		t.Fatalf("a missing file stamps %q %v", missing, ok)
 	}
 }
+
+func TestStampSeesThroughASymlinkAndAPlainFileAllocatesAtMostThreeTimes(t *testing.T) {
+	dir := t.TempDir()
+	target, link, dangling := filepath.Join(dir, "t"), filepath.Join(dir, "l"), filepath.Join(dir, "d")
+	if err := os.WriteFile(target, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "gone"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	viaLink, _, ok := gocache.Stamp(link)
+	if !ok || strings.Count(viaLink, ";") != 2 || strings.Contains(viaLink, "absent") {
+		t.Fatalf("a symlink stamps %q %v, want the target then the link", viaLink, ok)
+	}
+	plain, _, _ := gocache.Stamp(target)
+	if strings.Count(plain, ";") != 2 || viaLink == plain {
+		t.Fatalf("plain %q, symlink %q", plain, viaLink)
+	}
+	if got, _, ok := gocache.Stamp(dangling); !ok || !strings.HasPrefix(got, "absent;") || strings.Count(got, ";") != 2 {
+		t.Fatalf("a dangling symlink stamps %q %v, want an absent target then the link", got, ok)
+	}
+	if n := testing.AllocsPerRun(20, func() { gocache.Stamp(target) }); n > 3 {
+		t.Fatalf("Stamp of a plain file allocates %.0f times, want at most 3", n)
+	}
+}

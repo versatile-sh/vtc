@@ -1,6 +1,7 @@
 package fs_test
 
 import (
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -60,5 +61,36 @@ func TestLayoutIsKeptAcrossMergesUntilANewOneIsGiven(t *testing.T) {
 	}
 	if got := ts.Layout("test", "other"); got != nil {
 		t.Fatalf("another splitter read layout %q", got)
+	}
+}
+
+func TestAMergeWithNothingNewLeavesTheFileAsItIs(t *testing.T) {
+	times := fs.Times{Root: t.TempDir()}
+	layout := [][]string{{"m/a"}, {"m/b", "m/c"}}
+	if _, err := times.Merge("test", "gotest", map[string]time.Duration{"m/a": time.Second}, layout, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	stat := func() os.FileInfo {
+		fi, err := os.Stat(times.Path("test"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi
+	}
+	first := stat()
+	for _, same := range [][][]string{nil, layout} {
+		if path, err := times.Merge("test", "gotest", nil, same); err != nil || path != times.Path("test") || !os.SameFile(first, stat()) {
+			t.Fatalf("a merge with nothing new returned %q, %v and wrote the file again", path, err)
+		}
+	}
+	moved := [][]string{{"m/a", "m/b"}, {"m/c"}}
+	if _, err := times.Merge("test", "gotest", nil, moved); err != nil || !reflect.DeepEqual(times.Layout("test", "gotest"), moved) {
+		t.Fatalf("layout %v, %v, want the new one", times.Layout("test", "gotest"), err)
+	}
+	if _, err := times.Merge("other", "gotest", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(times.Path("other")); err != nil {
+		t.Fatalf("the first merge of a step writes its file: %v", err)
 	}
 }

@@ -161,3 +161,25 @@ func TestACutPackageKeepsItsShardsWhenTheyAllRunAtOnceOnOneMachine(t *testing.T)
 		t.Fatalf("%d shards, note %q: shards that would run in waves still run as one go test, cut or not", len(p.Shards), p.Note)
 	}
 }
+
+func TestAStepUnderItsMinimumListsNoTestFileAndKeepsItsNote(t *testing.T) {
+	times := map[string]time.Duration{"m/a": 1500 * time.Millisecond, "m/b": 1400 * time.Millisecond, "m/c": 10 * time.Millisecond, "m/d": 10 * time.Millisecond, "m/e": 10 * time.Millisecond}
+	for _, pkg := range []string{"m/a", "m/b"} {
+		for _, name := range []string{"TestA", "TestB"} {
+			times[pkg+" "+name] = times[pkg] / 2
+		}
+	}
+	s := step(port.Split{Shards: 4, Options: map[string][]string{"packages": {"./..."}, "flags": {"-race -count=1"}, "tests": {"true"}}})
+	s.Run = []string{"go test -race -count=1 ./..."}
+	r := &spawns{fakeRunner: runner()}
+	p, err := gotest.Splitter{Runner: r}.Plan(t.Context(), port.SplitRequest{Step: s, Root: "/repo", Times: times, Fallback: 4, OneMachine: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "runs unsplit as one go test, with go's own parallelism, because its recorded total 2.93s is under the 4s a split needs to pay (min)"; p.Note != want || len(p.Shards) != 1 {
+		t.Fatalf("%d shards, note %q, want one with %q", len(p.Shards), p.Note, want)
+	}
+	if n := r.count("go list "); n != 1 {
+		t.Fatalf("%d go list calls, want only the listing of the packages: %q", n, r.got)
+	}
+}

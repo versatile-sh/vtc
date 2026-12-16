@@ -88,7 +88,7 @@ func vitestSelect(ctx context.Context, env Env, all bool, base string) ([]string
 	if err != nil && base == "" {
 		return nil, "no base revision: the default branch is unknown (fix: pass --base <rev>)"
 	}
-	if why := fullRunEvent(env, name); why != "" {
+	if why := fullRunEvent(env, func() string { return name }); why != "" {
 		return nil, why
 	}
 	if base == "" {

@@ -33,6 +33,7 @@ const ResultsRedirect = ` > "$VTC_RESULTS"`
 const (
 	cutNote        = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
 	wrapperNote    = "a wrapper command runs unsplit, because vtc cannot see which packages and tests the wrapper selects; proving its split (vtc verify --prove) is not implemented yet"
+	unsplitNote    = "runs unsplit as one go test, with go's own parallelism, because "
 	emptyNote      = "no package listed, so it runs unsplit, as the serial run does"
 	oneMachineNote = "its %d shards would share this machine, %d at a time, each go test compiling the shared packages again; go's own -p already runs as many packages as there are CPUs"
 )
@@ -491,6 +492,18 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 			opts.Target, opts.Count = 0, max(1, req.Fallback)
 		}
 	}
+	measured := ""
+	if balanced && len(unknown) > 0 {
+		measured = fmt.Sprintf("%s never measured, so estimated: %s (a package is measured only when its shard passes)", plural(len(unknown), "package"), listed(unknown))
+	}
+	if opts.Count > 1 && len(pkgs) > 1 && req.Step.Split.Shards > 0 {
+		if why := underMinimum(o, req, pkgs, opts.Times, unknown, balanced); why != "" {
+			one, out := unsplit(o, gotest.Plan{Dir: opts.Dir, Patterns: slices.Clone(opts.Patterns)}, pkgs, opts.Times, appendNote(unsplitNote+why, measured))
+			return one, out, nil
+		}
+	}
+	together := local && req.OneMachine && !o.shardsLocally
+	opts.Merges = together
 	inner, err := g.Plan(ctx, opts)
 	if err != nil {
 		return gotest.Plan{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
@@ -498,18 +511,14 @@ func (s Splitter) planPackages(ctx context.Context, g *gotest.Go, o options, req
 	if len(inner.Shards) == 0 {
 		return inner, port.SplitPlan{Shards: []port.Shard{{Run: whole(o, o.packages)}}, Note: emptyNote, Whole: true}, nil
 	}
-	measured := ""
-	if balanced && len(unknown) > 0 {
-		measured = fmt.Sprintf("%s never measured, so estimated: %s (a package is measured only when its shard passes)", plural(len(unknown), "package"), listed(unknown))
-	}
 	if why := cannotPay(o, req, inner, pkgs, opts.Times, unknown, balanced); why != "" {
-		one, out := unsplit(o, inner, pkgs, opts.Times, appendNote("runs unsplit as one go test, with go's own parallelism, because "+why, measured))
+		one, out := unsplit(o, inner, pkgs, opts.Times, appendNote(unsplitNote+why, measured))
 		return one, out, nil
 	}
 	out := port.SplitPlan{Balanced: balanced, Note: note, Cut: inner.Cut, Units: port.Units{All: inner.Listing.Packages, Parts: inner.Listing.Tests}}
 	out.Shards, out.Layout = shards(inner), inner.Layout()
 	waves := req.Fallback > 0 && len(out.Shards) > req.Fallback
-	if local && req.OneMachine && !o.shardsLocally && len(out.Shards) > 1 && (len(inner.Cut) == 0 || waves) {
+	if together && len(out.Shards) > 1 && (len(inner.Cut) == 0 || waves) {
 		side := min(len(out.Shards), max(1, req.Fallback))
 		why := fmt.Sprintf(oneMachineNote, len(out.Shards), side)
 		if !req.WarmBuild {
@@ -627,6 +636,16 @@ func cannotPay(o options, req port.SplitRequest, inner gotest.Plan, pkgs []strin
 	if len(inner.Shards) == 1 || inner.Bins == 1 {
 		return "the plan has one shard"
 	}
+	if why := underMinimum(o, req, pkgs, times, unknown, balanced); why != "" {
+		return why
+	}
+	if o.min == nil && req.Step.Split.Shards == 0 && req.Step.Split.Target > 0 && len(inner.Cut) == 0 && req.Fallback > 0 && len(pkgs) <= req.Fallback {
+		return fmt.Sprintf("%s, no more than the %d jobs, and go test already runs them side by side", plural(len(pkgs), "package"), req.Fallback)
+	}
+	return ""
+}
+
+func underMinimum(o options, req port.SplitRequest, pkgs []string, times gotest.Times, unknown []string, balanced bool) string {
 	limit := minFactor * req.Step.Split.Target
 	switch {
 	case req.Step.Split.Shards > 0 && (o.min != nil || o.overhead > 0):
@@ -638,9 +657,6 @@ func cannotPay(o options, req port.SplitRequest, inner gotest.Plan, pkgs []strin
 	}
 	if total := recorded(pkgs, times); balanced && len(unknown) == 0 && total < limit {
 		return fmt.Sprintf("its recorded total %s is under the %s a split needs to pay (min)", total.Round(time.Millisecond), limit)
-	}
-	if o.min == nil && req.Step.Split.Shards == 0 && req.Step.Split.Target > 0 && len(inner.Cut) == 0 && req.Fallback > 0 && len(pkgs) <= req.Fallback {
-		return fmt.Sprintf("%s, no more than the %d jobs, and go test already runs them side by side", plural(len(pkgs), "package"), req.Fallback)
 	}
 	return ""
 }

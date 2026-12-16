@@ -326,27 +326,94 @@ func ValidName(name string) bool {
 // ErrNotFound is returned by Load when no record has the name asked for.
 var ErrNotFound = errors.New("no run record")
 
+// Outcome is a record as far as the failure order needs it: Failed is false when no step, package or test of it failed, and
+// then only its schema, gate and kind were read.
+type Outcome struct {
+	Record
+	Failed bool
+}
+
+var failedWords = [][]byte{[]byte(`"fail"`), []byte(`"` + schema.StatusFailed + `"`), []byte(`"` + schema.StatusTimedOut + `"`)}
+
+// LoadOutcome reads the record of the run name under root, in full only when the text of the file holds the word of a failure.
+func LoadOutcome(root, name string) (Outcome, error) {
+	data, err := read(root, name)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if slices.ContainsFunc(failedWords, func(w []byte) bool { return bytes.Contains(data, w) }) || !bytes.HasSuffix(data, []byte("}\n")) {
+		r, err := decode(name, data)
+		return Outcome{Record: r, Failed: true}, err
+	}
+	var head struct {
+		Schema, Kind, Gate string
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if _, err := dec.Token(); err != nil {
+		return Outcome{}, fmt.Errorf("read run record %s: %w", name, err)
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return Outcome{}, fmt.Errorf("read run record %s: %w", name, err)
+		}
+		switch key {
+		case "schema":
+			err = dec.Decode(&head.Schema)
+		case "kind":
+			err = dec.Decode(&head.Kind)
+		case "gate":
+			err = dec.Decode(&head.Gate)
+		case "steps":
+			return Outcome{Record: Record{Schema: head.Schema, Kind: head.Kind, Gate: head.Gate}}, known(name, &head.Schema)
+		default:
+			var skipped json.RawMessage
+			err = dec.Decode(&skipped)
+		}
+		if err != nil {
+			return Outcome{}, fmt.Errorf("read run record %s: %w", name, err)
+		}
+	}
+	return Outcome{}, fmt.Errorf("read run record %s: it names no steps", name)
+}
+
+func known(name string, version *string) error {
+	if *version == legacySchema {
+		*version = Schema
+	}
+	if *version != Schema {
+		return fmt.Errorf("run record %s has schema %q, want %s", name, *version, Schema)
+	}
+	return nil
+}
+
 // Load reads the record of the run name under root, refusing any name that is not a run name.
 func Load(root, name string) (Record, error) {
-	if !ValidName(name) {
-		return Record{}, fmt.Errorf("%w: %q is not a run name", ErrNotFound, name)
-	}
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, name, File)))
-	if errors.Is(err, iofs.ErrNotExist) {
-		return Record{}, fmt.Errorf("%w %q in %s", ErrNotFound, name, root)
-	}
+	data, err := read(root, name)
 	if err != nil {
 		return Record{}, err
 	}
+	return decode(name, data)
+}
+
+func read(root, name string) ([]byte, error) {
+	if !ValidName(name) {
+		return nil, fmt.Errorf("%w: %q is not a run name", ErrNotFound, name)
+	}
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, name, File)))
+	if errors.Is(err, iofs.ErrNotExist) {
+		return nil, fmt.Errorf("%w %q in %s", ErrNotFound, name, root)
+	}
+	return data, err
+}
+
+func decode(name string, data []byte) (Record, error) {
 	var r Record
 	if err := json.Unmarshal(data, &r); err != nil {
 		return Record{}, fmt.Errorf("read run record %s: %w", name, err)
 	}
-	if r.Schema == legacySchema {
-		r.Schema = Schema
-	}
-	if r.Schema != Schema {
-		return Record{}, fmt.Errorf("run record %s has schema %q, want %s", name, r.Schema, Schema)
+	if err := known(name, &r.Schema); err != nil {
+		return Record{}, err
 	}
 	return r, nil
 }

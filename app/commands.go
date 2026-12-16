@@ -134,6 +134,14 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 		heading.End()
 		starts <- gitState{git, ok}
 	}()
+	ranks := make(chan func(port.Step) int, 1)
+	go func() {
+		var rank func(port.Step) int
+		if spec.failureFirst && len(g.Steps) > 0 {
+			rank, _ = failureFirst(env, g.Name)
+		}
+		ranks <- rank
+	}()
 	vctx, validating := trace.Start(ctx, "validate", "splits")
 	wholes, err := validateSplits(vctx, env, g)
 	validating.End()
@@ -198,10 +206,8 @@ func execute(ctx context.Context, env Env, spec runSpec, stdout, stderr io.Write
 			Split:    runner,
 		}
 		opts := sched.Options{Jobs: jobs, Serial: spec.serial, Budget: resourceBudget(env, g.Name, spec)}
-		if spec.failureFirst {
-			if rank, ok := failureFirst(env, g.Name); ok {
-				opts.Rank, report.Order = rank, schema.OrderFailureFirst
-			}
+		if rank := <-ranks; rank != nil {
+			opts.Rank, report.Order = rank, schema.OrderFailureFirst
 		}
 		var res sched.Result
 		sctx, scheduling := trace.Start(ctx, "schedule", g.Name)

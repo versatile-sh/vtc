@@ -44,8 +44,8 @@ func New(r Runner) (*Go, error) {
 	return &Go{run: r}, nil
 }
 
-// Options describes what to plan: packages, recorded times, one of Target or Count, the command, whether a package may
-// be cut by test (CutTests), the cost of one invocation and the Previous layout for Count; Listed, when not nil, is the package list resolved.
+// Options describes what to plan: Listed (or Patterns), Times, one of Target or Count, the command, CutTests, the cost of one invocation,
+// the Previous layout for Count, and Merges, set when a plan that cuts no package runs as one command, so Count skips the best packing.
 type Options struct {
 	Dir      string
 	Patterns []string
@@ -58,6 +58,7 @@ type Options struct {
 	CutTests bool
 	Overhead time.Duration
 	Previous [][]string
+	Merges   bool
 }
 
 // PatternBudget is the longest -run or -skip pattern a bucket may carry; a package whose cut needs more stays whole.
@@ -483,7 +484,9 @@ func CheckRan(listing Listing, ran []Ran, cut []string) error {
 		}
 	}
 	var missing, doubled, unexpected []string
+	planned := make(map[string]bool, len(listing.Packages))
 	for _, p := range listing.Packages {
+		planned[p] = true
 		tests, listed := listing.Tests[p]
 		narrowed := slices.Contains(listing.Narrowed, p)
 		switch {
@@ -498,7 +501,7 @@ func CheckRan(listing Listing, ran []Ran, cut []string) error {
 		}
 	}
 	for _, p := range slices.Sorted(maps.Keys(shardsOf)) {
-		if !slices.Contains(listing.Packages, p) {
+		if !planned[p] {
 			unexpected = append(unexpected, p)
 		}
 	}

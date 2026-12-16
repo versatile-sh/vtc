@@ -3,6 +3,7 @@ package gitrepo
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -112,6 +113,11 @@ func agree(t *testing.T, dir string, wantNative bool) {
 	if fast != slow {
 		t.Fatalf("Head in process %+v, through git %+v", fast, slow)
 	}
+	fastGit, fastFiles, _ := Repo{Now: time.Now, Environ: os.Environ()}.Snapshot(t.Context(), dir)
+	slowGit, slowFiles, _ := Repo{}.Snapshot(t.Context(), dir)
+	if fastGit != slowGit || !maps.Equal(fastFiles, slowFiles) {
+		t.Fatalf("Snapshot in process %+v %q, through git %+v %q", fastGit, fastFiles, slowGit, slowFiles)
+	}
 }
 
 func TestTheInProcessReadAgreesWithGitOnACleanTree(t *testing.T) {
@@ -181,6 +187,52 @@ func TestTheInProcessReadAgreesWithGitOnAChangedTree(t *testing.T) {
 			_ = os.Remove(filepath.Join(dir, "d.txt"))
 			_ = os.Symlink("a.go", filepath.Join(dir, "d.txt"))
 		},
+		"staged edit": func(t *testing.T, dir string) {
+			t.Helper()
+			putFiles(t, dir, map[string]string{"a.go": "package q\n"})
+			run(t, dir, "add", "a.go")
+		},
+		"staged edit undone on disk": func(t *testing.T, dir string) {
+			t.Helper()
+			putFiles(t, dir, map[string]string{"a.go": "package q\n"})
+			run(t, dir, "add", "a.go")
+			putFiles(t, dir, map[string]string{"a.go": "package a\n"})
+		},
+		"staged and edited again": func(t *testing.T, dir string) {
+			t.Helper()
+			putFiles(t, dir, map[string]string{"c/c.go": "package q\n"})
+			run(t, dir, "add", "-A")
+			putFiles(t, dir, map[string]string{"c/c.go": "package r\n"})
+		},
+		"staged new file": func(t *testing.T, dir string) {
+			t.Helper()
+			putFiles(t, dir, map[string]string{"c/deep/n.go": "package n\n", "c-d": "x"})
+			run(t, dir, "add", "-A")
+		},
+		"staged removal": func(t *testing.T, dir string) {
+			t.Helper()
+			run(t, dir, "rm", "-q", "c/c.go")
+		},
+		"staged removal of a file still there": func(t *testing.T, dir string) {
+			t.Helper()
+			run(t, dir, "rm", "-q", "--cached", "c/c.go")
+		},
+		"staged mode": func(t *testing.T, dir string) {
+			t.Helper()
+			run(t, dir, "update-index", "--chmod=+x", "b.go")
+		},
+		"staged, then unstaged": func(t *testing.T, dir string) {
+			t.Helper()
+			putFiles(t, dir, map[string]string{"a.go": "package q\n"})
+			run(t, dir, "add", "a.go")
+			run(t, dir, "reset", "-q")
+		},
+		"staged on a packed repository": func(t *testing.T, dir string) {
+			t.Helper()
+			run(t, dir, "gc", "-q")
+			putFiles(t, dir, map[string]string{"a.go": "package q\n"})
+			run(t, dir, "add", "a.go")
+		},
 		"state folder": func(t *testing.T, dir string) {
 			t.Helper()
 			putFiles(t, dir, map[string]string{".vtc/x": "x", ".vtc/y": "y"})
@@ -201,11 +253,17 @@ func TestTheInProcessReadFallsBackOnWhatItDoesNotRead(t *testing.T) {
 	for name, c := range map[string]struct {
 		change func(t *testing.T, dir string)
 	}{
-		"staged change": {func(t *testing.T, dir string) {
+		"staged removal of the state folder": {func(t *testing.T, dir string) {
 			t.Helper()
-
-			putFiles(t, dir, map[string]string{"a.go": "package q\n"})
-			run(t, dir, "add", "a.go")
+			putFiles(t, dir, map[string]string{".vtc/x": "x"})
+			run(t, dir, "add", "-A")
+			run(t, dir, "commit", "-q", "-m", "state")
+			run(t, dir, "rm", "-r", "-q", "--cached", ".vtc")
+		}},
+		"staged state folder": {func(t *testing.T, dir string) {
+			t.Helper()
+			putFiles(t, dir, map[string]string{".vtc/x": "x"})
+			run(t, dir, "add", "-A")
 		}},
 		"intent to add": {func(t *testing.T, dir string) {
 			t.Helper()
@@ -415,6 +473,49 @@ func TestACachedTreeIsReadWithNoGitProcess(t *testing.T) {
 	}
 }
 
+func TestASnapshotWithIgnoredFoldersIsReadWithNoGitProcess(t *testing.T) {
+	skipUnlessNative(t)
+	dir := repo(t, map[string]string{"a.go": "package a\n", ".gitignore": "*.log\n/build/\n"})
+	putFiles(t, dir, map[string]string{"x.log": "x", "build/out": "1", "build/deep/out.go": "package b\n", "sub/y.log": "y", "n.go": "package n\n"})
+	agree(t, dir, true)
+	wantGit, want, ok := Repo{}.Snapshot(t.Context(), dir)
+	if !ok || want["build/deep/out.go"] == "" || want["x.log"] == "" {
+		t.Fatalf("git read %+v %q", wantGit, want)
+	}
+	t.Setenv("PATH", t.TempDir())
+	got, files, ok := Repo{Now: time.Now, Environ: os.Environ()}.Snapshot(t.Context(), dir)
+	if !ok || got != wantGit || !maps.Equal(files, want) {
+		t.Fatalf("with no git on PATH: %+v %q, want %+v %q", got, files, wantGit, want)
+	}
+}
+
+func TestANestedRepositoryInAnIgnoredFolderIsLeftToGit(t *testing.T) {
+	skipUnlessNative(t)
+	dir := repo(t, map[string]string{"a.go": "package a\n", ".gitignore": "/build/\n"})
+	putFiles(t, dir, map[string]string{"build/out": "1", "build/inner/x.go": "package x\n"})
+	run(t, filepath.Join(dir, "build", "inner"), "init", "-q")
+	fast, fastFiles, _ := Repo{Now: time.Now, Environ: os.Environ()}.Snapshot(t.Context(), dir)
+	slow, slowFiles, _ := Repo{}.Snapshot(t.Context(), dir)
+	if fast != slow || !maps.Equal(fastFiles, slowFiles) {
+		t.Fatalf("Snapshot %+v %q, through git %+v %q", fast, fastFiles, slow, slowFiles)
+	}
+}
+
+func TestAVariableOnlyTheNetworkReadsKeepsTheReadInProcess(t *testing.T) {
+	skipUnlessNative(t)
+	dir := repo(t, map[string]string{"a.go": "package a\n", ".gitignore": "*.log\n"})
+	putFiles(t, dir, map[string]string{"x.log": "x", "n.go": "package n\n"})
+	for name, value := range map[string]string{
+		"GIT_SSL_CAINFO": "/etc/ssl/ca.pem", "GIT_SSL_NO_VERIFY": "1", "GIT_PROXY_SSL_CAINFO": "/etc/ssl/ca.pem", "GIT_SSH_VARIANT": "ssh",
+		"GIT_HTTP_USER_AGENT": "x", "GIT_ALLOW_PROTOCOL": "https", "GIT_MERGE_AUTOEDIT": "no", "GIT_OPTIONAL_LOCKS": "0",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			agree(t, dir, true)
+		})
+	}
+}
+
 func TestAnEditThatKeepsTheSizeAndTheModifiedTimeChangesTheTree(t *testing.T) {
 	skipUnlessNative(t)
 	dir := repo(t, map[string]string{"a.go": "package a\n"})
@@ -598,5 +699,39 @@ func TestATrackedFileRemovedAfterItsHashMakesTheTreeDirty(t *testing.T) {
 	}
 	if !snap.native.list.dirty {
 		t.Fatal("a tracked file removed after its hash left the tree clean")
+	}
+}
+
+func TestAnIndexWithoutATreeExtensionBuildsItsRootOnceAndItMatchesHeadsTree(t *testing.T) {
+	isolateGit(t)
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	files := map[string]string{}
+	for i := range 300 {
+		files[fmt.Sprintf("p%d/q%d.go", i%7, i)] = "package p\n"
+	}
+	putFiles(t, dir, files)
+	run(t, dir, "add", "-A")
+	run(t, dir, "commit", "-q", "-m", "base")
+	run(t, dir, "rm", "-r", "--cached", "-q", ".")
+	run(t, dir, "add", "-A")
+	data, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := formats["sha1"]
+	first, err := parseIndex(data, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := run(t, dir, "rev-parse", "HEAD^{tree}"); fmt.Sprintf("%x", first.root) != want {
+		t.Fatalf("root %x, want HEAD's tree %s", first.root, want)
+	}
+	if allocs := testing.AllocsPerRun(5, func() {
+		if _, err := parseIndex(data, f); err != nil {
+			t.Fatal(err)
+		}
+	}); allocs > 2*300 {
+		t.Fatalf("parsing the same index again made %v allocations, want the root reused", allocs)
 	}
 }

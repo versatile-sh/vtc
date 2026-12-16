@@ -25,18 +25,17 @@ func (env Env) times() fs.Times {
 }
 
 func (env Env) request(step port.Step, jobs int, only []string, tests map[string][]string, warn io.Writer) (port.SplitRequest, error) {
-	times, err := env.times().Load(step.ID, step.Split.By)
+	recorded, err := env.times().Recorded(step.ID, step.Split.By)
 	if errors.Is(err, fs.ErrCorruptTimes) {
 		fmt.Fprintf(warn, "vtc: %v; planning %s as if no time were recorded\n", err, step.ID)
-		times, err = nil, nil
+		err = nil
 	}
 	if err != nil {
 		return port.SplitRequest{}, err
 	}
-	overhead, _ := env.times().Overhead(step.ID, step.Split.By)
-	req := port.SplitRequest{Step: step, Root: env.Dir, Times: times, Fallback: jobs, OneMachine: true, WarmBuild: env.build.warm, Only: only, OnlyTests: tests, Overhead: overhead}
+	req := port.SplitRequest{Step: step, Root: env.Dir, Times: recorded.Units, Fallback: jobs, OneMachine: true, WarmBuild: env.build.warm, Only: only, OnlyTests: tests, Overhead: recorded.Overhead}
 	if len(only) == 0 && len(tests) == 0 {
-		req.Previous = env.times().Layout(step.ID, step.Split.By)
+		req.Previous = recorded.Layout
 	}
 	return req, nil
 }

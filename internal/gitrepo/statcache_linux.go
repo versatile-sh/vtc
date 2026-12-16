@@ -3,11 +3,9 @@
 package gitrepo
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -118,17 +116,26 @@ func saveHashes(file, top string, paths []string, now time.Time) {
 	}
 	hashed.added = false
 	var b bytes.Buffer
-	w := bufio.NewWriter(&b)
+	var line []byte
 	for _, p := range paths {
 		c, ok := hashed.by[filepath.Join(top, filepath.FromSlash(p))]
 		if !ok || strings.ContainsAny(p, "\t\n") {
 			continue
 		}
 		a := c.at
-		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%x\n", p, a.format, a.size, a.mtime, a.ctime, a.ino, a.dev, a.mode, c.since.UnixNano(), c.sha)
+		line = append(append(append(line[:0], p...), '\t'), a.format...)
+		for _, n := range [...]int64{a.size, a.mtime, a.ctime} {
+			line = strconv.AppendInt(append(line, '\t'), n, 10)
+		}
+		for _, n := range [...]uint64{a.ino, a.dev, uint64(a.mode)} {
+			line = strconv.AppendUint(append(line, '\t'), n, 10)
+		}
+		line = strconv.AppendInt(append(line, '\t'), c.since.UnixNano(), 10)
+		line = hex.AppendEncode(append(line, '\t'), c.sha)
+		b.Write(append(line, '\n'))
 	}
 	hashed.Unlock()
-	if w.Flush() != nil || os.MkdirAll(filepath.Dir(file), 0o700) != nil {
+	if os.MkdirAll(filepath.Dir(file), 0o700) != nil {
 		return
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(file), "tmp-*")

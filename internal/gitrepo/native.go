@@ -98,8 +98,11 @@ func nativeOmitting(dir string, now time.Time, env environ, cache string, omit [
 	if err != nil {
 		return snapshot{}, err
 	}
-	if !bytes.Equal(tree, ix.root) {
-		return snapshot{}, fallback("the index differs from HEAD")
+	staged := !bytes.Equal(tree, ix.root)
+	if staged {
+		if err := s.countsAsStaged(tree, ix, loc.prefix, omit); err != nil {
+			return snapshot{}, err
+		}
 	}
 	short, err := s.abbreviate(head)
 	if err != nil {
@@ -107,7 +110,7 @@ func nativeOmitting(dir string, now time.Time, env environ, cache string, omit [
 	}
 	hashes := hashesFile(cache, loc.top)
 	loadHashes(hashes, loc.top)
-	sc := scanner{loc: loc, f: f, ix: ix, indexTime: indexInfo.ModTime(), now: now, cfg: cfg, env: env, list: listing{omit: omit}}
+	sc := scanner{loc: loc, f: f, ix: ix, indexTime: indexInfo.ModTime(), now: now, cfg: cfg, env: env, list: listing{omit: omit, dirty: staged}}
 	st, err := sc.scan()
 	if err != nil {
 		return snapshot{}, err
@@ -118,6 +121,21 @@ func nativeOmitting(dir string, now time.Time, env environ, cache string, omit [
 	}
 	saveHashes(hashes, loc.top, paths, now)
 	return snapshot{head: short, native: &nativeState{top: loc.top, prefix: loc.prefix, f: f, list: st, paths: paths, known: sc.known}}, nil
+}
+
+func (s *store) countsAsStaged(head []byte, ix gitIndex, prefix string, omit []string) error {
+	state := prefix + ".vtc"
+	if len(omit) > 0 || ix.holds(state) {
+		return fallback("the index differs from HEAD, perhaps only in paths that do not count")
+	}
+	held, err := s.treeHolds(head, state)
+	if err != nil {
+		return err
+	}
+	if held {
+		return fallback("HEAD holds %s and the index does not", state)
+	}
+	return nil
 }
 
 func discover(dir string) (location, error) {

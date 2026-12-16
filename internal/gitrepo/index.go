@@ -3,7 +3,10 @@ package gitrepo
 import (
 	"bytes"
 	"encoding/binary"
+	"slices"
 	"strconv"
+	"strings"
+	"sync"
 )
 
 type indexEntry struct {
@@ -17,6 +20,12 @@ type indexEntry struct {
 	uid   uint32
 	gid   uint32
 	size  uint32
+}
+
+var builtRoot struct {
+	sync.Mutex
+	key  string
+	root []byte
 }
 
 type gitIndex struct {
@@ -122,9 +131,34 @@ func parseIndex(data []byte, f format) (gitIndex, error) {
 		return gitIndex{}, fallback("the index has trailing bytes")
 	}
 	if ix.root == nil {
-		return gitIndex{}, fallback("the index has no valid tree cache")
+		ix.root = ix.builtTree(f, sum)
 	}
 	return ix, nil
+}
+
+func (ix gitIndex) builtTree(f format, sum []byte) []byte {
+	if bytes.Equal(sum, make([]byte, f.size)) {
+		return ix.tree(f)
+	}
+	key := f.name + string(sum)
+	builtRoot.Lock()
+	defer builtRoot.Unlock()
+	if builtRoot.key != key {
+		builtRoot.key, builtRoot.root = key, ix.tree(f)
+	}
+	return builtRoot.root
+}
+
+func (ix gitIndex) tree(f format) []byte {
+	entries := make([]entry, len(ix.entries))
+	for i, e := range ix.entries {
+		entries[i] = entry{mode: strconv.FormatUint(uint64(e.mode), 8), path: e.path, sha: e.sha}
+	}
+	return writeTree(f, entries)
+}
+
+func (ix gitIndex) holds(dir string) bool {
+	return slices.ContainsFunc(ix.entries, func(e indexEntry) bool { return e.path == dir || strings.HasPrefix(e.path, dir+"/") })
 }
 
 func rootTree(ext []byte, f format) ([]byte, int) {
