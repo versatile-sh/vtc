@@ -120,7 +120,7 @@ func TestGoTestWithReuseKeepsBinariesInTheProjectAndIgnoresThem(t *testing.T) {
 	if err != nil || string(got) != "*\n" {
 		t.Fatalf("gitignore %q %v", got, err)
 	}
-	if bins, _ := filepath.Glob(filepath.Join(dir, ".vxc", "vtc", "testbin", "*", "*.test")); len(bins) != 1 {
+	if bins, _ := filepath.Glob(filepath.Join(dir, ".vxc", "vtc", "testbin", "*", "*.test*")); len(bins) != 1 {
 		t.Fatalf("project binaries %v", bins)
 	}
 	if present(filepath.Join(cache, "vtc", "testbin")) {
