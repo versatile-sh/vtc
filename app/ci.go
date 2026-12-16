@@ -739,6 +739,29 @@ func emptyShardWarning(shards, units int) string {
 	return fmt.Sprintf("vtc: warning: --shards %d is above the %d units, so %s will be empty\n", shards, units, plural(shards-units, "shard"))
 }
 
+const failLogLines = 3
+
+func logTail(path string, n int) []string {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil
+	}
+	var lines []string
+	for _, l := range strings.Split(string(data), "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "$ ") {
+			lines = append(lines, truncateLine(l, 300))
+		}
+	}
+	return lines[max(len(lines)-n, 0):]
+}
+
+func truncateLine(l string, n int) string {
+	if len(l) <= n {
+		return l
+	}
+	return l[:n] + "..."
+}
+
 const lopsidedShardFactor = 2
 
 func lopsidedShardWarning(shards []ci.Shard) string {
@@ -963,6 +986,11 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		fmt.Fprintf(stdout, "fail     %s\n", f)
 	}
 	if !rec.Passed {
+		if len(rec.Failed) == 0 {
+			for _, l := range logTail(filepath.Join(dir, ci.LogFile), failLogLines) {
+				fmt.Fprintf(stdout, "error    %s\n", l)
+			}
+		}
 		fmt.Fprintf(stdout, "log      %s\n", filepath.Join(dir, ci.LogFile))
 	}
 	reported = true

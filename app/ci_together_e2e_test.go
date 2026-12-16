@@ -41,7 +41,7 @@ func TestCIPackageWhoseTestsNeedEachOtherPassesAsGoTestDoesAndIsNeverCutAgain(t 
 		{"a real failure", "t.Fatal(\"broken\")", 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			src := "package slow\n\nimport \"testing\"\n\nvar ready bool\n\nfunc TestFirst(t *testing.T) { ready = true }\n\nfunc TestSecond(t *testing.T) {\n\t" + c.second + "\n}\n"
+			src := "package slow\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nvar ready bool\n\nfunc TestFirst(t *testing.T) { ready = true; time.Sleep(300 * time.Millisecond) }\n\nfunc TestSecond(t *testing.T) {\n\t" + c.second + "\n}\n"
 			dir := skewRepo(t, togetherProject, map[string]string{"slow/slow_test.go": src, "mid/mid_test.go": skewTest("mid", sleepTest("TestMid", "10"))})
 			env := newEnv(t, dir)
 			togetherTimes(t, dir)
