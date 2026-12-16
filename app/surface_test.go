@@ -63,7 +63,7 @@ func TestRunTakesNoRunnerFlag(t *testing.T) {
 			t.Fatalf("%s: %d", flag, r.code)
 		}
 	}
-	for _, command := range []string{"cache", "graph", "watch", "prune"} {
+	for _, command := range []string{"graph", "watch", "prune"} {
 		if r := cli(t, env, command); r.code != app.ExitUsage || !strings.Contains(r.stderr, "unknown command") {
 			t.Fatalf("%s: %d %s", command, r.code, r.stderr)
 		}
