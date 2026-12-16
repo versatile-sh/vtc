@@ -5,10 +5,12 @@ import (
 	"os"
 
 	"github.com/versatile-sh/vtc/app"
-	"github.com/versatile-sh/vxc/test/spawntrace"
+	engine "github.com/versatile-sh/vxc/test/app"
 )
 
 func main() {
-	spawntrace.Serve(os.Args)
+	if handled, code := engine.Serve(os.Args, os.Stdout, os.Stderr); handled {
+		os.Exit(code)
+	}
 	os.Exit(app.Main(os.Args[1:], os.Stdout, os.Stderr))
 }

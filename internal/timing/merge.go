@@ -53,6 +53,7 @@ func (m *Merger) Add(f File) error {
 	out.Plans = max(out.Plans, f.Plans)
 	out.Overhead = append(out.Overhead, f.Overhead...)
 	out.Startup = append(out.Startup, f.Startup...)
+	out.Machines = append(out.Machines, f.Machines...)
 	for name, unit := range f.Units {
 		acc, ok := out.Units[name]
 		if !ok {
@@ -90,7 +91,7 @@ func (m *Merger) File() File {
 	for name, unit := range out.Units {
 		slices.SortFunc(unit.Samples, compareSamples)
 		unit.Samples = trimSamples(slices.CompactFunc(unit.Samples, func(a, b Sample) bool { return compareSamples(a, b) == 0 }), keep)
-		if len(unit.Samples) == 0 {
+		if len(unit.Samples) == 0 && !unit.NoCut {
 			delete(out.Units, name)
 			continue
 		}
@@ -109,6 +110,7 @@ func (m *Merger) File() File {
 	if len(out.Startup) == 0 {
 		out.Startup = nil
 	}
+	out.Machines = canonMachines(out.Machines)
 	return out
 }
 

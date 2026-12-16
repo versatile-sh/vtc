@@ -14,6 +14,7 @@ import (
 
 	"github.com/versatile-sh/vtc/core/compare"
 	"github.com/versatile-sh/vtc/core/shard"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 	"github.com/versatile-sh/vtc/internal/store/fs"
 	"github.com/versatile-sh/vtc/internal/trace"
 	"github.com/versatile-sh/vtc/port"
@@ -33,7 +34,7 @@ func (env Env) request(step port.Step, jobs int, only []string, tests map[string
 	if err != nil {
 		return port.SplitRequest{}, err
 	}
-	req := port.SplitRequest{Step: step, Root: env.Dir, Times: recorded.Units, Fallback: jobs, OneMachine: true, WarmBuild: env.build.warm, Only: only, OnlyTests: tests, Overhead: recorded.Overhead}
+	req := port.SplitRequest{Step: step, Root: env.Dir, Times: recorded.Units, Fallback: jobs, OneMachine: true, WarmBuild: env.build.warm, Overlap: env.overlap, Debug: env.debug, Only: only, OnlyTests: tests, Overhead: recorded.Overhead}
 	if len(only) == 0 && len(tests) == 0 {
 		req.Previous = recorded.Layout
 	}
@@ -271,6 +272,10 @@ func (c *collector) collect(step port.Step, results, logPath string) (port.Shard
 	if err != nil {
 		fmt.Fprintf(log, "vtc: %v\n", err)
 		return port.ShardResults{}, false
+	}
+	if step.Splitter == gotestsplit.Name {
+		got.Way = gotestsplit.ReadWay(results)
+		_ = os.Remove(results + gotestsplit.WaySuffix)
 	}
 	return got, true
 }

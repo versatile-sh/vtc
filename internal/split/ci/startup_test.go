@@ -62,7 +62,7 @@ func TestASingleProcessShardRecordsItsStartupFromTheEventsAndNoPerPackageOverhea
 	}
 	at := time.Unix(200, 0).UTC()
 	single := overheadPlan(t, true, overheadTimes(t))
-	f, err := st.ShardTimes(single, 0, at, false, 120*time.Second, []ci.LaneRun{{Units: []string{"m/a", "m/b"}, WallMS: 120000}})
+	f, err := st.ShardTimes(single, 0, at, false, 120*time.Second, []ci.LaneRun{{Units: []string{"m/a", "m/b"}, WallMS: 120000}}, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestASingleProcessShardRecordsItsStartupFromTheEventsAndNoPerPackageOverhea
 		t.Errorf("startup cost %v %v", d, ok)
 	}
 	perPackage := overheadPlan(t, false, overheadTimes(t))
-	g, err := st.ShardTimes(perPackage, 0, at, false, 120*time.Second, []ci.LaneRun{{Units: []string{"m/a", "m/b"}, WallMS: 120000}})
+	g, err := st.ShardTimes(perPackage, 0, at, false, 120*time.Second, []ci.LaneRun{{Units: []string{"m/a", "m/b"}, WallMS: 120000}}, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}

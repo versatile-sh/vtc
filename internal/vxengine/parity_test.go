@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -266,5 +267,48 @@ func TestTheEngineReplaysACodeNeutralEditAsGoTestDoes(t *testing.T) {
 	if fellBack || !slices.Equal(want, cachedPackages(t, got.raw)) || len(want) != 2 {
 		t.Fatalf("after an edit that leaves the linked test binaries unchanged, vxtest replayed %q (fell back %v), go test %q; both must replay m/cut and m/dep",
 			cachedPackages(t, got.raw), fellBack, want)
+	}
+}
+
+func textLines(data []byte) []string {
+	text := string(data)
+	for _, n := range noise {
+		text = n.re.ReplaceAllString(text, n.repl)
+	}
+	return strings.Split(text, "\n")
+}
+
+func results(lines []string) []string {
+	return slices.DeleteFunc(slices.Clone(lines), func(l string) bool {
+		return !strings.HasPrefix(l, "ok  \t") && !strings.HasPrefix(l, "FAIL") && !strings.HasPrefix(l, "?   \t")
+	})
+}
+
+func TestTheEngineWritesGoTestsTextWithoutJSON(t *testing.T) {
+	bin := vxtestBinary(t)
+	t.Setenv("GOFLAGS", "")
+	files := suite()
+	files["d/d_test.go"] = "package d\n\nimport \"testing\"\n\nfunc TestPanic(t *testing.T) { panic(\"in text\") }\n"
+	files["f/f.go"] = "package f\n\nfunc Broken() int { return \"no\" }\n"
+	files["f/f_test.go"] = "package f\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {}\n"
+	files["g/g_test.go"] = "package g\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestVet(t *testing.T) { fmt.Printf(\"%d\", \"no number\") }\n"
+	dir := module(t, files)
+	cache := t.TempDir()
+	for _, words := range [][]string{{"./..."}, {"-count=1", "./a", "./b", "./c"}, {"./a", "./x/a", "-short"}, {"./a", "./f"}, {"./a", "./g"}, {"./none"}} {
+		for run := range 2 {
+			goTo := func(stdout, stderr io.Writer) int {
+				c := exec.CommandContext(t.Context(), "go", append([]string{"test"}, words...)...)
+				c.Dir, c.Env, c.Stdout, c.Stderr = dir, environ(), stdout, stderr
+				return exitCode(t, c.Run())
+			}
+			var want, got bytes.Buffer
+			wantCode := goTo(&want, &want)
+			r := vxengine.Request{Binary: bin, Dir: dir, Args: words, Environ: environ(), Stdout: &got, Stderr: &got, Cache: cache}
+			code := vxengine.Run(t.Context(), r, func() int { return goTo(&got, &got) })
+			lines, wantLines := textLines(got.Bytes()), textLines(want.Bytes())
+			if code != wantCode || !slices.Equal(results(lines), results(wantLines)) || !slices.Equal(slices.Sorted(slices.Values(lines)), slices.Sorted(slices.Values(wantLines))) {
+				t.Errorf("%q, run %d: exit %d, go test %d\n--- engine\n%s--- go test\n%s", words, run, code, wantCode, got.String(), want.String())
+			}
+		}
 	}
 }

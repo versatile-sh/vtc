@@ -231,3 +231,18 @@ func TestPredictUnderPredictsNoMoreThanPlainP75OnAnyTwoLevelSequence(t *testing.
 		t.Fatalf("the jump rule under-predicts %d times, plain p75 %d: it chases the wrong phase", rule, plain)
 	}
 }
+
+func TestPredictTrustsANewestSampleThatDisagreesWildlyWithEveryOlderOne(t *testing.T) {
+	if got := predicted(t, 2902000, 500); got != 500 {
+		t.Fatalf("a stale 2902 s sample then 0.5 s predicts %d ms, want 500: one stale sample must not dominate", got)
+	}
+	if got := predicted(t, 2902000, 2800000, 2900000, 500); got != 500 {
+		t.Fatalf("an older level of about 2900 s then 0.5 s predicts %d ms, want 500", got)
+	}
+	if got := predicted(t, 1000, 100); got != 1000 {
+		t.Fatalf("a 10x drop predicts %d ms, want 1000: only a wild disagreement is trusted at once", got)
+	}
+	if got := predicted(t, 2902000, 500, 2800000); got != 2902000 {
+		t.Fatalf("a rise after the drop predicts %d ms, want the high level", got)
+	}
+}

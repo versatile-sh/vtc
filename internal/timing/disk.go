@@ -155,6 +155,11 @@ func (f File) encode(w io.Writer) error {
 			return err
 		}
 	}
+	if g.Machines != nil {
+		if err := field("machines", g.Machines); err != nil {
+			return err
+		}
+	}
 	_, _ = bw.WriteString("\n}\n")
 	return bw.Flush()
 }
@@ -313,6 +318,7 @@ func normalizeLoaded(f *File) {
 	} else {
 		f.Startup = utcSamples(f.Startup, f.Keep)
 	}
+	f.Machines = canonMachines(f.Machines)
 }
 
 func utcSamples(in []Sample, keep int) []Sample {
@@ -349,6 +355,7 @@ func (f File) canonHead() File {
 	if len(f.Startup) > 0 {
 		g.Startup = utcSamples(f.Startup, g.Keep)
 	}
+	g.Machines = canonMachines(f.Machines)
 	if len(f.Build) > 0 {
 		g.Build = make(map[string]Cost, len(f.Build))
 		for pkg, cost := range f.Build {

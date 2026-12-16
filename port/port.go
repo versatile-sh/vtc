@@ -92,7 +92,7 @@ type Split struct {
 }
 
 // SplitRequest is one split step to plan: recorded times, learned overhead, the jobs as Fallback, the Previous Layout, OneMachine
-// when its shards would share this machine, WarmBuild when a run of this module already filled the go build cache; Only and OnlyTests narrow it; for Check, Cut and Units hold its cut and universe.
+// when its shards would share this machine, WarmBuild when a run of this module already filled the go build cache, Overlap as overlap: true and Debug as debug: true in its options; Only and OnlyTests narrow it; for Check, Cut and Units hold its cut and universe.
 type SplitRequest struct {
 	Overhead   time.Duration
 	Step       Step
@@ -101,6 +101,8 @@ type SplitRequest struct {
 	Fallback   int
 	OneMachine bool
 	WarmBuild  bool
+	Overlap    bool
+	Debug      bool
 	Cut        []string
 	Only       []string
 	OnlyTests  map[string][]string
@@ -143,11 +145,31 @@ type TestResult struct {
 	Cached  bool
 }
 
-// ShardResults is what a shard's results file holds: unit times, test results and package results.
+// ShardResults is what a shard's results file holds: unit times, test results, package results, Flaky, the tests that failed beside extra
+// packages or in a package cut by test and passed when the runner ran their package again, how being the Result, and Way, nil for one process per package.
 type ShardResults struct {
 	Times    map[string]time.Duration
 	Tests    []TestResult
 	Packages []TestResult
+	Flaky    []TestResult
+	Way      *Way
+}
+
+// Way is how a runner cut packages by test into processes of its own: the time it expected from its records without a cut and with it, the
+// time the tests took, and when they began.
+type Way struct {
+	Plain    time.Duration
+	Expected time.Duration
+	Took     time.Duration
+	Began    time.Time
+	Cut      []CutPackage
+}
+
+// CutPackage is a package that ran in Processes, and the time its last run took by the records.
+type CutPackage struct {
+	Name      string
+	Processes int
+	Recorded  time.Duration
 }
 
 // Splitter turns a split step into shards that finish together, reads back what each shard ran and checks that
@@ -206,7 +228,8 @@ type StepSource interface {
 }
 
 // Invocation is one step to execute, with the absolute paths it runs in and writes to; Results is $VTC_RESULTS, Hold a file
-// its processes inherit, Shared a TmpDir others use now, and InheritTmp leaves TMPDIR as the environment has it, ignoring TmpDir.
+// its processes inherit, Shared a TmpDir others use now, InheritTmp leaves TMPDIR as it is,
+// AsWritten refuses a faster equal command, State is the folder vtc keeps its records in, and Beside says others run at once.
 type Invocation struct {
 	Step    Step
 	Dir     string
@@ -217,6 +240,9 @@ type Invocation struct {
 	Shared  bool
 
 	InheritTmp bool
+	AsWritten  bool
+	State      string
+	Beside     bool
 }
 
 // Outcome is how one execution ended and what the kernel accounted for it.

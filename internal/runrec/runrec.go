@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	iofs "io/fs"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -101,6 +102,27 @@ type Step struct {
 	PeakRSSKiB    int64  `json:"peak_rss_kib"`
 	EstimateMS    int64  `json:"estimate_ms,omitempty"`
 	ReusedFrom    string `json:"reused_from,omitempty"`
+	Way           *Way   `json:"way,omitempty"`
+}
+
+// Way is the processes of each package the engine cut by test on one machine, and how long the tests were expected to take without and with
+// the cut, and took.
+type Way struct {
+	Cut        map[string]int `json:"cut"`
+	PlainMS    int64          `json:"plain_ms"`
+	ExpectedMS int64          `json:"expected_ms"`
+	TookMS     int64          `json:"took_ms"`
+}
+
+func wayOf(w *port.Way) *Way {
+	if w == nil {
+		return nil
+	}
+	out := &Way{Cut: map[string]int{}, PlainMS: w.Plain.Milliseconds(), ExpectedMS: w.Expected.Milliseconds(), TookMS: w.Took.Milliseconds()}
+	for _, c := range w.Cut {
+		out.Cut[c.Name] = c.Processes
+	}
+	return out
 }
 
 // Unit is one package or top-level test: its outcome, time, whether the test cache replayed it and the estimated time that saved.
@@ -181,7 +203,7 @@ func Build(in Input) Record {
 		r.CPUMS += cpu
 		r.PeakRSSKiB = max(r.PeakRSSKiB, s.PeakRSSKiB)
 		r.Steps = append(r.Steps, Step{ID: s.ID, SplitOf: s.SplitOf, Status: string(s.Status), ExitCode: s.ExitCode, StartOffsetMS: s.StartOffsetMS,
-			WallMS: s.WallMS, CPUMS: cpu, PeakRSSKiB: s.PeakRSSKiB, EstimateMS: s.EstimateMS, ReusedFrom: s.ReusedFrom})
+			WallMS: s.WallMS, CPUMS: cpu, PeakRSSKiB: s.PeakRSSKiB, EstimateMS: s.EstimateMS, ReusedFrom: s.ReusedFrom, Way: wayOf(in.Results[s.ID].Way)})
 		got, ok := in.Results[s.ID]
 		if !ok {
 			continue
@@ -189,6 +211,7 @@ func Build(in Input) Record {
 		r.units(s, got, in.Before[cmp.Or(s.SplitOf, s.ID)])
 	}
 	r.flaky(in.Flaky)
+	r.passedAgain(in.Results)
 	if r.Cache.Units > 0 {
 		r.Cache.HitRate = math.Round(float64(r.Cache.Hits)/float64(r.Cache.Units)*1000) / 1000
 	}
@@ -249,6 +272,17 @@ func (r *Record) flaky(rep *flaky.Report) {
 		r.Flaky = append(r.Flaky, Flaky{Name: name, Package: it.Package, Label: it.Label, Passed: it.Passed, Failed: it.Failed})
 		if i, ok := at[name]; ok {
 			r.Tests[i].Retries, r.Tests[i].Flaky = it.Runs, it.Label
+		}
+	}
+}
+
+func (r *Record) passedAgain(results map[string]port.ShardResults) {
+	for _, id := range slices.Sorted(maps.Keys(results)) {
+		for _, f := range results[id].Flaky {
+			r.Flaky = append(r.Flaky, Flaky{Name: f.Name, Package: f.Package, Label: flaky.LabelFlaky, Passed: 1})
+			if i := slices.IndexFunc(r.Tests, func(t Unit) bool { return t.Name == f.Name }); i >= 0 {
+				r.Tests[i].Retries, r.Tests[i].Flaky = 1, flaky.LabelFlaky
+			}
 		}
 	}
 }

@@ -280,6 +280,22 @@
                         "array"
                       ]
                     },
+                    "debug": {
+                      "description": "gotest, vtc run: true links the test binaries of the vxtest engine with debug information, which they are built without by default; VTC_DEBUG=1 does the same.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "flags": {
                       "description": "gotest: the go test flags every shard runs with.",
                       "items": {
@@ -362,6 +378,22 @@
                     },
                     "overhead": {
                       "description": "gotest: a duration charged to every package in a shard for its test binary.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "overlap": {
+                      "description": "gotest, vtc run: true lets packages whose recorded run mostly waited run beside the -p ones; a package that fails there runs again without them and, when it passes, is reported as flaky.",
                       "items": {
                         "type": [
                           "string",

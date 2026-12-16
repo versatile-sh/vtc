@@ -15,6 +15,7 @@ import (
 
 	"github.com/versatile-sh/vtc/core/sched"
 	"github.com/versatile-sh/vtc/core/shard"
+	"github.com/versatile-sh/vtc/internal/split/ci"
 	"github.com/versatile-sh/vtc/internal/split/gotest"
 	"github.com/versatile-sh/vtc/internal/tmpslot"
 	"github.com/versatile-sh/vtc/internal/trace"
@@ -89,6 +90,7 @@ type stepRunner struct {
 	units     map[string]int
 	capture   map[string]bool
 	observe   func(id string, got port.ShardResults)
+	reference bool
 }
 
 func newStepRunner(env Env, executor port.Executor, dir port.RunDir) *stepRunner {
@@ -290,8 +292,9 @@ func (r *stepRunner) dropTmp(t stepTmp, remove bool) {
 
 const resultsRedirect = ` > "$VTC_RESULTS"`
 
+// plainGoTest reports whether step runs nothing but go test, itself or through vtc go-test, which gives its tests the same TMPDIR.
 func plainGoTest(step port.Step) bool {
-	return len(step.Run) == 1 && gotest.Plain(step.Run[0], resultsRedirect)
+	return len(step.Run) == 1 && gotest.Plain(strings.ReplaceAll(step.Run[0], ci.Quote(self())+" go-test ", "go test "), resultsRedirect)
 }
 
 func (r *stepRunner) plainGoTest(step port.Step) bool {
@@ -349,7 +352,7 @@ func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 }
 
 func (r *stepRunner) runStep(ctx context.Context, step port.Step) port.Outcome {
-	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(step.ID)}
+	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(step.ID), AsWritten: r.reference || pinnedToGo(r.splits[step.SplitOf]), State: filepath.Join(absDir(r.env.Dir), stateDir)}
 	if step.Splitter != "" {
 		inv.Results = r.results(step.ID)
 	}
@@ -459,6 +462,12 @@ func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invoc
 func (r *stepRunner) keepResults(step port.Step, got port.ShardResults, passed bool) {
 	if r.observe != nil {
 		r.observe(step.ID, got)
+	}
+	for _, t := range got.Flaky {
+		fmt.Fprintf(r.live, "flaky    %s  %s\n", t.Name, t.Result)
+	}
+	if line := wayLine(got.Way); line != "" {
+		fmt.Fprintf(r.live, "way      %s  %s\n", step.ID, line)
 	}
 	r.mu.Lock()
 	g, grouped := r.groups[step.SplitOf]

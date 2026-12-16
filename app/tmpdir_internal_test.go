@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/versatile-sh/vtc/internal/split/ci"
+	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 	"github.com/versatile-sh/vtc/port"
 )
 
@@ -46,5 +48,24 @@ func TestSlotTmpdirIsStablePerProjectAndGate(t *testing.T) {
 	base := a.slotBase(worstRoot, port.Step{})
 	if base != b.slotBase(worstRoot, port.Step{}) || base == other.slotBase(worstRoot, port.Step{}) || base == gate.slotBase(worstRoot, port.Step{}) {
 		t.Fatalf("slot base %s must repeat for one project and gate and differ for another project or gate", base)
+	}
+}
+
+func TestAShardOfTheEngineKeepsTheTMPDIROfTheGoTestItStandsFor(t *testing.T) {
+	exe := ci.Quote(self())
+	one := exe + " go-test " + gotestsplit.EngineWord + " -json m/a"
+	for command, want := range map[string]bool{
+		one + resultsRedirect: true,
+		exe + " go-test " + gotestsplit.EngineWord + " " + gotestsplit.ReuseWord + " -json 'm/a b'" + resultsRedirect: true,
+		"{ s=0; " + one + " || s=$?; " + one + " || s=$?; exit $s; }" + resultsRedirect:                               true,
+		"go test ./...":           true,
+		one + " && ./other":       false,
+		"/bin/other go-test m/a":  false,
+		exe + " run":              false,
+		one + " -exec ./wrap m/b": false,
+	} {
+		if got := plainGoTest(port.Step{Run: []string{command}}); got != want {
+			t.Errorf("%q: runs nothing but go test %v, want %v", command, got, want)
+		}
 	}
 }

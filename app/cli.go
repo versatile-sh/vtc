@@ -39,7 +39,7 @@ var runCommand = command{
 		".vtc/runs/<name>/ with report.json and one log per step. Output of the steps is never streamed:\n" +
 		"the live lines say when each starts and ends, and `vtc report` shows the logs of failures.",
 	options: []option{
-		filterOption, affectedOption, baseOption, sinceOption, forceSelectionOption, allOption, forceOption, concurrencyOption,
+		filterOption, affectedOption, baseOption, sinceOption, forceSelectionOption, allOption, forceOption, concurrencyOption, overlapOption, debugOption,
 		{[]string{"cpus"}, "<n>", "CPU budget in cores, 0 for none (default the machine's CPUs or its cgroup quota, or budget.cpus in vtc.yml): a step starts when the cores it used in its last five passed runs fit what the running ones leave; a step with no record counts as 1 core; a step whose estimate is above the budget (an unknown one with --cpus below 1 included) runs alone"},
 		{[]string{"mem"}, "<size>", "memory budget such as 512M or 2G, 0 for none (default the memory available when the run starts, or budget.mem in vtc.yml): a step starts when its recorded peak memory fits what the running ones leave; a step with no record counts as no memory"},
 		serialOption,
@@ -60,7 +60,7 @@ var planCommand = command{
 	example: "vtc plan --affected",
 	summary: "Print the plan of a run: waves, shards, estimates and the selection.",
 	options: []option{
-		filterOption, affectedOption, baseOption, sinceOption, forceSelectionOption, allOption, forceOption, concurrencyOption, serialOption,
+		filterOption, affectedOption, baseOption, sinceOption, forceSelectionOption, allOption, forceOption, concurrencyOption, overlapOption, debugOption, serialOption,
 		{[]string{"units"}, "", "list every package and test of each shard instead of the first three"},
 		gateOption,
 		{[]string{"json"}, "", "print the plan as JSON, with the units of every shard"},
@@ -75,6 +75,8 @@ var (
 	sinceOption          = option{[]string{"since"}, "<rev>", "same as --affected --base <rev>"}
 	forceSelectionOption = option{[]string{"force-selection"}, "", "with --affected: narrow every step the selection narrows, whatever its trust"}
 	concurrencyOption    = option{[]string{"concurrency", "jobs"}, "<n|N%>", "steps and shards running at once (default half the CPUs); 1 runs one at a time, still split"}
+	debugOption          = option{[]string{"debug"}, "", "link the test binaries of the vxtest engine with debug information, as debug: true in the split options of every gotest step or VTC_DEBUG=1 do; they are built without it by default"}
+	overlapOption        = option{[]string{"overlap"}, "", "let Go packages whose recorded run mostly waited run beside the -p ones, as overlap: true in the split options\nof every gotest step; one that fails there runs again without them and, when it passes, is reported as flaky"}
 	allOption            = option{[]string{"all"}, "", "run every package of every go test step; without it, a trusted go test step (select and split by gotest)\nruns only the packages that changed since its last pass on this machine; affected: false in the file does the same"}
 	forceOption          = option{[]string{"force"}, "", "run every package of every go test step, as --all"}
 	serialOption         = option{[]string{"serial"}, "", "the reference run: one step at a time in file order, split steps unsplit"}

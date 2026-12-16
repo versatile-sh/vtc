@@ -100,6 +100,16 @@ func (l layouter) freeze() map[string]map[string][]string {
 	return out
 }
 
+func (l layouter) named(pkg string) bool {
+	return slices.ContainsFunc(l.in.NoCut, func(pat string) bool {
+		if !strings.Contains(pat, "/") {
+			return false
+		}
+		ok, _ := path.Match(pat, pkg)
+		return ok
+	})
+}
+
 func (l layouter) noCut(pkg, test string) bool {
 	if l.in.Times.Units[pkg+" "+test].NoCut {
 		return true

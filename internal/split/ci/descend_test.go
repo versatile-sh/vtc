@@ -95,7 +95,7 @@ func TestATopLevelParallelTestWithOneChildIsTimedByTheChildrenOfThatChild(t *tes
 		t.Fatal(err)
 	}
 	p := wholePlan(t, map[string][]string{"m/p": {"TestN"}})
-	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 100*time.Second, nil)
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 100*time.Second, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}

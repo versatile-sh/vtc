@@ -13,7 +13,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -40,7 +42,11 @@ func (g *Go) testFilesOf(ctx context.Context, dir string, pkgs []string) map[str
 	if err != nil {
 		return nil
 	}
-	known := make(map[string]testFiles, len(pkgs))
+	return readTestFiles(out)
+}
+
+func readTestFiles(out []byte) map[string]testFiles {
+	known := map[string]testFiles{}
 	dec := json.NewDecoder(bytes.NewReader(out))
 	for {
 		var f testFiles
@@ -53,6 +59,38 @@ func (g *Go) testFilesOf(ctx context.Context, dir string, pkgs []string) map[str
 		}
 		known[f.ImportPath] = f
 	}
+}
+
+// DeclaredTests returns what ListTests does for each of pkgs, without a package of which a test file changed after since.
+func (g *Go) DeclaredTests(ctx context.Context, dir string, pkgs []string, since time.Time) (map[string][]string, error) {
+	out, err := g.run.Run(ctx, dir, "go", append([]string{"list", TestFilesJSON}, pkgs...)...)
+	if err != nil {
+		return nil, fmt.Errorf("go list the test files: %w", err)
+	}
+	known := readTestFiles(out)
+	tests := make(map[string][]string, len(pkgs))
+	for _, p := range pkgs {
+		f, ok := known[p]
+		if !ok {
+			return nil, fmt.Errorf("go list names no test files of %s", p)
+		}
+		if f.changedAfter(since) {
+			continue
+		}
+		if tests[p], err = g.declared(ctx, dir, p, known); err != nil {
+			return nil, err
+		}
+	}
+	return tests, nil
+}
+
+func (f testFiles) changedAfter(since time.Time) bool {
+	for _, name := range slices.Concat(f.TestGoFiles, f.XTestGoFiles) {
+		if info, err := os.Stat(filepath.Join(f.Dir, name)); err != nil || info.ModTime().After(since) {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *Go) declared(ctx context.Context, dir, pkg string, known map[string]testFiles) ([]string, error) {

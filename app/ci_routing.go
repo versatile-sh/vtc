@@ -142,6 +142,14 @@ func (t ciTarget) route(inv ci.Invocation) []routedRun {
 	return out
 }
 
+func (t ciTarget) routeAll(invs []ci.Invocation) []routedRun {
+	var out []routedRun
+	for _, inv := range invs {
+		out = append(out, t.route(inv)...)
+	}
+	return out
+}
+
 func (t ciTarget) singleProcess() bool {
 	return t.wrapper != nil || pinnedToEngine(t.step)
 }

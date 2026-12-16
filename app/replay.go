@@ -28,6 +28,7 @@ const (
 	replaySuffix  = ".replay.json"
 	replaySettled = 2 * time.Second
 	resultsVar    = "VTC_RESULTS"
+	debugVar      = "VTC_DEBUG"
 )
 
 type replayCapture struct {

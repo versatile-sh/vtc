@@ -362,7 +362,7 @@ func TestShardTimesKeepSubtestsOfSlowTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := wholePlan(t, map[string][]string{"m/p": {"TestHeavy", "TestLight"}})
-	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 9*time.Second, nil)
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 9*time.Second, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func TestShardTimesKeepSubtestsOfSlowTests(t *testing.T) {
 			t.Errorf("%s was timed", unit)
 		}
 	}
-	off, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), false, 9*time.Second, nil)
+	off, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), false, 9*time.Second, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +446,7 @@ func TestAVanishedSubtestStopsBeingPlannedAfterTwoRuns(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f, err := st.ShardTimes(p, i, time.Unix(int64(1000*round), 0).UTC(), true, 10*time.Second, nil)
+			f, err := st.ShardTimes(p, i, time.Unix(int64(1000*round), 0).UTC(), true, 10*time.Second, nil, ci.Host{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -507,7 +507,7 @@ func TestParallelSubtestsAreTimedByTheirActiveIntervals(t *testing.T) {
 		t.Fatalf("elapsed and active of a paused subtest: %+v", a)
 	}
 	p := wholePlan(t, map[string][]string{"m/p": {"TestPar"}})
-	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 6*time.Second, nil)
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 6*time.Second, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +542,7 @@ func TestAParentThatWaitsForParallelSubtestsIsTimedByTheirWall(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := wholePlan(t, map[string][]string{"m/p": {"TestPar"}})
-	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 10*time.Second, nil)
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 10*time.Second, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,7 +561,7 @@ func TestARepeatedStreamDoesNotCountASubtestTwiceInItsShare(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := wholePlan(t, map[string][]string{"m/p": {"TestPar"}})
-	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 12*time.Second, nil)
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 12*time.Second, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,7 +591,7 @@ func TestAParallelParentIsTimedFromWhenItResumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := wholePlan(t, map[string][]string{"m/p": {"TestPar"}})
-	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 10*time.Second, nil)
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 10*time.Second, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -622,7 +622,7 @@ func TestSequentialSubtestsKeepTheirElapsedTimeWithinGosResolution(t *testing.T)
 		t.Fatal(err)
 	}
 	p := wholePlan(t, map[string][]string{"m/p": {"TestSeq"}})
-	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 7*time.Second, nil)
+	f, err := st.ShardTimes(p, 0, time.Unix(200, 0).UTC(), true, 7*time.Second, nil, ci.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}

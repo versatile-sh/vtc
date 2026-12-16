@@ -51,7 +51,9 @@ type Env struct {
 	Trace    string
 	Warn     io.Writer
 
-	build buildMark
+	build   buildMark
+	overlap bool
+	debug   bool
 }
 
 func (env Env) temp() string {

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -29,7 +30,9 @@ import (
 const Override = "VTC_VXTEST"
 
 // Request is one go test invocation, the vxtest binary to run it with, or in this process when Binary is empty and InProcess
-// is set, and the absolute directory of vxtest's caches.
+// is set, the absolute directory of vxtest's caches, State, the absolute folder vtc writes its records to while tests run, and
+// Overlap, which passes -overlap to a vxtest that knows it, and Debug, which passes -debug to link the test binaries with debug information. Cut lets one that can report it to the file CutReport run a long package, known to
+// pass in one process as it is, in several processes. Started is told when a test binary runs, at once for a Binary.
 type Request struct {
 	Binary    string
 	InProcess bool
@@ -39,7 +42,13 @@ type Request struct {
 	Stdout    io.Writer
 	Stderr    io.Writer
 	Cache     string
+	Overlap   bool
+	Debug     bool
+	Cut       bool
+	CutReport string
 	Groups    func(pgid int)
+	State     string
+	Started   func()
 }
 
 const waitDelay = 5 * time.Second
@@ -102,14 +111,38 @@ func InProcessAllowed(environ []string) bool {
 	return recoveryPinned || lookup(environ, InProcessVar) == "on"
 }
 
-// Run runs r through vxtest and returns its exit code; fallback runs instead when vxtest cannot run r as go test would.
+// Run runs r through vxtest and returns its exit code; a vxtest that refuses r with the build mode scheduled gets it once
+// more with go, and fallback runs instead when vxtest cannot run r as go test would.
 func Run(ctx context.Context, r Request, fallback func() int) int {
 	args, ok := Args(r)
 	if !ok {
 		return fallback()
 	}
-	out := &watched{w: r.Stdout, want: requested(r.Args), done: map[string]bool{}}
-	errs := &lockedBuffer{}
+	if plain, _ := Args(r.basic()); !slices.Equal(plain, args) {
+		next := fallback
+		fallback = func() int { return run(ctx, r, plain, next) }
+	}
+	fell, next := false, fallback
+	code := run(ctx, r, args, func() int { fell = true; return next() })
+	if p, ok := split(r.Args); ok && !fell && code <= 1 && slices.Contains(args[:5], BuildScheduled) {
+		noteWarm(r.Environ, p)
+	}
+	return code
+}
+
+// basic is r as every vxtest understands it: built by go test -c, with no option that an older one lacks.
+func (r Request) basic() Request {
+	r.Environ = append(slices.Clone(r.Environ), BuildVar+"="+BuildGo)
+	r.State, r.Overlap, r.Debug, r.Cut = "", false, false, false
+	return r
+}
+
+func run(ctx context.Context, r Request, args []string, fallback func() int) int {
+	errs := &heldErrors{w: r.Stderr, text: !asJSON(r.Args)}
+	out := &watched{w: r.Stdout, first: func() { errs.release(false) }, want: requested(r.Args), done: map[string]bool{}, text: !asJSON(r.Args)}
+	if r.Binary != "" && r.Started != nil {
+		r.Started()
+	}
 	if r.Binary == "" {
 		return inProcess(ctx, r, args, out, errs, fallback)
 	}
@@ -118,7 +151,7 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 	if err != nil && !out.hasWritten() && ctx.Err() == nil && (!errors.As(err, &exit) || exit.ExitCode() == 2) {
 		return fallback()
 	}
-	_, _ = r.Stderr.Write(errs.bytes())
+	errs.release(true)
 	code := exitCode(err)
 	if missing := out.missing(); len(missing) > 0 && ctx.Err() == nil {
 		fmt.Fprintf(r.Stderr, "vxtest: no result event for %d of the requested packages: %s\n", len(missing), strings.Join(missing, " "))
@@ -127,12 +160,12 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 	return code
 }
 
-func inProcess(ctx context.Context, r Request, args []string, out *watched, errs *lockedBuffer, fallback func() int) int {
+func inProcess(ctx context.Context, r Request, args []string, out *watched, errs *heldErrors, fallback func() int) int {
 	code := recovered(ctx, r, args, out, errs)
 	if code == 2 && !out.hasWritten() && ctx.Err() == nil {
 		return fallback()
 	}
-	_, _ = r.Stderr.Write(errs.bytes())
+	errs.release(true)
 	if missing := out.missing(); len(missing) > 0 && ctx.Err() == nil {
 		fmt.Fprintf(r.Stderr, "vxtest: no result event for %d of the requested packages: %s\n", len(missing), strings.Join(missing, " "))
 		return max(code, 1)
@@ -140,7 +173,7 @@ func inProcess(ctx context.Context, r Request, args []string, out *watched, errs
 	return code
 }
 
-func recovered(ctx context.Context, r Request, args []string, out *watched, errs *lockedBuffer) (code int) {
+func recovered(ctx context.Context, r Request, args []string, out *watched, errs *heldErrors) (code int) {
 	defer func() {
 		if p := recover(); p != nil {
 			fmt.Fprintf(errs, "vxtest: panic: %v\n", p)
@@ -148,8 +181,14 @@ func recovered(ctx context.Context, r Request, args []string, out *watched, errs
 		}
 	}()
 	ctx = app.WithEnv(ctx, r.Environ)
+	if r.State != "" {
+		ctx = app.WithOwnFolder(ctx, r.State)
+	}
 	if r.Groups != nil {
 		ctx = app.WithProcessGroups(ctx, r.Groups)
+	}
+	if r.Started != nil {
+		ctx = app.WithTestStarted(ctx, r.Started)
 	}
 	return appTest(ctx, r.Dir, args, out, errs)
 }
@@ -173,26 +212,61 @@ func command(ctx context.Context, r Request, args []string, stdout, stderr io.Wr
 	return c
 }
 
-type lockedBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
+// heldErrors keeps what vxtest writes to standard error until it is released: a fallback drops it, and once vxtest has
+// written its first output each line goes out at once, in the order a log shared with standard output has under go test.
+// With text output it leaves out the line of its own timings, which go test does not print.
+type heldErrors struct {
+	mu   sync.Mutex
+	w    io.Writer
+	held bytes.Buffer
+	open bool
+	text bool
 }
 
-func (l *lockedBuffer) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
+var timingLine = regexp.MustCompile(`^vxtest: [0-9.]+s wall, [0-9.]+s cpu: [^\n]*\n$`)
+
+func (h *heldErrors) Write(p []byte) (int, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.held.Write(p)
+	if h.open {
+		return len(p), h.pass(false)
+	}
+	return len(p), nil
 }
 
-func (l *lockedBuffer) bytes() []byte {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return slices.Clone(l.b.Bytes())
+func (h *heldErrors) pass(rest bool) error {
+	for {
+		i := bytes.IndexByte(h.held.Bytes(), 0x0a)
+		if i < 0 {
+			break
+		}
+		if line := h.held.Next(i + 1); !h.text || !timingLine.Match(line) {
+			if _, err := h.w.Write(line); err != nil {
+				return err
+			}
+		}
+	}
+	if !rest && h.text {
+		return nil
+	}
+	_, err := h.held.WriteTo(h.w)
+	return err
+}
+
+// release writes what is held and lets the rest through; end is set once vxtest is over.
+func (h *heldErrors) release(end bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.open = true
+	_ = h.pass(end)
 }
 
 type watched struct {
 	mu    sync.Mutex
 	w     io.Writer
+	first func()
+	text  bool
 	wrote bool
 	want  []string
 	done  map[string]bool
@@ -202,7 +276,10 @@ type watched struct {
 func (w *watched) Write(b []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.wrote = w.wrote || len(b) > 0
+	if !w.wrote && len(b) > 0 {
+		w.wrote = true
+		w.first()
+	}
 	w.scan(b)
 	return w.w.Write(b)
 }
@@ -223,6 +300,11 @@ func (w *watched) scan(b []byte) {
 		if i < 0 {
 			return
 		}
+		if w.text {
+			w.resultLine(string(w.line[:i]))
+			w.line = w.line[i+1:]
+			continue
+		}
 		var e struct{ Action, Package, Test string }
 		if json.Unmarshal(w.line[:i], &e) == nil && e.Test == "" && (e.Action == "pass" || e.Action == "fail" || e.Action == "skip") {
 			w.done[e.Package] = true
@@ -230,6 +312,17 @@ func (w *watched) scan(b []byte) {
 		w.line = w.line[i+1:]
 	}
 }
+
+func (w *watched) resultLine(line string) {
+	verdict, rest, ok := strings.Cut(line, "\t")
+	pkg, _, _ := strings.Cut(rest, "\t")
+	pkg, _, _ = strings.Cut(pkg, " ")
+	if ok && slices.Contains(resultWords, strings.TrimRight(verdict, " ")) {
+		w.done[pkg] = true
+	}
+}
+
+var resultWords = []string{"ok", "FAIL", "?"}
 
 func (w *watched) missing() []string {
 	w.mu.Lock()
@@ -244,11 +337,11 @@ func (w *watched) missing() []string {
 }
 
 func requested(words []string) []string {
-	_, pkgs, ok := split(words)
-	if !ok || slices.ContainsFunc(pkgs, func(p string) bool { return strings.Contains(p, "...") || strings.HasPrefix(p, ".") }) {
+	p, ok := split(words)
+	if !ok || slices.ContainsFunc(p.pkgs, func(p string) bool { return strings.Contains(p, "...") || strings.HasPrefix(p, ".") }) {
 		return nil
 	}
-	return pkgs
+	return p.pkgs
 }
 
 // Args returns the vxtest command line of r, or false when the binary, a word, the environment or the cache keeps r off
@@ -257,48 +350,79 @@ func Args(r Request) ([]string, bool) {
 	if (r.Binary == "" && !r.InProcess) || r.Cache == "" || lookup(r.Environ, "GOFLAGS") != "" {
 		return nil, false
 	}
-	flags, pkgs, ok := split(r.Args)
+	p, ok := split(r.Args)
 	if !ok {
 		return nil, false
 	}
-	own := []string{"-all", "-no-config", "-remote=", "-build", "go", "-cache", r.Cache}
-	return slices.Concat(own, pkgs, []string{"--"}, flags), true
+	own := []string{"-all", "-no-config", "-remote=", "-build", buildMode(r.Environ, p), "-cache", r.Cache}
+	if r.Binary != "" && r.State != "" {
+		own = append(own, "-own-folder", r.State)
+	}
+	if r.Overlap {
+		own = append(own, "-overlap")
+	}
+	if r.Debug {
+		own = append(own, "-debug")
+	}
+	if r.Cut && r.CutReport != "" {
+		own = append(own, "-split=auto", "-split-report", r.CutReport)
+	}
+	return slices.Concat(own, p.pkgs, []string{"--"}, p.flags), true
 }
 
-func split(words []string) ([]string, []string, bool) {
-	json := false
+// Takes reports whether vxtest runs the words of a go test command in environ, a package at least among them, as go test would.
+func Takes(words, environ []string) bool {
+	_, ok := split(words)
+	return ok && lookup(environ, "GOFLAGS") == ""
+}
+
+func asJSON(words []string) bool {
+	p, ok := split(words)
+	return ok && p.json
+}
+
+type parsed struct {
+	flags, pkgs []string
+	json        bool
+}
+
+// split reads the words as go test does: flags, packages, and flags again; a word after those belongs to the test binary.
+func split(words []string) (parsed, bool) {
+	var p parsed
 	for i := 0; i < len(words); i++ {
 		w := words[i]
 		if !strings.HasPrefix(w, "-") {
-			pkgs := words[i:]
-			if !json || slices.ContainsFunc(pkgs, func(p string) bool { return strings.HasPrefix(p, "-") }) {
-				return nil, nil, false
+			if len(p.pkgs) > 0 && !slices.Equal(words[i-len(p.pkgs):i], p.pkgs) {
+				return parsed{}, false
 			}
-			return words[:i], pkgs, true
+			p.pkgs = append(p.pkgs, w)
+			continue
 		}
+		start := i
 		name, value, has := strings.Cut(strings.TrimLeft(w, "-"), "=")
 		switch {
 		case slices.Contains(bareFlags, name):
 			if has {
-				return nil, nil, false
+				return parsed{}, false
 			}
-			json = json || name == "json"
+			p.json = p.json || name == "json"
 		case slices.Contains(valueFlags, name):
 			if !has {
 				if i+1 >= len(words) {
-					return nil, nil, false
+					return parsed{}, false
 				}
 				i++
 				value = words[i]
 			}
 			if !valid(name, value) {
-				return nil, nil, false
+				return parsed{}, false
 			}
 		default:
-			return nil, nil, false
+			return parsed{}, false
 		}
+		p.flags = append(p.flags, words[start:i+1]...)
 	}
-	return nil, nil, false
+	return p, len(p.pkgs) > 0
 }
 
 func valid(name, value string) bool {
@@ -320,6 +444,24 @@ func lookup(environ []string, key string) string {
 		}
 	}
 	return v
+}
+
+// BuildVar is the environment variable that picks how vxtest builds the test binaries: BuildScheduled or BuildGo. Without it
+// vxtest gets BuildScheduled, but BuildGo on a CI machine that holds nothing an earlier scheduled build compiled.
+const BuildVar = "VTC_VXTEST_BUILD"
+
+// BuildScheduled lets vxtest compile every package as soon as its imports exist; BuildGo builds through go test -c.
+const (
+	BuildScheduled = "scheduled"
+	BuildGo        = "go"
+)
+
+func buildMode(environ []string, p parsed) string {
+	switch set := lookup(environ, BuildVar); {
+	case set == BuildGo, set == "" && cold(environ, p):
+		return BuildGo
+	}
+	return BuildScheduled
 }
 
 // EngineVar is the environment variable that picks the engine of every split go test step: go runs go test, vxtest or empty runs vxtest.
