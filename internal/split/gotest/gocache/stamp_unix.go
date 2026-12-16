@@ -53,7 +53,7 @@ func appendStat(out []byte, st *syscall.Stat_t, changed time.Time) ([]byte, time
 	out = append(out, ' ')
 	out = strconv.AppendUint(out, st.Ino, 10)
 	out = append(out, ' ')
-	out = strconv.AppendUint(out, uint64(st.Mode), 8)
+	out = strconv.AppendUint(out, uint64(fileMode(uint32(st.Mode))), 8)
 	out = append(out, ' ')
 	out = strconv.AppendInt(out, st.Size, 10)
 	out = append(out, ' ')
@@ -80,3 +80,31 @@ func stat(path string, st *syscall.Stat_t) error {
 }
 
 func unsigned[T ~int32 | ~uint32 | ~uint64](v T) uint64 { return uint64(v) }
+
+func fileMode(m uint32) fs.FileMode {
+	mode := fs.FileMode(m & 0o777)
+	switch m & syscall.S_IFMT {
+	case syscall.S_IFBLK:
+		mode |= fs.ModeDevice
+	case syscall.S_IFCHR:
+		mode |= fs.ModeDevice | fs.ModeCharDevice
+	case syscall.S_IFDIR:
+		mode |= fs.ModeDir
+	case syscall.S_IFIFO:
+		mode |= fs.ModeNamedPipe
+	case syscall.S_IFLNK:
+		mode |= fs.ModeSymlink
+	case syscall.S_IFSOCK:
+		mode |= fs.ModeSocket
+	}
+	if m&syscall.S_ISGID != 0 {
+		mode |= fs.ModeSetgid
+	}
+	if m&syscall.S_ISUID != 0 {
+		mode |= fs.ModeSetuid
+	}
+	if m&syscall.S_ISVTX != 0 {
+		mode |= fs.ModeSticky
+	}
+	return mode
+}

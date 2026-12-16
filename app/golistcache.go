@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"go/scanner"
 	"go/token"
+	"hash"
 	"io"
 	"io/fs"
 	"maps"
@@ -68,7 +69,8 @@ func (c goCLI) list(ctx context.Context, dir, name string, args []string) ([]byt
 		writeListCache(file, entry, out)
 		return out, nil
 	}
-	if !readable {
+	strict, sure := key.strict(before)
+	if !readable || !sure {
 		return c.cli.Run(ctx, dir, name, args...)
 	}
 	entry.Modules = before.modules()
@@ -92,7 +94,7 @@ func (c goCLI) list(ctx context.Context, dir, name string, args []string) ([]byt
 		}
 		entry.Native, entry.Others = read.ok && bytes.Equal(read.out, out), read.others
 	}
-	if after, ok := key.scan(); ok && after.strict == before.strict && after.holds(entry) {
+	if key.still(strict, entry) {
 		writeListCache(file, entry, out)
 	} else if vouched {
 		return c.cli.Run(ctx, dir, name, args...)
@@ -293,12 +295,13 @@ type listTree struct {
 	sources []source
 	racy    []string
 	stamps  string
-	strict  string
+	folders []string
 }
 
 func (k listKey) scan() (*listTree, bool) {
 	t := &listTree{}
-	var stamps, folders strings.Builder
+	var stamps strings.Builder
+	var reader contentReader
 	var line lineBuf
 	add := func(path string) (string, bool) {
 		st, changed, ok := k.stamp(path)
@@ -315,14 +318,14 @@ func (k listKey) scan() (*listTree, bool) {
 		if _, ok := add(f); !ok {
 			return nil, false
 		}
-		fmt.Fprintf(&t.fixed, "%q %s\n", f, contentOf(f))
+		line.text(&t.fixed, f, string(reader.read(f)))
 	}
 	if modules := k.fixed[len(k.fixed)-1]; modules != "" {
 		st, ok := add(modules)
 		if !ok {
 			return nil, false
 		}
-		fmt.Fprintf(&t.fixed, "%q %s %s\n", modules, st, contentOf(modules))
+		line.text(&t.fixed, modules, st+" "+string(reader.read(modules)))
 	}
 	visit := func(root string) error {
 		fmt.Fprintf(&t.names, "in %q\n", root)
@@ -357,11 +360,7 @@ func (k listKey) scan() (*listTree, bool) {
 				}
 			}
 			if d.IsDir() {
-				st, _, ok := k.stamp(path)
-				if !ok {
-					return fs.ErrInvalid
-				}
-				line.text(&folders, path, st)
+				t.folders = append(t.folders, path)
 				return nil
 			}
 			if name != "go.mod" && !strings.HasSuffix(name, ".go") {
@@ -380,8 +379,29 @@ func (k listKey) scan() (*listTree, bool) {
 		}
 	}
 	t.stamps = digestOf(t.names.String(), stamps.String())
-	t.strict = digestOf(t.stamps, folders.String())
 	return t, true
+}
+
+func (k listKey) strict(t *listTree) (string, bool) {
+	var folders strings.Builder
+	var line lineBuf
+	for _, folder := range t.folders {
+		st, _, ok := k.stamp(folder)
+		if !ok {
+			return "", false
+		}
+		line.text(&folders, folder, st)
+	}
+	return digestOf(t.stamps, folders.String()), true
+}
+
+func (k listKey) still(strict string, e listEntry) bool {
+	t, ok := k.scan()
+	if !ok || !t.holds(e) {
+		return false
+	}
+	now, ok := k.strict(t)
+	return ok && now == strict
 }
 
 type lineBuf []byte
@@ -399,9 +419,10 @@ func (l *lineBuf) mode(w io.Writer, path string, m fs.FileMode) {
 }
 
 func (t *listTree) racyContents() [][2]string {
+	var reader contentReader
 	out := make([][2]string, len(t.racy))
 	for i, path := range t.racy {
-		out[i] = [2]string{path, contentOf(path)}
+		out[i] = [2]string{path, string(reader.read(path))}
 	}
 	return out
 }
@@ -410,8 +431,9 @@ func (t *listTree) holds(e listEntry) bool {
 	if e.Stamps != t.stamps {
 		return false
 	}
+	var reader contentReader
 	for _, r := range e.Racy {
-		if contentOf(r[0]) != r[1] {
+		if string(reader.read(r[0])) != r[1] {
 			return false
 		}
 	}
@@ -624,24 +646,55 @@ func embedded(root string) (string, bool) {
 	return hex.EncodeToString(sum.Sum(nil)), true
 }
 
-func contentOf(path string) string {
-	if data, err := os.ReadFile(filepath.Clean(path)); err == nil {
-		return "file " + hexSum(data)
-	}
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return "absent"
-	}
-	sum := sha256.New()
-	for _, e := range entries {
-		fmt.Fprintf(sum, "%q %o\n", e.Name(), uint32(e.Type()))
-	}
-	return "dir " + hex.EncodeToString(sum.Sum(nil))
+type contentReader struct {
+	sum  hash.Hash
+	buf  []byte
+	text []byte
 }
 
-func hexSum(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+var absent = []byte("absent")
+
+func (r *contentReader) read(path string) []byte {
+	if r.sum == nil {
+		r.sum, r.buf = sha256.New(), make([]byte, 32<<10)
+	}
+	r.sum.Reset()
+	kind := r.digest(path)
+	if kind == "" {
+		return absent
+	}
+	r.text = hex.AppendEncode(append(r.text[:0], kind...), r.sum.Sum(r.buf[:0]))
+	return r.text
+}
+
+func (r *contentReader) digest(path string) string {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	for {
+		n, err := f.Read(r.buf)
+		r.sum.Write(r.buf[:n])
+		switch {
+		case errors.Is(err, io.EOF):
+			return "file "
+		case err != nil:
+			return r.names(path)
+		}
+	}
+}
+
+func (r *contentReader) names(path string) string {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return ""
+	}
+	r.sum.Reset()
+	for _, e := range entries {
+		fmt.Fprintf(r.sum, "%q %o\n", e.Name(), uint32(e.Type()))
+	}
+	return "dir "
 }
 
 func readListCache(file string) (listEntry, []byte, bool) {
