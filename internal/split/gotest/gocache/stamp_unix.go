@@ -53,7 +53,7 @@ func appendStat(out []byte, st *syscall.Stat_t, changed time.Time) ([]byte, time
 	out = append(out, ' ')
 	out = strconv.AppendUint(out, st.Ino, 10)
 	out = append(out, ' ')
-	out = strconv.AppendUint(out, uint64(fileMode(uint32(st.Mode))), 8)
+	out = strconv.AppendUint(out, uint64(fileMode(st.Mode)), 8)
 	out = append(out, ' ')
 	out = strconv.AppendInt(out, st.Size, 10)
 	out = append(out, ' ')
@@ -81,7 +81,8 @@ func stat(path string, st *syscall.Stat_t) error {
 
 func unsigned[T ~int32 | ~uint32 | ~uint64](v T) uint64 { return uint64(v) }
 
-func fileMode(m uint32) fs.FileMode {
+func fileMode[T ~uint16 | ~uint32](v T) fs.FileMode {
+	m := uint32(v)
 	mode := fs.FileMode(m & 0o777)
 	switch m & syscall.S_IFMT {
 	case syscall.S_IFBLK:
