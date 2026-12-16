@@ -793,7 +793,6 @@ func (n *node) hash(f format) []byte {
 	return h.Sum(nil)
 }
 
-// compare orders n and o as git orders the entries of a tree: a folder counts as its name with a slash behind it.
 func (n *node) compare(o *node) int {
 	short := min(len(n.name), len(o.name))
 	if c := strings.Compare(n.name[:short], o.name[:short]); c != 0 {
