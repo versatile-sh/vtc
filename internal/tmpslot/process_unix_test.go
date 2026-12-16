@@ -16,12 +16,15 @@ import (
 
 const holderEnv = "TMPSLOT_TEST_HOLD"
 
+var held *tmpslot.Slot
+
 func TestMain(m *testing.M) {
 	if base := os.Getenv(holderEnv); base != "" {
 		s, err := tmpslot.Acquire(base)
 		if err != nil {
 			os.Exit(3)
 		}
+		held = s
 		_, _ = os.Stdout.WriteString(s.Path + "\n")
 		select {}
 	}

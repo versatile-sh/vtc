@@ -327,7 +327,7 @@ jobs:
         run: |
           want=$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... | sed '/^$/d' | sort -u)
           if [ "$SCOPED" = true ]; then
-            planned=$(jq -r '.shards[].units[] | split(" ")[0]' "$RUNNER_TEMP/test-plan/plan.json" | sort -u)
+            planned=$(jq -r '.shards[] | (.units // [])[] | split(" ")[0]' "$RUNNER_TEMP/test-plan/plan.json" | sort -u)
             want=$(comm -12 <(printf '%s\n' "$want") <(printf '%s\n' "$planned"))
             [ -n "$want" ] || { echo "the change reaches no package with tests"; exit 0; }
           fi
@@ -508,7 +508,7 @@ jobs:
         run: |
           want=$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... | sed '/^$/d' | sort -u)
           if [ "$EVENT" = pull_request ] && [ "$FULL" != true ]; then
-            planned=$(jq -r '.shards[].units[] | split(" ")[0]' "$RUNNER_TEMP/race-plan/plan.json" | sort -u)
+            planned=$(jq -r '.shards[] | (.units // [])[] | split(" ")[0]' "$RUNNER_TEMP/race-plan/plan.json" | sort -u)
             want=$(comm -12 <(printf '%s\n' "$want") <(printf '%s\n' "$planned"))
             [ -n "$want" ] || { echo "the change reaches no package with race tests"; exit 0; }
           fi
