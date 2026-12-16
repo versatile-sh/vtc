@@ -87,6 +87,7 @@ func documents() []document {
 		{"vtc.times", 1, "times --json", timesDoc{}},
 		{"vtc.flaky", 1, "flaky --json", flakyDoc{}},
 		{"vtc.doctor", 1, "doctor --json", doctorDoc{}},
+		{"vtc.cache.status", 1, "cache status --json", cacheDoc{}},
 		{"vtc.version", 1, "version --json", BuildInfo{}},
 	}
 }

@@ -260,3 +260,23 @@ func sameFiles(a, b map[string]os.FileInfo) bool {
 	}
 	return true
 }
+
+func TestRunEvictsAStaleStoreAndKeepsTheCurrentOne(t *testing.T) {
+	dir := module(t, suite)
+	cache := t.TempDir()
+	stale := filepath.Join(cache, strings.Repeat("a", 24))
+	if err := os.MkdirAll(stale, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-30 * 24 * time.Hour)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	cached(t, dir, cache, []string{"m/w"}, []string{"-json", "-count=1"})
+	if _, err := os.Stat(stale); err == nil {
+		t.Fatal("the stale store was kept")
+	}
+	if got := binaries(t, cache); len(got) != 1 {
+		t.Fatalf("kept %d binaries, want 1", len(got))
+	}
+}
