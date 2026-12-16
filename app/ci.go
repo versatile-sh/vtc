@@ -739,6 +739,29 @@ func emptyShardWarning(shards, units int) string {
 	return fmt.Sprintf("vtc: warning: --shards %d is above the %d units, so %s will be empty\n", shards, units, plural(shards-units, "shard"))
 }
 
+const failLogLines = 3
+
+func logTail(path string, n int) []string {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil
+	}
+	var lines []string
+	for _, l := range strings.Split(string(data), "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "$ ") {
+			lines = append(lines, truncateLine(l, 300))
+		}
+	}
+	return lines[max(len(lines)-n, 0):]
+}
+
+func truncateLine(l string, n int) string {
+	if len(l) <= n {
+		return l
+	}
+	return l[:n] + "..."
+}
+
 const lopsidedShardFactor = 2
 
 func lopsidedShardWarning(shards []ci.Shard) string {
@@ -963,6 +986,11 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		fmt.Fprintf(stdout, "fail     %s\n", f)
 	}
 	if !rec.Passed {
+		if len(rec.Failed) == 0 {
+			for _, l := range logTail(filepath.Join(dir, ci.LogFile), failLogLines) {
+				fmt.Fprintf(stdout, "error    %s\n", l)
+			}
+		}
 		fmt.Fprintf(stdout, "log      %s\n", filepath.Join(dir, ci.LogFile))
 	}
 	reported = true
@@ -1873,7 +1901,6 @@ func (t ciTarget) tracks(lane ci.Lane, alone bool) [][]ci.Invocation {
 	return out
 }
 
-// launchOrder is the order the tracks start in: the cut packages first, the command of the whole packages, which tests while it builds, last.
 func launchOrder(tracks [][]ci.Invocation) []int {
 	var cut, whole []int
 	for i, track := range tracks {
@@ -1886,7 +1913,6 @@ func launchOrder(tracks [][]ci.Invocation) []int {
 	return append(cut, whole...)
 }
 
-// markBuilt makes an engine command write mark once its first test runs; ok is false for any other command.
 func markBuilt(command, mark string) (string, bool) {
 	engine := ci.Quote(self()) + " go-test " + gotestsplit.EngineWord + " "
 	rest, ok := strings.CutPrefix(command, engine)
@@ -1895,8 +1921,6 @@ func markBuilt(command, mark string) (string, bool) {
 
 const builtPoll = 5 * time.Millisecond
 
-// awaitBuilt returns once mark exists or over is closed: the commands of a shard test side by side, but two of them never compile
-// and link at the same time, which would take the memory of both.
 func awaitBuilt(mark string, over <-chan struct{}) {
 	tick := time.NewTicker(builtPoll)
 	defer tick.Stop()

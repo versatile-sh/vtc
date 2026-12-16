@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func builtVtc(t *testing.T) string {
@@ -53,7 +54,7 @@ func TestARunInProcessReplaysATestWhoseChildReadsTheProjectUntilThatFileChanges(
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"PATH=" + filepath.Dir(goTool) + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + home, "GOCACHE=" + filepath.Join(home, "go"), "GOWORK=off", "GOTOOLCHAIN=local"}
+	env := []string{"PATH=" + filepath.Dir(goTool) + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + home, "GOCACHE=" + filepath.Join(home, "go"), "GOWORK=off", "GOTOOLCHAIN=local", "VXTEST_PATCH_LINK=off"}
 	runs := func(want int, times string) {
 		t.Helper()
 		cmd := exec.Command(bin, "run", "--all")
@@ -76,6 +77,7 @@ func TestARunInProcessReplaysATestWhoseChildReadsTheProjectUntilThatFileChanges(
 	if err := os.WriteFile(filepath.Join(dir, "a", "data.txt"), []byte("two\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	time.Sleep(1100 * time.Millisecond)
 	runs(0, "xxx")
 	runs(0, "xxx")
 }
@@ -94,7 +96,7 @@ func TestATestThatListsTheProjectFolderIsReplayedFromTheSecondRunOn(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"PATH=" + filepath.Dir(goTool) + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + home, "GOCACHE=" + filepath.Join(home, "go"), "GOWORK=off", "GOTOOLCHAIN=local"}
+	env := []string{"PATH=" + filepath.Dir(goTool) + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + home, "GOCACHE=" + filepath.Join(home, "go"), "GOWORK=off", "GOTOOLCHAIN=local", "VXTEST_PATCH_LINK=off"}
 	for _, c := range []struct{ file, times string }{{"", "x"}, {"", "x"}, {"", "x"}, {"new.txt", "xx"}} {
 		if c.file != "" {
 			if err := os.WriteFile(filepath.Join(dir, c.file), nil, 0o644); err != nil {
@@ -120,7 +122,7 @@ func TestAnUnsplitGoTestStepRunsThroughTheEngineButNotTheReferenceRun(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"PATH=" + filepath.Dir(goTool) + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + home, "GOCACHE=" + filepath.Join(home, "go"), "GOWORK=off", "GOTOOLCHAIN=local"}
+	env := []string{"PATH=" + filepath.Dir(goTool) + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + home, "GOCACHE=" + filepath.Join(home, "go"), "GOWORK=off", "GOTOOLCHAIN=local", "VXTEST_PATCH_LINK=off"}
 	kept := filepath.Join(home, "vtc", "vxtest")
 	for _, c := range []struct {
 		yml, mode, extra string
@@ -163,7 +165,7 @@ func TestACheckoutIsNeverAnsweredWithTheTestBinaryOfAnother(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"PATH=" + filepath.Dir(goTool) + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + home, "GOCACHE=" + filepath.Join(home, "go"), "GOWORK=off", "GOTOOLCHAIN=local"}
+	env := []string{"PATH=" + filepath.Dir(goTool) + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + home, "GOCACHE=" + filepath.Join(home, "go"), "GOWORK=off", "GOTOOLCHAIN=local", "VXTEST_PATCH_LINK=off"}
 	for _, c := range []struct {
 		data string
 		code int
@@ -193,7 +195,7 @@ func TestAPassWithoutATraceAfterAnEditOutlivesTheRecordsOfTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"PATH=" + filepath.Dir(goTool) + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + home, "GOCACHE=" + filepath.Join(home, "go"), "GOWORK=off", "GOTOOLCHAIN=local", "VXTEST_SPAWNTRACE=late"}
+	env := []string{"PATH=" + filepath.Dir(goTool) + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + home, "GOCACHE=" + filepath.Join(home, "go"), "GOWORK=off", "GOTOOLCHAIN=local", "VXTEST_PATCH_LINK=off", "VXTEST_SPAWNTRACE=late"}
 	source := filepath.Join(dir, "a", "a_test.go")
 	before, err := os.ReadFile(source)
 	if err != nil {

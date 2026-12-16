@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -62,7 +63,15 @@ type Options struct {
 }
 
 // PatternBudget is the longest -run or -skip pattern a bucket may carry; a package whose cut needs more stays whole.
-const PatternBudget = 64 << 10
+var PatternBudget = PatternBudgetFor(runtime.GOOS)
+
+// PatternBudgetFor is the pattern budget on goos: a Windows shell reads 8191 bytes of a command.
+func PatternBudgetFor(goos string) int {
+	if goos == "windows" {
+		return 5 << 10
+	}
+	return 64 << 10
+}
 
 // Shard is one command to run: whole packages, a -run bucket or the -skip remainder of one package; with Plan.Bins,
 // Bin is the index of the bin that runs it with the other commands of that bin.

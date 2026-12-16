@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -27,5 +29,19 @@ func TestThePlanStaysQuietForBalancedOrTinyPlans(t *testing.T) {
 		if w := lopsidedShardWarning(s); w != "" {
 			t.Fatalf("warning %q for %v, want none", w, s)
 		}
+	}
+}
+
+func TestAShardThatFailsWithoutAFailedTestPrintsTheTailOfItsLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.log")
+	if err := os.WriteFile(path, []byte("$ go test ./...\nok a\n\nsh: -c: line 1: unexpected EOF\nexit status 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := logTail(path, 2)
+	if len(got) != 2 || got[0] != "sh: -c: line 1: unexpected EOF" || got[1] != "exit status 2" {
+		t.Fatalf("tail %q, want the last two lines without the command echoes", got)
+	}
+	if logTail(filepath.Join(t.TempDir(), "none"), 2) != nil {
+		t.Fatal("a missing log has no tail")
 	}
 }

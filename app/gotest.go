@@ -56,7 +56,6 @@ type engineOptions struct {
 	built   string
 }
 
-// cutReport is where the engine says what it cut: beside the results, where the splitter looks for it.
 func (o engineOptions) cutReport(environ []string) string {
 	results, _ := lookupEnv(environ, resultsVar)
 	if !o.cut || !filepath.IsAbs(results) {
@@ -65,7 +64,6 @@ func (o engineOptions) cutReport(environ []string) string {
 	return results + gotestsplit.WaySuffix
 }
 
-// builtMark returns what makes the file of BuiltWord, once, whoever asks and however often.
 func (o engineOptions) builtMark() func() {
 	return sync.OnceFunc(func() {
 		if o.built != "" {
@@ -74,7 +72,6 @@ func (o engineOptions) builtMark() func() {
 	})
 }
 
-// engineWords takes vtc's own words, which follow EngineWord in any order, off the words of the go test command.
 func engineWords(args []string) (engineOptions, []string) {
 	var o engineOptions
 	for ; len(args) > 0; args = args[1:] {

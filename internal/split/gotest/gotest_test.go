@@ -470,3 +470,12 @@ func TestSubtestPatternMatchesEachLevelOfASharedParent(t *testing.T) {
 		t.Fatalf("first-level pattern = %q", got)
 	}
 }
+
+func TestAWindowsCommandStaysUnderTheLimitOfItsShell(t *testing.T) {
+	if got := gotest.PatternBudgetFor("windows"); got+2048 > 8191 {
+		t.Fatalf("a windows pattern of %d bytes plus its command can pass the 8191 bytes the shell reads, which cut a shard command short", got)
+	}
+	if gotest.PatternBudgetFor("linux") != 64<<10 {
+		t.Fatalf("linux budget %d", gotest.PatternBudgetFor("linux"))
+	}
+}

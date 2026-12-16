@@ -17,9 +17,7 @@ const (
 // DefaultKeepPlans is how many recent plan generations keep a unit's timing alive when Prune is given no count.
 const DefaultKeepPlans = 5
 
-// Predict returns the p75 of unit's last Window+1 samples, raised at once to a jump up or a level confirmed since the
-// last jump; it falls only as that p75 falls. A unit that jumped twice lately gets that p75 alone, and a newest sample
-// WildFactor times below every earlier one in the window is trusted alone.
+// Predict returns the p75 of unit's last Window+1 samples, raised at once to a jump up or a level confirmed since the last jump.
 func (f File) Predict(unit string) (time.Duration, bool) {
 	u, ok := f.Units[unit]
 	if !ok || len(u.Samples) == 0 {

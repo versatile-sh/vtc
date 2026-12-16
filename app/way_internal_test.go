@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,9 @@ func TestTheWayLineSaysWhatWasCutAndWhyAndNothingWithoutACut(t *testing.T) {
 }
 
 func TestACutIsReportedBesideTheResultsAndReadOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the vxtest engine does not run on Windows (vxengine.Find)")
+	}
 	dir := t.TempDir()
 	engine, results := filepath.Join(dir, "vxtest"), filepath.Join(dir, "results.json")
 	script := "#!/bin/sh\nprintf '%s ' \"$@\" >" + filepath.Join(dir, "args") + "\nwhile [ $# -gt 0 ]; do\n\t[ \"$1\" = -split-report ] && printf '{\"schema\":\"vxtest.split/1\",\"plain_seconds\":7,\"split\":[{\"package\":\"m/a\",\"processes\":3}]}' >\"$2\"\n\tshift\ndone\n" +

@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- A shard that fails with no failed test prints the last lines of its log as `error` lines, so a command the shell could not run shows its cause in the CI log.
 - `vtc plan --shards` warns on stderr when one shard is estimated at more than twice the median shard: its biggest unit could not be cut or its recorded times are stale.
 - `vtc run --debug`, `debug: true` in the split options of a gotest step and `VTC_DEBUG=1` link the test binaries of the vxtest engine with debug information, which they are built without by default; each reaches vxtest as `-debug`.
 - `vtc cache status [--json]` lists the kept test binaries (build flags, binaries, size, last use) and the stores earlier versions left in the user cache, and `vtc clean [--all]` deletes the project's `.vxc/vtc` folder and prints the bytes freed (#614).
@@ -32,6 +33,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- On Windows a `-run` pattern over 5 KiB keeps its package whole: the shell read 8191 bytes of a command and cut a longer one short.
 - A newest timing sample 100 times below every earlier one in the prediction window is trusted at once, so a stale sample no longer fixes a unit's estimate for several plans.
 - The planner keeps balancing the shards beside a unit it cannot cut: a cut that does not lower the slowest shard still wins when it lowers the next ones, and moving pieces of a cut package together no longer fills a shard up to the slowest shard that holds none of them.
 - On one machine, `tests: true` lets the vxtest engine cut the one package that holds up the run by test inside its one process, into several processes of the one test binary, instead of starting an engine per shard or, with more shards than `--concurrency`, cutting nothing. It cuts only what passed in one process as it is now, so the first run after an edit is whole; a part that fails makes the package run whole once, that run is the result, and a package that passes only whole is never cut again. `vtc run` prints a `way` line when something was cut, and the run record gains the optional `way` of a step. `local: shards` keeps the shards.
