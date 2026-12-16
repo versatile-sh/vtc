@@ -96,13 +96,7 @@ Each feature has one state:
 
 Needs [mise](https://mise.jdx.dev) for `--from mise`. Linux, macOS and Windows are tested in CI; on Windows `--ui=tui` is not available and falls back to the stream. The command is `vtc`. Pick one way to install it.
 
-**Homebrew** (macOS), once a release is published:
-
-```sh
-brew install versatile-sh/tap/vtc
-```
-
-**Release archive** (Linux, macOS and Windows, amd64 and arm64): download `vtc_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) from the [releases page](https://github.com/versatile-sh/vtc/releases), check it against `checksums.txt` and put `vtc` on your `PATH`. The release also carries `THIRD_PARTY_NOTICES.txt`, and each archive has a build provenance attestation that `gh attestation verify <archive> --repo versatile-sh/vtc` checks.
+**Release archive** (Linux, macOS and Windows, amd64 and arm64), from the first release after v1.0.0: download `vtc_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) from the [releases page](https://github.com/versatile-sh/vtc/releases), check it against `checksums.txt` and put `vtc` on your `PATH`. The release also carries `THIRD_PARTY_NOTICES.txt` and SPDX and CycloneDX SBOMs, and each archive has build provenance and SBOM attestations that `gh attestation verify <archive> --repo versatile-sh/vtc` checks ([verifying a release](SECURITY.md#verifying-a-release)).
 
 ```sh
 sha256sum --check --ignore-missing checksums.txt
@@ -1319,7 +1313,7 @@ go test -race -count=1 ./...
   <img src="docs/assets/section-security-light.svg" alt="Security" width="100%">
 </picture>
 
-vtc runs the commands of `vtc.yml` through `sh -c`, with the environment of the shell that started it. Treat the file like a script and run only files you trust. Planning a split step runs `go list` and parses `_test.go` files; only when a test file cannot be parsed does it fall back to `go test -list`, which compiles that package's test binary and runs it, so its `init` functions and `TestMain` run during planning. Keep secrets out of commands and step definitions: commands are recorded as written, and the values of a step's `env` are not copied into the run record. vtc makes no network call. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+vtc runs the commands of `vtc.yml` through `sh -c`, with the environment of the shell that started it. Treat the file like a script and run only files you trust. Planning a split step runs `go list` and parses `_test.go` files; only when a test file cannot be parsed does it fall back to `go test -list`, which compiles that package's test binary and runs it, so its `init` functions and `TestMain` run during planning. Keep secrets out of commands and step definitions: commands are recorded as written, and the values of a step's `env` are not copied into the run record. vtc has no telemetry and connects only where you configure it to: the [OpenTelemetry](#opentelemetry) export when an `OTEL_EXPORTER_OTLP_*` endpoint is set, and the vxtest engine's OTLP export and remote cache (`VXTEST_REMOTE`); `tools/no-network.sh` keeps every other linked package off the network. What vtc reads, writes, runs and sends is in [docs/threat-model.md](docs/threat-model.md), and the evidence a security review can check is in [docs/trust.md](docs/trust.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 <a id="contributing"></a>
 
@@ -1337,4 +1331,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md): the layout, the check, and how to add a 
   <img src="docs/assets/section-license-light.svg" alt="License" width="100%">
 </picture>
 
-MIT. See [LICENSE](LICENSE). The binary depends on the Go standard library (BSD-3-Clause) and one YAML library, `go.yaml.in/yaml/v3` (MIT and Apache-2.0). No dependency is copyleft.
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The binary links the Go standard library (BSD-3-Clause), the vxtest engine of [vxc](https://github.com/versatile-sh/vxc) (MIT, with code derived from Go's `test2json`, BSD-3-Clause), `go.yaml.in/yaml/v3` (MIT and Apache-2.0), `github.com/zeebo/xxh3` (BSD-2-Clause) and `golang.org/x/mod` and `golang.org/x/sys` (BSD-3-Clause). No linked code is copyleft; `tools/licence-check.sh` checks it on every change. Governance, support and the draft trademark policy: [GOVERNANCE.md](GOVERNANCE.md), [SUPPORT.md](SUPPORT.md), [TRADEMARKS.md](TRADEMARKS.md).
