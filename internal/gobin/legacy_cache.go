@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const (
@@ -19,8 +20,8 @@ const (
 // LegacyFolders are the folders vtc kept under <userCache>/shinsoku before the rename; its runner keeps results there.
 var LegacyFolders = []string{"githashes", "goenv", "golist", "jsgraph"}
 
-// MigrateLegacy, for this release only, moves the folders vtc kept under <userCache>/shinsoku before the rename (LegacyFolders) into
-// <userCache>/vtc, once; an entry already there wins. Anything else under shinsoku belongs to its runner and stays. It reports whether anything moved.
+// MigrateLegacy moves, for this release only, the folders vtc kept under <userCache>/shinsoku into <userCache>/vtc once.
+// An entry already there wins and shinsoku/results stays; it reports whether anything moved.
 func MigrateLegacy(userCache string) bool {
 	if userCache == "" {
 		return false
@@ -88,12 +89,41 @@ func adopt(r Request, p plan, store string) {
 		if os.Rename(old, store) == nil {
 			return
 		}
-		if copyStore(old, store) == nil {
+		tmp, err := os.MkdirTemp(filepath.Dir(store), ".adopt-")
+		if err != nil {
+			return
+		}
+		if copyStore(old, tmp) == nil && os.Rename(tmp, store) == nil {
 			_ = os.RemoveAll(old)
 			return
 		}
-		_ = os.RemoveAll(store)
+		_ = os.RemoveAll(tmp)
 	}
+}
+
+// clearIdle removes the stores of root not used for an hour, then root itself when nothing is left.
+func clearIdle(root string, now time.Time) Freed {
+	var freed Freed
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return freed
+	}
+	for _, e := range ents {
+		if !e.IsDir() || !isKey(e.Name()) {
+			continue
+		}
+		dir := filepath.Join(root, e.Name())
+		if now.Sub(readUsed(dir)) < inUseGrace {
+			continue
+		}
+		n := readSize(dir)
+		if os.RemoveAll(dir) == nil {
+			freed.Stores++
+			freed.Bytes += n
+		}
+	}
+	_ = os.Remove(root)
+	return freed
 }
 
 func copyStore(from, to string) error {
@@ -145,7 +175,7 @@ func migrateLegacy(r Request, p plan) {
 	moved := MigrateLegacy(r.UserCache)
 	adopt(r, p, filepath.Join(r.Cache, key(r, p)))
 	for _, root := range LegacyRoots(r.UserCache) {
-		if Clear(root).Stores > 0 {
+		if clearIdle(root, r.Now()).Stores > 0 {
 			moved = true
 		}
 	}

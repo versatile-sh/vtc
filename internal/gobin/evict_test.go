@@ -130,3 +130,25 @@ func TestInspectListsEachStoreNewestFirst(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestEvictDeletesLeftoverTemporaryDirectoriesOlderThanAnHour(t *testing.T) {
+	root := t.TempDir()
+	dir := addStore(t, root, 0, epoch, 10)
+	stale, fresh := filepath.Join(dir, "tmp", "c1"), filepath.Join(dir, "tmp", "c2")
+	for _, d := range []string{stale, fresh} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := epoch.Add(-2 * time.Hour)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(fresh, epoch, epoch); err != nil {
+		t.Fatal(err)
+	}
+	Evict(root, "", epoch, DefaultMaxBytes)
+	if exists(stale) || !exists(fresh) {
+		t.Fatalf("stale kept %v, fresh kept %v", exists(stale), exists(fresh))
+	}
+}

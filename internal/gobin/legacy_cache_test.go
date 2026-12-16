@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -55,6 +56,12 @@ func TestRunMovesTheOldStoreOfItsCheckoutAndDeletesTheRestOnTheFirstRun(t *testi
 	write(t, filepath.Join(oldVtc, strings.Repeat("a", 24), "big.test"), "other checkout")
 	write(t, filepath.Join(oldShinsoku, strings.Repeat("b", 24), "big.test"), "other checkout")
 	write(t, filepath.Join(user, "shinsoku", "results", "r"), "runner")
+	idle := time.Now().Add(-2 * time.Hour)
+	for _, d := range []string{filepath.Join(oldVtc, strings.Repeat("a", 24)), filepath.Join(oldShinsoku, strings.Repeat("b", 24))} {
+		if err := os.Chtimes(d, idle, idle); err != nil {
+			t.Fatal(err)
+		}
+	}
 	fresh := t.TempDir()
 	code, notice := withLegacy(t, dir, fresh, user)
 	if code != 0 || len(binariesIn(t, fresh)) != 1 {
@@ -175,5 +182,72 @@ func TestRunTellsOnceThatTheLegacyMigrationEndsNextRelease(t *testing.T) {
 	}
 	if read(filepath.Join(user, "vtc", "goenv", "a")) != "x" || read(filepath.Join(user, "shinsoku", "results", "r")) != "runner" {
 		t.Fatal("goenv not moved or results touched")
+	}
+}
+
+func legacyFixture(t *testing.T) (Request, plan, string) {
+	t.Helper()
+	r := Request{Dir: t.TempDir(), Environ: os.Environ(), UserCache: t.TempDir(), Now: time.Now}
+	p, _ := parse([]string{"-json", "-count=1", "./..."})
+	return r, p, filepath.Join(t.TempDir(), "store")
+}
+
+func TestAdoptLeavesAnExistingStoreAlone(t *testing.T) {
+	r, p, store := legacyFixture(t)
+	write(t, filepath.Join(LegacyRoots(r.UserCache)[0], legacyKey(r, p), "x.test"), "old")
+	write(t, filepath.Join(store, "x.test"), "live")
+	adopt(r, p, store)
+	if read(filepath.Join(store, "x.test")) != "live" || !exists(filepath.Join(LegacyRoots(r.UserCache)[0], legacyKey(r, p))) {
+		t.Fatal("a store that was not ours was replaced or the old one was dropped")
+	}
+}
+
+func TestConcurrentAdoptsLeaveOneCompleteStoreAndNoTemporaryDirectory(t *testing.T) {
+	r, p, store := legacyFixture(t)
+	write(t, filepath.Join(LegacyRoots(r.UserCache)[1], legacyKey(r, p), "x.test"), "old")
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() { adopt(r, p, store) })
+	}
+	wg.Wait()
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(store), ".adopt-*"))
+	if read(filepath.Join(store, "x.test")) != "old" || len(left) != 0 {
+		t.Fatalf("store %q, temporary dirs %v", read(filepath.Join(store, "x.test")), left)
+	}
+}
+
+func TestClearIdleKeepsAStoreUsedWithinTheHour(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "testbin")
+	idle := addStore(t, root, 0, epoch.Add(-2*time.Hour), 10)
+	busy := addStore(t, root, 1, epoch.Add(-time.Minute), 10)
+	got := clearIdle(root, epoch)
+	if exists(idle) || !exists(busy) || got.Stores != 1 || !exists(root) {
+		t.Fatalf("idle %v busy %v root %v freed %+v", exists(idle), exists(busy), exists(root), got)
+	}
+	if clearIdle(root, epoch.Add(3*time.Hour)); exists(root) {
+		t.Fatal("the emptied legacy folder was kept")
+	}
+}
+
+func TestRunKeepsItsStoreWhileSiblingsEvictWithATinyCap(t *testing.T) {
+	dir := tinyModule(t)
+	cache := t.TempDir()
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				Evict(cache, "", time.Now(), 1)
+			}
+		}
+	})
+	code, _ := withLegacy(t, dir, cache, "")
+	close(done)
+	wg.Wait()
+	if code != 0 || len(binariesIn(t, cache)) != 1 {
+		t.Fatalf("exit %d, binaries %v", code, binariesIn(t, cache))
 	}
 }

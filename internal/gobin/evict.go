@@ -159,7 +159,8 @@ func readUsed(dir string) time.Time {
 	return time.Time{}
 }
 
-// Evict removes from root the stores unused for MaxAge, then the least recently used ones until the rest fits maxBytes; the store named keep stays. Errors are ignored: a cache must never fail a run.
+// Evict removes the stores of root unused for MaxAge, then the least recently used ones until the rest fits maxBytes.
+// The store named keep and any store used within the last hour stay; errors are ignored.
 func Evict(root, keep string, now time.Time, maxBytes int64) Freed {
 	var freed Freed
 	ents, err := os.ReadDir(root)
@@ -179,6 +180,7 @@ func Evict(root, keep string, now time.Time, maxBytes int64) Freed {
 			continue
 		}
 		dir := filepath.Join(root, e.Name())
+		sweepTmp(dir, now)
 		s := store{name: e.Name(), used: readUsed(dir), size: readSize(dir)}
 		switch {
 		case s.name == keep:
@@ -202,6 +204,45 @@ func Evict(root, keep string, now time.Time, maxBytes int64) Freed {
 		total -= s.size
 	}
 	return freed
+}
+
+func hold(r Request, store, flags string) func() {
+	if os.MkdirAll(store, 0o750) != nil {
+		return func() {}
+	}
+	markUsed(store, flags, r.Now())
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		t := time.NewTicker(inUseGrace / 4)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				markUsed(store, flags, r.Now())
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-finished
+	}
+}
+
+func sweepTmp(dir string, now time.Time) {
+	tmp := filepath.Join(dir, "tmp")
+	ents, err := os.ReadDir(tmp)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > inUseGrace {
+			_ = os.RemoveAll(filepath.Join(tmp, e.Name()))
+		}
+	}
 }
 
 func settle(r Request, name string) {

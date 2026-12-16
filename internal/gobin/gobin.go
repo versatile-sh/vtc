@@ -141,6 +141,7 @@ func Run(ctx context.Context, r Request) int {
 		return goTest(ctx, r)
 	}
 	migrateLegacy(r, p)
+	defer hold(r, filepath.Join(r.Cache, key(r, p)), strings.Join(buildFlags(r, p), " "))()
 	bctx, building := trace.Start(ctx, "build", "test-binaries")
 	bins, err := build(bctx, r, p, pkgs)
 	building.Int("packages", int64(len(pkgs)))
@@ -258,7 +259,6 @@ func build(ctx context.Context, r Request, p plan, pkgs []pkg) (map[string]strin
 	if err := os.MkdirAll(work, 0o750); err != nil {
 		return nil, err
 	}
-	markUsed(store, strings.Join(buildFlags(r, p), " "), r.Now())
 	bins := map[string]string{}
 	for _, group := range groups(pkgs) {
 		dir, err := os.MkdirTemp(work, "c")

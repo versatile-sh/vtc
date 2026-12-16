@@ -127,3 +127,16 @@ func TestGoTestWithReuseKeepsBinariesInTheProjectAndIgnoresThem(t *testing.T) {
 		t.Fatal("binaries went to the user cache")
 	}
 }
+
+func TestGoTestWarnsOnAnInvalidTestbinSize(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{"go.mod": "module m\n\ngo 1.21\n", "a_test.go": "package m\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := cli(t, newEnv(t, dir, "XDG_CACHE_HOME="+t.TempDir(), "VTC_TESTBIN_MAX_SIZE=lots"), "go-test", "-json", "-count=1", "./...")
+	if r.code != 0 || !strings.Contains(r.stderr, "VTC_TESTBIN_MAX_SIZE") {
+		t.Fatalf("%d %s", r.code, r.stderr)
+	}
+}

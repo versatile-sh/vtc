@@ -34,7 +34,7 @@ func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 			cache = localTestbin(env.Dir)
 			ignoreVxc(env.Dir)
 		}
-		return gobin.Run(ctx, gobin.Request{Dir: env.Dir, Args: args, Environ: env.Environ, Now: env.Now, Stdout: stdout, Stderr: stderr, Cache: cache, MaxBytes: testbinMax(env.Environ), UserCache: vxengine.UserCacheDir(env.Environ)})
+		return gobin.Run(ctx, gobin.Request{Dir: env.Dir, Args: args, Environ: env.Environ, Now: env.Now, Stdout: stdout, Stderr: stderr, Cache: cache, MaxBytes: testbinMax(env.Environ, stderr), UserCache: vxengine.UserCacheDir(env.Environ)})
 	}
 	if !engine {
 		return goRoute()
@@ -51,13 +51,17 @@ func subdir(root, name string) string {
 	return filepath.Join(root, name)
 }
 
-func testbinMax(environ []string) int64 {
-	if v, ok := lookupEnv(environ, "VTC_TESTBIN_MAX_SIZE"); ok {
-		if n, err := gobin.ParseSize(v); err == nil {
-			return n
-		}
+func testbinMax(environ []string, stderr io.Writer) int64 {
+	v, ok := lookupEnv(environ, "VTC_TESTBIN_MAX_SIZE")
+	if !ok {
+		return gobin.DefaultMaxBytes
 	}
-	return gobin.DefaultMaxBytes
+	n, err := gobin.ParseSize(v)
+	if err != nil {
+		fmt.Fprintf(stderr, "vtc: warning: VTC_TESTBIN_MAX_SIZE=%q is not a size such as 512M or 10G; using 10G\n", v)
+		return gobin.DefaultMaxBytes
+	}
+	return n
 }
 
 func localTestbin(dir string) string {
