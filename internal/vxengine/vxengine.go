@@ -29,10 +29,7 @@ import (
 // Override is the environment variable naming the vxtest binary to run instead of vxtest on PATH; off runs none.
 const Override = "VTC_VXTEST"
 
-// Request is one go test invocation, the vxtest binary to run it with, or in this process when Binary is empty and InProcess
-// is set, the absolute directory of vxtest's caches, State, the absolute folder vtc writes its records to while tests run, and
-// Overlap, which passes -overlap to a vxtest that knows it, and Debug, which passes -debug to link the test binaries with debug information. Cut lets one that can report it to the file CutReport run a long package, known to
-// pass in one process as it is, in several processes. Started is told when a test binary runs, at once for a Binary.
+// Request is one go test invocation, the vxtest binary to run it with, or in this process when Binary is empty.
 type Request struct {
 	Binary    string
 	InProcess bool
@@ -130,7 +127,6 @@ func Run(ctx context.Context, r Request, fallback func() int) int {
 	return code
 }
 
-// basic is r as every vxtest understands it: built by go test -c, with no option that an older one lacks.
 func (r Request) basic() Request {
 	r.Environ = append(slices.Clone(r.Environ), BuildVar+"="+BuildGo)
 	r.State, r.Overlap, r.Debug, r.Cut = "", false, false, false
@@ -212,9 +208,6 @@ func command(ctx context.Context, r Request, args []string, stdout, stderr io.Wr
 	return c
 }
 
-// heldErrors keeps what vxtest writes to standard error until it is released: a fallback drops it, and once vxtest has
-// written its first output each line goes out at once, in the order a log shared with standard output has under go test.
-// With text output it leaves out the line of its own timings, which go test does not print.
 type heldErrors struct {
 	mu   sync.Mutex
 	w    io.Writer
@@ -254,7 +247,6 @@ func (h *heldErrors) pass(rest bool) error {
 	return err
 }
 
-// release writes what is held and lets the rest through; end is set once vxtest is over.
 func (h *heldErrors) release(end bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -386,7 +378,6 @@ type parsed struct {
 	json        bool
 }
 
-// split reads the words as go test does: flags, packages, and flags again; a word after those belongs to the test binary.
 func split(words []string) (parsed, bool) {
 	var p parsed
 	for i := 0; i < len(words); i++ {

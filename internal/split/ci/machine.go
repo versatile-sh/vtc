@@ -127,8 +127,6 @@ func (m machine) change(l *load, out, in string, weights map[string]time.Duratio
 	*l = m.load(l.units, weights)
 }
 
-// pack spreads units over k machines. One more package never counts as free there, even when the learned overhead is 0: the
-// packages would pile up beside the longest one while another machine stays idle.
 func (m machine) pack(units []string, weights map[string]time.Duration, k int) [][]string {
 	told := m
 	m.overhead = max(m.overhead, leastStart)

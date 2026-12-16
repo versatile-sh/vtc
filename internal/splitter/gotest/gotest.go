@@ -116,9 +116,8 @@ type options struct {
 	rules         []Rule
 }
 
-// EngineWord is the first go-test word of a shard run through the vxtest engine; ReuseWord follows it with binaries: reuse,
-// OverlapWord with overlap: true, CutWord with tests: true on one machine, StateWord with the folder vtc keeps its records in, which the engine is told apart from the project, and
-// BuiltWord with a file to make once the first test binary of the command is built and started, or nothing more will be built.
+// EngineWord is the first go-test word of a shard run through the vxtest engine; the words after it are vtc's own:
+// reuse, overlap, cut, state and built.
 const (
 	EngineWord  = "-engine=vxtest"
 	ReuseWord   = "-binaries=reuse"
@@ -886,8 +885,6 @@ func (s Splitter) Check(ctx context.Context, req port.SplitRequest, ran []port.S
 	return nil
 }
 
-// listCut adds to tests those of each package the engine cut, as its sources declare them, and returns these packages. A package of which
-// a test file changed since the tests began is left out: what ran cannot be held against the tests of now.
 func (s Splitter) listCut(ctx context.Context, req port.SplitRequest, ran []port.ShardResults, tests map[string][]string) ([]string, error) {
 	var cut []string
 	var began time.Time
@@ -1025,13 +1022,11 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 	return out, nil
 }
 
-// flakyWhole stands for the test when the engine cannot tell which one failed.
 const (
 	flakyStart = "vxtest: flaky: "
 	flakyWhole = "the package"
 )
 
-// flakyHow is how the engine says a test failed and then passed, and how vtc does.
 var flakyHow = map[string]string{
 	" failed beside waiting packages and passed without them\n": "failed beside waiting packages and passed when its package ran again without them",
 	" failed with its package split and passed with it whole\n": "failed with its package cut into processes and passed when it ran again whole; it is not cut again",

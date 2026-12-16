@@ -227,9 +227,7 @@ type StepSource interface {
 	Gate(ctx context.Context, root, arg string, opts SourceOptions) (Gate, error)
 }
 
-// Invocation is one step to execute, with the absolute paths it runs in and writes to; Results is $VTC_RESULTS, Hold a file
-// its processes inherit, Shared a TmpDir others use now, InheritTmp leaves TMPDIR as it is,
-// AsWritten refuses a faster equal command, State is the folder vtc keeps its records in, and Beside says others run at once.
+// Invocation is one step to execute, with the absolute paths it runs in and writes to.
 type Invocation struct {
 	Step    Step
 	Dir     string

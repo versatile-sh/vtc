@@ -112,8 +112,6 @@ func detect(dir string) string {
 	return ""
 }
 
-// ignoreStateDir makes .vtc with the folders every run fills, so its time stays the same from the first test on: a test that
-// lists the project folder is keyed by it.
 func ignoreStateDir(dir string) error {
 	for _, name := range []string{"runs", "times", "passed"} {
 		if err := os.MkdirAll(filepath.Join(dir, stateDir, name), 0o755); err != nil {

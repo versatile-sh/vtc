@@ -292,7 +292,6 @@ func (r *stepRunner) dropTmp(t stepTmp, remove bool) {
 
 const resultsRedirect = ` > "$VTC_RESULTS"`
 
-// plainGoTest reports whether step runs nothing but go test, itself or through vtc go-test, which gives its tests the same TMPDIR.
 func plainGoTest(step port.Step) bool {
 	return len(step.Run) == 1 && gotest.Plain(strings.ReplaceAll(step.Run[0], ci.Quote(self())+" go-test ", "go test "), resultsRedirect)
 }

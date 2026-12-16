@@ -1873,7 +1873,6 @@ func (t ciTarget) tracks(lane ci.Lane, alone bool) [][]ci.Invocation {
 	return out
 }
 
-// launchOrder is the order the tracks start in: the cut packages first, the command of the whole packages, which tests while it builds, last.
 func launchOrder(tracks [][]ci.Invocation) []int {
 	var cut, whole []int
 	for i, track := range tracks {
@@ -1886,7 +1885,6 @@ func launchOrder(tracks [][]ci.Invocation) []int {
 	return append(cut, whole...)
 }
 
-// markBuilt makes an engine command write mark once its first test runs; ok is false for any other command.
 func markBuilt(command, mark string) (string, bool) {
 	engine := ci.Quote(self()) + " go-test " + gotestsplit.EngineWord + " "
 	rest, ok := strings.CutPrefix(command, engine)
@@ -1895,8 +1893,6 @@ func markBuilt(command, mark string) (string, bool) {
 
 const builtPoll = 5 * time.Millisecond
 
-// awaitBuilt returns once mark exists or over is closed: the commands of a shard test side by side, but two of them never compile
-// and link at the same time, which would take the memory of both.
 func awaitBuilt(mark string, over <-chan struct{}) {
 	tick := time.NewTicker(builtPoll)
 	defer tick.Stop()
