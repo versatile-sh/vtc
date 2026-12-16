@@ -3,7 +3,9 @@ package tmpslot_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/versatile-sh/vtc/internal/tmpslot"
@@ -154,4 +156,40 @@ func TestPruneRemovesFreeEmptySlotsAboveZero(t *testing.T) {
 		}
 	}
 	release(t, held[3])
+}
+
+func TestConcurrentRunsNeverShareASlotAcrossManyRounds(t *testing.T) {
+	const rounds, runs = 100, 6
+	base := t.TempDir()
+	for round := range rounds {
+		slots := make([]*tmpslot.Slot, runs)
+		var wg sync.WaitGroup
+		for i := range runs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				s, err := tmpslot.Acquire(base)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				slots[i] = s
+			}()
+		}
+		wg.Wait()
+		seen := map[string]bool{}
+		for _, s := range slots {
+			if s == nil {
+				t.FailNow()
+			}
+			if seen[s.Path] {
+				t.Fatalf("round %d: two concurrent runs hold %s", round, s.Path)
+			}
+			seen[s.Path] = true
+		}
+		runtime.GC()
+		for _, s := range slots {
+			release(t, s)
+		}
+	}
 }
