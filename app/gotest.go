@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/versatile-sh/vtc/internal/gobin"
 	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
@@ -13,12 +14,10 @@ import (
 )
 
 func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) int {
-	engine, reuse := false, true
+	engine, o := false, engineOptions{reuse: true}
 	if len(args) > 0 && args[0] == gotestsplit.EngineWord {
-		engine, reuse, args = true, false, args[1:]
-		if len(args) > 0 && args[0] == gotestsplit.ReuseWord {
-			reuse, args = true, args[1:]
-		}
+		engine = true
+		o, args = engineWords(args[1:])
 	}
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "vtc: go-test needs the words of a go test command\n(see vtc --help)")
@@ -30,7 +29,7 @@ func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	goRoute := func() int {
 		cache := ""
-		if reuse {
+		if o.reuse {
 			cache = localTestbin(env.Dir)
 			ignoreVxc(env.Dir)
 		}
@@ -40,8 +39,33 @@ func goTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return goRoute()
 	}
 	r := vxengine.Request{Binary: vxengine.Find(env.Environ), InProcess: vxengine.InProcessAllowed(env.Environ), Dir: env.Dir, Args: args, Environ: env.Environ, Stdout: stdout, Stderr: stderr, Groups: env.Groups,
-		Cache: subdir(root, "vxtest")}
+		Cache: subdir(root, "vxtest"), State: o.state, Overlap: o.overlap}
 	return vxengine.Run(ctx, r, goRoute)
+}
+
+type engineOptions struct {
+	reuse   bool
+	overlap bool
+	state   string
+}
+
+// engineWords takes vtc's own words, which follow EngineWord in any order, off the words of the go test command.
+func engineWords(args []string) (engineOptions, []string) {
+	var o engineOptions
+	for ; len(args) > 0; args = args[1:] {
+		state, ok := strings.CutPrefix(args[0], gotestsplit.StateWord)
+		switch {
+		case ok:
+			o.state = state
+		case args[0] == gotestsplit.ReuseWord:
+			o.reuse = true
+		case args[0] == gotestsplit.OverlapWord:
+			o.overlap = true
+		default:
+			return o, args
+		}
+	}
+	return o, args
 }
 
 func subdir(root, name string) string {

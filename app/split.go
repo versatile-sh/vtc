@@ -33,7 +33,7 @@ func (env Env) request(step port.Step, jobs int, only []string, tests map[string
 	if err != nil {
 		return port.SplitRequest{}, err
 	}
-	req := port.SplitRequest{Step: step, Root: env.Dir, Times: recorded.Units, Fallback: jobs, OneMachine: true, WarmBuild: env.build.warm, Only: only, OnlyTests: tests, Overhead: recorded.Overhead}
+	req := port.SplitRequest{Step: step, Root: env.Dir, Times: recorded.Units, Fallback: jobs, OneMachine: true, WarmBuild: env.build.warm, Overlap: env.overlap, Only: only, OnlyTests: tests, Overhead: recorded.Overhead}
 	if len(only) == 0 && len(tests) == 0 {
 		req.Previous = recorded.Layout
 	}

@@ -16,7 +16,7 @@ func TestTheEngineTakesOnlyWhatItCanRunAsGoTestWould(t *testing.T) {
 	}{
 		{[]string{"-json", "-count=1", "-race", "-timeout", "75m", "m/a"}, true},
 		{[]string{"-json", "-run", "^T$", "-tags=x", "m/a", "m/b"}, true},
-		{[]string{"-count=1", "m/a"}, false},
+		{[]string{"-count=1", "m/a"}, true},
 		{[]string{"-json", "-count=2", "m/a"}, false},
 		{[]string{"-json", "-v", "m/a"}, false},
 		{[]string{"-json", "-cover", "m/a"}, false},
@@ -25,7 +25,10 @@ func TestTheEngineTakesOnlyWhatItCanRunAsGoTestWould(t *testing.T) {
 		{[]string{"-json", "-coverprofile=/t/c.out", "m/a"}, false},
 		{[]string{"-json", "-failfast", "m/a"}, false},
 		{[]string{"-json", "-p", "0", "m/a"}, false},
-		{[]string{"-json", "m/a", "-run", "x"}, false},
+		{[]string{"-json", "m/a", "-run", "x"}, true},
+		{[]string{"-json", "m/a", "-run", "x", "m/b"}, false},
+		{[]string{"./...", "-v"}, false},
+		{[]string{"-run", "json"}, false},
 		{[]string{"-json", "-run"}, false},
 		{[]string{"-json"}, false},
 	} {
@@ -39,9 +42,19 @@ func TestTheEngineTakesOnlyWhatItCanRunAsGoTestWould(t *testing.T) {
 		}
 	}
 	r.Args = []string{"-json", "-count=1", "m/a", "m/b"}
-	want := []string{"-all", "-no-config", "-remote=", "-build", "go", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
+	told := r
+	told.State = "/m/.vtc"
+	if args, ok := vxengine.Args(told); !ok || !slices.Equal(args[:10], []string{"-all", "-no-config", "-remote=", "-build", "scheduled", "-cache", "/c", "-own-folder", "/m/.vtc", "m/a"}) {
+		t.Fatalf("args %q (%v), want the folder of the records named to vxtest", args, ok)
+	}
+	want := []string{"-all", "-no-config", "-remote=", "-build", "scheduled", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
 	if args, ok := vxengine.Args(r); !ok || !slices.Equal(args, want) {
 		t.Fatalf("args %q (%v), want %q", args, ok, want)
+	}
+	beside := r
+	beside.Overlap = true
+	if args, ok := vxengine.Args(beside); !ok || !slices.Equal(args, slices.Insert(slices.Clone(want), 7, "-overlap")) {
+		t.Fatalf("args %q (%v), want -overlap before the packages and nothing else changed", args, ok)
 	}
 	for name, rr := range map[string]vxengine.Request{
 		"no binary": {Dir: "/m", Args: r.Args, Cache: "/c"},
@@ -71,5 +84,23 @@ func TestTheEngineRunsInProcessWhenThereIsNoBinaryAndOnlyThen(t *testing.T) {
 	}
 	if vxengine.InProcessAllowed([]string{vxengine.InProcessVar + "=on", vxengine.Override + "=off"}) {
 		t.Fatalf("in process is allowed with %s=off", vxengine.Override)
+	}
+}
+
+func TestTheBuildModeIsScheduledUnlessTheVariableSaysGo(t *testing.T) {
+	for value, want := range map[string]string{"": "scheduled", "scheduled": "scheduled", "go": "go", "typo": "scheduled"} {
+		r := vxengine.Request{Binary: "/bin/vxtest", Dir: "/m", Args: []string{"-json", "m/a"}, Environ: []string{vxengine.BuildVar + "=" + value}, Cache: "/c"}
+		args, ok := vxengine.Args(r)
+		if at := slices.Index(args, "-build"); !ok || args[at+1] != want {
+			t.Fatalf("%s=%q: args %q, want the build mode %s", vxengine.BuildVar, value, args, want)
+		}
+	}
+}
+
+func TestFlagsAfterThePackagesReachTheEngineAsFlags(t *testing.T) {
+	r := vxengine.Request{Binary: "/bin/vxtest", Dir: "/m", Args: []string{"-short", "./a", "./b", "-count=1", "-run", "x"}, Cache: "/c"}
+	args, ok := vxengine.Args(r)
+	if at := slices.Index(args, "./a"); !ok || at < 0 || !slices.Equal(args[at:], []string{"./a", "./b", "--", "-short", "-count=1", "-run", "x"}) {
+		t.Fatalf("args %q (%v)", args, ok)
 	}
 }

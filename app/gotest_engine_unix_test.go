@@ -36,7 +36,7 @@ func TestGoTestRunsTheEngineWordsThroughVxtestWithoutTheSelectorWords(t *testing
 		}
 		got := strings.Fields(string(raw))
 		at := slices.Index(got, "-cache")
-		if at < 0 || at+1 >= len(got) || !strings.HasSuffix(got[at+1], filepath.Join("vtc", "vxtest")) || slices.Index(got, "-build") < 0 || got[slices.Index(got, "-build")+1] != "go" ||
+		if at < 0 || at+1 >= len(got) || !strings.HasSuffix(got[at+1], filepath.Join("vtc", "vxtest")) || slices.Index(got, "-build") < 0 || got[slices.Index(got, "-build")+1] != "scheduled" ||
 			slices.Contains(got, gotestsplit.EngineWord) || slices.Contains(got, gotestsplit.ReuseWord) {
 			t.Fatalf("%q: vxtest got %q, want its cache under the user cache and no selector word", lead, got)
 		}

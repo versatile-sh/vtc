@@ -112,6 +112,21 @@ func TestBuildLabelsTheTestsAShardReranAlone(t *testing.T) {
 	}
 }
 
+func TestBuildLabelsTheTestsThatPassedOnlyWithoutExtraPackages(t *testing.T) {
+	in := input()
+	got := in.Results["test#1"]
+	got.Flaky = []port.TestResult{{Name: "m/b.TestFast", Package: "m/b", Result: "flaky"}}
+	in.Results["test#1"] = got
+	r := runrec.Build(in)
+	if len(r.Flaky) != 1 || r.Flaky[0] != (runrec.Flaky{Name: "m/b.TestFast", Package: "m/b", Label: flaky.LabelFlaky, Passed: 1}) {
+		t.Fatalf("flaky %+v", r.Flaky)
+	}
+	i := slices.IndexFunc(r.Tests, func(u runrec.Unit) bool { return u.Name == "m/b.TestFast" })
+	if i < 0 || r.Tests[i].Outcome != "pass" || r.Tests[i].Retries != 1 || r.Tests[i].Flaky != flaky.LabelFlaky {
+		t.Fatalf("tests %+v, want the test passed and labelled", r.Tests)
+	}
+}
+
 func TestWriteKeepsTheNewestRecordsAndNothingElse(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"20261201T000000Z-a-parallel", "20261202T000000Z-b-parallel"} {

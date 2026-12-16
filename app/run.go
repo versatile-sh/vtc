@@ -35,6 +35,7 @@ type runOptions struct {
 	cpus           *float64
 	memKiB         *int64
 	serial         bool
+	overlap        bool
 	label          string
 	allowDirty     bool
 	keepTmp        bool
@@ -73,6 +74,7 @@ func parseRun(c command, args []string, cpus int) (runOptions, error) {
 		fs.StringVar(&o.ui, "ui", "", "")
 		fs.Var(&o.failureFirst, "failure-first", "")
 	}
+	fs.BoolVar(&o.overlap, "overlap", false, "")
 	fs.BoolVar(&o.serial, "serial", false, "")
 	fs.StringVar(&o.gate, "gate", "", "")
 	fs.BoolVar(&o.asJSON, "json", false, "")
@@ -135,6 +137,8 @@ func (o runOptions) check() error {
 		return badUsage("--serial is the full reference run and takes no --affected")
 	case o.ui != "" && !slices.Contains([]string{uiterm.UIAuto, uiterm.UIStream, uiterm.UITUI}, o.ui):
 		return badUsage(fmt.Sprintf("--ui %q: use auto, tui or stream", o.ui))
+	case o.serial && o.overlap:
+		return badUsage("--serial is the full reference run and takes no --overlap: its unsplit commands run go test")
 	case o.serial && len(o.filters) > 0:
 		return badUsage("--serial is the full reference run and takes no --filter: its unsplit commands would ignore the filter")
 	}
@@ -175,6 +179,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	if env, err = env.at(o.cwd); err != nil {
 		return err
 	}
+	env.overlap = o.overlap
 	ctx = withGoEnvMemo(ctx)
 	_, loading := trace.Start(ctx, "config", "load")
 	cfg, err := loadConfig(env)

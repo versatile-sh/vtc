@@ -45,7 +45,7 @@ type Registry struct {
 func DefaultRegistry(environ []string) Registry {
 	return Registry{
 		Sources:   map[string]port.StepSource{"mise": mise.Source{}},
-		Executors: map[string]port.Executor{"local": local.Executor{Environ: environ, Inline: inliner()}},
+		Executors: map[string]port.Executor{"local": local.Executor{Environ: environ, Inline: inliner(), Faster: engineGoTest(self())}},
 		Splitters: map[string]port.Splitter{
 			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self(), Vxtest: func() bool { return vxengine.Selected(environ) }},
 			playwrightsplit.Name: playwrightsplit.Splitter{Runner: playwright.ExecEnv(environ)},

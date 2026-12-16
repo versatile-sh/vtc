@@ -22,4 +22,8 @@ type Call struct {
 // Inliner runs call in this process and returns its exit code; handled is false when the command must go through the shell.
 type Inliner func(ctx context.Context, call Call) (code int, handled bool)
 
+// Faster returns the command to run in place of command with the same result in env, or command itself; state is the folder
+// vtc keeps its records in.
+type Faster func(command, state string, env []string) string
+
 var active atomic.Int32

@@ -30,6 +30,7 @@ type Executor struct {
 	Environ []string
 	Shell   string
 	Inline  Inliner
+	Faster  Faster
 }
 
 // Execute runs the commands of inv.Step in order and stops at the first failure; on timeout or cancellation it

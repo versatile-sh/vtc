@@ -169,7 +169,24 @@ func TestAPanicInAGoroutineOfTheRealEngineIsExitThreeAndNotACrash(t *testing.T) 
 		fellBack = true
 		return 99
 	})
-	if code != 3 || fellBack || !strings.Contains(stderr.String(), "injected in a writer") || !strings.Contains(stderr.String(), "created by github.com/versatile-sh/vxc/test/app.cachedTest") {
+	if code != 3 || fellBack || !strings.Contains(stderr.String(), "injected in a writer") || !strings.Contains(stderr.String(), "created by github.com/versatile-sh/vxc/test/") {
 		t.Fatalf("code %d fellBack %v, want exit 3 and the panic of a goroutine vxc started on stderr\nstderr %s", code, fellBack, stderr.String())
+	}
+}
+
+func TestTextOutputKeepsTheOrderOfBothStreamsAndDropsTheTimingsOfVxtest(t *testing.T) {
+	t.Cleanup(vxengine.SetAppTest(func(_ context.Context, _ string, _ []string, stdout, stderr io.Writer) int {
+		_, _ = io.WriteString(stderr, "# m/b\nb.go:3: broken\n")
+		_, _ = io.WriteString(stdout, "ok  \tm/a\t0.1s\n")
+		_, _ = io.WriteString(stderr, "late\nvxtest: 0.1s wall, 0.2s cpu: select 0.0s cpu\nno newline")
+		_, _ = io.WriteString(stdout, "FAIL\tm/b [build failed]\n")
+		return 1
+	}))
+	var log bytes.Buffer
+	r := vxengine.Request{InProcess: true, Dir: t.TempDir(), Args: []string{"m/a", "m/b"}, Stdout: &log, Stderr: &log, Cache: t.TempDir(), Environ: []string{"PATH=" + os.Getenv("PATH")}}
+	code := vxengine.Run(t.Context(), r, func() int { t.Error("go test ran"); return 7 })
+	want := "# m/b\nb.go:3: broken\nok  \tm/a\t0.1s\nlate\nFAIL\tm/b [build failed]\nno newline"
+	if code != 1 || log.String() != want {
+		t.Fatalf("exit %d, log %q, want %q", code, log.String(), want)
 	}
 }

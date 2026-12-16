@@ -251,3 +251,29 @@ func TestABackgroundProcessWithAClearedEnvironmentDiesWhenTheInlinedStepIsCancel
 		t.Fatalf("outcome %+v, background process alive %v after the cancel", out, sleeping(marker))
 	}
 }
+
+func TestTheEngineIsToldTheFolderOfTheRecordsAndNothingElseChanges(t *testing.T) {
+	env := []string{"PATH=" + t.TempDir()}
+	faster := engineGoTest(fakeExe)
+	for command, want := range map[string]string{
+		"go test ./...":        fakeExe + " go-test -engine=vxtest -state=/p/.vtc ./...",
+		"go test -run 'a b' .": fakeExe + " go-test -engine=vxtest -state=/p/.vtc -run 'a b' .",
+		"go test -v ./...":     "go test -v ./...",
+		"go test":              "go test",
+		"go vet ./...":         "go vet ./...",
+		"go test ./... && x":   "go test ./... && x",
+		"{ s=0; " + fakeExe + " go-test -engine=vxtest -json m/a || s=$?; " + fakeExe + " go-test -engine=vxtest -json m/b || s=$?; exit $s; }": "{ s=0; " +
+			fakeExe + " go-test -engine=vxtest -state=/p/.vtc -json m/a || s=$?; " + fakeExe + " go-test -engine=vxtest -state=/p/.vtc -json m/b || s=$?; exit $s; }",
+	} {
+		if got := faster(command, "/p/.vtc", env); got != want {
+			t.Errorf("%q became %q, want %q", command, got, want)
+		}
+	}
+	if got := faster("go test ./...", "/p/.vtc", append(slicesClone(env), "VTC_ENGINE=go")); got != "go test ./..." {
+		t.Errorf("with VTC_ENGINE=go the command became %q", got)
+	}
+	o, rest := engineWords([]string{"-state=/p/.vtc", gotestsplit.ReuseWord, "-json", "m/a"})
+	if !o.reuse || o.state != "/p/.vtc" || strings.Join(rest, " ") != "-json m/a" {
+		t.Errorf("words %+v, rest %q", o, rest)
+	}
+}

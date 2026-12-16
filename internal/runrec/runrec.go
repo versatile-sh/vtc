@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	iofs "io/fs"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -189,6 +190,7 @@ func Build(in Input) Record {
 		r.units(s, got, in.Before[cmp.Or(s.SplitOf, s.ID)])
 	}
 	r.flaky(in.Flaky)
+	r.passedAgain(in.Results)
 	if r.Cache.Units > 0 {
 		r.Cache.HitRate = math.Round(float64(r.Cache.Hits)/float64(r.Cache.Units)*1000) / 1000
 	}
@@ -249,6 +251,17 @@ func (r *Record) flaky(rep *flaky.Report) {
 		r.Flaky = append(r.Flaky, Flaky{Name: name, Package: it.Package, Label: it.Label, Passed: it.Passed, Failed: it.Failed})
 		if i, ok := at[name]; ok {
 			r.Tests[i].Retries, r.Tests[i].Flaky = it.Runs, it.Label
+		}
+	}
+}
+
+func (r *Record) passedAgain(results map[string]port.ShardResults) {
+	for _, id := range slices.Sorted(maps.Keys(results)) {
+		for _, f := range results[id].Flaky {
+			r.Flaky = append(r.Flaky, Flaky{Name: f.Name, Package: f.Package, Label: flaky.LabelFlaky, Passed: 1})
+			if i := slices.IndexFunc(r.Tests, func(t Unit) bool { return t.Name == f.Name }); i >= 0 {
+				r.Tests[i].Retries, r.Tests[i].Flaky = 1, flaky.LabelFlaky
+			}
 		}
 	}
 }

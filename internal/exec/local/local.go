@@ -23,12 +23,13 @@ import (
 
 const killGrace = 2 * time.Second
 
-// Executor implements port.Executor: Environ is the environment of every step, Shell runs each command, and Inline may
-// run it in this process instead.
+// Executor implements port.Executor: Environ is the environment of every step, Shell runs each command, Faster may put an
+// equal one in its place and Inline may run it in this process instead.
 type Executor struct {
 	Environ []string
 	Shell   string
 	Inline  Inliner
+	Faster  Faster
 }
 
 // Execute runs the commands of inv.Step in order and stops at the first failure; after each command, and on timeout or
@@ -55,7 +56,7 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 	env := e.env(inv)
 	for _, command := range inv.Step.Run {
 		fmt.Fprintf(log, "$ %s\n", command)
-		usage, code, runErr := e.run(ctx, inv, env, command, log)
+		usage, code, runErr := e.run(ctx, inv, env, e.faster(inv, command, env), log)
 		out.UserCPU += usage.user
 		out.SystemCPU += usage.sys
 		out.PeakRSSKiB = max(out.PeakRSSKiB, usage.rssKiB)
@@ -137,6 +138,13 @@ func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, co
 		return u, cmd.ProcessState.ExitCode(), err
 	}
 	return u, cmd.ProcessState.ExitCode(), nil
+}
+
+func (e Executor) faster(inv port.Invocation, command string, env []string) string {
+	if e.Faster == nil || inv.AsWritten {
+		return command
+	}
+	return e.Faster(command, inv.State, env)
 }
 
 func (e Executor) env(inv port.Invocation) []string {

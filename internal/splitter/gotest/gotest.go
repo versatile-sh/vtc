@@ -34,6 +34,7 @@ const (
 	cutNote        = "tests of a cut package run in separate processes: they must not depend on one another, on shared process state or on one package timeout"
 	wrapperNote    = "a wrapper command runs unsplit, because vtc cannot see which packages and tests the wrapper selects; proving its split (vtc verify --prove) is not implemented yet"
 	unsplitNote    = "runs unsplit as one go test, with go's own parallelism, because "
+	overlapNote    = "overlap does nothing here, because only the vxtest engine, without binaries: reuse, runs waiting packages beside the others"
 	emptyNote      = "no package listed, so it runs unsplit, as the serial run does"
 	oneMachineNote = "its %d shards would share this machine, %d at a time, each go test compiling the shared packages again; go's own -p already runs as many packages as there are CPUs"
 )
@@ -106,14 +107,18 @@ type options struct {
 	build         bool
 	engine        string
 	shardsLocally bool
+	overlap       bool
 	modules       []string
 	rules         []Rule
 }
 
-// EngineWord is the first go-test word of a shard run through the vxtest engine; ReuseWord follows it with binaries: reuse.
+// EngineWord is the first go-test word of a shard run through the vxtest engine; ReuseWord follows it with binaries: reuse,
+// OverlapWord with overlap: true, and StateWord with the folder vtc keeps its records in, which the engine is told apart from the project.
 const (
-	EngineWord = "-engine=vxtest"
-	ReuseWord  = "-binaries=reuse"
+	EngineWord  = "-engine=vxtest"
+	ReuseWord   = "-binaries=reuse"
+	OverlapWord = "-overlap"
+	StateWord   = "-state="
 )
 
 // BinariesBuild is the binaries option that makes vtc plan build the test binaries of the plan, as plan --build does.
@@ -148,12 +153,15 @@ func parseOptions(step port.Step) (options, string, error) {
 			o.packages = vals
 		case "flags":
 			o.flags = strings.Join(strings.Fields(strings.Join(vals, " ")), " ")
-		case "allow-cached", "tests", "subtests":
+		case "allow-cached", "tests", "subtests", "overlap":
 			if len(vals) != 1 || (vals[0] != "true" && vals[0] != "false") {
 				return options{}, "", invalid(step.ID, fmt.Sprintf("has a %s that is not true or false", key), fmt.Sprintf("set %s: true, or remove it", key))
 			}
-			if key == "tests" {
+			switch key {
+			case "tests":
 				o.cutTests = vals[0] == "true"
+			case "overlap":
+				o.overlap = vals[0] == "true"
 			}
 		case "nocut":
 			for _, pat := range vals {
@@ -210,7 +218,7 @@ func parseOptions(step port.Step) (options, string, error) {
 		case "package-env":
 			envRules = vals
 		default:
-			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, subtests, nocut, min, overhead, binaries, local, engine, timeout-scope, allow-cached, modules, package-flags and package-env")
+			return options{}, "", invalid(step.ID, fmt.Sprintf("has the unknown gotest option %q", key), "gotest takes packages, flags, command, tests, subtests, nocut, min, overhead, binaries, local, overlap, engine, timeout-scope, allow-cached, modules, package-flags and package-env")
 		}
 	}
 	if o.processTime && !o.cutTests {
@@ -235,6 +243,9 @@ func parseOptions(step port.Step) (options, string, error) {
 	}
 	if o.engine == "vxtest" && wrapper {
 		return options{}, "", invalid(step.ID, "has engine: vxtest with a wrapper command", "remove engine: vxtest, or run go test directly")
+	}
+	if o.overlap && (wrapper || o.engine == "go" || o.reuse || o.build) {
+		return options{}, "", invalid(step.ID, "has overlap: true on a step the vxtest engine does not run", "remove overlap, or remove the wrapper command, engine: go and binaries")
 	}
 	if err := checkFlags(step.ID, o); err != nil {
 		return options{}, "", err
@@ -430,6 +441,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (
 	if len(o.modules) > 0 {
 		return nil, gotest.Plan{}, port.SplitPlan{Shards: []port.Shard{{Run: slices.Clone(req.Step.Run)}}, Note: modulesNote, Whole: true}, nil
 	}
+	o.overlap = local && (o.overlap || req.Overlap)
 	if run := s.shardCommand(o); run != "" {
 		o.template = strings.Replace(o.template, "go test", run, 1)
 	}
@@ -468,6 +480,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest, local bool) (
 		}
 		inner = mergeInner(inner, partInner)
 		out = mergePlans(out, partOut)
+	}
+	if o.overlap && !strings.Contains(o.template, " "+OverlapWord) {
+		out.Note = appendNote(out.Note, overlapNote)
 	}
 	if len(req.OnlyTests) > 0 {
 		if out.Units.Parts == nil {
@@ -854,6 +869,7 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
 	cached := map[string]bool{}
 	events := newEventDecoder()
+	flaky := map[string]bool{}
 	for sc.Scan() {
 		line := sc.Bytes()
 		var e event
@@ -878,6 +894,10 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 			if e.Test != "" {
 				break
 			}
+			if name, ok := flakyTest(e.Output); ok && !flaky[e.Package+"."+name] {
+				flaky[e.Package+"."+name] = true
+				out.Flaky = append(out.Flaky, port.TestResult{Name: e.Package + "." + name, Result: "flaky", Package: e.Package})
+			}
 			if f := strings.Fields(e.Output); len(f) == 3 && (f[0] == "ok" || f[0] == "FAIL") && f[2] == "(cached)" {
 				cached[f[1]] = true
 			}
@@ -899,6 +919,19 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 	}
 	out.Times = flatten(times.Times())
 	return out, nil
+}
+
+const (
+	flakyStart = "vxtest: flaky: "
+	flakyEnd   = " failed beside waiting packages and passed without them\n"
+)
+
+func flakyTest(line string) (string, bool) {
+	name, ok := strings.CutPrefix(line, flakyStart)
+	if !ok {
+		return "", false
+	}
+	return strings.CutSuffix(name, flakyEnd)
 }
 
 func flatten(t gotest.Times) map[string]time.Duration {
@@ -941,6 +974,9 @@ func (s Splitter) shardCommand(o options) string {
 		return quote(s.Self) + " go-test"
 	case o.reuse:
 		return quote(s.Self) + " go-test " + EngineWord + " " + ReuseWord
+	}
+	if o.overlap {
+		return quote(s.Self) + " go-test " + EngineWord + " " + OverlapWord
 	}
 	return quote(s.Self) + " go-test " + EngineWord
 }

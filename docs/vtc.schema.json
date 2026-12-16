@@ -376,6 +376,22 @@
                         "array"
                       ]
                     },
+                    "overlap": {
+                      "description": "gotest, vtc run: true lets packages whose recorded run mostly waited run beside the -p ones; a package that fails there runs again without them and, when it passes, is reported as flaky.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "package-env": {
                       "description": "gotest, plan --shards: entries of the form import-path=NAME=value, or import-path/...=NAME=value, set for the matching packages, which run in a go test command of their own.",
                       "items": {

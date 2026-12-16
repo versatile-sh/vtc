@@ -78,7 +78,7 @@ func TestTheEnginePassesTheOutputAndExitCodeOfVxtestThroughUnchanged(t *testing.
 	f := newFake(t)
 	events := "{\"Action\":\"start\",\"Package\":\"m/a\"}\n{\"Action\":\"fail\",\"Package\":\"m/a\"}\n{\"Action\":\"skip\",\"Package\":\"m/b\"}\n"
 	got := f.run(t, shardWords, "1", events, "warning\n")
-	want := []string{"-all", "-no-config", "-remote=", "-build", "go", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
+	want := []string{"-all", "-no-config", "-remote=", "-build", "scheduled", "-cache", "/c", "m/a", "m/b", "--", "-json", "-count=1"}
 	if got.fellBack || got.code != 1 || got.stdout != events || got.stderr != "warning\n" || !slices.Equal(got.args, want) {
 		t.Fatalf("got %+v, want vxtest's exit 1, its stdout and stderr byte for byte and the args %q", got, want)
 	}
@@ -88,6 +88,23 @@ func TestASetupFailureOfVxtestRunsTheFallbackAndDropsItsStderr(t *testing.T) {
 	got := newFake(t).run(t, shardWords, "2", "", "vxtest: no module\n")
 	if !got.fellBack || got.code != 7 || got.stdout != "go test output\n" || got.stderr != "" {
 		t.Fatalf("got %+v, want the fallback's output and exit code only", got)
+	}
+}
+
+func TestAVxtestThatRefusesTheScheduledBuildRunsWithTheGoBuild(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "vxtest")
+	events := "{\"Action\":\"pass\",\"Package\":\"m/a\"}\n{\"Action\":\"pass\",\"Package\":\"m/b\"}\n"
+	script := "#!/bin/sh\ncase \"$*\" in *'-build scheduled'*) echo 'unknown -build' >&2; exit 2;; esac\nprintf '%s' '" + events + "'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	fellBack := false
+	r := vxengine.Request{Binary: bin, Dir: dir, Args: shardWords, Stdout: &stdout, Stderr: &stderr, Cache: "/c", Environ: []string{"PATH=" + os.Getenv("PATH")}}
+	code := vxengine.Run(t.Context(), r, func() int { fellBack = true; return 7 })
+	if code != 0 || fellBack || stdout.String() != events || stderr.Len() != 0 {
+		t.Fatalf("exit %d, go test %v, stdout %q, stderr %q; want the run of -build go alone", code, fellBack, stdout.String(), stderr.String())
 	}
 }
 
