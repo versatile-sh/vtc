@@ -1,0 +1,82 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: X.Y.Z of the pushed tag vX.Y.Z whose draft release receives the assets
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build, attest and upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: version names a pushed tag and a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be X.Y.Z, got '$VERSION'"; exit 1; }
+          [[ $GITHUB_REF == "refs/tags/v$VERSION" ]] || { echo "::error::dispatch this workflow on the tag v$VERSION (gh workflow run release.yml --ref v$VERSION -f version=$VERSION)"; exit 1; }
+          draft=$(gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+          [[ $draft == true ]] || { echo "::error::release v$VERSION is not a draft; published assets are never replaced"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the tag ref, which the archive script reads
+        run: git fetch --no-tags --depth=1 origin "+refs/tags/v$VERSION:refs/tags/v$VERSION"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: archives, THIRD_PARTY_NOTICES.txt, SBOMs and checksums.txt
+        run: tools/release-archives.sh "$VERSION" dist
+      - name: no known vulnerability in the released binary
+        run: |
+          bin=$(mktemp -d)
+          tar -xzf "dist/vtc_${VERSION}_linux_amd64.tar.gz" -C "$bin"
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -mode=binary "$bin/vtc_${VERSION}_linux_amd64/vtc"
+      - id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.json
+            dist/checksums.txt
+            dist/THIRD_PARTY_NOTICES.txt
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+          sbom-path: dist/vtc_${{ inputs.version }}_sbom.spdx.json
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+          sbom-path: dist/vtc_${{ inputs.version }}_sbom.cdx.json
+      - name: the provenance bundle as a release asset, for offline verification
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: cp "$BUNDLE" "dist/vtc_${VERSION}_provenance.sigstore.json"
+      - name: upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v$VERSION" dist/* --clobber -R "$GITHUB_REPOSITORY"

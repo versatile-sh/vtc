@@ -2,6 +2,8 @@ module github.com/versatile-sh/vtc
 
 go 1.27.3
 
+toolchain go1.27.5
+
 require (
 	github.com/versatile-sh/vxc/kit v0.5.2-0.20261216173651-f98d81d80251
 	github.com/versatile-sh/vxc/test v0.5.2-0.20261216173651-f98d81d80251

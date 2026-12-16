@@ -3,7 +3,7 @@ VXLINT_REV = "6566155e466cef8aa310a8c59fdf8478b98f2922"
 VXTEST_REV = "f98d81d802514a5358f40ee91284c2140958607b"
 
 [tools]
-go = "1.27.3"
+go = "1.27.5"
 golangci-lint = "2.15.0"
 "go:github.com/versatile-sh/go-lint/cmd/vlint" = "0.4.1"
 "go:github.com/mgechev/revive" = "1.17.1"
@@ -36,6 +36,14 @@ semgrep scan --metrics=off --disable-version-check --error --severity WARNING --
   --baseline-commit "$(git merge-base HEAD origin/main)"
 """
 
+[tasks.no-network]
+description = "Only the packages tools/network-allow.txt lists, each with its reason, may import a network package in the vtc binary (SECURITY.md, docs/threat-model.md)"
+run = "tools/no-network.sh"
+
+[tasks.licences]
+description = "Builds vtc for every release platform and checks that every linked module is permissively licensed and that copied third-party code is listed in tools/release/copied-code.json"
+run = "tools/licence-check.sh"
+
 [tasks."pr-body:test"]
 description = "Tests of tools/pr-body-check.sh, the script behind the contributor-gate check"
 run = "tools/pr-body-check.test.sh"
@@ -45,9 +53,11 @@ description = "Unit tests of the compare-bench driver and grid scripts under .gi
 run = "python3 -B -W ignore -m unittest discover -s .github/bench -p 'test_*.py'"
 
 [tasks.check]
-description = "Everything: lint, tests, Semgrep"
+description = "Everything: lint, the network and licence guards, tests, Semgrep"
 run = [
   { task = "lint" },
+  { task = "no-network" },
+  { task = "licences" },
   { task = "test" },
   { task = "pr-body:test" },
   { task = "bench:test" },
