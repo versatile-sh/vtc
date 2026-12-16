@@ -4,9 +4,8 @@ package gocache
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
-	"os"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -17,25 +16,67 @@ const Supported = true
 // Stamp describes path as it is now: device, inode, mode, size, modification and change time, of the file a symlink
 // leads to and of the path itself; changed is the later change time, which no write can set back.
 func Stamp(path string) (stamp string, changed time.Time, ok bool) {
-	var out string
-	for _, stat := range []func(string) (fs.FileInfo, error){os.Stat, os.Lstat} {
-		info, err := stat(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			out += "absent;"
-			continue
-		}
-		if err != nil {
-			return "", time.Time{}, false
-		}
-		st, isSys := info.Sys().(*syscall.Stat_t)
-		if !isSys {
-			return "", time.Time{}, false
-		}
-		mtime, ctime := modTime(st), changeTime(st)
-		if ctime.After(changed) {
-			changed = ctime
-		}
-		out += fmt.Sprintf("%d %d %o %d %d %d;", st.Dev, st.Ino, uint32(info.Mode()), info.Size(), mtime.UnixNano(), ctime.UnixNano())
+	var scratch [192]byte
+	var st syscall.Stat_t
+	err := lstat(path, &st)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "absent;absent;", time.Time{}, true
 	}
-	return out, changed, true
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	out := scratch[:0]
+	if st.Mode&syscall.S_IFMT != syscall.S_IFLNK {
+		out, changed = appendStat(out, &st, changed)
+		out, changed = appendStat(out, &st, changed)
+		return string(out), changed, true
+	}
+	var target syscall.Stat_t
+	switch err := stat(path, &target); {
+	case errors.Is(err, fs.ErrNotExist):
+		out = append(out, "absent;"...)
+	case err != nil:
+		return "", time.Time{}, false
+	default:
+		out, changed = appendStat(out, &target, changed)
+	}
+	out, changed = appendStat(out, &st, changed)
+	return string(out), changed, true
 }
+
+func appendStat(out []byte, st *syscall.Stat_t, changed time.Time) ([]byte, time.Time) {
+	mtime, ctime := modTime(st), changeTime(st)
+	if ctime.After(changed) {
+		changed = ctime
+	}
+	out = strconv.AppendUint(out, unsigned(st.Dev), 10)
+	out = append(out, ' ')
+	out = strconv.AppendUint(out, st.Ino, 10)
+	out = append(out, ' ')
+	out = strconv.AppendUint(out, uint64(st.Mode), 8)
+	out = append(out, ' ')
+	out = strconv.AppendInt(out, st.Size, 10)
+	out = append(out, ' ')
+	out = strconv.AppendInt(out, mtime.UnixNano(), 10)
+	out = append(out, ' ')
+	out = strconv.AppendInt(out, ctime.UnixNano(), 10)
+	return append(out, ';'), changed
+}
+
+func lstat(path string, st *syscall.Stat_t) error {
+	err := syscall.Lstat(path, st)
+	for errors.Is(err, syscall.EINTR) {
+		err = syscall.Lstat(path, st)
+	}
+	return err
+}
+
+func stat(path string, st *syscall.Stat_t) error {
+	err := syscall.Stat(path, st)
+	for errors.Is(err, syscall.EINTR) {
+		err = syscall.Stat(path, st)
+	}
+	return err
+}
+
+func unsigned[T ~int32 | ~uint32 | ~uint64](v T) uint64 { return uint64(v) }

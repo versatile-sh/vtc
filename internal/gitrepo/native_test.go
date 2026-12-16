@@ -701,3 +701,37 @@ func TestATrackedFileRemovedAfterItsHashMakesTheTreeDirty(t *testing.T) {
 		t.Fatal("a tracked file removed after its hash left the tree clean")
 	}
 }
+
+func TestAnIndexWithoutATreeExtensionBuildsItsRootOnceAndItMatchesHeadsTree(t *testing.T) {
+	isolateGit(t)
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	files := map[string]string{}
+	for i := range 300 {
+		files[fmt.Sprintf("p%d/q%d.go", i%7, i)] = "package p\n"
+	}
+	putFiles(t, dir, files)
+	run(t, dir, "add", "-A")
+	run(t, dir, "commit", "-q", "-m", "base")
+	run(t, dir, "rm", "-r", "--cached", "-q", ".")
+	run(t, dir, "add", "-A")
+	data, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := formats["sha1"]
+	first, err := parseIndex(data, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := run(t, dir, "rev-parse", "HEAD^{tree}"); fmt.Sprintf("%x", first.root) != want {
+		t.Fatalf("root %x, want HEAD's tree %s", first.root, want)
+	}
+	if allocs := testing.AllocsPerRun(5, func() {
+		if _, err := parseIndex(data, f); err != nil {
+			t.Fatal(err)
+		}
+	}); allocs > 2*300 {
+		t.Fatalf("parsing the same index again made %v allocations, want the root reused", allocs)
+	}
+}

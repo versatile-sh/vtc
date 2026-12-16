@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type indexEntry struct {
@@ -19,6 +20,12 @@ type indexEntry struct {
 	uid   uint32
 	gid   uint32
 	size  uint32
+}
+
+var builtRoot struct {
+	sync.Mutex
+	key  string
+	root []byte
 }
 
 type gitIndex struct {
@@ -124,9 +131,22 @@ func parseIndex(data []byte, f format) (gitIndex, error) {
 		return gitIndex{}, fallback("the index has trailing bytes")
 	}
 	if ix.root == nil {
-		ix.root = ix.tree(f)
+		ix.root = ix.builtTree(f, sum)
 	}
 	return ix, nil
+}
+
+func (ix gitIndex) builtTree(f format, sum []byte) []byte {
+	if bytes.Equal(sum, make([]byte, f.size)) {
+		return ix.tree(f)
+	}
+	key := f.name + string(sum)
+	builtRoot.Lock()
+	defer builtRoot.Unlock()
+	if builtRoot.key != key {
+		builtRoot.key, builtRoot.root = key, ix.tree(f)
+	}
+	return builtRoot.root
 }
 
 func (ix gitIndex) tree(f format) []byte {

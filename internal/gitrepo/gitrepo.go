@@ -2,7 +2,6 @@
 package gitrepo
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -743,6 +742,7 @@ type node struct {
 	name  string
 	mode  string
 	sha   []byte
+	sort  string
 	child map[string]*node
 }
 
@@ -750,46 +750,48 @@ func writeTree(f format, entries []entry) []byte {
 	root := &node{child: map[string]*node{}}
 	for _, e := range entries {
 		n := root
-		parts := strings.Split(e.path, "/")
-		for _, dir := range parts[:len(parts)-1] {
+		rest := e.path
+		for {
+			dir, tail, more := strings.Cut(rest, "/")
+			if !more {
+				n.child[dir] = &node{name: dir, mode: e.mode, sha: e.sha, sort: dir}
+				break
+			}
 			c, ok := n.child[dir]
 			if !ok {
-				c = &node{name: dir, mode: "40000", child: map[string]*node{}}
+				c = &node{name: dir, mode: "40000", sort: dir + "/", child: map[string]*node{}}
 				n.child[dir] = c
 			}
-			n = c
+			n, rest = c, tail
 		}
-		name := parts[len(parts)-1]
-		n.child[name] = &node{name: name, mode: e.mode, sha: e.sha}
 	}
 	return root.hash(f)
 }
 
 func (n *node) hash(f format) []byte {
 	kids := make([]*node, 0, len(n.child))
+	size := 0
 	for _, c := range n.child {
 		if c.child != nil {
 			c.sha = c.hash(f)
 		}
 		kids = append(kids, c)
+		size += len(c.mode) + len(c.name) + len(c.sha) + 2
 	}
-	slices.SortFunc(kids, func(a, b *node) int { return strings.Compare(a.key(), b.key()) })
-	var body bytes.Buffer
+	slices.SortFunc(kids, func(a, b *node) int { return strings.Compare(a.sort, b.sort) })
+	body := make([]byte, 0, size)
 	for _, c := range kids {
-		body.WriteString(c.mode + " " + c.name + "\x00")
-		body.Write(c.sha)
+		body = append(body, c.mode...)
+		body = append(body, ' ')
+		body = append(body, c.name...)
+		body = append(body, 0)
+		body = append(body, c.sha...)
 	}
 	h := f.new()
-	h.Write([]byte("tree " + strconv.Itoa(body.Len()) + "\x00"))
-	h.Write(body.Bytes())
+	head := append(strconv.AppendInt(append(make([]byte, 0, 24), "tree "...), int64(len(body)), 10), 0)
+	h.Write(head)
+	h.Write(body)
 	return h.Sum(nil)
-}
-
-func (n *node) key() string {
-	if n.child != nil {
-		return n.name + "/"
-	}
-	return n.name
 }
 
 func outsideLink(top, p string) (string, error) {

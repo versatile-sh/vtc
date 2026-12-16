@@ -295,7 +295,7 @@ func planMallocs(t *testing.T, packages int) (uint64, int) {
 		files[pkg+"/"+name+"_test.go"] = "package " + name + "\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"
 	}
 	dir := guardRepo(t, true, files)
-	env := newEnv(t, dir)
+	env := newEnv(t, dir, "GOFLAGS=")
 	mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "8")
 	runtime.GC()
 	var before, after runtime.MemStats
