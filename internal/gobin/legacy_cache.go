@@ -101,7 +101,6 @@ func adopt(r Request, p plan, store string) {
 	}
 }
 
-// clearIdle removes the stores of root not used for an hour, then root itself when nothing is left.
 func clearIdle(root string, now time.Time) Freed {
 	var freed Freed
 	ents, err := os.ReadDir(root)
