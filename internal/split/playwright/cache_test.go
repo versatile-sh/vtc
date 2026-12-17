@@ -146,10 +146,10 @@ func TestWorldChangesWithEveryFileNoSpecKeyCovers(t *testing.T) {
 	writeFile(t, filepath.Join(step, "node_modules", "x", "index.js"), "1\n")
 	writeFile(t, filepath.Join(step, "tests", "global-setup.ts"), "export default 1\n")
 	roots := playwright.CacheRoots{Root: "tests", TestDirs: []string{"tests"}, Global: []string{"tests/global-setup.ts"}}
-	keyed := []string{"tests/a.spec.ts", "tests/helper.ts"}
+	specs := []string{"tests/a.spec.ts"}
 	world := func() string {
 		t.Helper()
-		sum, err := playwright.World(step, roots, nil, keyed)
+		sum, err := playwright.World(step, roots, nil, specs)
 		if err != nil || sum == "" {
 			t.Fatalf("World = %q, %v", sum, err)
 		}
@@ -157,13 +157,13 @@ func TestWorldChangesWithEveryFileNoSpecKeyCovers(t *testing.T) {
 	}
 	last := world()
 	writeFile(t, filepath.Join(step, "tests", "a.spec.ts"), "test('a', 2)\n")
-	writeFile(t, filepath.Join(step, "tests", "helper.ts"), "export const h = 2\n")
 	writeFile(t, filepath.Join(step, "tests", ".vtc", "state"), "2\n")
 	writeFile(t, filepath.Join(step, "node_modules", "x", "index.js"), "2\n")
 	if got := world(); got != last {
-		t.Fatal("a keyed spec or import, vtc state or node_modules changed the world digest")
+		t.Fatal("a spec file, vtc state or node_modules changed the world digest")
 	}
 	for _, c := range []struct{ what, file, body string }{
+		{"a helper one spec imports and another may read", filepath.Join(step, "tests", "helper.ts"), "export const h = 2\n"},
 		{"an unimported webServer mock", filepath.Join(step, "tests", "mock-server.ts"), "serve(2)\n"},
 		{"a file in a dot directory of the tests", filepath.Join(step, "tests", ".fixtures", "user.json"), `{"n":2}`},
 		{"a global setup", filepath.Join(step, "tests", "global-setup.ts"), "export default 2\n"},

@@ -16,7 +16,7 @@ func passingJestProject(t *testing.T) (app.Env, string) {
 	if err := os.Remove(filepath.Join(dir, "tests", "broken.test.js")); err != nil {
 		t.Fatal(err)
 	}
-	env := newEnv(t, dir, "CI=true")
+	env := newEnv(t, dir, "CI=true", "VTC_RESULT_CACHE=on")
 	env.Exe = builtVtc(t)
 	return env, dir
 }

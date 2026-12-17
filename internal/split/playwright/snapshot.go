@@ -30,12 +30,18 @@ func Snapshot(dir string) (Files, error) {
 	if err != nil {
 		return Files{}, err
 	}
-	top := checkoutTop(abs)
+	top, ok := checkoutTop(abs)
+	if !ok {
+		return Files{}, errNoCheckout
+	}
 	real, err := filepath.EvalSymlinks(top)
 	if err != nil {
 		return Files{}, err
 	}
-	type entry struct{ path, rel string }
+	type entry struct {
+		path, rel string
+		runs      bool
+	}
 	var files []entry
 	var bytes int64
 	out := Files{top: top, sums: map[string]string{}}
@@ -69,7 +75,7 @@ func Snapshot(dir string) (Files, error) {
 			return err
 		}
 		bytes += info.Size()
-		if files = append(files, entry{path, rel}); len(files) > maxTreeFiles || bytes > maxTreeBytes {
+		if files = append(files, entry{path, rel, info.Mode()&0o111 != 0}); len(files) > maxTreeFiles || bytes > maxTreeBytes {
 			return errTreeTooBig
 		}
 		return nil
@@ -96,20 +102,31 @@ func Snapshot(dir string) (Files, error) {
 	close(next)
 	wg.Wait()
 	for i, f := range files {
+		if f.runs {
+			sums[i] += " executable"
+		}
 		out.sums[f.rel] = sums[i]
 	}
 	return out, errors.Join(errs...)
 }
 
-func checkoutTop(abs string) string {
+func checkoutTop(abs string) (string, bool) {
 	for d := abs; ; d = filepath.Dir(d) {
-		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
-			return d
+		if info, err := os.Lstat(filepath.Join(d, ".git")); err == nil && !submodule(filepath.Join(d, ".git"), info) {
+			return d, true
 		}
 		if filepath.Dir(d) == d {
-			return abs
+			return "", false
 		}
 	}
+}
+
+func submodule(path string, info os.FileInfo) bool {
+	if !info.Mode().IsRegular() {
+		return false
+	}
+	text, err := os.ReadFile(filepath.Clean(path))
+	return err == nil && strings.Contains(filepath.ToSlash(string(text)), "/modules/")
 }
 
 func linkOf(top, path string) (string, error) {

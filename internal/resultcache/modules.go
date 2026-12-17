@@ -16,6 +16,8 @@ import (
 	"sync"
 )
 
+var stateFolders = []string{".git", ".hg", ".svn", ".jj", ".vtc"}
+
 var moduleCaches = []string{".cache", ".vite", ".vite-temp", ".vitest"}
 
 type moduleFile struct {
@@ -23,22 +25,30 @@ type moduleFile struct {
 	at                  string
 }
 
-// Modules digests the content of every package installed from root up to the checkout top, without the folders tools cache in; memo keeps
-// the digest of an unchanged installation, by the size, times and inode of its files.
+// Modules digests the content of every package installed anywhere in the checkout that holds root, without the folders tools cache in; memo
+// keeps the digest of an unchanged installation, by the size, times and inode of its files.
 func Modules(root, memo string) (string, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrUncacheable, err)
 	}
-	dirs, _ := ancestry(abs)
+	_, top := ancestry(abs)
+	folders, err := moduleFolders(top)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrUncacheable, err)
+	}
 	var files []moduleFile
-	for i, d := range dirs {
-		found, err := moduleFiles(filepath.Join(d, "node_modules"))
+	for _, folder := range folders {
+		found, err := moduleFiles(folder)
+		if err != nil {
+			return "", fmt.Errorf("%w: %w", ErrUncacheable, err)
+		}
+		rel, err := filepath.Rel(top, folder)
 		if err != nil {
 			return "", fmt.Errorf("%w: %w", ErrUncacheable, err)
 		}
 		for j := range found {
-			found[j].path = fmt.Sprintf("%d/%s", i, found[j].path)
+			found[j].path = filepath.ToSlash(rel) + "/" + found[j].path
 		}
 		files = append(files, found...)
 	}
@@ -60,6 +70,27 @@ func Modules(root, memo string) (string, error) {
 		remember(memo, known, sum)
 	}
 	return sum, nil
+}
+
+func moduleFolders(top string) ([]string, error) {
+	var out []string
+	err := filepath.WalkDir(top, func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case path == top:
+			return nil
+		case d.Name() == "node_modules":
+			out = append(out, path)
+		case !d.IsDir() || !slices.Contains(stateFolders, d.Name()):
+			return nil
+		}
+		if d.IsDir() {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	return out, err
 }
 
 func remember(memo, path, sum string) {

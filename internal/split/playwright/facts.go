@@ -3,6 +3,7 @@ package playwright
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,27 +26,37 @@ const (
 	factsFile   = "facts.json"
 )
 
-func factsDir() (string, func()) {
+func factsDir() (string, func(), error) {
 	dir, err := os.MkdirTemp("", "vtc-list-")
 	if err != nil {
-		return "", func() {}
+		return "", nil, err
 	}
 	drop := func() { _ = os.RemoveAll(dir) }
-	if strings.Contains(dir, ",") || os.WriteFile(filepath.Join(dir, factsScript), factsReporter, 0o600) != nil {
-		drop()
-		return "", func() {}
+	if strings.Contains(dir, ",") {
+		err = fmt.Errorf("%w: the temp folder %s holds a comma, where --reporter cuts its value (fix: set TMPDIR to another folder)", ErrInvalidInput, dir)
+	} else {
+		err = os.WriteFile(filepath.Join(dir, factsScript), factsReporter, 0o600)
 	}
-	return dir, drop
+	if err != nil {
+		drop()
+		return "", nil, err
+	}
+	return dir, drop, nil
 }
 
-func readFacts(dir string) []ProjectFacts {
+type configFacts struct {
+	Projects  []ProjectFacts `json:"projects"`
+	Reporters []string       `json:"reporters"`
+}
+
+func readFacts(dir string) configFacts {
 	raw, err := os.ReadFile(filepath.Clean(filepath.Join(dir, factsFile)))
 	if err != nil {
-		return nil
+		return configFacts{}
 	}
-	var facts []ProjectFacts
+	var facts configFacts
 	if json.Unmarshal(raw, &facts) != nil {
-		return nil
+		return configFacts{}
 	}
 	return facts
 }

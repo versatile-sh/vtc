@@ -152,7 +152,24 @@ type Plan struct {
 	PredictedMS     int64                       `json:"predicted_ms"`
 	IdealMS         int64                       `json:"ideal_ms"`
 	Selection       *Selection                  `json:"selection,omitempty"`
-	Shards          []Shard                     `json:"shards"`
+	// Narrowed says which change left packages out of the listing, and is empty for a plan of every package its patterns match.
+	Narrowed string  `json:"narrowed,omitempty"`
+	Shards   []Shard `json:"shards"`
+}
+
+// NoPackages reports whether the patterns of p matched no package and nothing narrowed them: go test fails there, with no packages to test.
+func (p Plan) NoPackages() bool {
+	return len(p.Listing.Packages) == 0 && p.Narrowed == "" && (p.Selection == nil || p.Selection.Listed == 0)
+}
+
+// NothingAffected reports whether a change narrowed p to no package, so that no test runs and none has to.
+func (p Plan) NothingAffected() bool {
+	return len(p.Listing.Packages) == 0 && p.Narrowed != ""
+}
+
+// NoPackagesMessage names the patterns of a plan for which NoPackages holds, and what go test does with them.
+func (p Plan) NoPackagesMessage() string {
+	return fmt.Sprintf("%s matched no packages: no packages to test, and go test fails too (fix: name a pattern that holds packages, or remove the task)", strings.Join(p.Patterns, " "))
 }
 
 // Input is what Build plans from: the task, its packages, what each one's test files declare, the timings, the shard count,
@@ -177,6 +194,7 @@ type Input struct {
 	Beside   bool
 
 	Selection *Selection
+	Narrowed  string
 	ForceCut  []string
 }
 
@@ -247,8 +265,8 @@ func Build(in Input) (Plan, error) {
 		return Plan{}, err
 	}
 	p := Plan{Schema: Schema, Gate: in.Gate, Task: in.Task, Dir: in.Dir, Patterns: slices.Clone(in.Patterns), Identity: in.Identity,
-		Generation: in.Times.Plans + 1, Listing: listing, Modules: in.Modules, TestMain: testMain, WholeTests: wholeTests(in.Identity.Flags), Cut: best.cut,
-		Subtests: l.subtestsOf(best.cut), Method: best.method, Even: l.even, Selection: in.Selection}
+		Generation: generation(in), Listing: listing, Modules: in.Modules, TestMain: testMain, WholeTests: wholeTests(in.Identity.Flags), Cut: best.cut,
+		Subtests: l.subtestsOf(best.cut), Method: best.method, Even: l.even, Selection: in.Selection, Narrowed: in.Narrowed}
 	p.Digest = digest(p)
 	for i, b := range best.bins {
 		p.Shards = append(p.Shards, Shard{Index: i, Units: b})
@@ -284,6 +302,14 @@ func Build(in Input) (Plan, error) {
 	}
 	p.TestEstimatesMS = l.testEstimates(best.cut, p.WholeTests)
 	return p, nil
+}
+
+func generation(in Input) int {
+	narrowed := in.Narrowed != "" || in.Selection != nil && !in.Selection.All
+	if narrowed && in.Times.Plans > 0 {
+		return in.Times.Plans
+	}
+	return in.Times.Plans + 1
 }
 
 func overheadOf(in Input) time.Duration {
@@ -676,6 +702,9 @@ func digest(p Plan) string {
 	}
 	if p.Selection != nil {
 		fmt.Fprintf(h, "s %s\n", p.Selection.Digest)
+	}
+	if p.Narrowed != "" {
+		fmt.Fprintf(h, "n %s\n", p.Narrowed)
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }

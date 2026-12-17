@@ -11,6 +11,7 @@ permissions:
 env:
   VTC_REF: b3da7dbf4f2bba550d394319e06707eb79603fb1
   TASK: test
+  RESULTS: ${{ vars.VTC_SHARED_RESULTS == 'on' && '--results .vtc/results.bin' || '' }}
 
 jobs:
   plan:
@@ -96,8 +97,14 @@ jobs:
         with:
           name: plan
           path: .vtc
+      - if: ${{ vars.VTC_SHARED_RESULTS == 'on' }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .vtc/results.bin
+          key: vtc-results-${{ env.TASK }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: vtc-results-${{ env.TASK }}-${{ runner.os }}-${{ runner.arch }}-
       - run: chmod +x "$RUNNER_TEMP/bin/vtc"
-      - run: '"$RUNNER_TEMP/bin/vtc" test --shard "$SHARD" --junit "$RUNNER_TEMP/shard.xml" --summary "$GITHUB_STEP_SUMMARY"'
+      - run: '"$RUNNER_TEMP/bin/vtc" test --shard "$SHARD" $RESULTS --junit "$RUNNER_TEMP/shard.xml" --summary "$GITHUB_STEP_SUMMARY"'
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -126,9 +133,15 @@ jobs:
         with:
           pattern: shard-*
           path: .vtc/shards
+      - if: ${{ vars.VTC_SHARED_RESULTS == 'on' }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .vtc/results.bin
+          key: vtc-results-${{ env.TASK }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: vtc-results-${{ env.TASK }}-${{ runner.os }}-${{ runner.arch }}-
       - run: chmod +x "$RUNNER_TEMP/bin/vtc"
       - name: Check every planned package and test ran exactly once
-        run: '"$RUNNER_TEMP/bin/vtc" check .vtc/plan.json .vtc/shards/shard-* --junit "$RUNNER_TEMP/junit.xml" --summary "$GITHUB_STEP_SUMMARY"'
+        run: '"$RUNNER_TEMP/bin/vtc" check .vtc/plan.json .vtc/shards/shard-* $RESULTS --junit "$RUNNER_TEMP/junit.xml" --summary "$GITHUB_STEP_SUMMARY"'
       - if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -142,3 +155,8 @@ jobs:
         with:
           path: .vtc/times.json
           key: vtc-times-${{ env.TASK }}-${{ github.run_id }}
+      - if: ${{ !cancelled() && hashFiles('.vtc/results.bin') != '' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .vtc/results.bin
+          key: vtc-results-${{ env.TASK }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}

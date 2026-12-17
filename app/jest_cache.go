@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -27,15 +26,14 @@ type jestReplay struct {
 	Selection string              `json:"selection,omitempty"`
 	Entries   []resultcache.Entry `json:"entries"`
 	Keys      map[string]string   `json:"keys"`
+	Held      map[string]string   `json:"held,omitempty"`
 	Ran       int                 `json:"ran"`
 	Reason    string              `json:"reason,omitempty"`
 }
 
 func jestResultCache(env Env) string {
-	for _, kv := range env.Environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == "VTC_RESULT_CACHE" && v == "off" {
-			return ""
-		}
+	if choice, _ := env.lookup("VTC_RESULT_CACHE"); choice != "on" {
+		return ""
 	}
 	return resultcache.Dir(env.cache())
 }
@@ -69,7 +67,7 @@ func jestSelectAffected(req jestAssignRequest, g *jestGraph, paths []string) ([]
 	if req.Unknown != "" {
 		return paths, "every test file runs: " + req.Unknown
 	}
-	_, graph, err := g.build()
+	project, graph, err := g.build()
 	if err != nil {
 		return paths, "every test file runs: " + err.Error()
 	}
@@ -77,15 +75,46 @@ func jestSelectAffected(req jestAssignRequest, g *jestGraph, paths []string) ([]
 	if all {
 		return affected, "every test file runs: " + reason
 	}
-	return affected, reason
+	if len(req.Changed) == 0 {
+		return affected, reason
+	}
+	reader := &jest.FileReader{Root: req.Options.Dir}
+	reads := func(rel string) bool {
+		files, _ := graph.Inputs(rel)
+		return reader.Reads(append(slices.Clone(files), rel)...)
+	}
+	modules, err := project.Modules(req.Options.Dir)
+	if err != nil {
+		return paths, "every test file runs: " + err.Error()
+	}
+	for _, rel := range modules {
+		files, _ := graph.Inputs(rel)
+		for _, f := range append([]string{rel}, files...) {
+			if reader.Reads(f) {
+				return paths, "every test file runs: " + f + ", which all of them load, may read the change"
+			}
+		}
+	}
+	var out []string
+	for _, p := range paths {
+		rel, err := jest.RelPath(req.Options.Dir, p)
+		if slices.Contains(affected, p) || err != nil || reads(rel) {
+			out = append(out, p)
+		}
+	}
+	if more := len(out) - len(affected); more > 0 {
+		reason += fmt.Sprintf(", %d more may read files or start processes", more)
+	}
+	return out, reason
 }
 
 func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep []string, replay *jestReplay) []string {
-	replay.Keys, replay.Ran = map[string]string{}, len(keep)
+	replay.Keys, replay.Held, replay.Ran = map[string]string{}, map[string]string{}, len(keep)
 	if req.Cache == "" {
 		return keep
 	}
 	root := req.Options.Dir
+	g.listing.Whole = req.RunAll
 	project, graph, err := g.build()
 	if err != nil {
 		replay.Reason = err.Error()
@@ -115,15 +144,18 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 			continue
 		}
 		files, complete := graph.Inputs(rel)
-		complete = complete && !reader.Reads(slices.Concat([]string{rel}, sources(files))...)
+		complete = complete && !reader.Open(append(slices.Clone(files), rel)...)
 		key, err := keyer.Key(rel, resultcache.Inputs{Files: files, Complete: complete})
 		if err != nil {
 			run = append(run, p)
 			continue
 		}
 		if e, ok := store.Lookup(key); ok && e.File == rel {
-			replay.Entries = append(replay.Entries, e)
-			continue
+			replay.Held[rel] = key
+			if !req.RunAll {
+				replay.Entries = append(replay.Entries, e)
+				continue
+			}
 		}
 		replay.Keys[rel] = key
 		run = append(run, p)
@@ -133,17 +165,6 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 	}
 	replay.Ran = len(run)
 	return run
-}
-
-func sources(files []string) []string {
-	var out []string
-	for _, f := range files {
-		switch path.Ext(f) {
-		case ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx":
-			out = append(out, f)
-		}
-	}
-	return out
 }
 
 func readJestReplay(dir string) (jestReplay, bool, error) {
@@ -161,7 +182,7 @@ func readJestReplay(dir string) (jestReplay, bool, error) {
 	return replay, true, nil
 }
 
-func jestReplayMerge(env Env, dir, cacheDir string, replay jestReplay, rec *jestRecord, reports []jest.Results) ([]jest.Results, error) {
+func jestReplayMerge(env Env, dir, cacheDir string, replay jestReplay, rec *jestRecord, reports []jest.Results, stdout io.Writer) ([]jest.Results, error) {
 	if len(reports) == 0 {
 		return reports, nil
 	}
@@ -172,7 +193,17 @@ func jestReplayMerge(env Env, dir, cacheDir string, replay jestReplay, rec *jest
 	} else {
 		base = nil
 	}
-	jestReplayStore(env, cacheDir, jestCleanKeys(env.Dir, replay.Keys, base), base, reports[0])
+	if replay.Ran > 0 {
+		switch clean, failed := jestRunEnd(rec.ExitCodes[0], base); {
+		case clean:
+			jestReplayStore(env, cacheDir, jestCleanKeys(env.Dir, replay.Keys, base), base, reports[0])
+		case !failed:
+			jestReplayForget(env, cacheDir, replay.Held)
+			if len(replay.Keys)+len(replay.Held) > 0 {
+				fmt.Fprintf(stdout, "note     jest did not end clean (exit %d) and no failed test says why: no result is kept, the next run starts every file\n", rec.ExitCodes[0])
+			}
+		}
+	}
 	if len(replay.Entries) == 0 {
 		return reports, nil
 	}
@@ -198,6 +229,32 @@ func jestReplayMerge(env Env, dir, cacheDir string, replay jestReplay, rec *jest
 		rec.ExitCodes[0] = 0
 	}
 	return reports, nil
+}
+
+func jestRunEnd(exit int, report []byte) (clean, failed bool) {
+	var head struct {
+		Success bool `json:"success"`
+		Tests   int  `json:"numFailedTests"`
+		Suites  int  `json:"numFailedTestSuites"`
+	}
+	if len(report) == 0 || json.Unmarshal(report, &head) != nil {
+		return false, false
+	}
+	failed = head.Tests+head.Suites > 0
+	return exit == 0 && head.Success && !failed, failed
+}
+
+func jestReplayForget(env Env, cacheDir string, held map[string]string) {
+	if len(held) == 0 {
+		return
+	}
+	store, err := resultcache.Open(cacheDir, 0, env.Now)
+	if err != nil {
+		return
+	}
+	for _, key := range held {
+		_ = store.Forget(key)
+	}
 }
 
 func jestReplayStore(env Env, cacheDir string, keys map[string]string, base []byte, res jest.Results) {

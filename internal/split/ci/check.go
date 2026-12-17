@@ -72,6 +72,9 @@ func Check(p Plan, planID string, all []Record) Verdict {
 			problem("shard %d: %d different records: a retried job uploaded another result, or two jobs were given the same index, so keep exactly one", i, n)
 		}
 	}
+	if p.NoPackages() {
+		problem("%s", p.NoPackagesMessage())
+	}
 	missing, doubled, unexpected, gone := coverageLists(p, records)
 	v.Gone = gone
 	if err := balance.Problem(missing, doubled, unexpected); err != nil {
@@ -94,6 +97,22 @@ func Check(p Plan, planID string, all []Record) Verdict {
 	slices.Sort(v.Flaky)
 	slices.Sort(v.Retried)
 	return v
+}
+
+// Contributors returns the indexes of the records whose results may be kept for later runs: of this plan, on its identity,
+// passed without --flaky-pass, and the only record of their shard.
+func Contributors(p Plan, planID string, records []Record) []int {
+	byShard := map[int]int{}
+	for _, r := range records {
+		byShard[r.Shard]++
+	}
+	var out []int
+	for i, r := range records {
+		if r.Passed && r.Plan == planID && r.Task == p.Task && r.Shard >= 0 && r.Shard < len(p.Shards) && byShard[r.Shard] == 1 && len(r.Identity.Diff(p.Identity)) == 0 {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 // Expected returns what shard i must report: its packages, and for each one the top-level tests it must run, or nil

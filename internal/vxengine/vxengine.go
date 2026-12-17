@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -109,22 +110,40 @@ func InProcessAllowed(environ []string) bool {
 }
 
 // Run runs r through vxtest and returns its exit code; a vxtest that refuses r with the build mode scheduled gets it once
-// more with go, and fallback runs instead when vxtest cannot run r as go test would.
+// more with go, and fallback runs instead when vxtest cannot run r as go test would or passes without naming a package.
 func Run(ctx context.Context, r Request, fallback func() int) int {
 	args, ok := Args(r)
 	if !ok {
 		return fallback()
 	}
+	goTest := fallback
 	if plain, _ := Args(r.basic()); !slices.Equal(plain, args) {
 		next := fallback
 		fallback = func() int { return run(ctx, r, plain, next) }
 	}
 	fell, next := false, fallback
+	out := &counted{w: r.Stdout}
+	r.Stdout = out
 	code := run(ctx, r, args, func() int { fell = true; return next() })
+	if code == 0 && !fell && !out.wrote.Load() && ctx.Err() == nil {
+		return goTest()
+	}
 	if p, ok := split(r.Args); ok && !fell && code <= 1 && slices.Contains(args[:5], BuildScheduled) {
 		noteWarm(r.Environ, p)
 	}
 	return code
+}
+
+type counted struct {
+	w     io.Writer
+	wrote atomic.Bool
+}
+
+func (c *counted) Write(p []byte) (int, error) {
+	if len(p) > 0 {
+		c.wrote.Store(true)
+	}
+	return c.w.Write(p)
 }
 
 func (r Request) basic() Request {

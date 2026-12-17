@@ -1,4 +1,4 @@
-package gotest
+package testjson
 
 import (
 	"encoding/json"
@@ -47,9 +47,9 @@ var leftToUnmarshal = []string{
 }
 
 func TestDecodeTakesEveryLineGoTestWritesAsUnmarshalWould(t *testing.T) {
-	d := newEventDecoder()
+	d := NewDecoder()
 	for _, line := range eventLines {
-		var got event
+		var got Event
 		if !d.decode([]byte(line), &got) {
 			t.Fatalf("the fast decoder left %s to json.Unmarshal, want it decoded", line)
 		}
@@ -58,9 +58,9 @@ func TestDecodeTakesEveryLineGoTestWritesAsUnmarshalWould(t *testing.T) {
 }
 
 func TestDecodeLeavesAnythingUnusualToUnmarshal(t *testing.T) {
-	d := newEventDecoder()
+	d := NewDecoder()
 	for _, line := range leftToUnmarshal {
-		var got event
+		var got Event
 		if d.decode([]byte(line), &got) {
 			t.Fatalf("the fast decoder took %s, want it left to json.Unmarshal", line)
 		}
@@ -72,24 +72,26 @@ func FuzzDecodeMatchesUnmarshal(f *testing.F) {
 		f.Add([]byte(line))
 	}
 	f.Fuzz(func(t *testing.T, line []byte) {
-		var got event
-		if newEventDecoder().decode(line, &got) {
+		var got Event
+		if NewDecoder().decode(line, &got) {
 			assertSameEvent(t, line, got)
 		}
 	})
 }
 
-func assertSameEvent(t *testing.T, line []byte, got event) {
+func assertSameEvent(t *testing.T, line []byte, got Event) {
 	t.Helper()
-	var want event
+	var want Event
 	if err := json.Unmarshal(line, &want); err != nil {
 		t.Fatalf("the fast decoder took %q, which json.Unmarshal refuses: %v", line, err)
 	}
-	gt, gok := got.times()
-	wt, wok := want.times()
+	gt, gok := got.Seconds()
+	wt, wok := want.Seconds()
+	ga, gaok := got.When()
+	wa, waok := want.When()
 	same := got.Action == want.Action && got.Package == want.Package && got.ImportPath == want.ImportPath && got.Test == want.Test &&
-		got.Output == want.Output && got.FailedBuild == want.FailedBuild && gok == wok && (gt.Elapsed == nil) == (wt.Elapsed == nil) &&
-		(gt.Elapsed == nil || *gt.Elapsed == *wt.Elapsed)
+		got.Output == want.Output && got.FailedBuild == want.FailedBuild && gok == wok && (gt == nil) == (wt == nil) &&
+		(gt == nil || *gt == *wt) && gaok == waok && ga.Equal(wa)
 	if !same {
 		t.Fatalf("line %q: fast decoder %+v, json.Unmarshal %+v", line, got, want)
 	}

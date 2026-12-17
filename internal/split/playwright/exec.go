@@ -50,7 +50,7 @@ func (r execRunner) Run(ctx context.Context, dir, name string, args ...string) (
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrInvalidInput, name)
 	}
-	cmd.Dir, cmd.Env = dir, r.env
+	cmd.Dir, cmd.Env = dir, WithBins(r.env, dir)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := trace.Output(ctx, cmd)
@@ -143,7 +143,7 @@ func Execute(ctx context.Context, dir string, environ, argv []string, log io.Wri
 		return 0, fmt.Errorf("%w: %v", ErrInvalidInput, argv)
 	}
 	cmd := command(ctx, dir, environ, argv[1:])
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, environ, log, log
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, WithBins(environ, dir), log, log
 	ownGroup(cmd)
 	cmd.Cancel = func() error { return interrupt(cmd) }
 	cmd.WaitDelay = closeGrace

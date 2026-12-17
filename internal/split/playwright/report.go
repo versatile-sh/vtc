@@ -209,6 +209,25 @@ func ReadReport(raw []byte) (Report, error) {
 	return out, nil
 }
 
+// Unproven says why no pass of a run that exited with exit may be kept: an error outside the tests, a failed test, which may hide a second
+// cause of the exit code, or an exit code other than 0; "" when the whole run passed.
+func Unproven(raw []byte, exit int) (string, error) {
+	rep, err := ReadReport(raw)
+	if err != nil {
+		return "", err
+	}
+	if len(rep.Errors) > 0 {
+		return "an error outside the tests: " + firstLine(rep.Errors[0]), nil
+	}
+	if i := slices.IndexFunc(rep.Results, func(r Result) bool { return !r.Passed() }); i >= 0 {
+		return "a test of the run failed: " + rep.Results[i].ID, nil
+	}
+	if exit != 0 {
+		return fmt.Sprintf("Playwright exited %d", exit), nil
+	}
+	return "", nil
+}
+
 func resultOf(item parsed) (Result, error) {
 	best := item.results[0]
 	var expected, unexpected, notRun int

@@ -59,6 +59,7 @@ function listing(tests, globalConfig) {
   return {
     paths: tests.map((t) => t.path),
     configs: [...configs.values()],
+    global: globalConfig,
     bail: Number(globalConfig.bail) || 0,
     version: jestVersion(),
     node: process.version,

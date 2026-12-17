@@ -60,8 +60,8 @@ var (
 		{[]string{"out"}, "<dir>", "where to write shard records (default " + jestShardDir + "/<i>)"},
 		{[]string{"junit"}, "<file>", "merge jest-junit XML here; the project must have jest-junit installed"},
 		{[]string{"summary"}, "<file>", "write a Markdown summary"},
-		{[]string{"all"}, "", "run every test file: without it, only the files the change since the default branch reaches run, and everything runs when that cannot be proved"},
-		{[]string{"affected"}, "", "require the narrowed run: refuse instead of running everything when it cannot narrow"},
+		{[]string{"all"}, "", "run every test file, which is the default; refuses --affected, --since and --base"},
+		{[]string{"affected"}, "", "run only the test files the change since the default branch reaches; refused when the run cannot be narrowed at all"},
 		baseOption, sinceOption,
 		cwdOption,
 	}}
@@ -152,16 +152,8 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	if affected && *workersText != "" {
 		return badUsage("jest run --affected runs one Jest process per shard: use --shard i/n, or neither")
 	}
-	explicit := affected
 	if env, err = env.at(*cwd); err != nil {
 		return err
-	}
-	if !explicit {
-		if why := jestFullRunReason(ctx, env, all, *workersText, *level, jestArgs); why != "" {
-			fmt.Fprintf(stdout, "scope    all: %s\n", why)
-		} else {
-			affected = true
-		}
 	}
 	if affected && *shardText == "" {
 		*shardText = "1/1"
@@ -214,10 +206,7 @@ func jestRunCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 		change := jestChange{affected: affected}
 		if affected {
 			if change.changed, change.unknown, err = jestChanges(ctx, env, base); err != nil {
-				if explicit {
-					return err
-				}
-				change.changed, change.unknown = nil, "the changed files cannot be read: "+err.Error()
+				return err
 			}
 		}
 		fmt.Fprintf(stdout, "times    %s\n", source)
@@ -632,6 +621,7 @@ type jestAssignRequest struct {
 	Cache    string       `json:"cache,omitempty"`
 	Graph    string       `json:"graph,omitempty"`
 	Replay   string       `json:"replay,omitempty"`
+	RunAll   bool         `json:"run_all,omitempty"`
 	Affected bool         `json:"affected,omitempty"`
 	Changed  []string     `json:"changed,omitempty"`
 	Unknown  string       `json:"unknown,omitempty"`
@@ -661,12 +651,9 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 	planPath := filepath.Join(dir, jestPlanFile)
 	request := filepath.Join(work, "request.json")
 	cacheDir := jestResultCache(env)
-	if junit {
-		cacheDir = ""
-	}
 	raw, err := json.Marshal(jestAssignRequest{
 		Options: opts, Index: index, Plan: planPath, Cache: cacheDir, Graph: filepath.Join(env.cache(), "vtc", "jsgraph"),
-		Replay: filepath.Join(dir, jestReplayName), Affected: change.affected, Changed: change.changed, Unknown: change.unknown,
+		Replay: filepath.Join(dir, jestReplayName), RunAll: junit, Affected: change.affected, Changed: change.changed, Unknown: change.unknown,
 	})
 	if err != nil {
 		return err
@@ -733,7 +720,7 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 	if replay.Affected {
 		fmt.Fprintf(stdout, "affected %d of %s: %s\n", replay.Selected, plural(replay.Listed, "test file"), replay.Selection)
 	}
-	if reports, err = jestReplayMerge(env, dir, cacheDir, replay, &rec, reports); err != nil {
+	if reports, err = jestReplayMerge(env, dir, cacheDir, replay, &rec, reports, stdout); err != nil {
 		return err
 	}
 	if n := len(replay.Entries); n > 0 {
@@ -1321,23 +1308,4 @@ func jestChanges(ctx context.Context, env Env, base string) ([]string, string, e
 		}
 	}
 	return files, "", nil
-}
-
-func jestFullRunReason(ctx context.Context, env Env, all bool, workers, level string, args []string) string {
-	switch {
-	case all:
-		return "--all"
-	case workers != "":
-		return "--workers plans a full listing (use --shard i/n to narrow)"
-	case level != "" && level != jest.LevelFile:
-		return "--level " + level + " cuts files across shards, which the narrowed run does not"
-	case env.Exe == "":
-		return "no vtc executable to act as the Jest sequencer"
-	case jestHasFlag(args, "--testSequencer") || jest.ConfiguresSequencer(env.Dir, args):
-		return "a testSequencer is configured, which the narrowed run cannot replace"
-	}
-	if scope := changedScope(ctx, env, false); scope.all {
-		return scope.why
-	}
-	return ""
 }

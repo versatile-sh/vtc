@@ -17,13 +17,16 @@ import (
 )
 
 // CacheRoots are what a shard needs to key the result cache, relative to the step directory: the report's rootDir, every test
-// directory, the config and global setup files every test depends on, whether a project depends on another and the config's maxFailures.
+// directory, the config and global setup files every test depends on, whether a project depends on another, the config's
+// maxFailures, the origins its tests use and whether it starts a web server.
 type CacheRoots struct {
 	Root      string   `json:"root"`
 	TestDirs  []string `json:"test_dirs"`
 	Global    []string `json:"global,omitempty"`
 	Dependent bool     `json:"dependent,omitempty"`
 	StopAfter int      `json:"stop_after,omitempty"`
+	Origins   []string `json:"origins,omitempty"`
+	Served    bool     `json:"served,omitempty"`
 }
 
 // CacheRootsOf reads the cache roots of a listing made in dir; it returns nil when the listing names no rootDir, test directory or config.
@@ -32,7 +35,7 @@ func CacheRootsOf(dir string, l Listing) *CacheRoots {
 	if l.Root == "" || !ok || len(l.reach.testDirs) == 0 || l.reach.config == "" {
 		return nil
 	}
-	c := &CacheRoots{Root: root, Dependent: l.reach.blind || len(l.reach.needed) > 0, StopAfter: l.stopAfter}
+	c := &CacheRoots{Root: root, Dependent: l.reach.blind || len(l.reach.needed) > 0, StopAfter: l.stopAfter, Origins: append([]string(nil), l.Origins...), Served: l.reach.served}
 	for _, g := range append([]string{l.reach.config}, l.reach.setup...) {
 		rel, ok := relativeTo(dir, g)
 		if !ok {
@@ -253,8 +256,8 @@ func Lockfile(dir string) (string, error) {
 }
 
 // World digests the repository holding dir but node_modules, version control, .vtc, skipped outputs and, inside the test directories, the
-// keyed step-relative files (specs and their imports); "" when it is too big to hash or a link leaves it.
-func World(dir string, roots CacheRoots, skip, keyed []string) (string, error) {
+// step-relative spec files, which their own keys and those of their importers hold; "" when it is too big to hash or a link leaves it.
+func World(dir string, roots CacheRoots, skip, specs []string) (string, error) {
 	f, err := Snapshot(dir)
 	if errors.Is(err, errTreeTooBig) {
 		return "", nil
@@ -262,7 +265,7 @@ func World(dir string, roots CacheRoots, skip, keyed []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return f.World(dir, roots, skip, keyed, nil), nil
+	return f.World(dir, roots, skip, specs, nil), nil
 }
 
 const stateDirName = ".vtc"

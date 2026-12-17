@@ -24,7 +24,7 @@ func modeOf(t *testing.T, environ []string, words ...string) string {
 
 func TestAFreshCIMachineBuildsThroughGoUntilTheScheduledBuildFilledItsFolder(t *testing.T) {
 	f, cache := newFake(t), t.TempDir()
-	home := []string{"PATH=" + os.Getenv("PATH"), "GOCACHE=" + cache, "FAKE_ARGS=" + f.args, "FAKE_CODE=0"}
+	home := []string{"PATH=" + os.Getenv("PATH"), "GOCACHE=" + cache, "FAKE_ARGS=" + f.args, "FAKE_CODE=0", "FAKE_OUT=ok  \tm/a\t0.1s"}
 	ci := append(slices.Clone(home), "CI=true")
 	scheduled := func(environ []string, words ...string) {
 		t.Helper()

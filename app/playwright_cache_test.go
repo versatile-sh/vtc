@@ -129,16 +129,16 @@ func TestPlaywrightShardReplaysUnchangedFilesAndRunsOnlyTheEditedOne(t *testing.
 		t.Fatalf("all replayed, want no Playwright run: %d\n%s%s", replay.code, replay.stdout, replay.stderr)
 	}
 	checkOnce(t, env, "after a full replay")
-	if err := os.WriteFile(filepath.Join(env.Dir, "helper.ts"), []byte("export const h = 22\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(env.Dir, "a.spec.ts"), []byte("import { h } from './helper'\ntest('a', h + 1)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	mixed := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
 	if mixed.code != app.ExitOK || !strings.Contains(mixed.stdout, "cache    2 files replayed, 1 file stored") || testRuns(t, log) != runs+1 {
-		t.Fatalf("a helper one spec imports changed: %d\n%s%s", mixed.code, mixed.stdout, mixed.stderr)
+		t.Fatalf("one spec changed: %d\n%s%s", mixed.code, mixed.stdout, mixed.stderr)
 	}
 	ran, err := os.ReadFile(filepath.Join(env.Dir, ".vtc", "playwright", "0", "list.txt"))
 	if err != nil || !strings.Contains(string(ran), "a.spec.ts") || strings.Contains(string(ran), "b.spec.ts") {
-		t.Fatalf("the run after a helper change listed %q, %v; want only a.spec.ts", ran, err)
+		t.Fatalf("the run after a spec change listed %q, %v; want only a.spec.ts", ran, err)
 	}
 	checkOnce(t, env, "after a mixed run")
 }
@@ -222,6 +222,37 @@ func TestPlaywrightShardRunsAgainWhenAPackageOrAStoredLoginIsEditedInPlace(t *te
 			r := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
 			if r.code != app.ExitOK || !strings.Contains(r.stdout, "cache    0 files replayed, 3 files stored") {
 				t.Fatalf("%s changed and a pass was replayed: %d\n%s%s", name, r.code, r.stdout, r.stderr)
+			}
+		})
+	}
+}
+
+func TestPlaywrightShardRunsEveryFileWhenAHelperOfOneSpecChanges(t *testing.T) {
+	env := cachedPlaywrightEnv(t, filepath.Join(t.TempDir(), "npx.log"))
+	timedPlaywrightPlan(t, env)
+	if r := cli(t, env, "playwright", "test", "--shard", "0", "--cache"); r.code != app.ExitOK || !strings.Contains(r.stdout, "3 files stored") {
+		t.Fatalf("storing run: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if err := os.WriteFile(filepath.Join(env.Dir, "helper.ts"), []byte("export const h = 22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+	if r.code != app.ExitOK || !strings.Contains(r.stdout, "cache    0 files replayed, 3 files stored") {
+		t.Fatalf("b.spec.ts may read the helper a.spec.ts imports, and its pass was replayed: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
+func TestPlaywrightShardStoresNothingOfARunThatDidNotPassWhole(t *testing.T) {
+	for name, fault := range map[string]string{"an error beside the tests": "FAKE_ERROR=db not closed", "an exit no test explains": "FAKE_EXIT=3", "a failed test, which may hide another cause": "FAKE_FAIL=pays [card]"} {
+		t.Run(name, func(t *testing.T) {
+			env := cachedPlaywrightEnv(t, filepath.Join(t.TempDir(), "npx.log"))
+			timedPlaywrightPlan(t, env)
+			env = withEnv(env, fault)
+			for _, run := range []string{"first", "second"} {
+				r := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+				if r.code != app.ExitFail || !strings.Contains(r.stdout, "cache    0 files replayed, 0 files stored: ") {
+					t.Fatalf("%s run: %d\n%s%s", run, r.code, r.stdout, r.stderr)
+				}
 			}
 		})
 	}

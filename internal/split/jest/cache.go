@@ -20,14 +20,17 @@ import (
 )
 
 // Listing is what the vtc sequencer sends from inside Jest: the tests, the resolved project configs, the global
-// bail setting, the Jest version and the Node version and architecture.
+// config and its bail, the Jest version and the Node version and architecture.
 type Listing struct {
 	Paths   []string          `json:"paths"`
 	Configs []json.RawMessage `json:"configs"`
+	Global  json.RawMessage   `json:"global"`
 	Bail    int               `json:"bail"`
 	Version string            `json:"version"`
 	Node    string            `json:"node"`
 	Arch    string            `json:"arch"`
+	// Whole says Jest runs every listed file, so that no reporter misses one.
+	Whole bool `json:"-"`
 }
 
 // Imports names the project files a test file reaches and whether every import of it resolved.
@@ -45,6 +48,7 @@ type Project struct {
 	GlobalSetup          string            `json:"globalSetup"`
 	GlobalTeardown       string            `json:"globalTeardown"`
 	SnapshotResolver     string            `json:"snapshotResolver"`
+	Runner               string            `json:"runner"`
 	raw                  json.RawMessage
 }
 
@@ -79,8 +83,8 @@ func SoleProject(l Listing) (Project, error) {
 	return p, nil
 }
 
-// Graph is the jsgraph configuration of the project under root: its roots and module settings, with the setup files
-// as global inputs; AppRoots stays the whole root, since a test may read a module its imports do not reach.
+// Graph is the jsgraph configuration of the project under root: its roots and module settings, with every project module the
+// config names as a global input; AppRoots stays the whole root, since a test may read a module its imports do not reach.
 func (p Project) Graph(root, cacheDir string, now port.Clock) (jsgraph.Config, error) {
 	cfg := jsgraph.Config{
 		Extensions:        p.ModuleFileExtensions,
@@ -95,13 +99,11 @@ func (p Project) Graph(root, cacheDir string, now port.Clock) (jsgraph.Config, e
 		}
 		cfg.Roots = append(cfg.Roots, rel)
 	}
-	for _, f := range p.setup() {
-		rel, err := under(root, f)
-		if err != nil {
-			return jsgraph.Config{}, err
-		}
-		cfg.Global = append(cfg.Global, rel)
+	global, err := p.Modules(root)
+	if err != nil {
+		return jsgraph.Config{}, err
 	}
+	cfg.Global = global
 	for _, raw := range p.ModuleNameMapper {
 		var pair []json.RawMessage
 		if err := json.Unmarshal(raw, &pair); err != nil || len(pair) != 2 {
@@ -168,10 +170,17 @@ func RelPath(root, p string) (string, error) {
 	return "", fmt.Errorf("jest path %s is outside the project %s", p, root)
 }
 
-// Facts are the run-wide result-cache inputs of a Jest run under root: versions, the config and every project file
-// it names or its setup files import, the lockfile, the allowlisted values of environ, the run-shaping arguments and bail.
+// Facts are the run-wide result-cache inputs of a Jest run under root: versions, the configs and every project file
+// they name with its imports, the lockfile, the values of environ, the run-shaping arguments and bail.
 func Facts(root string, l Listing, p Project, imports Imports, args, environ []string) (resultcache.Facts, error) {
 	tree := fingerprint.Tree{Root: root}
+	if reason := p.refused(); reason != "" {
+		return resultcache.Facts{}, fmt.Errorf("%w: %s", resultcache.ErrUncacheable, reason)
+	}
+	global, err := globalDigest(root, l.Global, l.Whole)
+	if err != nil {
+		return resultcache.Facts{}, err
+	}
 	config, err := configDigest(tree, p, imports)
 	if err != nil {
 		return resultcache.Facts{}, err
@@ -183,7 +192,7 @@ func Facts(root string, l Listing, p Project, imports Imports, args, environ []s
 	f := resultcache.Facts{
 		Tool:      resultcache.Jest,
 		Version:   l.Version,
-		Config:    config,
+		Config:    cache.Digest([]byte(config + "\n" + global)),
 		Env:       resultcache.EnvKey(environ),
 		Args:      FactArgs(args),
 		StopAfter: l.Bail,
@@ -230,38 +239,21 @@ func configDigest(tree fingerprint.Tree, p Project, imports Imports) (string, er
 		return "", err
 	}
 	named := map[string]bool{}
-	var walk func(v any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			if rel, err := under(tree.Root, x); err == nil && filepath.IsAbs(x) && !vendored(rel) {
-				if info, err := os.Stat(x); err == nil && info.Mode().IsRegular() {
-					named[rel] = true
-				}
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		case map[string]any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
+	for _, rel := range p.named(tree.Root) {
+		named[rel] = true
 	}
-	var decoded any
-	if err := json.Unmarshal(canon, &decoded); err != nil {
+	modules, err := p.Modules(tree.Root)
+	if err != nil {
 		return "", err
 	}
-	walk(decoded)
-	for _, f := range p.setup() {
-		rel, err := under(tree.Root, f)
-		if err != nil {
-			return "", err
-		}
+	reader := &FileReader{Root: tree.Root}
+	for _, rel := range modules {
 		files, complete := imports(rel)
+		if reader.Open(append(slices.Clone(files), rel)...) {
+			return "", fmt.Errorf("%w: %s, which the Jest config names, depends on more than files", resultcache.ErrUncacheable, rel)
+		}
 		if !complete {
-			return "", fmt.Errorf("the imports of setup file %s are not fully resolved", rel)
+			return "", fmt.Errorf("%w: the imports of %s, which the Jest config names, are not fully resolved", resultcache.ErrUncacheable, rel)
 		}
 		for _, f := range files {
 			named[f] = true
@@ -353,30 +345,51 @@ func digestFiles(files []cache.File) string {
 	return cache.Digest(raw)
 }
 
-var fileReads = regexp.MustCompile(`(?:require(?:Actual|Mock)?\(\s*|from\s*|import\s*\(?\s*)['"](?:node:)?(?:fs|fs/promises|fs-extra|graceful-fs|child_process|dotenv(?:/config)?)['"]`)
-
-// FileReader reports, once per file, whether a source file under root imports a filesystem, process or dotenv module (also
-// through jest.requireActual), so a test that reaches it may read data its imports do not name; an unreadable file counts as a reader.
-type FileReader struct {
-	Root string
-	seen map[string]bool
+func importOf(modules string) string {
+	return `(?:\(\s*|\bfrom\s*|\bimport\s*)["'` + "`" + `](?:node:)?(?:` + modules + `)["'` + "`]"
 }
 
-// Reads reports whether any of files imports fs, fs/promises, fs-extra, graceful-fs, child_process or dotenv.
+var (
+	fileReads = regexp.MustCompile(importOf(`fs|fs/promises|fs-extra|graceful-fs|child_process|dotenv(?:/config)?|worker_threads|module|vm|cluster|inspector|execa|cross-spawn|glob|fast-glob`) +
+		`|\b(?:getBuiltinModule|loadEnvFile|_linkedBinding|dlopen)\b|\bprocess\.binding\b`)
+	openEnds = regexp.MustCompile(importOf(`https?|http2|net|tls|dgram|dns|dns/promises|undici|axios|node-fetch|cross-fetch|got|superagent|supertest|ws|pg|mysql2?|mongodb|redis|ioredis|os`) +
+		`|\b(?:fetch|WebSocket|EventSource|XMLHttpRequest)\s*\(` +
+		`|\bDate\s*\.\s*now\b|\bnew\s+Date\b\s*(?:\(\s*\)|[^\s(]|$)|=\s*Date\b|\bperformance\s*\.\s*now\b|\bhrtime\b` +
+		`|\bMath\s*\.\s*random\b|=\s*Math\b|\brandom(?:UUID|Bytes|Int|Fill|FillSync)\b|\bgetRandomValues\b` +
+		`|\bexitCode\b|\bprocess\s*\.\s*(?:exit|chdir|kill)\b|\bunhandledRejection\b` +
+		`|\b(?:(?:GITHUB|RUNNER|ACTIONS|CI|BUILDKITE|CIRCLE)_[A-Z0-9_]+|HOSTNAME|TMPDIR|BUILD_(?:ID|NUMBER|URL)|\w*_OUTPUT_\w*)\b`)
+)
+
+// FileReader reports, once per file, what a source file under root uses that its imports do not name.
+type FileReader struct {
+	Root string
+	seen map[string]uses
+}
+
+type uses struct {
+	files, ends bool
+}
+
+func (r *FileReader) uses(f string) uses {
+	u, ok := r.seen[f]
+	if !ok {
+		raw, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(f)))
+		u = uses{files: err != nil || fileReads.Match(raw), ends: openEnds.Match(raw)}
+		if r.seen == nil {
+			r.seen = map[string]uses{}
+		}
+		r.seen[f] = u
+	}
+	return u
+}
+
+// Reads reports whether a source module among files may read files or start processes: it names a module that does, or cannot be read.
 func (r *FileReader) Reads(files ...string) bool {
-	if r.seen == nil {
-		r.seen = map[string]bool{}
-	}
-	for _, f := range files {
-		reads, ok := r.seen[f]
-		if !ok {
-			raw, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(f)))
-			reads = err != nil || fileReads.Match(raw)
-			r.seen[f] = reads
-		}
-		if reads {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(files, func(f string) bool { return source(f) && r.uses(f).files })
+}
+
+// Open reports whether a source module among files depends on more than files and variables: it reads files on its own, asks a
+// server, the clock or chance, ends the process or names a variable that changes from run to run.
+func (r *FileReader) Open(files ...string) bool {
+	return r.Reads(files...) || slices.ContainsFunc(files, func(f string) bool { return source(f) && r.uses(f).ends })
 }

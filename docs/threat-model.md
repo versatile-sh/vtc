@@ -17,6 +17,11 @@ at the commit `go.mod` pins; the engine's own threat model is
 - **Anyone who can write the project folder or the user cache folder is trusted like a committer.** Kept test
   binaries, timing files and result caches decide what runs and what is reported as passed.
 - **The vxtest remote cache is trusted like a committer.** See "Network access".
+- **The joined results file of CI is trusted like a committer.** `vtc test --results` replays what the file holds. Its
+  checksums find damage, not tampering: whoever can write the CI cache it is kept in can make a test report as passed.
+  `vtc check --results` takes results only from passed shards of the plan it checks, and writes none in a
+  `pull_request_target` or `workflow_run` run, because such a run can hold the code of a foreign pull request and saves
+  into the cache scope of the default branch. Never save the file from another job that runs untrusted code in that scope.
 
 ## What runs
 
@@ -38,6 +43,7 @@ at the commit `go.mod` pins; the engine's own threat model is
 | `.vxc/vtc/testbin` in the project (`.vxc/.gitignore` holds `*`) | test binaries kept by `binaries: reuse`; a store unused for 7 days is deleted, and the stores are capped at 10 GiB (`VTC_TESTBIN_MAX_SIZE`) |
 | `vtc/` under the user cache directory (`$XDG_CACHE_HOME` or `~/.cache` on Linux, `~/Library/Caches` on macOS, `%LocalAppData%` on Windows) | the `go list` and `go env` caches, git hashes, the Jest import graph, the Jest and Playwright result caches, kept worktrees |
 | The vxtest engine's cache under the user cache directory, or `VXTEST_CACHE` | test results and build outputs keyed by content |
+| The file `--results` names (`.vtc/results.bin` in the example workflow) | the passing results of all shards, for the next CI run |
 | The files and folders `--trace`, `--junit`, `--summary` and `--out` name | the trace, the reports and a shard's record |
 | Each step's `TMPDIR` | an empty folder per step; `--keep-tmp` keeps the folders of failed steps |
 
