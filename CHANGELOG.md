@@ -63,6 +63,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A CI checkout without a branch (a detached `HEAD`) at a commit of the default branch no longer runs no test and exits 0: `vtc vitest run`, `vtc playwright plan` and the `--affected` of `vtc jest run`, `vtc run` and `vtc plan` run everything there, unless a base is named.
+- On macOS and Windows a tag with the name of the checked-out branch no longer hides that branch from vtc.
 - The OTLP export percent-decodes header keys and values without turning `+` into a space, names only the signal and the failure class (`connection refused`, `timed out`, ...) when a request fails, never the collector host or port, and refuses redirects, so `OTEL_EXPORTER_OTLP_HEADERS` is never forwarded and a 3xx counts as a failed export (#334).
 - A test whose subtests all share a name that begins with a slash, such as `/api/users` and `/api/items`, is cut by subtest correctly: the shard with the remainder did not skip the subtests of the other shards, so they ran twice and `vtc check` failed. A test now proves with the matcher of `testing` itself that every subtest name runs in exactly one shard.
 - Renaming the subtests of a test that a plan cuts by subtest no longer fails `vtc check` with `none of its planned subtests ran` for two runs: a shard that finds none of its subtests runs the test once whole to prove that they are gone. The shard record gains the optional `gone`.

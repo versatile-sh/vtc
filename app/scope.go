@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
+
+	"github.com/versatile-sh/vtc/internal/gitrepo"
 )
 
 type runScope struct {
@@ -22,6 +25,18 @@ func changedScope(ctx context.Context, env Env, all bool) runScope {
 		return runScope{all: true, why: why}
 	}
 	return runScope{}
+}
+
+func detachedDefault(ctx context.Context, env Env, base string) string {
+	head := gitrepo.Detached(ctx, env.Dir)
+	if head == "" {
+		return ""
+	}
+	ch, err := env.Registry.Repo.Changes(ctx, env.Dir, base)
+	if err != nil || ch.Base != head || slices.ContainsFunc(ch.Files, func(f string) bool { return f != stateDir && !strings.HasPrefix(f, stateDir+"/") }) {
+		return ""
+	}
+	return "HEAD is detached at a commit of " + base + " and nothing changed since"
 }
 
 func fullRunEvent(env Env, defaultBranch func() string) string {

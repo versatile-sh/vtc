@@ -36,6 +36,9 @@ func TestBranchReadsHEADWithoutGit(t *testing.T) {
 	if got := gitrepo.Branch(t.Context(), t.TempDir()); got != "" {
 		t.Errorf("outside a repository: %q", got)
 	}
+	if got := gitrepo.Detached(t.Context(), t.TempDir()); got != "" {
+		t.Errorf("outside a repository: detached at %q", got)
+	}
 }
 
 func TestBranchReadsTheHEADOfALinkedWorktree(t *testing.T) {
@@ -87,8 +90,20 @@ func TestBranchNamesTheCheckedOutBranchOnEverySystem(t *testing.T) {
 	if got := gitrepo.Branch(t.Context(), dir); got != "feat/661-darwin" {
 		t.Errorf("on feat/661-darwin: branch %q", got)
 	}
+	run("tag", "feat/661-darwin")
+	for _, in := range []string{dir, filepath.Join(dir, ".git")} {
+		if got := gitrepo.Branch(t.Context(), in); got != "feat/661-darwin" {
+			t.Errorf("beside a tag of the same name, asked in %s: branch %q", in, got)
+		}
+	}
+	if got := gitrepo.Detached(t.Context(), dir); got != "" {
+		t.Errorf("on a branch: detached at %q", got)
+	}
 	run("checkout", "-q", "--detach")
 	if got := gitrepo.Branch(t.Context(), dir); got != "" {
 		t.Errorf("detached: branch %q", got)
+	}
+	if got := gitrepo.Detached(t.Context(), dir); len(got) != 40 {
+		t.Errorf("detached: commit %q", got)
 	}
 }

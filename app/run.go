@@ -346,6 +346,10 @@ func narrow(ctx context.Context, env Env, g port.Gate, cfg port.Config, o runOpt
 		if err != nil {
 			return narrowed{}, err
 		}
+		if out.allWhy = detachedDefault(ctx, env, base); out.allWhy != "" {
+			out.only = filterOnly
+			return out, nil
+		}
 	}
 	actx, affecting := trace.Start(ctx, "select", "affected")
 	sel, err := selectSteps(actx, env, out.gate, base, o.forceSelection)

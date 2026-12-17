@@ -365,6 +365,9 @@ func ciAffected(ctx context.Context, env Env, t ciTarget, base string, force boo
 		if base, err = defaultBase(ctx, env); err != nil {
 			return nil, "", err
 		}
+		if why := detachedDefault(ctx, env, base); why != "" {
+			return nil, fmt.Sprintf("since %s: every package of task %s: %s", base, t.step.ID, why), nil
+		}
 	}
 	sel, err := selectSteps(ctx, env, g, base, force)
 	if err != nil {
