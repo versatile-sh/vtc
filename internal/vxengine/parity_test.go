@@ -131,7 +131,6 @@ func exitCode(t *testing.T, err error) int {
 	return 0
 }
 
-// vxtest says this once per machine and Go version, outside CI.
 var linkerNote = regexp.MustCompile(`(?m)^vxtest: note: building a linker that makes edits faster, once for .*\n`)
 
 func engine(t *testing.T, bin, dir, cache string, words []string, extra ...string) (outcome, bool) {

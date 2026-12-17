@@ -39,16 +39,16 @@ func TestAServerThisRunDoesNotStartIsForeign(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin := "http://" + l.Addr().String()
-	if got := playwright.ForeignServer([]string{origin}); !strings.Contains(got, "already answers") {
+	if got := playwright.ForeignServer(t.Context(), []string{origin}); !strings.Contains(got, "already answers") {
 		t.Fatalf("a server that listens: %q", got)
 	}
 	if err := l.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if got := playwright.ForeignServer([]string{origin}); got != "" {
+	if got := playwright.ForeignServer(t.Context(), []string{origin}); got != "" {
 		t.Fatalf("a free port: %q", got)
 	}
-	if got := playwright.ForeignServer([]string{"https://staging.example.com"}); !strings.Contains(got, "does not start") {
+	if got := playwright.ForeignServer(t.Context(), []string{"https://staging.example.com"}); !strings.Contains(got, "does not start") {
 		t.Fatalf("another machine: %q", got)
 	}
 }
