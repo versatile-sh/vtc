@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  VTC_REF: ba2a31e68b88d31f9589c4d3b372ebeb4218f2e1
+  VTC_REF: b3da7dbf4f2bba550d394319e06707eb79603fb1
 
 jobs:
   prepare:
@@ -23,8 +23,8 @@ jobs:
         run: |
           git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc"
           git -C "$RUNNER_TEMP/vtc" checkout -q "$VTC_REF"
-          (cd "$RUNNER_TEMP/vtc" && go build -o "$RUNNER_TEMP/out/vtc" ./cmd/vtc)
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+          (cd "$RUNNER_TEMP/vtc" && GOTOOLCHAIN=auto go build -o "$RUNNER_TEMP/out/vtc" ./cmd/vtc)
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/out/jest-times.json
           key: vtc-jest-times-${{ github.run_id }}
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -96,7 +96,7 @@ jobs:
           if [ -f "$RUNNER_TEMP/prepare/jest-times.json" ]; then inputs=("$RUNNER_TEMP/prepare/jest-times.json" "${inputs[@]}"); fi
           "$RUNNER_TEMP/prepare/vtc" jest times merge "${inputs[@]}" --out "$RUNNER_TEMP/out/jest-times.json"
       - if: ${{ !cancelled() }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/out/jest-times.json
           key: vtc-jest-times-${{ github.run_id }}

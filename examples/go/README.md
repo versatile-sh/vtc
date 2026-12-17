@@ -2,8 +2,6 @@
 
 A Go module of five packages whose tests only wait a known time, so every number below can be checked by hand. Nothing here is a real workload: the point is to see how vtc cuts a test step into shards, what balance to expect, and the proof that the cut run is the serial run.
 
-The command is still installed as `vtc` (the rename to `vtc` is a later change), so every command below is written as it runs today.
-
 ## The suite
 
 | Package | Shape | Tests | Test time |

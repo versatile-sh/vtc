@@ -2,7 +2,7 @@
 
 A Playwright project of five spec files whose tests only wait a known time. They use `@playwright/test` but never open a page, so no browser is installed or started. It shows how vtc shards a Playwright suite on one machine or across CI jobs, what balance to expect, and the proof that the split run is the serial run.
 
-The command is still installed as `vtc` (the rename to `vtc` is a later change). Install the dependencies with `npm ci` first.
+Install the dependencies with `npm ci` first.
 
 ## The suite
 

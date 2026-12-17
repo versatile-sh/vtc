@@ -2,7 +2,7 @@
 
 A Jest project of five test files whose tests only wait a known time, so every number below can be checked by hand. It shows how `vtc jest` shards a suite on one machine or across CI jobs, what balance to expect, and how the shards are proven to run what plain `npx jest` runs.
 
-The command is still installed as `vtc` (the rename to `vtc` is a later change). Install the dependencies with `npm ci` first.
+Install the dependencies with `npm ci` first.
 
 ## The suite
 

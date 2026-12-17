@@ -17,6 +17,6 @@ To use one:
 
 The timing file is kept in the Actions cache between runs, so each plan is balanced by the times of the last run. The first run has none: Go and Jest spread the units by size and Playwright hands the split to its own `--shard`, and from the second run on the shards follow the recorded times.
 
-Building vtc needs the Go version its own `go.mod` names; with the default `GOTOOLCHAIN=auto`, go fetches it. The Playwright workflow installs browsers on every shard job; drop `npx playwright install --with-deps` if your tests open no page.
+Building vtc needs the Go version its own `go.mod` names; the workflows set `GOTOOLCHAIN=auto` for that build, so go fetches it (`setup-go` sets `local`). The Playwright workflow installs browsers on every shard job; drop `npx playwright install --with-deps` if your tests open no page.
 
 These files are examples and are not run by this repository's CI. The workflow that is run, on the example suites, is [`../../.github/workflows/examples.yml`](../../.github/workflows/examples.yml).

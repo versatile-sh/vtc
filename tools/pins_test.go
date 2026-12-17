@@ -2,6 +2,7 @@ package tools_test
 
 import (
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,6 +13,8 @@ import (
 var (
 	fixturePin  = regexp.MustCompile(`(?m)^pin (\S+) (\S+) ([0-9a-f]{40})$`)
 	workflowPin = regexp.MustCompile(`\b([a-z]+):([\w.-]+/[\w.-]+):([0-9a-f]{40})\b`)
+
+	pseudoVersion = regexp.MustCompile(`[-.](\d{14})-([0-9a-f]{12})$`)
 )
 
 func TestShardBenchFetchesTheCommitsTheFixturesPin(t *testing.T) {
@@ -35,23 +38,35 @@ func TestShardBenchFetchesTheCommitsTheFixturesPin(t *testing.T) {
 }
 
 func TestTheVxtestBinaryIsBuiltFromTheCommitGoModPins(t *testing.T) {
-	rev := regexp.MustCompile(`(?m)^VXTEST_REV = "([0-9a-f]{40})"$`).FindStringSubmatch(read(t, "../mise.toml"))
-	pin := regexp.MustCompile(`(?m)github\.com/versatile-sh/vxc/test v\S*-([0-9a-f]{12})$`).FindStringSubmatch(read(t, "../go.mod"))
+	rev := regexp.MustCompile(`(?m)^VXTEST_REV = "([0-9a-f]{40}|test/v\S+)"$`).FindStringSubmatch(read(t, "../mise.toml"))
+	pin := regexp.MustCompile(`(?m)github\.com/versatile-sh/vxc/test v(\S+)$`).FindStringSubmatch(read(t, "../go.mod"))
 	if rev == nil || pin == nil {
 		t.Fatalf("VXTEST_REV %v or the go.mod pin of vxc/test %v not found", rev, pin)
 	}
-	if !strings.HasPrefix(rev[1], pin[1]) {
-		t.Fatalf("mise.toml VXTEST_REV %s is not the commit %s that go.mod pins for vxc/test, so a vxtest binary on PATH would run another engine than the one linked in", rev[1], pin[1])
+	want := "test/v" + pin[1]
+	if m := pseudoVersion.FindStringSubmatch(pin[1]); m != nil {
+		want = m[2]
+	}
+	if !strings.HasPrefix(rev[1], want) {
+		t.Fatalf("mise.toml VXTEST_REV %s is not %s, what go.mod pins for vxc/test, so a vxtest binary on PATH would run another engine than the one linked in", rev[1], want)
 	}
 }
 
 func TestTheVxcPinIsRecent(t *testing.T) {
 	const maxAge = 10 * 24 * time.Hour
-	pin := regexp.MustCompile(`(?m)github\.com/versatile-sh/vxc/test v\S*[-.](\d{14})-[0-9a-f]{12}\b`).FindStringSubmatch(read(t, "../go.mod"))
-	if pin == nil {
-		t.Fatal("the go.mod pin of vxc/test has no pseudo-version timestamp")
+	if os.Getenv("CI") == "" || os.Getenv("GITHUB_REF_TYPE") == "tag" {
+		t.Log("the age of the pin is checked in CI on branches: a release and its source keep the pin they shipped with")
+		return
 	}
-	at, err := time.Parse("20060102150405", pin[1])
+	pin := regexp.MustCompile(`(?m)github\.com/versatile-sh/vxc/test v(\S+)$`).FindStringSubmatch(read(t, "../go.mod"))
+	if pin == nil {
+		t.Fatal("go.mod does not pin vxc/test")
+	}
+	m := pseudoVersion.FindStringSubmatch(pin[1])
+	if m == nil {
+		return
+	}
+	at, err := time.Parse("20060102150405", m[1])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,4 +82,25 @@ func read(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestTheExampleWorkflowsBuildOneVtcCommitThatHasTheCommand(t *testing.T) {
+	refs := map[string]bool{}
+	for _, name := range []string{"go", "jest", "playwright"} {
+		for _, m := range regexp.MustCompile(`(?:VTC_REF: |deps-cache@)(\S+)`).FindAllStringSubmatch(read(t, "../examples/workflows/"+name+"-matrix.yml"), -1) {
+			refs[m[1]] = true
+		}
+	}
+	if len(refs) != 1 {
+		t.Fatalf("the example workflows name the vtc commits %v, want one", refs)
+	}
+	for ref := range refs {
+		if exec.CommandContext(t.Context(), "git", "cat-file", "-e", ref+"^{commit}").Run() != nil {
+			t.Logf("this checkout does not hold %s (a shallow clone or a source archive)", ref)
+			return
+		}
+		if err := exec.CommandContext(t.Context(), "git", "cat-file", "-e", ref+":cmd/vtc/main.go").Run(); err != nil {
+			t.Fatalf("the example workflows build ./cmd/vtc of %s, which does not have it", ref)
+		}
+	}
 }

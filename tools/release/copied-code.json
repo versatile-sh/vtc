@@ -6,6 +6,20 @@
       "supplier": "golang.org",
       "licence": "BSD-3-Clause",
       "licence_text": "goroot"
+    },
+    {
+      "package": "github.com/versatile-sh/vxc/test/linktool",
+      "origin": "cmd/link of the Go source tree",
+      "supplier": "golang.org",
+      "licence": "BSD-3-Clause",
+      "licence_text": "goroot"
+    },
+    {
+      "package": "github.com/versatile-sh/vxc/test/relink",
+      "origin": "cmd/link and cmd/internal/goobj of the Go source tree",
+      "supplier": "golang.org",
+      "licence": "BSD-3-Clause",
+      "licence_text": "goroot"
     }
   ]
 }
