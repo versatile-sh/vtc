@@ -39,3 +39,6 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "opentype.js"
+        versions: ["2.x"]
