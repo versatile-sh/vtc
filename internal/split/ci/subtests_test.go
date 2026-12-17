@@ -633,3 +633,103 @@ func TestSequentialSubtestsKeepTheirElapsedTimeWithinGosResolution(t *testing.T)
 		}
 	}
 }
+
+func renamedRecords(t *testing.T) (p ci.Plan, id string, records []ci.Record, holder, other int) {
+	t.Helper()
+	p, id = subtestPlan(t)
+	holder, other = -1, -1
+	for i := range p.Shards {
+		switch subs := shardSubs(p, i); {
+		case slices.Contains(p.Shards[i].Units, "m/p TestBig/"):
+			holder = i
+			records = append(records, recordFor(p, id, i, "new_a", "new_b"))
+		default:
+			if other < 0 && len(subs) > 0 {
+				other = i
+			}
+			records = append(records, recordFor(p, id, i))
+		}
+	}
+	if holder < 0 || other < 0 {
+		t.Fatalf("shards %v", p.Shards)
+	}
+	for i, r := range records {
+		for unit, names := range ci.Vanished(p, i, r) {
+			for _, n := range names {
+				records[i].Gone = append(records[i].Gone, unit+"/"+n)
+			}
+		}
+	}
+	if len(records[other].Gone) != len(shardSubs(p, other)) || len(records[holder].Gone) != 0 {
+		t.Fatalf("vanished: holder %v, other %v", records[holder].Gone, records[other].Gone)
+	}
+	return p, id, records, holder, other
+}
+
+func TestCheckAcceptsRenamedSubtestsOnlyWithProofThatTheyAreGone(t *testing.T) {
+	p, id, records, _, _ := renamedRecords(t)
+	if v := ci.Check(p, id, records); !v.OK() || len(v.Gone) != 6 {
+		t.Fatalf("every planned subtest renamed, each confirmed: complete %v problems %v gone %v", v.Complete, v.Problems, v.Gone)
+	}
+	for name, spoil := range map[string]func(records []ci.Record, p ci.Plan, holder, other int){
+		"no run of the whole test confirmed it": func(r []ci.Record, _ ci.Plan, _, other int) { r[other].Gone = nil },
+		"one name is not confirmed":             func(r []ci.Record, _ ci.Plan, _, other int) { r[other].Gone = r[other].Gone[1:] },
+		"the names confirmed are of another test": func(r []ci.Record, _ ci.Plan, _, other int) {
+			for i := range r[other].Gone {
+				r[other].Gone[i] = "m/p TestTiny/x"
+			}
+		},
+		"the shard failed":                  func(r []ci.Record, _ ci.Plan, _, other int) { r[other].Passed = false },
+		"the shard of the remainder failed": func(r []ci.Record, _ ci.Plan, holder, _ int) { r[holder].Passed = false },
+		"the test never ended in it":        func(r []ci.Record, _ ci.Plan, holder, _ int) { r[holder].Tests = map[string][]ci.Result{} },
+		"a planned name ran in another shard": func(r []ci.Record, p ci.Plan, holder, other int) {
+			r[holder].Subtests["m/p"] = append(r[holder].Subtests["m/p"], ci.Subtest{Name: "TestBig/" + shardSubs(p, other)[0], Result: "pass"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, id, records, holder, other := renamedRecords(t)
+			spoil(records, p, holder, other)
+			if v := ci.Check(p, id, records); v.OK() {
+				t.Fatalf("the check passes: gone %v", v.Gone)
+			}
+		})
+	}
+	t.Run("the shard of the remainder is missing", func(t *testing.T) {
+		p, id, records, holder, _ := renamedRecords(t)
+		if v := ci.Check(p, id, slices.Delete(records, holder, holder+1)); v.OK() {
+			t.Fatal("the check passes")
+		}
+	})
+}
+
+func TestARunOfTheWholeTestConfirmsOnlyNamesItDoesNotShow(t *testing.T) {
+	p, _ := subtestPlan(t)
+	stream := func(result string, subs ...string) ci.Stream {
+		t.Helper()
+		var b strings.Builder
+		b.WriteString(`{"Time":"2026-12-17T01:00:00Z","Action":"run","Package":"m/p","Test":"TestBig"}` + "\n")
+		for _, s := range subs {
+			b.WriteString(`{"Time":"2026-12-17T01:00:00Z","Action":"run","Package":"m/p","Test":"TestBig/` + s + `"}` + "\n" + `{"Time":"2026-12-17T01:00:01Z","Action":"pass","Package":"m/p","Test":"TestBig/` + s + `","Elapsed":1}` + "\n")
+		}
+		b.WriteString(`{"Action":"` + result + `","Package":"m/p","Test":"TestBig","Elapsed":1}` + "\n" + `{"Action":"` + result + `","Package":"m/p","Elapsed":1}` + "\n")
+		s, err := ci.ReadStream([]byte(b.String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if got, ok := stream("pass", "new").Confirm(p, "m/p", "TestBig", []string{"a", "b"}); !ok || !slices.Equal(got, []string{"m/p TestBig/a", "m/p TestBig/b"}) {
+		t.Fatalf("got %v, %v, want both names confirmed", got, ok)
+	}
+	for name, s := range map[string]ci.Stream{
+		"the name exists, so the shard's -run pattern was wrong": stream("pass", "new", "b"),
+		"only a subtest below it shows":                          stream("pass", "b/deeper"),
+		"the whole test fails":                                   stream("fail", "new"),
+		"the whole test was skipped":                             stream("skip"),
+		"nothing ran":                                            {},
+	} {
+		if got, ok := s.Confirm(p, "m/p", "TestBig", []string{"a", "b"}); ok {
+			t.Errorf("%s, yet %v are confirmed as gone", name, got)
+		}
+	}
+}

@@ -195,7 +195,7 @@ func TestAnUnchangedPlanAsksGoNothingAndWritesTheSamePlan(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(data)
+		return planRun.ReplaceAllString(string(data), "")
 	}
 	cli(t, env, "plan", "test", "--shards", "2", "--json")
 	first := read()

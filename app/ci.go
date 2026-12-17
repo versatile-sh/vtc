@@ -252,7 +252,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	_, building := trace.Start(ctx, "plan", "build")
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
 		Packages: pkgs, Declared: declared, Modules: res.modules, CutTests: t.cutTests, Subtests: t.subtests, NoCut: t.nocut, Single: t.singleProcess(), Beside: t.beside(), Times: times, Shards: *shards,
-		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, Narrowed: narrowed, ForceCut: forceCut})
+		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, Narrowed: narrowed, Run: newPlanRun(), Ignored: ignoredTests(ctx, t), ForceCut: forceCut})
 	building.End()
 	if err != nil {
 		return err
@@ -909,6 +909,9 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if d := t.identity.Diff(plan.Identity); len(d) > 0 {
 		return identityRefusal(shard, d)
 	}
+	if err := ignoredRefusal(shard, plan.IgnoredTests, ignoredTests(ctx, t)); err != nil {
+		return err
+	}
 	if err := checkPackageLimit(t, plan.Task, len(lanes), *workers); err != nil {
 		return err
 	}
@@ -979,6 +982,11 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		}
 	}
 	rec.Subtests = parsed.PlannedSubtests(plan)
+	if rec.Passed {
+		if rec.Gone, err = confirmGone(ctx, env, t, plan, rec, dir, stderr); err != nil {
+			return err
+		}
+	}
 	times, err := parsed.ShardTimes(plan, shard, env.Now().UTC(), t.cutTests, wall, rec.Lanes, t.host(len(lanes), use))
 	if err != nil {
 		return err

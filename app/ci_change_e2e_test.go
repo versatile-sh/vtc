@@ -239,8 +239,8 @@ func TestCITestChangesBetweenRunsArePlannedRunOnceAndForgotten(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(again, repeat) {
-				t.Fatal("two plans from the same tree and timings differ")
+			if !bytes.Equal(planRun.ReplaceAll(again, nil), planRun.ReplaceAll(repeat, nil)) || bytes.Equal(again, repeat) {
+				t.Fatal("two plans from the same tree and timings must differ in the name of their run alone")
 			}
 			if p := readPlan(t, dir); mode.tests != slices.Equal(p.Cut, []string{chg + "alpha"}) {
 				t.Fatalf("cut %v with tests %v", p.Cut, mode.tests)
