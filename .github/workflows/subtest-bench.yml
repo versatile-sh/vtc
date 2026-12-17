@@ -9,7 +9,7 @@ on:
   push:
     branches: ["bench/**"]
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [labeled]
 
 permissions:
   contents: read
