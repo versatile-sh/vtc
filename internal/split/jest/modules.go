@@ -45,7 +45,7 @@ func (p Project) named(root string) []string {
 	return slices.Sorted(maps.Keys(files))
 }
 
-// Modules are the project modules the config names, setup files and the configs of Babel among them, relative to root.
+// Modules are the project modules the config names, setup files and the configs of Jest and Babel among them, relative to root.
 func (p Project) Modules(root string) ([]string, error) {
 	var out []string
 	for _, f := range p.setup() {
@@ -55,7 +55,7 @@ func (p Project) Modules(root string) ([]string, error) {
 		}
 		out = append(out, rel)
 	}
-	for _, name := range slices.Concat(p.named(root), toolConfigs) {
+	for _, name := range slices.Concat(p.named(root), toolConfigs, jestConfigs) {
 		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(name))); source(name) && err == nil && info.Mode().IsRegular() {
 			out = append(out, name)
 		}
@@ -67,3 +67,6 @@ func (p Project) Modules(root string) ([]string, error) {
 func source(rel string) bool {
 	return slices.Contains([]string{".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"}, filepath.Ext(rel))
 }
+
+// IsConfig reports whether rel is a Jest config file at the root.
+func IsConfig(rel string) bool { return slices.Contains(jestConfigs, rel) }

@@ -87,9 +87,7 @@ func open(t *testing.T, path string) *ciresults.File {
 func restore(t *testing.T, path string) (machine, ciresults.Restored) {
 	t.Helper()
 	m := newMachine(t)
-	f := open(t, path)
-	got, err := ciresults.Restore(f, m.dir)
-	_ = f.Close()
+	got, err := ciresults.Restore(open(t, path), m.dir)
 	if err != nil {
 		t.Fatal(err)
 	}

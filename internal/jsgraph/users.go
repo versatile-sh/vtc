@@ -19,6 +19,22 @@ func (g *Graph) OtherUser(changed, tests []string) string {
 	return ""
 }
 
+// Reached returns every file test imports, directly or through other modules, relative to the root, with ../ for one outside it; what
+// lies in a node_modules folder is left out.
+func (g *Graph) Reached(test string) []string {
+	var out []string
+	for id, in := range g.closure(g.ids([]string{test}), g.deps) {
+		if in && !slices.Contains(strings.Split(g.files[id], "/"), "node_modules") {
+			out = append(out, g.files[id])
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Shared returns the files every test depends on: manifests and tool configs, mocks, and the global inputs with what they import.
+func (g *Graph) Shared() []string { return slices.Clone(g.shared) }
+
 // Beyond returns what the modules a test imports take from outside the project, as node:<module>, pkg:<package> or file:<path>, and reports
 // whether match holds for the text of one of those modules; a module that cannot be read matches.
 func (g *Graph) Beyond(test string, match func(text string) bool) (outside []string, matched bool) {

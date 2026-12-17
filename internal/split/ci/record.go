@@ -61,6 +61,8 @@ type Record struct {
 	Released  []string             `json:"released,omitempty"`
 	// Results is the SHA-256 of the file beside the record that holds the shard's passing results, for check --results.
 	Results string `json:"results_sha256,omitempty"`
+	// Gone names the planned subtests ("package Test/sub") that did not run here and that a run of their whole test did not show either.
+	Gone []string `json:"gone,omitempty"`
 
 	StepStreams [][]byte `json:"-"`
 }

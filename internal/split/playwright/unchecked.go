@@ -1,7 +1,6 @@
 package playwright
 
 import (
-	"context"
 	"net"
 	"net/url"
 	"path/filepath"
@@ -24,7 +23,7 @@ var (
 
 // ForeignServer names a server the tests use that this run does not start: one on another machine, or one that already answers on this one; ""
 // when every origin is free on this machine. What such a server answers is in no key.
-func ForeignServer(ctx context.Context, origins []string) string {
+func ForeignServer(origins []string) string {
 	for _, o := range origins {
 		u, err := url.Parse(o)
 		if err != nil || !loopback(u.Hostname()) {
@@ -38,7 +37,7 @@ func ForeignServer(ctx context.Context, origins []string) string {
 			port = "80"
 		}
 		for _, host := range []string{"127.0.0.1", "::1"} {
-			if c, err := (&net.Dialer{Timeout: 200 * time.Millisecond}).DialContext(ctx, "tcp", net.JoinHostPort(host, port)); err == nil {
+			if c, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 200*time.Millisecond); err == nil {
 				_ = c.Close()
 				return "a server vtc did not start already answers at " + o
 			}

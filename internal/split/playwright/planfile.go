@@ -10,8 +10,9 @@ import (
 // PlanSchema is the plan file version.
 const PlanSchema = 1
 
-// File is a plan on disk: the plan, its task, the Playwright version and tree it listed, the cache roots, a digest of
-// every listed test id and the planning Run name, so a record of an earlier plan counts for no later one.
+// File is a plan on disk: the plan, the task it came from, the Playwright version that listed it, the tree it listed, the
+// roots the result cache keys on a digest of the ids of every test it
+// listed and the name of the planning Run, which makes a record left by an earlier plan count for no later one.
 type File struct {
 	Schema  int         `json:"schema"`
 	Gate    string      `json:"gate,omitempty"`
