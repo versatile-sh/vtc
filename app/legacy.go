@@ -10,10 +10,9 @@ import (
 )
 
 const (
-	legacyConfigFile = "shinsoku.yml"
-	legacyStateDir   = ".shinsoku"
-	legacyEnvPrefix  = "SHINSOKU_"
-	envPrefix        = "VTC_"
+	legacyStateDir  = ".shinsoku"
+	legacyEnvPrefix = "SHINSOKU_"
+	envPrefix       = "VTC_"
 )
 
 // LegacyEnviron maps every SHINSOKU_* variable that has no VTC_* twin to its VTC_* name and returns the warnings to print, one per variable.
@@ -46,22 +45,6 @@ func (env Env) warn(format string, args ...any) {
 	if env.Warn != nil {
 		fmt.Fprintf(env.Warn, "vtc: warning: "+format+"\n", args...)
 	}
-}
-
-func (env Env) legacyConfig(name string) (string, bool) {
-	_, current := os.Stat(filepath.Join(env.Dir, name))
-	_, legacy := os.Stat(filepath.Join(env.Dir, legacyConfigFile))
-	if current == nil {
-		if legacy == nil {
-			env.warn("%s is ignored because %s exists: delete it", legacyConfigFile, name)
-		}
-		return name, false
-	}
-	if legacy != nil {
-		return name, false
-	}
-	env.warn("%s is deprecated: rename it to %s", legacyConfigFile, name)
-	return legacyConfigFile, true
 }
 
 func (env Env) migrateState() {

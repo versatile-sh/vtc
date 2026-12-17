@@ -33,9 +33,6 @@ func initCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writ
 		return err
 	}
 	f := env.Registry.Formats[0]
-	if exists(filepath.Join(env.Dir, runnerConfig)) {
-		return badUsage(runnerConfigMessage)
-	}
 	path := filepath.Join(env.Dir, f.File())
 	if exists(path) && !*force {
 		return fmt.Errorf("%s already exists (fix: vtc init --force to overwrite it)", path)

@@ -32,21 +32,22 @@ func (env Env) store() fs.Store {
 	return fs.Store{Root: filepath.Join(env.Dir, ".vtc", "runs")}
 }
 
-const (
-	runnerConfig        = "shinsoku.json"
-	runnerConfigMessage = runnerConfig + " is the configuration of the task runner (versatile-sh/shinsoku), which vtc does not read (fix: use vtc.yml)"
-)
+const runnerConfigMessage = "%s is the configuration of the task runner (versatile-sh/shinsoku), which vtc does not read (fix: use vtc.yml; a file vtc wrote under its old name only needs renaming to vtc.yml)"
+
+var runnerConfigs = []string{"shinsoku.json", "shinsoku.yml"}
 
 func loadConfig(env Env) (port.Config, error) {
 	env.migrateState()
-	if _, err := os.Stat(filepath.Join(env.Dir, runnerConfig)); err == nil {
-		return port.Config{}, codedUsage(codeRunnerConfig, runnerConfigMessage)
-	}
 	f := env.Registry.Formats[0]
-	file, _ := env.legacyConfig(f.File())
+	file := f.File()
 	data, err := os.ReadFile(filepath.Join(env.Dir, file))
 	if errors.Is(err, os.ErrNotExist) {
-		return port.Config{}, coded(codeNoConfig, fmt.Errorf("no %s in %s (fix: vtc init)", f.File(), env.Dir))
+		for _, runner := range runnerConfigs {
+			if exists(filepath.Join(env.Dir, runner)) {
+				return port.Config{}, codedUsage(codeRunnerConfig, fmt.Sprintf(runnerConfigMessage, runner))
+			}
+		}
+		return port.Config{}, coded(codeNoConfig, fmt.Errorf("no %s in %s (fix: vtc init)", file, env.Dir))
 	}
 	if err != nil {
 		return port.Config{}, err
