@@ -17,6 +17,7 @@ import (
 	"github.com/versatile-sh/vtc/internal/report/cover"
 	"github.com/versatile-sh/vtc/internal/report/junit"
 	"github.com/versatile-sh/vtc/internal/split/ci"
+	"github.com/versatile-sh/vtc/internal/timing"
 )
 
 const skewProject = `version: 1
@@ -68,6 +69,39 @@ var skewFiles = map[string]string{
 	"mid/mid_test.go":     skewTest("mid", sleepTest("TestMidA", "200")+sleepTest("TestMidB", "200")),
 	"fast1/fast1_test.go": skewTest("fast1", sleepTest("TestFast", "40")),
 	"fast2/fast2_test.go": skewTest("fast2", sleepTest("TestFast", "40")),
+}
+
+var skewTimes = map[string]int64{
+	"example.com/skew/slow": 600, "example.com/skew/slow TestSlow": 600,
+	"example.com/skew/mid": 400, "example.com/skew/mid TestMidA": 200, "example.com/skew/mid TestMidB": 200,
+	"example.com/skew/fast1": 40, "example.com/skew/fast1 TestFast": 40,
+	"example.com/skew/fast2": 40, "example.com/skew/fast2 TestFast": 40,
+}
+
+func pinSkewTimes(t *testing.T, path string) map[string]int64 {
+	t.Helper()
+	f, err := timing.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	measured := map[string]int64{}
+	for name, unit := range f.Units {
+		sleeps := skewTimes[name]
+		for i := range unit.Samples {
+			if measured[name] = unit.Samples[i].Milliseconds; measured[name] < sleeps {
+				t.Errorf("%s sleeps %d ms and is recorded with %d", name, sleeps, measured[name])
+			}
+			unit.Samples[i].Milliseconds = max(sleeps, 20)
+		}
+	}
+	for i := range f.Overhead {
+		f.Overhead[i].Milliseconds = 20
+	}
+	f.Build, f.Machines, f.Startup = nil, nil, nil
+	if err := timing.Write(path, f); err != nil {
+		t.Fatal(err)
+	}
+	return measured
 }
 
 func ciShardDirs(n int) []string {
@@ -145,18 +179,25 @@ func TestCIShardsRunThePlanOnceAndMatchTheUnsplitRun(t *testing.T) {
 		t.Fatalf("a plan with no timings is not labelled even:\n%s", first.stdout)
 	}
 	shards := ciShardDirs(3)
+	measured := map[string]int64{}
 	for i := range shards {
 		mustCLI(t, env, app.ExitOK, "test", "--shard", strconv.Itoa(i), "--cover")
+		maps.Copy(measured, pinSkewTimes(t, filepath.Join(dir, shards[i], ci.TimesFile)))
+	}
+	for _, p := range []string{"slow", "mid", "fast1", "fast2"} {
+		if _, ok := measured["example.com/skew/"+p]; !ok {
+			t.Errorf("no shard recorded a time for %s: %v", p, measured)
+		}
 	}
 	mustCLI(t, env, app.ExitOK, append([]string{"times", "merge"}, shards...)...)
 	second := mustCLI(t, env, app.ExitOK, "plan", "test", "--shards", "3")
 	p := readPlan(t, dir)
 	if p.Even || p.PredictedMS < 550 || !strings.Contains(second.stdout, "predicted slowest shard") {
-		t.Fatalf("the timed plan does not predict the slowest shard:\n%s", second.stdout)
+		t.Fatalf("the timed plan does not predict the slowest shard:\n%s\nplanned with %+v\nmeasured %v", second.stdout, storedTimes(t, dir), measured)
 	}
 	for _, s := range p.Shards {
 		if slices.Contains(s.Units, "example.com/skew/slow") && len(s.Units) != 1 {
-			t.Fatalf("the 600ms package shares shard %d with %v", s.Index, s.Units)
+			t.Fatalf("the 600ms package shares shard %d with %v:\n%s\nplanned with %+v\nmeasured %v", s.Index, s.Units, second.stdout, storedTimes(t, dir), measured)
 		}
 	}
 	for i := range shards {
