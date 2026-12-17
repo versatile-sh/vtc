@@ -482,6 +482,7 @@ func playwrightSelectEnv(t *testing.T) app.Env {
 	}
 	git(t, env.Dir, "add", ".")
 	git(t, env.Dir, "commit", "-q", "-m", "select")
+	env.Environ = append(env.Environ, "CI=")
 	return env
 }
 

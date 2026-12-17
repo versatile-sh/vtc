@@ -5,6 +5,7 @@ package app_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,5 +86,63 @@ func affectedRepo(t *testing.T) app.Env {
 		t.Fatal(err)
 	}
 	git(t, dir, "commit", "-q", "-am", "select")
-	return newEnv(t, dir)
+	return newEnv(t, dir, "CI=")
+}
+
+func TestACIRunOfTheDefaultBranchItselfRunsEverythingAndAnotherMachineDoesNot(t *testing.T) {
+	const why = "a CI run of main, the default branch itself, and nothing changed"
+	push := []string{"GITHUB_ACTIONS=true", "GITHUB_EVENT_NAME=push", "GITHUB_REF=refs/heads/main", "GITHUB_REF_NAME=main"}
+	gitlab := []string{"GITLAB_CI=true", "CI_PIPELINE_SOURCE=push", "CI_COMMIT_BRANCH=main", "CI_DEFAULT_BRANCH=main"}
+	for name, c := range map[string]struct {
+		project func(t *testing.T) app.Env
+		args    []string
+		none    string
+		want    string
+		pushed  string
+	}{
+		"vitest run": {
+			project: func(t *testing.T) app.Env {
+				t.Helper()
+				env, _ := vitestRepo(t, map[string]string{"node_modules/vitest/vitest.mjs": emptyVitest, ".gitignore": ".vtc\n", "src/a.ts": "export const a = 1\n"})
+				return env
+			},
+			args: []string{"vitest", "run"}, none: "NOTHING AFFECTED", want: "scope    all: " + why, pushed: "scope    all: a push to the default branch",
+		},
+		"playwright plan": {
+			project: playwrightSelectEnv,
+			args:    []string{"playwright", "plan", "e2e", "--shards", "2"}, none: "changed  0 tests", want: "scope    all: " + why, pushed: "scope    all: a push to the default branch",
+		},
+		"run": {
+			project: affectedRepo,
+			args:    []string{"run", "--affected", "--force-selection"}, none: "NOTHING AFFECTED", want: "scope    all: " + why, pushed: "scope    all: " + why,
+		},
+		"plan": {
+			project: affectedRepo,
+			args:    []string{"plan", "test", "--shards", "2", "--affected", "--force-selection"}, none: "so no unit is planned", want: "every package of task test: " + why, pushed: "every package of task test: " + why,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := c.project(t)
+			git(t, env.Dir, "branch", "-M", "main")
+			git(t, env.Dir, "update-ref", "refs/remotes/origin/main", "main")
+			git(t, env.Dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+			expect := func(when, want string, environ ...string) {
+				t.Helper()
+				in := env
+				in.Environ = append(slices.Clone(env.Environ), environ...)
+				if r := cli(t, in, c.args...); r.code != app.ExitOK || !strings.Contains(r.stdout, want) {
+					t.Errorf("%s: want %q, got %d\n%s%s", when, want, r.code, r.stdout, r.stderr)
+				}
+			}
+			expect("main on a developer's machine", c.none)
+			expect("CI=false", c.none, "CI=false")
+			expect("CI=true", c.want, "CI=true")
+			expect("CI=1", c.want, "CI=1")
+			expect("a GitHub push to main", c.pushed, append(push, "CI=true")...)
+			expect("a GitHub push to main without CI", c.pushed, push...)
+			expect("a GitLab push to main", c.pushed, gitlab...)
+			git(t, env.Dir, "checkout", "-q", "-b", "fresh")
+			expect("a new branch in CI", c.none, "CI=true")
+		})
+	}
 }

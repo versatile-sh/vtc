@@ -1323,7 +1323,7 @@ func jestChanges(ctx context.Context, env Env, base string) ([]string, string, e
 				return nil, name + " is the default branch itself, so there is no base to compare with (fix: pass --base <rev>)", nil
 			}
 			alone, remote = name, base
-		} else if why := detachedDefault(ctx, env, base); why != "" {
+		} else if why := nothingNewOnDefault(ctx, env, base); why != "" {
 			return nil, why, nil
 		}
 	}

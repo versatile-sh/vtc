@@ -295,7 +295,7 @@ func playwrightScope(ctx context.Context, env Env, t playwrightTarget, all bool)
 	if err != nil {
 		return "", "no base revision: " + err.Error()
 	}
-	if why := detachedDefault(ctx, env, base); why != "" {
+	if why := nothingNewOnDefault(ctx, env, base); why != "" {
 		return "", why
 	}
 	return base, ""

@@ -346,7 +346,7 @@ func narrow(ctx context.Context, env Env, g port.Gate, cfg port.Config, o runOpt
 		if err != nil {
 			return narrowed{}, err
 		}
-		if out.allWhy = detachedDefault(ctx, env, base); out.allWhy != "" {
+		if out.allWhy = nothingNewOnDefault(ctx, env, base); out.allWhy != "" {
 			out.only = filterOnly
 			return out, nil
 		}
