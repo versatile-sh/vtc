@@ -515,9 +515,13 @@ func TestEveryInputOfTheKeyAsksGoAgainWhenItAloneChanges(t *testing.T) {
 	}
 }
 
-func TestAWorkspaceOrAnUnsafeGOFLAGSAlwaysAsksGo(t *testing.T) {
+func TestAnUnreadableWorkspaceOrAnUnsafeGOFLAGSAlwaysAsksGo(t *testing.T) {
 	cases := map[string]func(f *listFixture){
-		"a workspace":   func(f *listFixture) { f.setEnv("GOWORK=" + filepath.Join(f.dir, "go.work")) },
+		"a workspace that is not there": func(f *listFixture) { f.setEnv("GOWORK=" + filepath.Join(f.dir, "go.work")) },
+		"a workspace that replaces a module": func(f *listFixture) {
+			f.write("go.work", "go 1.27\n\nuse .\n\nreplace e.com/d => ./d\n")
+			f.setEnv("GOWORK=" + filepath.Join(f.dir, "go.work"))
+		},
 		"GOFLAGS=-json": func(f *listFixture) { f.setEnv("GOFLAGS=-json") },
 	}
 	for name, setup := range cases {
@@ -724,5 +728,41 @@ func TestAListingReadWhileTheTreeMovedAsksGo(t *testing.T) {
 	f.list("./...")
 	if n := f.lists(); n != 2 {
 		t.Fatalf("go list ran %d times, want 2: files that moved while they were read prove nothing", n)
+	}
+}
+
+func TestAWorkspaceIsListedOnceUntilAnythingOfItChanges(t *testing.T) {
+	cases := map[string]func(f *listFixture){
+		"go.work edited":                       func(f *listFixture) { f.write("go.work", "go 1.27\n\nuse (\n\t.\n\t./lib/one\n)\n") },
+		"go.work.sum added":                    func(f *listFixture) { f.write("go.work.sum", "e.com/d v1.0.0 h1:x=\n") },
+		"go.mod of a used module edited":       func(f *listFixture) { f.write("lib/one/go.mod", "module one\n\ngo 1.26\n") },
+		"go.sum of a used module added":        func(f *listFixture) { f.write("lib/one/go.sum", "e.com/d v1.0.0 h1:x=\n") },
+		"an import in a used module":           func(f *listFixture) { f.write("lib/one/one.go", "package one\n\nimport _ \"fmt\"\n") },
+		"a file in a used module outside":      func(f *listFixture) { f.write("../beside/new.go", "package beside\n") },
+		"a package in the module of the step":  func(f *listFixture) { f.write("b/b.go", "package b\n") },
+		"a vendor folder beside the workspace": func(f *listFixture) { f.write("vendor/modules.txt", "# a\n") },
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newListFixture(t, true)
+			f.write("lib/one/go.mod", "module one\n")
+			f.write("lib/one/one.go", "package one\n")
+			f.write("../beside/go.mod", "module beside\n")
+			f.write("../beside/beside.go", "package beside\n")
+			f.write("go.work", "go 1.27\n\nuse (\n\t. // the step\n\t./lib/one\n\t../beside\n)\n")
+			f.setEnv("GOWORK=" + filepath.Join(f.dir, "go.work"))
+			first := f.list("./...")
+			if again := f.list("./..."); again != first || f.lists() != 1 {
+				t.Fatalf("go list ran %d times on an unchanged workspace, want 1; %q then %q", f.lists(), first, again)
+			}
+			f.write("lib/one/one.go", "package one\n\nfunc body() {}\n")
+			if f.list("./..."); f.lists() != 1 {
+				t.Fatalf("go list ran %d times after an edit it cannot see, want 1", f.lists())
+			}
+			change(f)
+			if f.list("./..."); f.lists() != 2 {
+				t.Fatalf("go list ran %d times, want 2: the change must ask go again", f.lists())
+			}
+		})
 	}
 }

@@ -150,7 +150,7 @@ func (c goCLI) listKey(ctx context.Context, dir, name string, args []string) (li
 	if err != nil || json.Unmarshal(out, &vars) != nil {
 		return listKey{}, false
 	}
-	if w := vars["GOWORK"]; (w != "" && w != "off") || vars["GOMOD"] == "" || vars["GOMOD"] == os.DevNull || !plainListArgs(strings.Fields(vars["GOFLAGS"])) || strings.ContainsAny(vars["GOFLAGS"], `'"`) {
+	if vars["GOMOD"] == "" || vars["GOMOD"] == os.DevNull || !plainListArgs(strings.Fields(vars["GOFLAGS"])) || strings.ContainsAny(vars["GOFLAGS"], `'"`) {
 		return listKey{}, false
 	}
 	walked, err := filepath.EvalSymlinks(dir)
@@ -161,6 +161,18 @@ func (c goCLI) listKey(ctx context.Context, dir, name string, args []string) (li
 	roots, local, ok := walkRoots(walked, vars["GOMOD"], words)
 	if !ok {
 		return listKey{}, false
+	}
+	work := vars["GOWORK"]
+	if work == "off" {
+		work = ""
+	}
+	if work != "" {
+		if len(paths) > 0 {
+			return listKey{}, false
+		}
+		if roots, ok = workspaceRoots(work, roots, local); !ok {
+			return listKey{}, false
+		}
 	}
 	if len(paths) > 0 {
 		top, err := filepath.EvalSymlinks(root)
@@ -176,6 +188,13 @@ func (c goCLI) listKey(ctx context.Context, dir, name string, args []string) (li
 	k := listKey{
 		name: hex.EncodeToString(sum.Sum(nil)), roots: roots, local: local, stamp: gocache.Stamp, since: c.clock().Add(-listSettled),
 		fixed: []string{vars["GOMOD"], filepath.Join(root, "go.sum"), filepath.Join(root, "vendor", "modules.txt"), vars["GOMODCACHE"]},
+	}
+	if work != "" {
+		at := filepath.Dir(work)
+		k.fixed = slices.Concat([]string{work, work + ".sum", filepath.Join(at, "vendor", "modules.txt")}, k.fixed)
+		for _, used := range slices.Sorted(maps.Keys(local)) {
+			k.fixed = slices.Concat([]string{filepath.Join(used, "go.sum")}, k.fixed)
+		}
 	}
 	if c.stamp != nil {
 		k.stamp = c.stamp
@@ -262,6 +281,67 @@ func walkRoots(dir, gomod string, words []string) (roots []string, local map[str
 		local[real] = true
 	}
 	return roots, local, true
+}
+
+func workspaceRoots(gowork string, roots []string, local map[string]bool) ([]string, bool) {
+	data, err := os.ReadFile(filepath.Clean(gowork))
+	if err != nil {
+		return nil, false
+	}
+	used, ok := workspaceFolders(string(data))
+	if !ok || len(used) == 0 {
+		return nil, false
+	}
+	for _, u := range used {
+		if !filepath.IsAbs(u) {
+			u = filepath.Join(filepath.Dir(gowork), filepath.FromSlash(u))
+		}
+		real, err := filepath.EvalSymlinks(u)
+		if err != nil {
+			return nil, false
+		}
+		if !slices.ContainsFunc(roots, func(r string) bool { return walkReaches(r, real) }) {
+			roots = append(roots, real)
+		}
+		if real != roots[0] {
+			local[real] = true
+		}
+	}
+	return roots, true
+}
+
+func workspaceFolders(text string) ([]string, bool) {
+	var out []string
+	block := ""
+	for line := range strings.Lines(text) {
+		line, _, _ = strings.Cut(line, "//")
+		words := strings.Fields(line)
+		switch {
+		case len(words) == 0:
+			continue
+		case block != "" && words[0] == ")":
+			block = ""
+			continue
+		case block == "" && len(words) == 2 && words[1] == "(":
+			block = words[0]
+			continue
+		}
+		verb := block
+		if verb == "" {
+			verb, words = words[0], words[1:]
+		}
+		switch verb {
+		case "use":
+			if len(words) != 1 || strings.ContainsAny(words[0], "\"`") {
+				return nil, false
+			}
+			out = append(out, words[0])
+		case "go", "toolchain", "godebug":
+		default:
+			return nil, false
+		}
+	}
+	return out, block == ""
 }
 
 func walkReaches(root, dir string) bool {

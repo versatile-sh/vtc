@@ -350,6 +350,9 @@ func Args(r Request) ([]string, bool) {
 	if r.Binary != "" && r.State != "" {
 		own = append(own, "-own-folder", r.State)
 	}
+	if r.InProcess && p.json {
+		own = append(own, "-brief-replay")
+	}
 	if r.Overlap {
 		own = append(own, "-overlap")
 	}
