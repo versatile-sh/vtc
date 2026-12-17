@@ -7,15 +7,18 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/versatile-sh/vtc/internal/runrec"
@@ -100,8 +103,8 @@ func parseHeaders(s string) http.Header {
 		if !ok {
 			continue
 		}
-		key, err1 := url.QueryUnescape(strings.TrimSpace(k))
-		value, err2 := url.QueryUnescape(strings.TrimSpace(v))
+		key, err1 := url.PathUnescape(strings.TrimSpace(k))
+		value, err2 := url.PathUnescape(strings.TrimSpace(v))
 		if err1 != nil || err2 != nil || key == "" {
 			continue
 		}
@@ -111,7 +114,7 @@ func parseHeaders(s string) http.Header {
 }
 
 // Export sends rec as spans and metrics through client, each signal in batches of BatchSize, within cfg.Timeout per
-// request; the error names the signal and the HTTP status or the network failure, never a header or the endpoint.
+// request; the error names the signal and the HTTP status or the failure class, never a header, host or port; a redirect is a failure.
 func Export(ctx context.Context, client *http.Client, cfg Config, rec runrec.Record) error {
 	var errs []string
 	if cfg.Traces != "" {
@@ -147,13 +150,11 @@ func post(ctx context.Context, client *http.Client, cfg Config, signal, endpoint
 		req.Header[k] = v
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
+	noRedirect := *client
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := noRedirect.Do(req)
 	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			return ue.Err
-		}
-		return err
+		return errors.New(failureClass(err))
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	_ = resp.Body.Close()
@@ -161,6 +162,32 @@ func post(ctx context.Context, client *http.Client, cfg Config, signal, endpoint
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+func failureClass(err error) string {
+	var dns *net.DNSError
+	var cert x509.UnknownAuthorityError
+	var host x509.HostnameError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), isTimeout(err):
+		return "timed out"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "connection refused"
+	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "connection closed"
+	case errors.As(err, &dns):
+		return "name lookup failed"
+	case errors.As(err, &cert), errors.As(err, &host):
+		return "TLS certificate not trusted"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	}
+	return "connection failed"
+}
+
+func isTimeout(err error) bool {
+	var t interface{ Timeout() bool }
+	return errors.As(err, &t) && t.Timeout()
 }
 
 type anyValue struct {
