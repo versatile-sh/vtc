@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -110,17 +111,17 @@ func TestAnInlinedCommandRunsOnlyWhenNoOtherStepIsRunning(t *testing.T) {
 	var inlined atomic.Int32
 	e := inlineExecutor(func(context.Context, local.Call) (int, bool) { inlined.Add(1); return 0, true })
 	e.Shell = "/bin/sh"
-	started := make(chan struct{})
+	slow := invocation(t, port.Step{ID: "slow", Run: []string{"echo up > up; while [ ! -e end ]; do sleep 0.02; done"}, Timeout: 2 * startLimit})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		inv := invocation(t, port.Step{ID: "slow", Run: []string{"sleep 0.4"}})
-		close(started)
-		local.Executor{Environ: os.Environ()}.Execute(t.Context(), inv)
+		local.Executor{Environ: os.Environ()}.Execute(t.Context(), slow)
 	}()
-	<-started
-	time.Sleep(100 * time.Millisecond)
+	<-untilWritten(t, filepath.Join(slow.Dir, "up")).Done()
 	out := e.Execute(t.Context(), invocation(t, port.Step{ID: "b", Run: []string{"true"}}))
+	if err := os.WriteFile(filepath.Join(slow.Dir, "end"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	<-done
 	if out.Status != schema.StatusPassed || inlined.Load() != 0 {
 		t.Fatalf("inlined %d times while another step ran; outcome %+v", inlined.Load(), out)
