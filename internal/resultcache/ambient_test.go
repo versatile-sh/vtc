@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/versatile-sh/vtc/internal/resultcache"
 )
@@ -86,19 +87,35 @@ func TestAmbientRefusesAWorkspaceLinkOutsideTheCheckout(t *testing.T) {
 	}
 }
 
-func TestAmbientIgnoresPackagesTheManagerStoresInsideNodeModules(t *testing.T) {
+func TestAmbientTrustsTheInstallRecordForWhatTheManagerStored(t *testing.T) {
 	root := t.TempDir()
 	put(t, filepath.Join(root, ".git", "HEAD"), "ref\n")
-	put(t, filepath.Join(root, "node_modules", ".pnpm", "x@1", "node_modules", "x", "index.js"), "1\n")
-	if err := os.Symlink(filepath.Join(root, "node_modules", ".pnpm", "x@1", "node_modules", "x"), filepath.Join(root, "node_modules", "x")); err != nil {
+	stored := filepath.Join(root, "node_modules", ".pnpm", "x@1", "node_modules", "x", "index.js")
+	put(t, stored, "1\n")
+	put(t, filepath.Join(root, "node_modules", ".modules.yaml"), "a: 1\n")
+	if err := os.Symlink(filepath.Dir(stored), filepath.Join(root, "node_modules", "x")); err != nil {
 		if runtime.GOOS == "windows" {
 			t.Skip("symlinks need privileges on windows")
 		}
 		t.Fatal(err)
 	}
+	old := time.Now().Add(-time.Hour)
+	settle := func() {
+		t.Helper()
+		for p := stored; p != filepath.Dir(root); p = filepath.Dir(p) {
+			if err := os.Chtimes(p, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	settle()
 	last := ambientOf(t, root)
-	put(t, filepath.Join(root, "node_modules", ".pnpm", "x@1", "node_modules", "x", "index.js"), "2\n")
+	put(t, stored, "2\n")
+	if ambientOf(t, root) == last {
+		t.Fatal("a stored package edited after the install changed nothing")
+	}
+	settle()
 	if ambientOf(t, root) != last {
-		t.Fatal("the lockfile pins vendored content, which the digest must not walk")
+		t.Fatal("a file the install record covers was digested")
 	}
 }
