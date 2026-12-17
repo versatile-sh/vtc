@@ -128,6 +128,9 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 		replay.Keys[rel] = key
 		run = append(run, p)
 	}
+	if len(run) == 0 && project.OrphanSnapshot() {
+		replay.Entries, run = nil, keep
+	}
 	replay.Ran = len(run)
 	return run
 }
@@ -169,7 +172,7 @@ func jestReplayMerge(env Env, dir, cacheDir string, replay jestReplay, rec *jest
 	} else {
 		base = nil
 	}
-	jestReplayStore(env, cacheDir, replay.Keys, base, reports[0])
+	jestReplayStore(env, cacheDir, jestCleanKeys(env.Dir, replay.Keys, base), base, reports[0])
 	if len(replay.Entries) == 0 {
 		return reports, nil
 	}

@@ -66,6 +66,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Playwright: a setup project runs in every shard and a plan or selection narrowed by a change keeps it, so `vtc playwright check` no longer fails a suite that passed; naming it under `shared` is not needed.
 - Playwright: a step keeps the transformed specs between two runs, in the folder a plain `npx playwright test` uses, unless `PLAYWRIGHT_TRANSFORM_CACHE_DIR` or `PWTEST_CACHE_DIR` is set.
 - Playwright: `test --cache` keys the content of every installed package and every dot folder of the checkout (except `.git` and `.vtc`), so an edit in `node_modules` or a saved login such as `.login/user.json` runs the files again instead of replaying a pass.
+- A Jest file that passed while one of its snapshots was obsolete was kept as passed, so from the second run on a shard in CI mode said `ok` where Jest exits 1. Such a file is no longer kept, and a snapshot file that belongs to no test file makes Jest run.
+- The result caches of Jest and Playwright see a package that was edited, or a file that was added, in `node_modules` after the install; before, a Jest shard in CI mode replayed the old pass. What the install itself wrote is still taken from the lockfile and the install record; without a record every installed file is read, up to 50,000.
 
 ## [1.0.0] - 2026-12-13
 

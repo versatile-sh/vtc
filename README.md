@@ -69,12 +69,6 @@ Each feature has one state:
 
 "Not wired" is not available in `main`: [Being wired](#being-wired) describes it, and its names may change.
 
-**Known issues.** One case reports an ok that the inputs do not support ([#637](https://github.com/versatile-sh/vtc/issues/637)). The fix is not in this release; until it lands, use the workaround.
-
-| Where | When | Until the fix |
-|---|---|---|
-| Jest in CI, the result cache | A package under `node_modules` was edited, or a snapshot file was left over | `VTC_RESULT_CACHE=off` |
-
 <a id="how-it-works"></a>
 
 <picture>

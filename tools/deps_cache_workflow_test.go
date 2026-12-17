@@ -1,6 +1,7 @@
 package tools_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -44,18 +45,22 @@ func TestTheDepsCacheRestoresResultsAndDependenciesInOneStepWithRestoreKeys(t *t
 		"key: ${{ steps.key.outputs.restore-key }}",
 		"restore-keys: ${{ steps.key.outputs.restore-keys }}",
 		"ns=\"$RUNNER_OS-$RUNNER_ARCH-${ImageOS:-any}${SALT:+-$SALT}\"",
-		"actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830",
 	} {
 		if !strings.Contains(restore, want) {
 			t.Errorf("deps-cache/action.yml lacks %q", want)
 		}
 	}
+	if !regexp.MustCompile(`actions/cache/restore@[0-9a-f]{40}\b`).MatchString(restore) {
+		t.Error("deps-cache/action.yml does not pin actions/cache/restore to a commit")
+	}
 	if got := strings.Count(restore, "actions/cache/restore@"); got != 1 {
 		t.Errorf("deps-cache restores %d times, want one step for the dependencies and the results", got)
 	}
 	save := read(t, "../action/deps-cache/save/action.yml")
+	if !regexp.MustCompile(`actions/cache/save@[0-9a-f]{40}\b`).MatchString(save) {
+		t.Error("deps-cache/save/action.yml does not pin actions/cache/save to a commit")
+	}
 	for _, want := range []string{
-		"actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830",
 		"key: ${{ inputs.key }}",
 	} {
 		if !strings.Contains(save, want) {
