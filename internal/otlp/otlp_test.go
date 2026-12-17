@@ -176,3 +176,47 @@ func TestExportGivesUpOnAHangingCollector(t *testing.T) {
 		t.Fatalf("the export waited %v for a hanging collector, bounded by 2 x 100ms", d)
 	}
 }
+
+func TestFromEnvKeepsAPlusInAHeaderValue(t *testing.T) {
+	c := &collector{}
+	srv := httptest.NewServer(c)
+	defer srv.Close()
+	cfg, _, _ := otlp.FromEnv([]string{"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=" + srv.URL + "/v1/traces", "OTEL_EXPORTER_OTLP_HEADERS=x-key=a+b%20c"})
+	if err := otlp.Export(t.Context(), srv.Client(), cfg, record(1)); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.headers[0].Get("x-key"); got != "a+b c" {
+		t.Fatalf("header value %q, want %q", got, "a+b c")
+	}
+}
+
+func TestExportNamesNoHostOrPortOnADialError(t *testing.T) {
+	cfg, _, _ := otlp.FromEnv([]string{"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:1/v1/traces"})
+	err := otlp.Export(t.Context(), &http.Client{}, cfg, record(1))
+	if err == nil || err.Error() != "traces: connection refused" {
+		t.Fatalf("error %v, want %q", err, "traces: connection refused")
+	}
+}
+
+func TestExportRefusesARedirectAndReportsIt(t *testing.T) {
+	var mu sync.Mutex
+	paths := []string{}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path+" "+r.Header.Get("Authorization"))
+		mu.Unlock()
+		if r.URL.Path == "/v1/traces" {
+			http.Redirect(w, r, srv.URL+"/other", http.StatusTemporaryRedirect)
+		}
+	}))
+	defer srv.Close()
+	cfg, _, _ := otlp.FromEnv([]string{"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=" + srv.URL + "/v1/traces", "OTEL_EXPORTER_OTLP_HEADERS=Authorization=" + planted})
+	err := otlp.Export(t.Context(), srv.Client(), cfg, record(1))
+	if err == nil || !strings.Contains(err.Error(), "traces: HTTP 307") {
+		t.Fatalf("error %v, want HTTP 307", err)
+	}
+	if len(paths) != 1 {
+		t.Fatalf("requests %v, want only the first", paths)
+	}
+}
