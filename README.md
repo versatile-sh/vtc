@@ -20,7 +20,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-vtc, the Versatile Test Coordinator, plans, runs and proves the tests of a project. It cuts a Go test step into shards balanced by recorded time, runs only what a change reaches, shards Playwright suites across the machines of a CI matrix, keeps a run inside a CPU and memory budget, and compares every faster run with the serial run, test by test. It is for teams whose test step is the slowest part of the check. **It is new: read [Status](#status) before you rely on it.** The task-runner features that are still in this repository (the result cache, `graph`, `watch` and `prune`) are moving to [versatile-sh/shinsoku](https://github.com/versatile-sh/shinsoku) and are not documented here.
+vtc, the Versatile Test Coordinator, plans, runs and proves the tests of a project. It cuts a Go test step into shards balanced by recorded time, runs only what a change reaches, shards Playwright suites across the machines of a CI matrix, keeps a run inside a CPU and memory budget, and compares every faster run with the serial run, test by test. It is for teams whose test step is the slowest part of the check. **It is new: read [Status](#status) before you rely on it.** The task-runner features that are still in this repository (the result cache, `graph`, `watch` and `prune`) are not documented here. vtc is a separate program from [versatile-sh/shinsoku](https://github.com/versatile-sh/shinsoku): it is neither linked to it nor integrated with it, and it reads only `vtc.yml`, never a `shinsoku.yml` or a `shinsoku.json`.
 
 <a id="what-it-is"></a>
 
@@ -40,7 +40,7 @@ A faster path is only worth having if it fails and passes exactly where the full
 | **A team that wants to run only what a change reaches** | Selection by Go imports, earned in shadow runs before it narrows anything | [Selection and trust](#selection-and-how-it-earns-trust) |
 | **A team with a Jest suite** | `vtc jest run` shards a Jest suite by recorded time across workers on one machine or as a CI shard, merges JUnit and checks that every test file ran exactly once | [Split steps](#split-steps) |
 
-It does not build, lint or test anything itself: a step is a shell command run with `sh -c`, and the splitters and selectors understand test runners. Caching results and scheduling a whole repository are the work of a task runner, which is being moved to [versatile-sh/shinsoku](https://github.com/versatile-sh/shinsoku).
+It does not build, lint or test anything itself: a step is a shell command run with `sh -c`, and the splitters and selectors understand test runners. Caching results and scheduling a whole repository are the work of a task runner such as the separate [versatile-sh/shinsoku](https://github.com/versatile-sh/shinsoku); vtc does not depend on it or call it.
 
 <a id="status"></a>
 
@@ -68,6 +68,14 @@ Each feature has one state:
 | **Not wired** | Jest as a `split` option |
 
 "Not wired" is not available in `main`: [Being wired](#being-wired) describes it, and its names may change.
+
+**Known issues.** Three cases report an ok that the inputs do not support ([#637](https://github.com/versatile-sh/vtc/issues/637)). The fixes are not in this release; until they land, use the workaround.
+
+| Where | When | Until the fix |
+|---|---|---|
+| Playwright, `vtc playwright plan --since` | The suite has a setup project, such as a login step, and it changed since the base. The plan can keep far too few tests (1 of 19 was seen) | `vtc playwright plan --all` |
+| Playwright, `vtc playwright test --cache` | A package under `node_modules` was edited, the saved login state is in a folder whose name starts with a dot, or the setup project changed | Do not pass `--cache` |
+| Jest in CI, the result cache | A package under `node_modules` was edited, or a snapshot file was left over | `VTC_RESULT_CACHE=off` |
 
 <a id="how-it-works"></a>
 
