@@ -63,6 +63,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The OTLP export names a refused or reset connection on Windows as it does elsewhere, instead of `connection failed`.
 - The OTLP export percent-decodes header keys and values without turning `+` into a space, names only the signal and the failure class (`connection refused`, `timed out`, ...) when a request fails, never the collector host or port, and refuses redirects, so `OTEL_EXPORTER_OTLP_HEADERS` is never forwarded and a 3xx counts as a failed export (#334).
 - `vtc test --shard` and `vtc check` make the JUnit file and the Markdown summary from one reading of the test stream, with a faster decoder, instead of one slow reading each.
 - `vtc plan --affected` and `--select-from` no longer count as a plan that dropped the units they left out: five such runs made `vtc times merge` forget the times of every other package.
