@@ -99,7 +99,7 @@ The shards of a split `go test` step, and an unsplit step that is one plain `go 
 
 ### Bumping vxc
 
-The in-process engine is the `vxc/test` module that `go.mod` pins, so a bench run measures that pin, not vxc main. A test fails when the pin is over 10 days old. To bump: `go get github.com/versatile-sh/vxc/test@main github.com/versatile-sh/vxc/kit@main github.com/versatile-sh/vxc/parser@main`, then set `VXTEST_REV` in `mise.toml` to the full commit and `port.GoModVersions` to the new pseudo-version; `go build ./...` and the pin tests must pass.
+The in-process engine is the `vxc/test` module that `go.mod` pins, so a bench run measures that pin, not vxc main. In CI, on a branch, a test fails when a pinned commit is over 10 days old; a release of vxc/test can be pinned too (`VXTEST_REV = "test/vX.Y.Z"`). To bump: `go get github.com/versatile-sh/vxc/test@main github.com/versatile-sh/vxc/kit@main github.com/versatile-sh/vxc/parser@main`, then set `VXTEST_REV` in `mise.toml` to the full commit and `port.GoModVersions` to the new pseudo-version; `go build ./...` and the pin tests must pass.
 
 ## Errors
 

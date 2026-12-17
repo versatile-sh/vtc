@@ -100,10 +100,10 @@ Needs [mise](https://mise.jdx.dev) for `--from mise`. Linux, macOS and Windows a
 
 ```sh
 sha256sum --check --ignore-missing checksums.txt
-tar -xzf vtc_<version>_linux_amd64.tar.gz vtc && install vtc ~/.local/bin/vtc
+tar -xzf vtc_<version>_linux_amd64.tar.gz && install vtc_<version>_linux_amd64/vtc ~/.local/bin/vtc
 ```
 
-**`go install`** (needs Go 1.27 or later):
+**`go install`** (needs Go 1.27.3 or later):
 
 ```sh
 go install github.com/versatile-sh/vtc/cmd/vtc@latest
@@ -228,7 +228,7 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `vtc times merge <file\|record dir...> [--out <file>] [--keep-plans <n>] [--task <task>]` | Merges the timing files of many shards, and the previous merged file, into one for the next plan; drops the units none of the last `n` plans listed (default 5). Skips, with a warning naming the file, an input it cannot read and the timings of another step |
 | `vtc check <plan> <record...> [--junit <file>] [--summary <file>] [--cover <file>]` | Fails when a planned package or test ran in no shard or in two, a shard has no record or two, or a record ran on another commit, tree, toolchain, build environment or with other flags; writes the merged JUnit XML, a Markdown summary and the merged coverage. Exit 1 when the check fails or any shard failed |
 | `vtc deps warm [--race] [--cover] [--covermode <mode>] [--tags <list>] [--flags <go test flags>] [package...]` | Compiles the dependencies of the tests of the packages (default `./...`), the standard library included and the module's own packages left out, into the go build cache with the build flags of the test run, so a test job or a shard that restores that cache compiles only the module; prints the packages compiled and already cached. Idempotent |
-| `vtc go-test <go test words>` | Runs `go test -json -count=1` with the test binaries of unchanged packages kept in the user cache, linked again only when their build changes; any other form runs `go test` itself. The shards of a split step with `binaries: reuse` run through it. With `-engine=vxtest` first, as the shards of a step that runs through vxtest (the default when a binary is found), it runs the words with the `vxtest` binary (`VTC_VXTEST`, else on `PATH`) and falls back to `go test` (or the `binaries: reuse` route after `-binaries=reuse`) |
+| `vtc go-test <go test words>` | Runs `go test -json -count=1` with the test binaries of unchanged packages kept in `.vxc/vtc/testbin` of the project, linked again only when their build changes; any other form runs `go test` itself. The shards of a split step with `binaries: reuse` run through it. With `-engine=vxtest` first, as the shards of a step that runs through vxtest (the default when a binary is found), it runs the words with the `vxtest` binary (`VTC_VXTEST`, else on `PATH`) and falls back to `go test` (or the `binaries: reuse` route after `-binaries=reuse`) |
 | `vtc config check [--json]`, `vtc config schema` | `check` loads `vtc.yml` with the rules `run` applies and prints every problem with file, line, key and fix, exit 2 on any; `schema` prints the JSON Schema editors use ([Configuration](#configuration)) |
 | `vtc ls [--packages]` | Lists the steps with their dependencies, split, selector, folder and commands; `--packages` adds the Go packages of each `go test` step |
 | `vtc shadow [--base <rev>]` | Runs the selection and the full gate on the same tree, compares them step by step, package by package and test by test, and appends one line to `.vtc/shadow/ledger.jsonl`. `--base` defaults to the default branch (`origin/HEAD`, then `main`, then `master`); `--since` is an alias. `--independent-full` reruns every step instead of reusing identical ones; `--confirm=false` skips the rerun of a disagreement |
@@ -1331,4 +1331,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md): the layout, the check, and how to add a 
   <img src="docs/assets/section-license-light.svg" alt="License" width="100%">
 </picture>
 
-MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The binary links the Go standard library (BSD-3-Clause), the vxtest engine of [vxc](https://github.com/versatile-sh/vxc) (MIT, with code derived from Go's `test2json`, BSD-3-Clause), `go.yaml.in/yaml/v3` (MIT and Apache-2.0), `github.com/zeebo/xxh3` (BSD-2-Clause) and `golang.org/x/mod` and `golang.org/x/sys` (BSD-3-Clause). No linked code is copyleft; `tools/licence-check.sh` checks it on every change. Governance, support and the draft trademark policy: [GOVERNANCE.md](GOVERNANCE.md), [SUPPORT.md](SUPPORT.md), [TRADEMARKS.md](TRADEMARKS.md).
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The binary links the Go standard library (BSD-3-Clause), the vxtest engine of [vxc](https://github.com/versatile-sh/vxc) (MIT, with code derived from Go's `test2json` and `cmd/link`, BSD-3-Clause), `go.yaml.in/yaml/v3` (MIT and Apache-2.0), `github.com/zeebo/xxh3` (BSD-2-Clause) and `golang.org/x/mod` and `golang.org/x/sys` (BSD-3-Clause). No linked code is copyleft; `tools/licence-check.sh` checks it on every change. Governance, support and the draft trademark policy: [GOVERNANCE.md](GOVERNANCE.md), [SUPPORT.md](SUPPORT.md), [TRADEMARKS.md](TRADEMARKS.md).

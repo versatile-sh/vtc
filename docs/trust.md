@@ -63,8 +63,8 @@ that proves it, so you can verify it instead of taking our word. The same facts 
 - **Licences.** The binary links only permissively licensed code: MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC,
   Unlicense or 0BSD. [tools/licence-check.sh](../tools/licence-check.sh) enforces it in the `ci` workflow for every
   release platform, and the release tool refuses any other licence.
-- **Copied upstream code.** The vxtest engine holds code derived from Go's `cmd/internal/test2json` (BSD-3-Clause).
-  [tools/release/copied-code.json](../tools/release/copied-code.json) lists it; the same check fails when a linked
+- **Copied upstream code.** Three packages of the vxtest engine hold code derived from Go's own tools (BSD-3-Clause).
+  [tools/release/copied-code.json](../tools/release/copied-code.json) lists them; the same check fails when a linked
   package holds a third-party copyright line or licence file that the list does not name. [NOTICE](../NOTICE)
   describes it.
 - **Updates.** [Dependabot](../.github/dependabot.yml) proposes updates weekly for the Go module, the npm examples and
