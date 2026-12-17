@@ -23,7 +23,7 @@ func TestPlaywrightEndToEnd(t *testing.T) {
 	copyProject(t, dir)
 	install(t, dir)
 
-	pw, err := playwright.New(playwright.Exec())
+	pw, err := playwright.New(playwright.ExecEnv(os.Environ()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestPlaywrightEndToEnd(t *testing.T) {
 		if !strings.Contains(strings.Join(cmd, " "), "--test-list") {
 			t.Fatalf("command %q", cmd)
 		}
-		out, err := playwright.Exec().Run(context.Background(), dir, cmd[0], cmd[1:]...)
+		out, err := playwright.ExecEnv(os.Environ()).Run(context.Background(), dir, cmd[0], cmd[1:]...)
 		if err != nil {
 			t.Fatalf("shard %d: %v\n%s", shard.Index, err, out)
 		}
@@ -123,11 +123,11 @@ func install(t *testing.T, dir string) {
 }
 
 func TestExecRejectsAMissingProgram(t *testing.T) {
-	_, err := playwright.Exec().Run(t.Context(), t.TempDir(), "vtc-playwright-missing")
+	_, err := playwright.ExecEnv(os.Environ()).Run(t.Context(), t.TempDir(), "vtc-playwright-missing")
 	if !errors.Is(err, playwright.ErrInvalidInput) {
 		t.Fatalf("program: %v", err)
 	}
-	_, err = playwright.Exec().Run(t.Context(), t.TempDir(), "npx", "--no-install", "vtc-playwright-missing")
+	_, err = playwright.ExecEnv(os.Environ()).Run(t.Context(), t.TempDir(), "npx", "--no-install", "vtc-playwright-missing")
 	if err == nil || errors.Is(err, playwright.ErrInvalidInput) {
 		t.Fatalf("npx: %v", err)
 	}

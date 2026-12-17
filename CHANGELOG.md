@@ -63,6 +63,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The OTLP export percent-decodes header keys and values without turning `+` into a space, names only the signal and the failure class (`connection refused`, `timed out`, ...) when a request fails, never the collector host or port, and refuses redirects, so `OTEL_EXPORTER_OTLP_HEADERS` is never forwarded and a 3xx counts as a failed export (#334).
 - `vtc test --shard` and `vtc check` make the JUnit file and the Markdown summary from one reading of the test stream, with a faster decoder, instead of one slow reading each.
 - `vtc plan --affected` and `--select-from` no longer count as a plan that dropped the units they left out: five such runs made `vtc times merge` forget the times of every other package.
 - A task whose patterns match no package no longer passes: `vtc plan --shards`, `test --shard`, `check` and `run` exit 1, as `go test` does with `no packages to test`. `plan` warns when one of several patterns matches nothing, and a plan that `--affected` narrowed to nothing says `NOTHING AFFECTED` instead of claiming that every unit ran; the plan gains the optional `narrowed`.

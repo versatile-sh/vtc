@@ -1242,7 +1242,7 @@ The time to first failure is reported with every failing run: the end of the fir
 |---|---|
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's base URL, for example `http://localhost:4318`; turns the export on |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | One signal's full URL, used as given; setting only one sends only that signal |
-| `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | `key=value,key=value`, URL-decoded, sent on every request (for example `Authorization=Bearer%20<token>`); never printed |
+| `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | `key=value,key=value`, percent-decoded (a `+` stays a plus), sent on every request (for example `Authorization=Bearer%20<token>`); never printed or forwarded: the exporter does not follow redirects, and a 3xx counts as a failed export |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | Milliseconds per request, default 10000 |
 | `OTEL_SERVICE_NAME` | `service.name`, default `vtc` |
 | `OTEL_SDK_DISABLED=true` | Turns the export off |

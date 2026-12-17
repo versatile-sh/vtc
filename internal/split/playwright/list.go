@@ -10,9 +10,8 @@ import (
 	"strings"
 )
 
-// Listing is every test npx playwright test --list reports, in report order, with its serial group, the Playwright version and the worker setup.
-// Notes say where a group could not be read and the whole file was kept together instead; Suite is the Digest before a selection narrows it,
-// and Reporters are the ones the config names.
+// Listing is every test npx playwright test --list reports, in order, with serial group, version and worker setup.
+// Notes say where a group stayed whole; Suite is the Digest before a selection narrows it; Reporters are the config's.
 type Listing struct {
 	Tests         []Test
 	Root          string
