@@ -2,8 +2,6 @@
 
 A small JavaScript repository with a shared package and two apps, tested by Jest and Playwright. It shows one `vtc.yml` running every app at once, a Playwright step split into shards, and a run that takes only the apps a change reaches.
 
-The command is still installed as `vtc` (the rename to `vtc` is a later change).
-
 ## The layout
 
 | Folder | Step | Runner | Tests | Test time | Reached by a change to |

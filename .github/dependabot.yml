@@ -15,6 +15,7 @@ updates:
       - "/action/vxtest"
       - "/action/deps-cache"
       - "/action/deps-cache/save"
+      - "/examples/workflows"
     schedule:
       interval: weekly
     cooldown:
