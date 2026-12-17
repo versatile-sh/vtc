@@ -2,10 +2,12 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,47 +65,102 @@ func (g *jestGraph) build() (jest.Project, *jsgraph.Graph, error) {
 	return g.project, g.graph, g.err
 }
 
-func jestSelectAffected(req jestAssignRequest, g *jestGraph, paths []string) ([]string, string) {
+type ignorer interface {
+	Ignored(ctx context.Context, dir string, paths []string) ([]string, error)
+}
+
+func jestConfigLoads(root string, loaded, changed []string) string {
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	for _, f := range loaded {
+		if rel, err := filepath.Rel(root, f); err == nil && slices.Contains(changed, filepath.ToSlash(rel)) {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return ""
+}
+
+func jestIgnored(ctx context.Context, env Env, dir string, reached map[string][]string) (map[string]bool, error) {
+	git, ok := env.Registry.Repo.(ignorer)
+	if !ok {
+		return nil, errors.New("git cannot be asked for the files it ignores")
+	}
+	all := slices.Concat(slices.Collect(maps.Values(reached))...)
+	slices.Sort(all)
+	names, err := git.Ignored(ctx, dir, slices.Compact(all))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(names))
+	for _, n := range names {
+		out[n] = true
+	}
+	return out, nil
+}
+
+func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *jestGraph, paths []string) ([]string, string) {
 	if req.Unknown != "" {
 		return paths, "every test file runs: " + req.Unknown
 	}
-	project, graph, err := g.build()
+	_, graph, err := g.build()
 	if err != nil {
 		return paths, "every test file runs: " + err.Error()
+	}
+	dir := req.Options.Dir
+	if f := jestConfigLoads(dir, g.listing.Loaded, req.Changed); f != "" {
+		return paths, "every test file runs: " + f + ", which the Jest config loads, changed"
 	}
 	affected, all, reason := graph.Affected(req.Changed, paths)
 	if all {
 		return affected, "every test file runs: " + reason
 	}
-	if len(req.Changed) == 0 {
-		return affected, reason
+	reader := &jest.FileReader{Root: dir}
+	shared := graph.Shared()
+	for _, f := range shared {
+		reads := reader.Reads(f)
+		if jest.IsConfig(f) {
+			reads = reader.ConfigReads(f)
+		}
+		if reads && len(req.Changed) > 0 {
+			return paths, "every test file runs: " + f + ", which all of them may load, may read the change"
+		}
 	}
-	reader := &jest.FileReader{Root: req.Options.Dir}
-	reads := func(rel string) bool {
-		files, _ := graph.Inputs(rel)
-		return reader.Reads(append(slices.Clone(files), rel)...)
+	reached := map[string][]string{"": shared}
+	names := make([]string, len(paths))
+	for i, p := range paths {
+		if names[i], err = jest.RelPath(dir, p); err != nil {
+			return paths, "every test file runs: " + err.Error()
+		}
+		reached[names[i]] = graph.Reached(names[i])
 	}
-	modules, err := project.Modules(req.Options.Dir)
+	ignored, err := jestIgnored(ctx, env, dir, reached)
 	if err != nil {
 		return paths, "every test file runs: " + err.Error()
 	}
-	for _, rel := range modules {
-		files, _ := graph.Inputs(rel)
-		for _, f := range append([]string{rel}, files...) {
-			if reader.Reads(f) {
-				return paths, "every test file runs: " + f + ", which all of them load, may read the change"
-			}
-		}
+	hidden := func(f string) bool { return ignored[f] }
+	if i := slices.IndexFunc(shared, hidden); i >= 0 {
+		return paths, "every test file runs: git ignores " + shared[i] + ", which all of them may load, so its changes are not known"
 	}
 	var out []string
-	for _, p := range paths {
-		rel, err := jest.RelPath(req.Options.Dir, p)
-		if slices.Contains(affected, p) || err != nil || reads(rel) {
-			out = append(out, p)
+	unseen, readers := 0, 0
+	for i, p := range paths {
+		switch files := reached[names[i]]; {
+		case slices.Contains(affected, p):
+		case slices.ContainsFunc(files, hidden):
+			unseen++
+		case len(req.Changed) > 0 && reader.Reads(files...):
+			readers++
+		default:
+			continue
 		}
+		out = append(out, p)
 	}
-	if more := len(out) - len(affected); more > 0 {
-		reason += fmt.Sprintf(", %d more may read files or start processes", more)
+	if readers > 0 {
+		reason += fmt.Sprintf(", %d more may read files or start processes", readers)
+	}
+	if unseen > 0 {
+		reason += fmt.Sprintf(", %d more import a file git ignores", unseen)
 	}
 	return out, reason
 }

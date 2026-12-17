@@ -196,3 +196,21 @@ func TestFactsRefuseARunWhoseResultItsTestFilesDoNotExplain(t *testing.T) {
 		t.Errorf("a module the test environment imports changed, and the facts did not: %v", err)
 	}
 }
+
+func TestConfigReadsSeesEveryReadButTheOneOfSwcrc(t *testing.T) {
+	root := t.TempDir()
+	r := &jest.FileReader{Root: root}
+	for body, want := range map[string]bool{
+		"const fs = require('fs')\nconst c = JSON.parse(fs.readFileSync(`${__dirname}/.swcrc`, 'utf8'))\n": false,
+		"const fs = require('fs')\nconst c = fs.readFileSync('src/x.js', 'utf8')\n":                        true,
+		"require('child_process').execSync('make')\n":                                                      true,
+		"module.exports = { transform: {} }\n":                                                             false,
+	} {
+		if err := os.WriteFile(filepath.Join(root, "jest.config.js"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.ConfigReads("jest.config.js"); got != want {
+			t.Errorf("ConfigReads = %v, want %v for\n%s", got, want, body)
+		}
+	}
+}

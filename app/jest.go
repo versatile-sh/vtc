@@ -107,7 +107,7 @@ func jestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) erro
 	case "times":
 		return jestTimesCmd(env, args[1:], stdout)
 	case "assign":
-		return jestAssignCmd(args[1:], stdout)
+		return jestAssignCmd(ctx, env, args[1:], stdout)
 	case "-h", "--help", "help":
 		return helpError{jestCommand}
 	}
@@ -796,7 +796,7 @@ func jestWorkers(args []string) int {
 	return workers
 }
 
-func jestAssignCmd(args []string, stdout io.Writer) error {
+func jestAssignCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
 	if len(args) != 2 {
 		return badUsage("jest assign is called by the Jest sequencer vtc writes: jest assign <request> <i/n>")
 	}
@@ -823,7 +823,7 @@ func jestAssignCmd(args []string, stdout io.Writer) error {
 	replay := jestReplay{Listed: len(listing.Paths), Affected: req.Affected}
 	paths := listing.Paths
 	if req.Affected {
-		paths, replay.Selection = jestSelectAffected(req, graph, paths)
+		paths, replay.Selection = jestSelectAffected(ctx, env, req, graph, paths)
 	}
 	replay.Selected = len(paths)
 	plan, keep, err := jest.Assign(req.Options, index, paths)
@@ -967,13 +967,14 @@ func finishJestShard(env Env, dir string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	failed := false
+	failed, files := false, 0
 	var bad []string
 	for i, code := range rec.ExitCodes {
 		res, ok := readJestReport(env.Dir, filepath.Join(dir, fmt.Sprintf("report-%d.json", i)))
 		if code != 0 || !ok {
 			failed = true
 		}
+		files += len(res.Files)
 		for _, file := range res.Files {
 			if file.Status == jest.StatusFailed {
 				bad = append(bad, file.Path)
@@ -991,7 +992,26 @@ func finishJestShard(env Env, dir string, stdout io.Writer) error {
 	if failed {
 		return errFailed
 	}
+	replay, _, err := readJestReplay(dir)
+	if err != nil {
+		return err
+	}
+	if why := jestNothingRan(replay, files); why != "" {
+		fmt.Fprintf(stdout, "NO TEST RAN: %s\n", why)
+	}
 	return nil
+}
+
+func jestNothingRan(replay jestReplay, files int) string {
+	switch held := len(replay.Entries); {
+	case files > held:
+		return ""
+	case held > 0:
+		return fmt.Sprintf("the passes of %s come from earlier runs (VTC_RESULT_CACHE=off runs them)", plural(held, "test file"))
+	case replay.Affected && replay.Selected == 0:
+		return "no test file reaches the change (vtc jest run --all runs every file)"
+	}
+	return "this shard holds no test file"
 }
 
 func jestCheckCmd(env Env, args []string, stdout io.Writer) error {
@@ -1123,6 +1143,9 @@ func emitJestCheck(env Env, dirs []string, junitOut, summaryOut string, stdout i
 	}
 	if complete != nil || badExit || len(bad) > 0 {
 		return errFailed
+	}
+	if files == 0 {
+		fmt.Fprintln(stdout, "NO TEST RAN: the records hold no test file")
 	}
 	return nil
 }
@@ -1288,10 +1311,17 @@ func jestRSS(kib int64) string {
 }
 
 func jestChanges(ctx context.Context, env Env, base string) ([]string, string, error) {
+	alone, remote := "", ""
 	if base == "" {
 		var err error
 		if base, err = defaultBase(ctx, env); err != nil {
 			return nil, "", err
+		}
+		if name, ok := strings.CutPrefix(base, "origin/"); name != "" && name == currentBranch(ctx, env) {
+			if !ok {
+				return nil, name + " is the default branch itself, so there is no base to compare with (fix: pass --base <rev>)", nil
+			}
+			alone, remote = name, base
 		}
 	}
 	ch, err := env.Registry.Repo.Changes(ctx, env.Dir, base)
@@ -1307,5 +1337,17 @@ func jestChanges(ctx context.Context, env Env, base string) ([]string, string, e
 			files = append(files, f)
 		}
 	}
+	if len(files) == 0 && alone != "" {
+		return nil, alone + " is the default branch itself and holds nothing " + remote + " does not", nil
+	}
 	return files, "", nil
+}
+
+func currentBranch(ctx context.Context, env Env) string {
+	if b, ok := env.Registry.Repo.(interface {
+		CurrentBranch(ctx context.Context, dir string) string
+	}); ok {
+		return b.CurrentBranch(ctx, env.Dir)
+	}
+	return ""
 }

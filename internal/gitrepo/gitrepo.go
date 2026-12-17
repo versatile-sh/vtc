@@ -977,6 +977,15 @@ func (r Repo) prefixInProcess(dir string) (string, bool) {
 	return loc.prefix, true
 }
 
+// CurrentBranch names the branch HEAD points at, "" on a detached HEAD, asking git so that it works on every platform.
+func (Repo) CurrentBranch(ctx context.Context, dir string) string {
+	out, err := output(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
 // DefaultBranch names the branch a change is measured against: the HEAD of origin when it is known, else main, else master.
 func (Repo) DefaultBranch(ctx context.Context, dir string) (string, error) {
 	if out, err := output(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil && strings.TrimSpace(out) != "" {
