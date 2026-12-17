@@ -198,7 +198,7 @@ func (g *Graph) walk() ([]string, []string, error) {
 }
 
 func fileExists(p string) bool {
-	fi, err := os.Stat(p)
+	fi, err := fs.Stat(os.DirFS(filepath.Dir(p)), filepath.Base(p))
 	return err == nil && fi.Mode().IsRegular()
 }
 
