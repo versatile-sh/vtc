@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,9 +106,10 @@ func fixedEnv(t *testing.T, dir, yml string, shards ...string) app.Env {
 }
 
 func TestTheTimeoutOfASplitStepBindsAllItsShardsTogether(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
 	quick, slow := `: > "$VTC_RESULTS"`, `while :; do :; done`
 	yml := "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        timeout: 4s\n        split: {by: gotest, local: shards, shards: 3, flags: \"-count=1\"}\n      - id: after\n        needs: [test]\n        run: \"true\"\n"
-	env := fixedEnv(t, t.TempDir(), yml, quick, slow, slow)
+	env := fixedEnv(t, t.TempDir(), yml, quick, slow, ": > '"+ran+"'; "+slow)
 	rep := runReport(t, cli(t, env, "run", "--jobs", "1", "--json"))
 	got := map[string]schema.StepRun{}
 	for _, s := range rep.Steps {
@@ -115,6 +117,9 @@ func TestTheTimeoutOfASplitStepBindsAllItsShardsTogether(t *testing.T) {
 	}
 	if got["test#01"].Status != schema.StatusPassed || got["test#02"].Status != schema.StatusTimedOut || got["test#03"].Status != schema.StatusTimedOut {
 		t.Fatalf("shards %+v: the second shard must be killed at 4s and the third never run", rep.Steps)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the third shard ran after the deadline of all shards (%v)", err)
 	}
 	if !strings.Contains(got["test#03"].Reason, "the timeout of 4s for all shards of test expired") || !strings.Contains(got["after"].Reason, "needs test, which timed out") {
 		t.Fatalf("reasons %q, %q", got["test#03"].Reason, got["after"].Reason)
@@ -349,14 +354,15 @@ func TestAWrapperThatNarrowsRunsUnsplitInBothModes(t *testing.T) {
 }
 
 func TestTheTimeoutOfASplitStepHoldsWhenFilterNarrowsIt(t *testing.T) {
-	shard := `sleep 1 && : > "$VTC_RESULTS"`
+	ran := filepath.Join(t.TempDir(), "ran")
+	quick, slow := `: > "$VTC_RESULTS"`, `while :; do sleep 0.1; done`
 	dir, env := goModule(t, map[string]string{
 		"a/a_test.go": passing,
 		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
-		"vtc.yml":     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        timeout: 1500ms\n        split: {by: gotest, local: shards, shards: 3, flags: \"-count=1\"}\n",
+		"vtc.yml":     "version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: go test -count=1 ./...\n        timeout: 4s\n        split: {by: gotest, local: shards, shards: 3, flags: \"-count=1\"}\n",
 	})
 	commitAll(t, dir, ".vtc/\n")
-	env.Registry.Splitters[gotestsplit.Name] = fixedSplitter{gotestsplit.Splitter{Runner: listRunner{}}, []string{shard, shard, shard}}
+	env.Registry.Splitters[gotestsplit.Name] = fixedSplitter{gotestsplit.Splitter{Runner: listRunner{}}, []string{quick, slow, ": > '" + ran + "'; " + slow}}
 	rep := runReport(t, cli(t, env, "run", "--filter", "./a", "--jobs", "1", "--json"))
 	got := map[string]schema.StepRun{}
 	for _, s := range rep.Steps {
@@ -364,6 +370,9 @@ func TestTheTimeoutOfASplitStepHoldsWhenFilterNarrowsIt(t *testing.T) {
 	}
 	if got["test#01"].Status != schema.StatusPassed || got["test#02"].Status != schema.StatusTimedOut || got["test#03"].Status != schema.StatusTimedOut {
 		t.Fatalf("shards %+v: a narrowed split keeps one deadline for all its shards", rep.Steps)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the third shard ran after the deadline of all shards (%v)", err)
 	}
 }
 
