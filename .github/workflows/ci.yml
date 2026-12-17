@@ -547,9 +547,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-latest, goos: darwin, shards: 3, shard: 0}
-          - {os: macos-latest, goos: darwin, shards: 3, shard: 1}
-          - {os: macos-latest, goos: darwin, shards: 3, shard: 2}
+          - {os: macos-15-intel, goos: darwin, shards: 3, shard: 0}
+          - {os: macos-15-intel, goos: darwin, shards: 3, shard: 1}
+          - {os: macos-15-intel, goos: darwin, shards: 3, shard: 2}
           - {os: windows-latest, goos: windows, shards: 4, shard: 0}
           - {os: windows-latest, goos: windows, shards: 4, shard: 1}
           - {os: windows-latest, goos: windows, shards: 4, shard: 2}
