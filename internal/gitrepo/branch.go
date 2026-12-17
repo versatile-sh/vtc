@@ -1,14 +1,23 @@
 package gitrepo
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 )
 
-// Branch returns the branch HEAD of the repository holding dir points at, read from its HEAD file without starting git;
+// Branch returns the branch HEAD of the repository holding dir points at, read from its HEAD file, or from git where that cannot be read in process;
 // "" on a detached HEAD, outside a repository or when HEAD cannot be read.
-func Branch(dir string) string {
+func Branch(ctx context.Context, dir string) string {
 	loc, err := discover(dir)
+	if errors.Is(err, errFallback) {
+		out, err := output(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(out)
+	}
 	if err != nil {
 		return ""
 	}

@@ -2,6 +2,7 @@ package gitrepo_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -28,11 +29,11 @@ func TestBranchReadsHEADWithoutGit(t *testing.T) {
 		if err := os.WriteFile(head, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got := gitrepo.Branch(filepath.Join(dir, "pkg")); got != want {
+		if got := gitrepo.Branch(t.Context(), filepath.Join(dir, "pkg")); got != want {
 			t.Errorf("HEAD %q: branch %q, want %q", text, got, want)
 		}
 	}
-	if got := gitrepo.Branch(t.TempDir()); got != "" {
+	if got := gitrepo.Branch(t.Context(), t.TempDir()); got != "" {
 		t.Errorf("outside a repository: %q", got)
 	}
 }
@@ -60,10 +61,34 @@ func TestBranchReadsTheHEADOfALinkedWorktree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := gitrepo.Branch(linked); got != "feat/316-runs" {
+	if got := gitrepo.Branch(t.Context(), linked); got != "feat/316-runs" {
 		t.Fatalf("linked worktree: branch %q, want its own HEAD's", got)
 	}
-	if got := gitrepo.Branch(main); got != "main" {
+	if got := gitrepo.Branch(t.Context(), main); got != "main" {
 		t.Fatalf("main worktree: branch %q", got)
+	}
+}
+
+func TestBranchNamesTheCheckedOutBranchOnEverySystem(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	run("commit", "-q", "--allow-empty", "-m", "first")
+	if got := gitrepo.Branch(t.Context(), dir); got != "main" {
+		t.Errorf("on main: branch %q", got)
+	}
+	run("checkout", "-q", "-b", "feat/661-darwin")
+	if got := gitrepo.Branch(t.Context(), dir); got != "feat/661-darwin" {
+		t.Errorf("on feat/661-darwin: branch %q", got)
+	}
+	run("checkout", "-q", "--detach")
+	if got := gitrepo.Branch(t.Context(), dir); got != "" {
+		t.Errorf("detached: branch %q", got)
 	}
 }
