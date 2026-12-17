@@ -11,35 +11,31 @@ import (
 )
 
 const (
-	legacyConfig = "shinsoku.yml"
-	legacyState  = ".shinsoku"
+	runnerYAML  = "shinsoku.yml"
+	legacyState = ".shinsoku"
 )
 
-func TestTheLegacyConfigFileStillWorksAndWarns(t *testing.T) {
-	dir := setup(t)
-	if err := os.Rename(filepath.Join(dir, "vtc.yml"), filepath.Join(dir, legacyConfig)); err != nil {
+func TestTheRunnersYamlIsNeverReadAsTheGate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, runnerYAML), []byte("version: 1\ngates:\n  check:\n    steps:\n      - id: test\n        run: touch ran\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := cli(t, newEnv(t, dir), "ls")
-	if r.code != app.ExitOK {
-		t.Fatalf("ls with only %s exited %d: %s", legacyConfig, r.code, r.stderr)
+	r := cli(t, newEnv(t, dir), "run")
+	if r.code != app.ExitUsage || !strings.Contains(r.stderr, runnerYAML+" is the configuration of the task runner") {
+		t.Fatalf("run with only %s exited %d: %s", runnerYAML, r.code, r.stderr)
 	}
-	if want := legacyConfig + " is deprecated: rename it to vtc.yml"; !strings.Contains(r.stderr, want) {
-		t.Fatalf("stderr %q does not say %q", r.stderr, want)
+	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
+		t.Fatal("vtc ran a task of the runner")
 	}
 }
 
-func TestTheCurrentConfigFileWinsOverTheLegacyOneWithoutAWarning(t *testing.T) {
+func TestTheRunnersYamlBesideVtcYmlIsNotMentioned(t *testing.T) {
 	dir := setup(t)
-	if err := os.WriteFile(filepath.Join(dir, legacyConfig), []byte("not: [valid"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, runnerYAML), []byte("not: [valid"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := cli(t, newEnv(t, dir), "ls")
-	if r.code != app.ExitOK || strings.Contains(r.stderr, "deprecated") {
+	if r := cli(t, newEnv(t, dir), "ls"); r.code != app.ExitOK || strings.Contains(r.stderr, runnerYAML) {
 		t.Fatalf("ls exited %d with stderr %q", r.code, r.stderr)
-	}
-	if want := legacyConfig + " is ignored because vtc.yml exists"; !strings.Contains(r.stderr, want) {
-		t.Fatalf("stderr %q does not say %q", r.stderr, want)
 	}
 }
 

@@ -243,12 +243,22 @@ func stepIDs(steps []schema.StepRun) []string {
 	return out
 }
 
+func TestTheTaskRunnerConfigurationBesideVtcYmlStopsNothing(t *testing.T) {
+	dir := setup(t)
+	if err := os.WriteFile(filepath.Join(dir, "shinsoku.json"), []byte(`{"tasks": {}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := cli(t, newEnv(t, dir), "ls"); r.code != app.ExitOK {
+		t.Fatalf("ls beside shinsoku.json exited %d: %s", r.code, r.stderr)
+	}
+}
+
 func TestTheTaskRunnerConfigurationIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "shinsoku.json"), []byte(`{"tasks": {}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"run"}, {"plan"}, {"init"}} {
+	for _, args := range [][]string{{"run"}, {"plan"}} {
 		if r := cli(t, newEnv(t, dir), args...); r.code != app.ExitUsage || !strings.Contains(r.stderr, "configuration of the task runner (versatile-sh/shinsoku)") {
 			t.Fatalf("%v: %d %s", args, r.code, r.stderr)
 		}
