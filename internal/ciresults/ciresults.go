@@ -75,7 +75,8 @@ func validEntry(e Entry) bool {
 
 // File is an open results file whose index is sound; its entries are checked as they are read.
 type File struct {
-	f *os.File
+	f      *os.File
+	closed bool
 	// Engine is the version of the engine that stored the results: another one may key or judge them otherwise.
 	Engine  string
 	Results []Result
@@ -140,7 +141,13 @@ func read(f *os.File) (*File, error) {
 }
 
 // Close closes the file.
-func (f *File) Close() error { return f.f.Close() }
+func (f *File) Close() error {
+	if f.closed {
+		return nil
+	}
+	f.closed = true
+	return f.f.Close()
+}
 
 func (f *File) blob(e Entry) ([]byte, error) {
 	at, ok := f.at[blobOf(e)]
@@ -339,7 +346,7 @@ func Save(path, engine string, found []Found) (string, error) {
 		blobs := f.blobs
 		w.add(f.Result, func(i int) ([]byte, error) { return blobs[i], nil })
 	}
-	return w.write(path)
+	return w.write(path, nil)
 }
 
 // Limits bounds a joined file: the runs of one package whose results it keeps, how long an unused result stays, and the bytes.
@@ -367,7 +374,7 @@ type source struct {
 }
 
 // Join writes to path the results of previous (nil for none) and of the shards of one run that the engine of the first shard
-// stored, within l; used names the packages the run passed or replayed. It leaves path alone when nothing changed but the time of use.
+// stored, within l; used names the packages the run passed or replayed. It leaves path alone when nothing changed but the time of use, and closes previous before it replaces path.
 func Join(path string, previous *File, shards []*File, used map[string]bool, now time.Time, l Limits) (Joined, error) {
 	var all []source
 	var out Joined
@@ -443,7 +450,7 @@ func Join(path string, previous *File, shards []*File, used map[string]bool, now
 	if !out.Changed {
 		return out, nil
 	}
-	_, err := w.write(path)
+	_, err := w.write(path, previous)
 	return out, err
 }
 
@@ -474,7 +481,7 @@ func (w *writer) add(r Result, blob func(i int) ([]byte, error)) {
 	}
 }
 
-func (w *writer) write(path string) (sum string, err error) {
+func (w *writer) write(path string, replaced *File) (sum string, err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return "", err
 	}
@@ -511,6 +518,11 @@ func (w *writer) write(path string) (sum string, err error) {
 	}
 	if err = tmp.Close(); err != nil {
 		return "", err
+	}
+	if replaced != nil {
+		if err = replaced.Close(); err != nil {
+			return "", err
+		}
 	}
 	if err = os.Rename(tmp.Name(), path); err != nil {
 		return "", err

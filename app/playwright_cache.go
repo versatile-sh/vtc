@@ -71,7 +71,7 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 	if !t.opts.SelfContained && (file.Cache.Served || len(file.Cache.Origins) > 0) {
 		return nil, "the suite uses a web server, and what that server asks is in no key; server: " + playwrightsplit.SelfContained + " in the split promises that it depends on the files of this checkout alone"
 	}
-	if why := playwright.ForeignServer(file.Cache.Origins); why != "" {
+	if why := playwright.ForeignServer(ctx, file.Cache.Origins); why != "" {
 		return nil, why
 	}
 	lockfile, err := playwright.Lockfile(t.dir)
