@@ -27,7 +27,7 @@ func TestFactArgsDropsSelectionAndOutputFlagsAndKeepsRunShapingOnes(t *testing.T
 
 func listingFor(t *testing.T, configs ...map[string]any) jest.Listing {
 	t.Helper()
-	l := jest.Listing{Version: "30.5.2", Node: "v24.0.0", Arch: "x64"}
+	l := jest.Listing{Version: "30.5.2", Node: "v24.0.0", Arch: "x64", Global: json.RawMessage(`{"updateSnapshot":"none"}`)}
 	for _, c := range configs {
 		raw, err := json.Marshal(c)
 		if err != nil {

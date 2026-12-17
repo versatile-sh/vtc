@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/versatile-sh/vtc/internal/jsgraph"
 	"github.com/versatile-sh/vtc/internal/resultcache"
 	"github.com/versatile-sh/vtc/internal/split/playwright"
+	playwrightsplit "github.com/versatile-sh/vtc/internal/splitter/playwright"
 	"github.com/versatile-sh/vtc/port"
 )
 
@@ -33,7 +35,12 @@ func graphImports(cacheDir string, now port.Clock) JSImports {
 			return resultcache.Inputs{}, err
 		}
 		files, complete := g.Inputs(file)
-		return resultcache.Inputs{Files: files, Complete: complete}, nil
+		var outside []string
+		for _, f := range append([]string{file}, global...) {
+			more, _ := g.Beyond(f, func(string) bool { return false })
+			outside = append(outside, more...)
+		}
+		return resultcache.Inputs{Files: files, Complete: complete, Outside: outside}, nil
 	}
 }
 
@@ -43,6 +50,7 @@ type pwCache struct {
 	keys   map[string]string
 	hits   []resultcache.Entry
 	replay map[string]bool
+	unkept []string
 }
 
 func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file playwright.File, shard int) (*pwCache, string) {
@@ -59,6 +67,12 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 	whole := file.Plan.Whole(shard)
 	if len(whole) == 0 {
 		return nil, "no file runs whole in this shard (shared projects, Playwright's own shards or files cut across shards)"
+	}
+	if !t.opts.SelfContained && (file.Cache.Served || len(file.Cache.Origins) > 0) {
+		return nil, "the suite uses a web server, and what that server asks is in no key; server: " + playwrightsplit.SelfContained + " in the split promises that it depends on the files of this checkout alone"
+	}
+	if why := playwright.ForeignServer(file.Cache.Origins); why != "" {
+		return nil, why
 	}
 	lockfile, err := playwright.Lockfile(t.dir)
 	if err != nil || lockfile == "" {
@@ -87,24 +101,40 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 	}
 	root := filepath.Join(t.dir, filepath.FromSlash(file.Cache.Root))
 	inputs := map[string]resultcache.Inputs{}
-	var keyed []string
+	unkept := map[string]string{}
+	var all []string
+	var specs []string
 	for _, f := range file.Plan.Files() {
 		spec := filepath.Join(root, filepath.FromSlash(f))
 		in, err := imports(t.dir, file.Cache.Global, spec)
 		if err != nil || !in.Complete {
 			continue
 		}
+		texts, err := textsOf(t.dir, append([]string{spec}, in.Files...))
+		if err != nil {
+			continue
+		}
+		if why := playwright.Unchecked(texts, in.Outside, file.Cache.Origins); why != "" {
+			unkept[f] = why
+		} else if word := playwright.Reaches(texts); word != "" && !t.opts.SelfContained {
+			unkept[f] = "it may ask a server (" + word + ")"
+		}
+		all = append(all, texts...)
 		inputs[f] = in
-		keyed = append(keyed, path.Join(file.Cache.Root, f))
-		keyed = append(keyed, in.Files...)
+		specs = append(specs, path.Join(file.Cache.Root, f))
 	}
-	world, err := playwright.World(t.dir, *file.Cache, skip, keyed)
-	if err != nil || world == "" {
-		return nil, "the repository is too big or unreadable to digest"
+	world, err := playwright.World(t.dir, *file.Cache, skip, specs)
+	if err != nil {
+		return nil, err.Error()
 	}
+	if world == "" {
+		return nil, "the repository is too big to digest, or a link leaves it"
+	}
+	environ := resultcache.EnvKey(t.environ)
+	maps.Copy(environ, resultcache.NamedEnv(t.environ, all))
 	keyer, err := resultcache.NewKeyer(t.dir, resultcache.Facts{
 		Tool: resultcache.Playwright, Version: file.Version, Config: world, Lockfile: lockfile, Runtime: runtime,
-		Browsers: browsers, Env: resultcache.EnvKey(t.environ), Args: file.Plan.Args,
+		Browsers: browsers, Env: environ, Args: file.Plan.Args,
 		StopAfter: file.Cache.StopAfter,
 	})
 	if err != nil {
@@ -126,6 +156,10 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 		if !ok {
 			continue
 		}
+		if why := unkept[f]; why != "" {
+			c.unkept = append(c.unkept, f+": "+why)
+			continue
+		}
 		key, err := keyer.Key(spec, in)
 		if err != nil {
 			continue
@@ -136,17 +170,38 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 			c.replay[f] = true
 		}
 	}
+	if len(c.keys) == 0 && len(c.unkept) > 0 {
+		return nil, "no key holds what its files depend on (" + c.unkept[0] + ")"
+	}
 	if len(c.keys) == 0 {
 		return nil, "no test file of this shard has a complete import graph"
 	}
 	return c, ""
 }
 
+func textsOf(dir string, files []string) ([]string, error) {
+	out := make([]string, 0, len(files))
+	for _, f := range files {
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(dir, filepath.FromSlash(f))
+		}
+		if !playwright.IsScript(f) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Clean(f))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, string(raw))
+	}
+	return out, nil
+}
+
 func modulesMemo(env Env, dir string) string {
 	return filepath.Join(env.cache(), "vtc", "modules", projectKey(dir))
 }
 
-func (c *pwCache) finish(reportPath string, ran bool, stdout io.Writer) (bool, error) {
+func (c *pwCache) finish(reportPath string, ran bool, exit int, stdout io.Writer) (bool, error) {
 	var raw []byte
 	if ran {
 		var err error
@@ -154,8 +209,14 @@ func (c *pwCache) finish(reportPath string, ran bool, stdout io.Writer) (bool, e
 			return false, err
 		}
 	}
-	stored := 0
+	stored, why := 0, ""
 	if len(raw) > 0 {
+		var err error
+		if why, err = playwright.Unproven(raw, exit); err != nil {
+			return false, err
+		}
+	}
+	if len(raw) > 0 && why == "" {
 		fragments, err := resultcache.Fragments(resultcache.Playwright, raw, "")
 		if err != nil {
 			return false, err
@@ -184,7 +245,14 @@ func (c *pwCache) finish(reportPath string, ran bool, stdout io.Writer) (bool, e
 			fmt.Fprintf(stdout, "note     result cache: %v\n", err)
 		}
 	}
-	fmt.Fprintf(stdout, "cache    %s replayed, %s stored\n", plural(len(c.hits), "file"), plural(stored, "file"))
+	line := fmt.Sprintf("cache    %s replayed, %s stored", plural(len(c.hits), "file"), plural(stored, "file"))
+	if why != "" {
+		line += ": " + why
+	}
+	if len(c.unkept) > 0 {
+		line += fmt.Sprintf("; %s always run, as %s", plural(len(c.unkept), "file"), c.unkept[0])
+	}
+	fmt.Fprintln(stdout, line)
 	if len(c.hits) == 0 {
 		return true, nil
 	}

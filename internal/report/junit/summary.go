@@ -15,11 +15,11 @@ func Summary(streams ...Stream) string {
 
 // SummaryWith renders the Markdown summary under opts, from the same model JUnitWith renders.
 func SummaryWith(opts Options, streams ...Stream) string {
-	m, err := build(opts, streams)
+	r, err := Read(opts, streams...)
 	if err != nil {
 		return fmt.Sprintf("%s\n", err)
 	}
-	return m.markdown()
+	return r.Markdown()
 }
 
 func (m model) markdown() string {

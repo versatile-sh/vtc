@@ -19,6 +19,7 @@ type reachConfig struct {
 	needed   map[string]bool
 	blind    bool
 	server   serverInfo
+	served   bool
 }
 
 var scriptExts = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
@@ -132,6 +133,10 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 	if every {
 		return all(reason)
 	}
+	helpers := slices.DeleteFunc(slices.Clone(changed), func(f string) bool { return slices.Contains(specs, filepath.Clean(f)) })
+	if user := l.otherUsers(g, dir, helpers, changed, specs); user != "" {
+		return all(user)
+	}
 	hit := make(map[string]bool, len(affected))
 	why := map[string]string{}
 	pick := func(p, reason string) {
@@ -143,6 +148,13 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 	}
 	for _, p := range affected {
 		pick(p, "its imports reach a changed file")
+	}
+	if len(helpers)+len(app) > 0 {
+		for _, p := range specs {
+			if why := wideReader(g, p); why != "" {
+				pick(p, why)
+			}
+		}
 	}
 	if len(app)+len(shared) > 0 {
 		rel := make([]string, 0, len(specs))

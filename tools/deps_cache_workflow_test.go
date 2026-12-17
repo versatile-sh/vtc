@@ -68,3 +68,24 @@ func TestTheDepsCacheRestoresResultsAndDependenciesInOneStepWithRestoreKeys(t *t
 		}
 	}
 }
+
+func TestTheGoMatrixExampleSharesTheResultsOfAllShardsOnlyWhenAsked(t *testing.T) {
+	workflow := read(t, "../examples/workflows/go-matrix.yml")
+	_, shard, _ := strings.Cut(workflow, "\n  shard:\n")
+	shard, check, ok := strings.Cut(shard, "\n  check:\n")
+	if !ok {
+		t.Fatal("go-matrix.yml has no shard and check job")
+	}
+	if !strings.Contains(workflow, "RESULTS: ${{ vars.VTC_SHARED_RESULTS == 'on' && '--results .vtc/results.bin' || '' }}\n") {
+		t.Error("sharing results is not off unless the repository variable VTC_SHARED_RESULTS is on")
+	}
+	const prefix = "key: vtc-results-${{ env.TASK }}-${{ runner.os }}-${{ runner.arch }}-"
+	for job, text := range map[string]string{"shard": shard, "check": check} {
+		if !strings.Contains(text, " $RESULTS --junit") || !strings.Contains(text, "- if: ${{ vars.VTC_SHARED_RESULTS == 'on' }}\n        uses: actions/cache/restore@") || !strings.Contains(text, "restore-"+strings.Replace(prefix, "key:", "keys:", 1)+"\n") {
+			t.Errorf("the %s job does not restore and use the joined results", job)
+		}
+	}
+	if strings.Contains(shard, "actions/cache/save") || strings.Count(check, prefix) != 2 || strings.Count(check, "path: .vtc/results.bin") != 2 {
+		t.Error("the check job alone saves the joined results, under the key the shards look for")
+	}
+}

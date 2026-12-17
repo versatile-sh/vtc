@@ -16,11 +16,11 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/versatile-sh/vtc/internal/split/gotest"
+	"github.com/versatile-sh/vtc/internal/testjson"
 	"github.com/versatile-sh/vtc/internal/trace"
 	"github.com/versatile-sh/vtc/port"
 )
@@ -800,27 +800,12 @@ func covered(pkgs []string, times gotest.Times) (bool, []string) {
 	return len(unknown) < len(pkgs), unknown
 }
 
-type event struct {
-	Action      string
-	Package     string
-	ImportPath  string
-	Test        string
-	Output      string
-	Elapsed     json.RawMessage
-	FailedBuild string
-}
-
-func (e event) times() (gotest.Event, bool) {
-	out := gotest.Event{Action: e.Action, Package: e.Package, Test: e.Test, Output: e.Output, FailedBuild: e.FailedBuild}
-	if len(e.Elapsed) == 0 || string(e.Elapsed) == "null" {
-		return out, true
-	}
-	f, err := strconv.ParseFloat(string(e.Elapsed), 64)
-	if err != nil {
+func timesOf(e testjson.Event) (gotest.Event, bool) {
+	elapsed, ok := e.Seconds()
+	if !ok {
 		return gotest.Event{}, false
 	}
-	out.Elapsed = &f
-	return out, true
+	return gotest.Event{Action: e.Action, Package: e.Package, Test: e.Test, Output: e.Output, FailedBuild: e.FailedBuild, Elapsed: elapsed}, true
 }
 
 // Package results: the package passed, failed, failed to build, or had no test files.
@@ -831,7 +816,7 @@ const (
 	PackageNoTests     = "no-tests"
 )
 
-func packageResult(e event) string {
+func packageResult(e testjson.Event) string {
 	switch {
 	case e.FailedBuild != "":
 		return PackageBuildFailed
@@ -963,14 +948,14 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 	sc := bufio.NewScanner(results)
 	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
 	cached := map[string]bool{}
-	events := newEventDecoder()
+	events := testjson.NewDecoder()
 	flaky := map[string]bool{}
 	for sc.Scan() {
 		line := sc.Bytes()
-		var e event
+		var e testjson.Event
 		ok := len(line) > 0 && line[0] == '{'
 		if ok {
-			e, ok = events.parse(line)
+			e, ok = events.Parse(line)
 		}
 		if !ok {
 			times.Line(line)
@@ -978,7 +963,7 @@ func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error
 			_ = text.WriteByte('\n')
 			continue
 		}
-		if te, ok := e.times(); ok {
+		if te, ok := timesOf(e); ok {
 			times.Event(te)
 		} else {
 			times.Line(line)

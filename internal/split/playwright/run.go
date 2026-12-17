@@ -41,9 +41,8 @@ func (t *Tests) Support(ctx context.Context, dir string, l Listing) (string, boo
 	return "", hasTestList(out), nil
 }
 
-// Installed returns the version of the installed @playwright/test, read from its package.json up the tree from dir.
-// It falls back to npx playwright --version when no package.json is found.
-func (t *Tests) Installed(ctx context.Context, dir string) (string, error) {
+// InstalledVersion reads the version of the installed @playwright/test from its package.json, up the tree from dir.
+func InstalledVersion(dir string) (string, bool) {
 	for d := dir; ; {
 		for _, pkg := range []string{"@playwright/test", "playwright"} {
 			raw, err := os.ReadFile(filepath.Clean(filepath.Join(d, "node_modules", pkg, "package.json")))
@@ -54,14 +53,22 @@ func (t *Tests) Installed(ctx context.Context, dir string) (string, error) {
 				Version string `json:"version"`
 			}
 			if json.Unmarshal(raw, &meta) == nil && versionPattern.MatchString(meta.Version) {
-				return versionPattern.FindString(meta.Version), nil
+				return versionPattern.FindString(meta.Version), true
 			}
 		}
 		up := filepath.Dir(d)
 		if up == d {
-			break
+			return "", false
 		}
 		d = up
+	}
+}
+
+// Installed returns the version of the installed @playwright/test, read from its package.json up the tree from dir.
+// It falls back to npx playwright --version when no package.json is found.
+func (t *Tests) Installed(ctx context.Context, dir string) (string, error) {
+	if v, ok := InstalledVersion(dir); ok {
+		return v, nil
 	}
 	return t.Version(ctx, dir)
 }

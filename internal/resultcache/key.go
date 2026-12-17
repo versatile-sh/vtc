@@ -30,7 +30,7 @@ const (
 	Playwright Tool = "playwright"
 )
 
-const formatVersion = 1
+const formatVersion = 3
 
 // ErrUncacheable wraps every reason a file gets no key or an entry is not stored; the caller then runs the file.
 var ErrUncacheable = errors.New("not cacheable")
@@ -93,6 +93,39 @@ func envNames(environ []string, goos string) []string {
 	return out
 }
 
+// NamedEnv maps each variable that EnvNames leaves out but one of texts names to a digest of its value, so a run or commit variable a test reads
+// joins its key.
+func NamedEnv(environ, texts []string) map[string]string {
+	kept := EnvNames(environ)
+	out := map[string]string{}
+	for _, kv := range environ {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || k == "" || k == "_" || slices.Contains(kept, k) || !slices.ContainsFunc(texts, func(t string) bool { return names(t, k) }) {
+			continue
+		}
+		sum := sha256.Sum256([]byte(v))
+		out[k] = hex.EncodeToString(sum[:])
+	}
+	return out
+}
+
+func names(text, word string) bool {
+	part := func(b byte) bool {
+		return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+	}
+	for from := 0; ; {
+		i := strings.Index(text[from:], word)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(word)
+		if (start == 0 || !part(text[start-1])) && (end == len(text) || !part(text[end])) {
+			return true
+		}
+		from = end
+	}
+}
+
 // EnvKey maps each variable EnvNames keeps to a digest of its value, but CI, which Bypass reads, to the value itself,
 // so no other value is held in a key's facts.
 func EnvKey(environ []string) map[string]string {
@@ -121,10 +154,12 @@ func envKey(environ []string, goos string) map[string]string {
 }
 
 // Inputs are the files a test file reads: its transitive imports and any data file it opens or fixture it loads, which
-// the port must add; Complete is false when the graph met an opaque or unresolved import or read.
+// the port must add; Complete is false when the graph met an opaque or unresolved import or read, and
+// Outside names the modules of Node and the packages they take.
 type Inputs struct {
 	Files    []string
 	Complete bool
+	Outside  []string
 }
 
 // Bypass names why runs with these facts must never use the cache (snapshot writes, coverage, watch, retries, a stop

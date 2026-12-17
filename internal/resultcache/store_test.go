@@ -62,6 +62,24 @@ func TestStoreThenLookupReplaysTheEntry(t *testing.T) {
 	}
 }
 
+func TestForgetDropsOneEntry(t *testing.T) {
+	c, _ := open(t, 0)
+	for _, key := range []string{keyA, keyB} {
+		if err := c.Store(key, jestEntry("src/a.test.js")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := c.Forget(keyA); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, first := c.Lookup(keyA)
+	if _, second := c.Lookup(keyB); first || !second {
+		t.Fatalf("after forgetting the first: first %v, second %v", first, second)
+	}
+}
+
 func TestStoreRefusesWhatDidNotPassCleanly(t *testing.T) {
 	c, _ := open(t, 0)
 	bad := map[string]resultcache.Entry{

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -27,6 +29,33 @@ func keepTransforms(step port.Step, environ []string) port.Step {
 		env[k] = v
 	}
 	step.Env = env
+	return step
+}
+
+type keeper interface {
+	Keeps(ctx context.Context, req port.SplitRequest) error
+}
+
+func keeps(ctx context.Context, sp port.Splitter, req port.SplitRequest) bool {
+	k, ok := sp.(keeper)
+	return !ok || k.Keeps(ctx, req) == nil
+}
+
+func keepReporters(step port.Step, env Env) port.Step {
+	if step.Splitter != playwrightsplit.Name {
+		return step
+	}
+	if version, ok := playwright.InstalledVersion(filepath.Join(env.Dir, step.Dir)); !ok || !playwright.KeepsReporters(version) {
+		return step
+	}
+	step.Run = slices.Clone(step.Run)
+	for i, command := range step.Run {
+		step.Run[i] = playwright.AddReportersInShell(command, func(name string) bool {
+			_, set := step.Env[name]
+			_, inherited := lookupEnv(env.Environ, name)
+			return set || inherited
+		})
+	}
 	return step
 }
 

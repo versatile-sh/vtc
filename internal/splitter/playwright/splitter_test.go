@@ -305,3 +305,48 @@ func TestReadKeepsTheFinalAttemptTimeLabelsFlakyTestsAndLogsFailures(t *testing.
 		t.Fatalf("log %q", log.String())
 	}
 }
+
+func TestTheUnsplitRunRefusesToDropAReporterOfTheConfig(t *testing.T) {
+	for name, c := range map[string]struct {
+		installed, reporters string
+		refused              bool
+	}{
+		"a gate before 1.63":       {"1.62.1", `["html", "./gate.ts"]`, true},
+		"unreadable before 1.63":   {"1.62.1", "null", true},
+		"html before 1.63":         {"1.62.1", `["html"]`, false},
+		"a gate that 1.63 can add": {"1.63.0", `["./gate.ts"]`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			pkg := filepath.Join(root, "node_modules", "@playwright", "test")
+			if err := os.MkdirAll(pkg, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"version":"`+c.installed+`"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			sp := playwright.Splitter{Runner: telling{fake: fake{list: bytes.ReplaceAll(listing(t), []byte(`"version": "1.56.1"`), []byte(`"version": "`+c.installed+`"`))}, reporters: c.reporters}}
+			err := sp.Keeps(t.Context(), port.SplitRequest{Step: step(2, nil), Root: root})
+			if refused := errors.Is(err, port.ErrInvalid); refused != c.refused {
+				t.Fatalf("err %v, want refused %v", err, c.refused)
+			}
+		})
+	}
+}
+
+type telling struct {
+	fake
+	reporters string
+}
+
+func (f telling) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+	for _, a := range args {
+		if script, ok := strings.CutPrefix(a, "--reporter=json,"); ok {
+			facts := `{"projects": [{"name": "alpha"}, {"name": "beta"}], "reporters": ` + f.reporters + `}`
+			if err := os.WriteFile(filepath.Join(filepath.Dir(script), "facts.json"), []byte(facts), 0o600); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return f.fake.Run(ctx, dir, name, args...)
+}

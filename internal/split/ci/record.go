@@ -14,6 +14,7 @@ import (
 
 	"github.com/versatile-sh/vtc/internal/flaky"
 	"github.com/versatile-sh/vtc/internal/split/gotest"
+	"github.com/versatile-sh/vtc/internal/testjson"
 	"github.com/versatile-sh/vtc/internal/timing"
 )
 
@@ -24,6 +25,8 @@ const (
 	CoverFile  = "cover.out"
 	TimesFile  = "times.json"
 	LogFile    = "test.log"
+	// ResultsFile holds the engine's results of a passed shard that ran with --results.
+	ResultsFile = "results.bin"
 )
 
 // Result is how a package or a top-level test ended in a shard: pass, fail, skip or, for a package, build-failed.
@@ -56,6 +59,8 @@ type Record struct {
 	Lanes     []LaneRun            `json:"lanes,omitempty"`
 	Reran     map[string]string    `json:"reran,omitempty"`
 	Released  []string             `json:"released,omitempty"`
+	// Results is the SHA-256 of the file beside the record that holds the shard's passing results, for check --results.
+	Results string `json:"results_sha256,omitempty"`
 
 	StepStreams [][]byte `json:"-"`
 }
@@ -130,6 +135,16 @@ type event struct {
 	Time        time.Time
 }
 
+func eventOf(dec *testjson.Decoder, line []byte) (event, bool) {
+	raw, ok := dec.Parse(line)
+	if !ok {
+		return event{}, false
+	}
+	at, timed := raw.When()
+	elapsed, counted := raw.Seconds()
+	return event{Action: raw.Action, Package: raw.Package, Test: raw.Test, Output: raw.Output, Elapsed: elapsed, FailedBuild: raw.FailedBuild, Time: at}, timed && counted
+}
+
 // Stream is what one shard's go test -json stream says: package and top-level test results and their times.
 type Stream struct {
 	Packages []Result
@@ -160,12 +175,16 @@ func ReadStream(data []byte) (Stream, error) {
 	running := map[string]map[string]bool{}
 	died := map[string]bool{}
 	pkgAt := map[string]int{}
+	dec := testjson.NewDecoder()
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
 	for sc.Scan() {
 		line := sc.Bytes()
-		var e event
-		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &e) != nil {
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		e, ok := eventOf(dec, line)
+		if !ok {
 			continue
 		}
 		if e.Package != "" && !e.Time.IsZero() {

@@ -12,7 +12,7 @@ import (
 	"github.com/versatile-sh/vtc/internal/split/playwright"
 )
 
-const loginFirst = `[{"name": "setup"}, {"name": "chromium", "dependencies": ["setup"]}]`
+const loginFirst = `{"projects": [{"name": "setup"}, {"name": "chromium", "dependencies": ["setup"]}]}`
 
 type realReport struct {
 	root, facts string
@@ -71,7 +71,7 @@ func TestAChangedLoginSetupRunsEveryTestAlthoughTheJSONReportHidesTheDependency(
 
 func TestASuiteWhoseProjectsAreAloneStaysNarrow(t *testing.T) {
 	root := reachTree(t)
-	tests, err := playwright.New(realReport{root: root, facts: `[{"name": "setup"}, {"name": "chromium"}]`})
+	tests, err := playwright.New(realReport{root: root, facts: `{"projects": [{"name": "setup"}, {"name": "chromium"}]}`})
 	if err != nil {
 		t.Fatal(err)
 	}

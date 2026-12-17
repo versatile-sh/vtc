@@ -19,7 +19,10 @@ const (
 	maxTreeBytes = 512 << 20
 )
 
-var errTreeTooBig = errors.New("tree too big to fingerprint")
+var (
+	errTreeTooBig = errors.New("tree too big to fingerprint")
+	errNoCheckout = errors.New("no git checkout holds the suite, so nobody knows where its application is")
+)
 
 // Tree fingerprints the files a listing depends on: the step directory, every project's test directory and the config file.
 // Skip names the Playwright output directories, relative to the step directory; Sum is empty when the tree was too big to hash.

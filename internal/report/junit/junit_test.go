@@ -657,3 +657,49 @@ func TestGapsShowInTheSummaryAsFailedAndNotAsAPackage(t *testing.T) {
 		t.Fatalf("JUnit:\n%s\n%v", x, err)
 	}
 }
+
+func loudStream(lines int) []byte {
+	var b bytes.Buffer
+	b.WriteString(`{"Time":"2026-12-17T01:00:00.5Z","Action":"run","Package":"m/a","Test":"TestLoud"}` + "\n")
+	for i := range lines {
+		fmt.Fprintf(&b, "{\"Time\":\"2026-12-17T01:00:01.%06dZ\",\"Action\":\"output\",\"Package\":\"m/a\",\"Test\":\"TestLoud\",\"Output\":\"    a_test.go:9: reconciled \\\"%d\\\"\\n\"}\n", i, i)
+	}
+	b.WriteString(`{"Time":"2026-12-17T01:00:03Z","Action":"pass","Package":"m/a","Test":"TestLoud","Elapsed":2.5}` + "\n")
+	b.WriteString(`{"Time":"2026-12-17T01:00:03.5Z","Action":"pass","Package":"m/a","Elapsed":3}` + "\n")
+	return b.Bytes()
+}
+
+func TestBothReportsOfOneReadingAreTheOnesMadeApart(t *testing.T) {
+	for _, file := range []string{"pass.json", "fail.json", "panic.json", "build.json", "count.json", "shard.json", "cached.json"} {
+		raw := read(t, file)
+		gaps := []junit.Gap{{Name: "shard 3", Message: "shard 3: no record"}}
+		stream := func() junit.Stream { return junit.Stream{Name: "shard 1", Reader: bytes.NewReader(raw)} }
+		report, err := junit.Read(junit.Options{}, stream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		xml, err := junit.JUnitWithGaps(gaps, stream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := report.WithGaps(gaps).XML(); !bytes.Equal(got, xml) {
+			t.Fatalf("%s: the XML of one reading differs:\n%s\nwant\n%s", file, got, xml)
+		}
+		if got := report.Markdown(); got != junit.Summary(stream()) {
+			t.Fatalf("%s: the summary of one reading differs, or holds the gaps of the XML:\n%s", file, got)
+		}
+	}
+}
+
+func TestReadingALoudStreamAllocatesAboutOncePerLine(t *testing.T) {
+	const lines = 5000
+	raw := loudStream(lines)
+	allocs := testing.AllocsPerRun(3, func() {
+		if _, err := junit.Read(junit.Options{}, junit.Stream{Reader: bytes.NewReader(raw)}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocs > 2*lines {
+		t.Fatalf("%.1f allocations per line, want at most 2: every line of a report costs its CI job that time", allocs/lines)
+	}
+}

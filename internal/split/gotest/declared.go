@@ -23,7 +23,7 @@ import (
 // TestFilesJSON and PackageTestFilesJSON are the -json flags of the go list calls that name the test files of packages to cut: of
 // several at once, and of one.
 const (
-	TestFilesJSON        = "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles"
+	TestFilesJSON        = "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles,Match"
 	PackageTestFilesJSON = "-json=Dir,TestGoFiles,XTestGoFiles"
 )
 

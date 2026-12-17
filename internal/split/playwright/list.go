@@ -11,7 +11,8 @@ import (
 )
 
 // Listing is every test npx playwright test --list reports, in report order, with its serial group, the Playwright version and the worker setup.
-// Notes say where a group could not be read and the whole file was kept together instead.
+// Notes say where a group could not be read and the whole file was kept together instead; Suite is the Digest before a selection narrows it,
+// and Reporters are the ones the config names.
 type Listing struct {
 	Tests         []Test
 	Root          string
@@ -20,10 +21,13 @@ type Listing struct {
 	FullyParallel bool
 	Notes         []string
 	Origins       []string
+	Suite         string
+	Reporters     []string
 	inputs        []string
 	outputs       []string
 	reach         reachConfig
 	stopAfter     int
+	unread        bool
 }
 
 // Digest returns a hash of the sorted test ids, to freeze a listing in a plan and detect a test added or moved since.
@@ -46,7 +50,7 @@ func (l Listing) IDs() []string {
 	return ids
 }
 
-var refused = []string{"shard", "test-list", "test-list-invert", "reporter", "list", "repeat-each", "last-failed", "only-changed", "max-failures", "x"}
+var refused = []string{"shard", "test-list", "test-list-invert", "reporter", "add-reporter", "list", "repeat-each", "last-failed", "only-changed", "max-failures", "x"}
 
 // CheckArgs refuses the Playwright arguments a shard cannot honour: they select tests, change the reporter or stop a run early.
 func CheckArgs(args []string) error {
@@ -64,11 +68,7 @@ func CheckArgs(args []string) error {
 }
 
 func listArgs(facts string, args []string) []string {
-	reporter := "--reporter=json"
-	if facts != "" {
-		reporter += "," + filepath.Join(facts, factsScript)
-	}
-	return append([]string{"playwright", "test", "--list", reporter}, args...)
+	return append([]string{"playwright", "test", "--list", "--reporter=json," + filepath.Join(facts, factsScript)}, args...)
 }
 
 // List runs npx playwright test --list --reporter=json with the user's arguments and returns every test it reports.
@@ -80,7 +80,10 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, e
 	if err := CheckArgs(args); err != nil {
 		return Listing{}, err
 	}
-	facts, drop := factsDir()
+	facts, drop, err := factsDir()
+	if err != nil {
+		return Listing{}, err
+	}
 	defer drop()
 	out, err := t.run.Run(ctx, dir, "npx", listArgs(facts, args)...)
 	if err != nil {
@@ -96,8 +99,8 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, e
 	return t.listing(items, rep, readFacts(facts)), nil
 }
 
-func (t *Tests) listing(items []parsed, rep jsonReport, facts []ProjectFacts) Listing {
-	known := facts != nil
+func (t *Tests) listing(items []parsed, rep jsonReport, told configFacts) Listing {
+	facts, known := told.Projects, told.Projects != nil
 	if !known {
 		facts, known = rep.facts()
 	}
@@ -105,7 +108,8 @@ func (t *Tests) listing(items []parsed, rep jsonReport, facts []ProjectFacts) Li
 		Workers: rep.Config.Workers, FullyParallel: rep.Config.FullyParallel, Tests: make([]Test, len(items))}
 	l.stopAfter = rep.Config.MaxFailures
 	l.reach = reachConfig{config: rep.Config.ConfigFile, setup: scripts(rep.Config.GlobalSetup, rep.Config.GlobalTeardown), needed: map[string]bool{},
-		server: serverOf(rep.Config.WebServer, filepath.Dir(rep.Config.ConfigFile))}
+		server: serverOf(rep.Config.WebServer, filepath.Dir(rep.Config.ConfigFile)),
+		served: len(rep.Config.WebServer) > 0 && string(rep.Config.WebServer) != "null"}
 	l.Origins = originsOf(rep.Config.WebServer, func(yield func(string)) {
 		for _, p := range facts {
 			yield(p.BaseURL)
@@ -130,6 +134,8 @@ func (t *Tests) listing(items []parsed, rep jsonReport, facts []ProjectFacts) Li
 		l.Tests[i] = item.test
 		l.Tests[i].Group = groups[i]
 	}
-	l.Notes = notes
+	l.Notes, l.Reporters = notes, told.Reporters
+	l.unread = told.Projects != nil && told.Reporters == nil
+	l.Suite = l.Digest()
 	return l
 }

@@ -297,6 +297,7 @@ vtc.ci.plan/1  the plan file plan <task> --shards n writes (default .vtc/plan.js
   .selection.unselected object
   .selection.unselected.count int
   .selection.unselected.digest string
+  .narrowed? string
   .shards array
   .shards[] object
   .shards[].index int
@@ -370,6 +371,7 @@ vtc.ci.record/1  the record.json test --shard i writes in its record folder
   .reran.* string
   .released? array
   .released[] string
+  .results_sha256? string
 vtc.run/1  the run.json every run and test --shard writes under .vtc/runs/<run>/
   .schema string
   .id string

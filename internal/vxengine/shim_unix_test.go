@@ -222,8 +222,15 @@ func TestEveryRequestedPackageWithAResultEventPasses(t *testing.T) {
 }
 
 func TestAPatternWordTurnsTheMissingPackageCheckOff(t *testing.T) {
-	got := newFake(t).run(t, []string{"-json", "-count=1", "./..."}, "0", "", "")
+	got := newFake(t).run(t, []string{"-json", "-count=1", "./..."}, "0", passA, "")
 	if got.fellBack || got.code != 0 || got.stderr != "" {
 		t.Fatalf("got %+v: a pattern cannot be mapped to packages", got)
+	}
+}
+
+func TestAPassThatNamesNoPackageIsLeftToGoTestWhichFailsWithoutPackages(t *testing.T) {
+	got := newFake(t).run(t, []string{"-json", "./..."}, "0", "", "vxtest: nothing to do\n")
+	if !got.fellBack || got.code != 7 {
+		t.Fatalf("got %+v, want the exit code of go test", got)
 	}
 }

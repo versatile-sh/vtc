@@ -1,7 +1,10 @@
-package gotest
+// Package testjson reads the events of go test -json a line at a time, as encoding/json would and several times faster.
+package testjson
 
 import (
 	"encoding/json"
+	"strconv"
+	"time"
 	"unicode/utf8"
 )
 
@@ -13,33 +16,77 @@ const (
 	keyOutput
 	keyElapsed
 	keyFailedBuild
+	keyTime
 )
 
-var eventKeys = [...]string{"Action", "Package", "ImportPath", "Test", "Output", "Elapsed", "FailedBuild"}
+// Event is one line of go test -json; Time and Elapsed are the raw values, read by When and Seconds.
+type Event struct {
+	Time        json.RawMessage
+	Action      string
+	Package     string
+	ImportPath  string
+	Test        string
+	Output      string
+	Elapsed     json.RawMessage
+	FailedBuild string
+}
 
-type eventDecoder struct {
+const null = "null"
+
+// When returns the time of the event, zero when it has none, and false for a value that is not a time.
+func (e Event) When() (time.Time, bool) {
+	var at time.Time
+	if len(e.Time) == 0 {
+		return at, true
+	}
+	err := at.UnmarshalJSON(e.Time)
+	return at, err == nil
+}
+
+// Seconds returns the elapsed seconds of the event, nil when it has none, and false for a value that is not a number.
+func (e Event) Seconds() (*float64, bool) {
+	if len(e.Elapsed) == 0 || string(e.Elapsed) == null {
+		return nil, true
+	}
+	f, err := strconv.ParseFloat(string(e.Elapsed), 64)
+	if err != nil {
+		return nil, false
+	}
+	return &f, true
+}
+
+var eventKeys = [...]string{"Action", "Package", "ImportPath", "Test", "Output", "Elapsed", "FailedBuild", "Time"}
+
+// Decoder reads one stream; it keeps the names it met, and an Event it returns is good until the line it came from changes.
+type Decoder struct {
 	names map[string]string
 	test  string
 	buf   []byte
 }
 
-func newEventDecoder() *eventDecoder {
-	return &eventDecoder{names: map[string]string{}}
+// NewDecoder returns a Decoder for one stream.
+func NewDecoder() *Decoder {
+	return &Decoder{names: map[string]string{}}
 }
 
-func (d *eventDecoder) parse(line []byte) (event, bool) {
-	var e event
+// Parse returns the event of one line, and false for a line that json.Unmarshal refuses.
+func (d *Decoder) Parse(line []byte) (Event, bool) {
+	var e Event
 	if d.decode(line, &e) {
 		return e, true
 	}
-	e = event{}
+	return unmarshal(line)
+}
+
+func unmarshal(line []byte) (Event, bool) {
+	var e Event
 	if json.Unmarshal(line, &e) != nil {
-		return event{}, false
+		return Event{}, false
 	}
 	return e, true
 }
 
-func (d *eventDecoder) decode(line []byte, e *event) bool {
+func (d *Decoder) decode(line []byte, e *Event) bool {
 	i := skipSpace(line, 0)
 	if i >= len(line) || line[i] != '{' {
 		return false
@@ -96,7 +143,7 @@ func (d *eventDecoder) decode(line []byte, e *event) bool {
 	}
 }
 
-func (d *eventDecoder) value(line []byte, i, bit int, e *event) (int, bool) {
+func (d *Decoder) value(line []byte, i, bit int, e *Event) (int, bool) {
 	if i >= len(line) {
 		return 0, false
 	}
@@ -117,6 +164,10 @@ func (d *eventDecoder) value(line []byte, i, bit int, e *event) (int, bool) {
 		return 0, false
 	}
 	raw := line[span[0]:span[1]]
+	if bit == keyTime {
+		e.Time = line[i:end]
+		return end, true
+	}
 	if escaped {
 		d.buf = unescape(d.buf[:0], raw)
 		raw = d.buf
@@ -141,7 +192,7 @@ func (d *eventDecoder) value(line []byte, i, bit int, e *event) (int, bool) {
 	return end, true
 }
 
-func (d *eventDecoder) name(raw []byte) string {
+func (d *Decoder) name(raw []byte) string {
 	if s, ok := d.names[string(raw)]; ok {
 		return s
 	}

@@ -225,3 +225,51 @@ func TestPlansRebalanceAsDurationsShiftAndAreDeterministic(t *testing.T) {
 		t.Fatalf("the store holds %d units, want %d", len(merged.Units), units)
 	}
 }
+
+func TestPlansThatAChangeNarrowedKeepTheTimesOfTheUnitsTheyLeftOut(t *testing.T) {
+	all := map[string]int64{"m/a": 900, "m/b": 500, "m/c": 100}
+	for name, narrow := range map[string]func(*ci.Input){
+		"--affected":    func(in *ci.Input) { in.Narrowed = "since main: 1 package of task test reached" },
+		"--select-from": func(in *ci.Input) { in.Selection = &ci.Selection{Listed: 3, Selected: 1} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := input(t, all, 2)
+			in.Times.Plans = 6
+			for n, u := range in.Times.Units {
+				u.Seen = 6
+				in.Times.Units[n] = u
+			}
+			full := []string{"m/a", "m/b", "m/c"}
+			in.Packages = []string{"m/c"}
+			narrow(&in)
+			for run := range 2 * timing.DefaultKeepPlans {
+				p, err := ci.Build(in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s, err := ci.ReadStream([]byte(`{"Action":"pass","Package":"m/c","Elapsed":0.3}` + "\n"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				f, err := s.ShardTimes(p, shardOf(p, "m/c"), time.Date(2026, 12, 17, 1, run, 0, 0, time.UTC), false, time.Second, nil, ci.Host{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if in.Times, err = timing.MergeFiles(in.Times, f); err != nil {
+					t.Fatal(err)
+				}
+				if gone := in.Times.Prune(timing.DefaultKeepPlans); len(gone) > 0 {
+					t.Fatalf("run %d, which planned m/c alone, dropped the times of %v", run+1, gone)
+				}
+			}
+			in.Packages, in.Narrowed, in.Selection = full, "", nil
+			p, err := ci.Build(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Generation != 7 || len(p.Unknown) > 0 || p.EstimatesMS["m/a"] != 900 || p.EstimatesMS["m/c"] != 300 {
+				t.Fatalf("the full plan after them: generation %d, unknown %v, estimates %v", p.Generation, p.Unknown, p.EstimatesMS)
+			}
+		})
+	}
+}

@@ -1,6 +1,9 @@
 package jest_test
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -97,6 +100,10 @@ func TestFileReaderFlagsEveryWayATestCanReadDataItsImportsDoNotName(t *testing.T
 		"dotenv.js":  "require('dotenv').config()\n",
 		"spawn.js":   "const { execSync } = require('node:child_process')\n",
 		"dynamic.ts": "const fs = await import( 'fs' )\n",
+		"builtin.js": "process.getBuiltinModule('fs')\n",
+		"tick.js":    "require(`fs`)\n",
+		"thread.js":  "const { Worker } = require('worker_threads')\n",
+		"create.js":  "import { createRequire } from 'node:module'\n",
 		"plain.js":   "const a = require('./a')\n",
 	}
 	want := map[string]bool{"plain.js": false}
@@ -109,5 +116,83 @@ func TestFileReaderFlagsEveryWayATestCanReadDataItsImportsDoNotName(t *testing.T
 		if got := r.Reads(name); got == plain {
 			t.Errorf("Reads(%s) = %v", name, got)
 		}
+	}
+}
+
+func TestFileReaderFlagsWhatDependsOnMoreThanFiles(t *testing.T) {
+	root := t.TempDir()
+	r := &jest.FileReader{Root: root}
+	n := 0
+	for body, want := range map[string]bool{
+		"require('http').get(url)": true, "import net from 'node:net'": true, "await fetch(url)": true, "new WebSocket(url)": true,
+		"Date.now()": true, "new Date()": true, "new Date": true, "new Date;": true, "const D = Date": true, "performance.now()": true,
+		"Math.random()": true, "const { random } = Math": true, "crypto.randomUUID()": true, "process.exitCode = 1": true, "process.chdir('/')": true,
+		"process.env.GITHUB_SHA": true, "process.env.HOSTNAME": true, "require('fs')": true,
+		"new Date(0)": false, "x instanceof Date": false, "Math.max(1, 2)": false, "process.env.MODE": false, "require('./http')": false, "prefetch(url)": false,
+	} {
+		n++
+		name := fmt.Sprintf("f%d.js", n)
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Open(name); got != want {
+			t.Errorf("Open(%s) = %v, want %v", body, got, want)
+		}
+	}
+}
+
+func TestFactsRefuseARunWhoseResultItsTestFilesDoNotExplain(t *testing.T) {
+	root := hiddenProject(t)
+	for name, body := range map[string]string{"up.js": "module.exports = () => {}\n", "reads.js": "require('fs')\n", "env.js": "require('./word')\n", "word.js": "1\n"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	imports := func(f string) ([]string, bool) {
+		if f == "env.js" {
+			return []string{"word.js"}, true
+		}
+		return nil, true
+	}
+	facts := func(key string, value any, global string, whole bool) (resultcache.Facts, error) {
+		t.Helper()
+		l := listingFor(t, map[string]any{"rootDir": root, "roots": []string{root}, key: value})
+		l.Global, l.Whole = json.RawMessage(global), whole
+		p, err := jest.SoleProject(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return jest.Facts(root, l, p, imports, nil, nil)
+	}
+	const plain = `{"updateSnapshot":"none","reporters":[["default",{}],["github-actions",{}]],"collectCoverage":false}`
+	for _, global := range []string{
+		`null`, `{}`, `{"updateSnapshot":"new"}`, `{"updateSnapshot":"none","collectCoverage":true}`, `{"updateSnapshot":"none","reporters":[["/r/rep.js",{}]]}`,
+		`{"updateSnapshot":"none","testResultsProcessor":"/r/p.js"}`, `{"updateSnapshot":"none","globalTeardown":"/r/down.js"}`,
+		`{"updateSnapshot":"none","detectOpenHandles":true}`, `{"updateSnapshot":"none","randomize":true}`,
+	} {
+		if _, err := facts("id", "x", global, false); !errors.Is(err, resultcache.ErrUncacheable) {
+			t.Errorf("%s: %v", global, err)
+		}
+	}
+	for key, value := range map[string]any{
+		"globalSetup": filepath.Join(root, "up.js"), "globalTeardown": filepath.Join(root, "up.js"), "runner": "/r/own-runner.js", "testEnvironment": filepath.Join(root, "reads.js"),
+		"setupFiles": []string{filepath.Join(root, "reads.js")},
+	} {
+		if _, err := facts(key, value, plain, false); !errors.Is(err, resultcache.ErrUncacheable) {
+			t.Errorf("%s: %v", key, err)
+		}
+	}
+	if _, err := facts("id", "x", `{"updateSnapshot":"none","reporters":[["jest-junit",{}]]}`, true); err != nil {
+		t.Errorf("a reporter of a run of every file: %v", err)
+	}
+	was, err := facts("testEnvironment", filepath.Join(root, "env.js"), plain, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "word.js"), []byte("2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := facts("testEnvironment", filepath.Join(root, "env.js"), plain, false); err != nil || now.Config == was.Config {
+		t.Errorf("a module the test environment imports changed, and the facts did not: %v", err)
 	}
 }

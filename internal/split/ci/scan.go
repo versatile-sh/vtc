@@ -16,12 +16,13 @@ import (
 	"unicode/utf8"
 )
 
-// TestFiles is one package as go list -json reports it: its import path, directory and test files.
+// TestFiles is one package as go list -json reports it: its import path, directory, test files and the patterns it matched.
 type TestFiles struct {
 	ImportPath   string
 	Dir          string
 	TestGoFiles  []string
 	XTestGoFiles []string
+	Match        []string
 }
 
 // Declared is what a package's test files declare: the top-level tests go test runs, whether it has a TestMain,

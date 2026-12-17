@@ -32,7 +32,7 @@ inputs:
     description: Text added to the key, so a cache of another purpose never meets this one; the restore-keys stay inside it
     default: ""
   results:
-    description: Restore the Go build cache with the test results a run saved, in the same step; the scope of those results, all for the job that runs every package or a shard number when the plan splits the same way every run. Empty restores the dependencies only. The key to save it under is the results-key output
+    description: Restore the Go build cache with the test results a run saved, in the same step; the scope of those results, all for the job that runs every package. They are the results go test keeps, for steps with engine go; the vxtest engine keeps its own elsewhere, which shards share through vtc test --results. Empty restores the dependencies only. The key to save it under is the results-key output
     default: ""
   build:
     description: A bash script that builds vtc, run only when save is true and the key missed, so a hit never builds it

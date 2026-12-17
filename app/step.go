@@ -340,7 +340,7 @@ func (r *stepRunner) removeTree(ctx context.Context, tree string) error {
 
 func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 	ctx, sp := trace.Start(ctx, "step", step.ID)
-	out := r.runStep(ctx, keepTransforms(step, r.env.Environ))
+	out := r.runStep(ctx, keepReporters(keepTransforms(step, r.env.Environ), r.env))
 	sp.Str("status", string(out.Status))
 	sp.Int("exit", int64(out.ExitCode))
 	sp.Int("user_ms", out.UserCPU.Milliseconds())
@@ -386,11 +386,17 @@ func (r *stepRunner) ready(ctx context.Context, step port.Step) string {
 	if err != nil {
 		return sched.PlanReason(err)
 	}
+	req := port.SplitRequest{Step: split, Root: r.env.Dir}
+	if k, ok := sp.(keeper); ok {
+		if err := k.Keeps(ctx, req); err != nil {
+			return sched.PlanReason(err)
+		}
+	}
 	v, ok := sp.(validator)
 	if !ok {
 		return ""
 	}
-	if err := v.Validate(ctx, port.SplitRequest{Step: split, Root: r.env.Dir}); errors.Is(err, port.ErrInvalid) {
+	if err := v.Validate(ctx, req); errors.Is(err, port.ErrInvalid) {
 		return sched.PlanReason(err)
 	}
 	return ""
@@ -535,6 +541,9 @@ func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, e
 	case errors.Is(err, port.ErrInvalid) || ctx.Err() != nil:
 		r.drop(ctx, g)
 		return nil, err
+	case !keeps(ctx, sp, g.req):
+		r.drop(ctx, g)
+		return nil, err
 	default:
 		fmt.Fprintf(r.live, "split    %s  cannot be planned, so it runs unsplit as one shard: %v\n", step.ID, err)
 		p, g.fallback = port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Note: "planning failed: " + err.Error()}, true
@@ -552,6 +561,9 @@ func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, e
 	r.mu.Unlock()
 	if r.capture[step.ID] && !g.fallback && len(g.req.Only) == 0 && len(g.req.OnlyTests) == 0 {
 		r.captureReplay(step, p.Units.All, shards)
+	}
+	for i := range shards {
+		shards[i] = keepReporters(shards[i], r.env)
 	}
 	if err := r.scripts(shards); err != nil {
 		r.drop(ctx, g)

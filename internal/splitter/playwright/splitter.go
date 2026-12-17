@@ -23,6 +23,10 @@ const Name = "playwright"
 // CoverageName is the select.by that records, on a full run of the step, which application sources each spec exercised.
 const CoverageName = Name + "-coverage"
 
+// SelfContained is the promise of a project, as the server option of a split, that its web server depends on nothing but the files of the checkout;
+// without it test --cache replays no spec that may ask a server.
+const SelfContained = "self-contained"
+
 // RawSuffix is added to a shard's results path to name the directory its coverage records are written to.
 const RawSuffix = ".cov"
 
@@ -43,13 +47,16 @@ type Splitter struct {
 	Runner pw.Runner
 }
 
-// Options is what a playwright split step asks for: the Playwright arguments, the level, the shared projects, the overheads and the default time of an unknown test.
+// Options is what a playwright split step asks for: the Playwright arguments, the level, the shared projects, the overheads, the default time of an unknown test
+// and the promise SelfContained.
 type Options struct {
 	Args     []string
 	Level    string
 	Shared   []string
 	Overhead pw.Overhead
 	Default  time.Duration
+
+	SelfContained bool
 }
 
 // ParseOptions reads the split options of a step and refuses a step whose run does not match them, as Whole does.
@@ -71,6 +78,11 @@ func parse(step port.Step) (Options, error) {
 			o.Level = vals[0]
 		case "shared":
 			o.Shared = vals
+		case "server":
+			if len(vals) != 1 || vals[0] != SelfContained {
+				return Options{}, invalid(step.ID, "has a server that is not "+SelfContained, "set server: "+SelfContained+" only when the web server of the suite depends on nothing but the files of this checkout: no database, no other service")
+			}
+			o.SelfContained = true
 		case "overhead-file", "overhead-worker", "default":
 			d, err := time.ParseDuration(strings.Join(vals, ""))
 			if len(vals) != 1 || err != nil || d < 0 {
@@ -85,7 +97,7 @@ func parse(step port.Step) (Options, error) {
 				o.Default = d
 			}
 		default:
-			return Options{}, invalid(step.ID, fmt.Sprintf("has the unknown playwright option %q", key), "playwright takes args, level, shared, overhead-file, overhead-worker and default")
+			return Options{}, invalid(step.ID, fmt.Sprintf("has the unknown playwright option %q", key), "playwright takes args, level, shared, server, overhead-file, overhead-worker and default")
 		}
 	}
 	if err := pw.CheckArgs(o.Args); err != nil {
@@ -104,6 +116,30 @@ func (Splitter) Whole(step port.Step) ([]string, error) {
 		return nil, err
 	}
 	return []string{resultsEnv + " " + strings.Join(slices.Concat([]string{baseCommand, "--reporter=json,line"}, quoteAll(o.Args)), " ")}, nil
+}
+
+// Keeps fails, wrapping ErrInvalid, when the unsplit command of Whole would drop a reporter of the config that may fail the run.
+func (s Splitter) Keeps(ctx context.Context, req port.SplitRequest) error {
+	dir := filepath.Join(req.Root, req.Step.Dir)
+	if v, ok := pw.InstalledVersion(dir); ok && pw.KeepsReporters(v) {
+		return nil
+	}
+	o, err := parse(req.Step)
+	if err != nil {
+		return err
+	}
+	t, err := s.tests(req.Step)
+	if err != nil {
+		return err
+	}
+	listing, err := t.List(ctx, dir, o.Args)
+	if err == nil {
+		err = listing.LostReporter(listing.Version)
+	}
+	if err != nil {
+		return fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
+	}
+	return nil
 }
 
 func (s Splitter) runner(env map[string]string) pw.Runner {
@@ -140,9 +176,12 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 	if err != nil {
 		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
-	_, supported, err := t.Support(ctx, dir, listing)
+	version, supported, err := t.Support(ctx, dir, listing)
 	if err != nil {
 		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
+	}
+	if err := listing.LostReporter(version); err != nil {
+		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
 	}
 	if len(req.Only) > 0 {
 		listing.Tests = slices.DeleteFunc(listing.Tests, func(test pw.Test) bool {

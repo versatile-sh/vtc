@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/versatile-sh/vtc/internal/testjson"
 )
 
 // Stream is one go test -json stream.
@@ -53,13 +55,36 @@ type Options struct {
 	Flaky bool
 }
 
+// Report is what one reading of the streams found; both reports come from it.
+type Report struct{ m model }
+
+// Read reads streams once under opts.
+func Read(opts Options, streams ...Stream) (Report, error) {
+	m, err := build(opts, streams)
+	return Report{m}, err
+}
+
+// WithGaps returns r with one error testcase more per gap.
+func (r Report) WithGaps(gaps []Gap) Report {
+	if s, ok := gapSuite(gaps); ok {
+		r.m.suites = append(slices.Clone(r.m.suites), s)
+	}
+	return r
+}
+
+// XML renders r as JUnit XML.
+func (r Report) XML() []byte { return r.m.xml() }
+
+// Markdown renders r as the Markdown summary.
+func (r Report) Markdown() string { return r.m.markdown() }
+
 // JUnitWith renders streams as JUnit XML under opts.
 func JUnitWith(opts Options, streams ...Stream) ([]byte, error) {
-	m, err := build(opts, streams)
+	r, err := Read(opts, streams...)
 	if err != nil {
 		return nil, err
 	}
-	return m.xml(), nil
+	return r.XML(), nil
 }
 
 func junitDoc(gaps []Gap, streams []Stream) ([]byte, error) {
@@ -80,10 +105,7 @@ func build(opts Options, streams []Stream) (model, error) {
 			}
 		}
 	}
-	if s, ok := gapSuite(opts.Gaps); ok {
-		m.suites = append(m.suites, s)
-	}
-	return m, nil
+	return Report{m}.WithGaps(opts.Gaps).m, nil
 }
 
 const gapSuiteName = "vtc"
@@ -113,24 +135,29 @@ func gapSuite(gaps []Gap) (suite, bool) {
 const maxLine = 16 << 20
 
 type event struct {
-	Time        time.Time
-	Action      string
-	Package     string
-	ImportPath  string
-	Test        string
-	Elapsed     float64
-	Output      string
-	FailedBuild string
+	testjson.Event
+	at      time.Time
+	elapsed float64
 }
 
 func (e event) pkg() string {
-	if e.Package != "" {
-		return e.Package
+	return cmp.Or(e.Package, e.ImportPath, e.FailedBuild)
+}
+
+func eventOf(raw testjson.Event) (event, error) {
+	at, ok := raw.When()
+	if !ok {
+		return event{}, fmt.Errorf("time %s", raw.Time)
 	}
-	if e.ImportPath != "" {
-		return e.ImportPath
+	elapsed, ok := raw.Seconds()
+	if !ok {
+		return event{}, fmt.Errorf("elapsed %s", raw.Elapsed)
 	}
-	return e.FailedBuild
+	e := event{Event: raw, at: at}
+	if elapsed != nil {
+		e.elapsed = *elapsed
+	}
+	return e, nil
 }
 
 type world struct {
@@ -189,11 +216,11 @@ func assemble(streams []Stream) (model, error) {
 	w := &world{pkgs: map[string]*pkg{}}
 	m := model{}
 	for i, st := range streams {
-		events, trailing, err := readEvents(st.Reader)
-		if err != nil {
+		in := ingest{w: w}
+		if err := in.read(st.Reader); err != nil {
 			return model{}, fmt.Errorf("stream %s: %w", streamName(st, i), err)
 		}
-		sh := ingest(w, events, trailing)
+		sh := in.shard()
 		sh.name = st.Name
 		sh.index = i
 		sh.labelled = st.Name != ""
@@ -217,50 +244,64 @@ func streamName(st Stream, i int) string {
 	return "#" + strconv.Itoa(i+1)
 }
 
-func readEvents(r io.Reader) ([]event, string, error) {
+func (in *ingest) read(r io.Reader) error {
 	if r == nil {
-		return nil, "", errors.New("nil reader")
+		return errors.New("nil reader")
 	}
-	br := bufio.NewReader(r)
+	br := bufio.NewReaderSize(r, 256<<10)
+	dec := testjson.NewDecoder()
 	var (
-		events []event
-		trail  bytes.Buffer
+		line   []byte
 		broke  bool
 		lineNo int
 	)
 	for {
-		line, err := readLine(br)
-		if len(bytes.TrimSpace(line)) > 0 {
+		var err error
+		line, err = readLine(br, line[:0])
+		if trim := bytes.TrimSpace(line); len(trim) > 0 {
 			lineNo++
-			trim := bytes.TrimSpace(line)
-			if !broke && len(trim) > 0 && trim[0] == '{' && json.Valid(trim) {
-				var ev event
-				if uerr := json.Unmarshal(trim, &ev); uerr != nil {
-					return nil, "", fmt.Errorf("line %d: %w", lineNo, uerr)
+			ev, ok := testjson.Event{}, false
+			if trim[0] == '{' {
+				ev, ok = dec.Parse(trim)
+			}
+			whole := ok || trim[0] == '{' && json.Valid(trim)
+			switch {
+			case whole && !broke:
+				if !ok {
+					return fmt.Errorf("line %d: %w", lineNo, refusal(trim))
 				}
-				events = append(events, ev)
-			} else if len(events) == 0 {
-				return nil, "", fmt.Errorf("line %d: not a go test JSON stream", lineNo)
-			} else if json.Valid(trim) && trim[0] == '{' {
-				return nil, "", fmt.Errorf("line %d: JSON event after non-JSON output", lineNo)
-			} else {
+				e, err := eventOf(ev)
+				if err != nil {
+					return fmt.Errorf("line %d: %w", lineNo, err)
+				}
+				in.events++
+				in.take(e)
+			case in.events == 0:
+				return fmt.Errorf("line %d: not a go test JSON stream", lineNo)
+			case whole:
+				return fmt.Errorf("line %d: JSON event after non-JSON output", lineNo)
+			default:
 				broke = true
-				trail.Write(line)
+				in.trailing.Write(line)
 			}
 		} else if broke && len(line) > 0 {
-			trail.Write(line)
+			in.trailing.Write(line)
 		}
 		if errors.Is(err, io.EOF) {
-			return events, trail.String(), nil
+			return nil
 		}
 		if err != nil {
-			return nil, "", err
+			return err
 		}
 	}
 }
 
-func readLine(r *bufio.Reader) ([]byte, error) {
-	var buf []byte
+func refusal(line []byte) error {
+	var ev testjson.Event
+	return json.Unmarshal(line, &ev)
+}
+
+func readLine(r *bufio.Reader, buf []byte) ([]byte, error) {
 	for {
 		chunk, err := r.ReadSlice('\n')
 		if len(buf)+len(chunk) > maxLine {
@@ -274,64 +315,69 @@ func readLine(r *bufio.Reader) ([]byte, error) {
 	}
 }
 
-func ingest(w *world, events []event, trailing string) shard {
-	var sh shard
-	var first, last time.Time
-	var hasTime bool
-	var elapsed []float64
-	var recent *testRun
-	var lastPkg *pkg
-	for _, ev := range events {
-		if !ev.Time.IsZero() {
-			if !hasTime {
-				first = ev.Time
-				hasTime = true
-			}
-			last = ev.Time
+type ingest struct {
+	w           *world
+	events      int
+	trailing    bytes.Buffer
+	first, last time.Time
+	hasTime     bool
+	elapsed     []float64
+	recent      *testRun
+	lastPkg     *pkg
+}
+
+func (in *ingest) take(ev event) {
+	if !ev.at.IsZero() {
+		if !in.hasTime {
+			in.first = ev.at
+			in.hasTime = true
 		}
-		name := ev.pkg()
-		if name == "" {
-			continue
-		}
-		p := w.ensure(name)
-		lastPkg = p
-		switch strings.ToLower(ev.Action) {
-		case "output", "build-output":
-			if t := p.addOutput(ev.Test, ev.Output, ev.Time); t != nil {
-				recent = t
-			}
-		case "run":
-			if ev.Test == "" {
-				continue
-			}
-			recent = p.startTest(ev.Test, ev.Time)
-		case "pass", "fail", "skip":
-			if ev.Test == "" {
-				p.finishPackage(strings.ToLower(ev.Action), ev.Elapsed, ev.FailedBuild)
-				elapsed = append(elapsed, ev.Elapsed)
-				continue
-			}
-			recent = p.finishTest(ev.Test, strings.ToLower(ev.Action), ev.Elapsed, ev.Time)
-		case "build-fail":
-			p.build = true
-			p.failed = true
-			p.passed = false
-		}
+		in.last = ev.at
 	}
-	if trailing != "" {
+	name := ev.pkg()
+	if name == "" {
+		return
+	}
+	p := in.w.ensure(name)
+	in.lastPkg = p
+	switch action := strings.ToLower(ev.Action); action {
+	case "output", "build-output":
+		if t := p.addOutput(ev.Test, ev.Output, ev.at); t != nil {
+			in.recent = t
+		}
+	case "run":
+		if ev.Test != "" {
+			in.recent = p.startTest(ev.Test, ev.at)
+		}
+	case "pass", "fail", "skip":
+		if ev.Test == "" {
+			p.finishPackage(action, ev.elapsed, ev.FailedBuild)
+			in.elapsed = append(in.elapsed, ev.elapsed)
+			return
+		}
+		in.recent = p.finishTest(ev.Test, action, ev.elapsed, ev.at)
+	case "build-fail":
+		p.build = true
+		p.failed = true
+		p.passed = false
+	}
+}
+
+func (in *ingest) shard() shard {
+	if trailing := in.trailing.String(); trailing != "" {
 		switch {
-		case recent != nil:
-			recent.write(trailing)
-		case lastPkg != nil:
-			lastPkg.out.WriteString(trailing)
-			if !lastPkg.passed {
-				lastPkg.failed = true
+		case in.recent != nil:
+			in.recent.write(trailing)
+		case in.lastPkg != nil:
+			in.lastPkg.out.WriteString(trailing)
+			if !in.lastPkg.passed {
+				in.lastPkg.failed = true
 			}
 		}
 	}
-	sh.wall = sumSorted(elapsed)
-	if hasTime && last.After(first) {
-		sh.wall = last.Sub(first).Seconds()
+	sh := shard{wall: sumSorted(in.elapsed)}
+	if in.hasTime && in.last.After(in.first) {
+		sh.wall = in.last.Sub(in.first).Seconds()
 	}
 	return sh
 }
@@ -375,6 +421,9 @@ func (p *pkg) finishTest(name, action string, elapsed float64, when time.Time) *
 	}
 	t.status = action
 	t.elapsed = elapsed
+	if action == "pass" {
+		t.out.Reset()
+	}
 	t.touch(when)
 	if action == "fail" {
 		p.failed = true

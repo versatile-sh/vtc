@@ -71,6 +71,7 @@ var testCommand = command{
 		{[]string{"workers"}, "<n>", "lanes of this shard running at once (default 1, as before); a lane runs its go test commands in order"},
 		{[]string{"out"}, "<dir>", "where to write the record (default " + defaultShardDir + "/<i>)"},
 		{[]string{"cover"}, "", "write a coverage profile, cover.out, for vtc check --cover to merge"},
+		{[]string{"results"}, "<file>", "replay the passing results this file holds, and write those of a passed shard beside its record\nfor vtc check --results to join"},
 		{[]string{"flaky"}, "<n>", "rerun each failed test alone up to n times and label it flaky, passes-alone or failing; the\nverdict stays fail"},
 		{[]string{"flaky-pass"}, "", "with --flaky: count the shard as passed when every failure was labelled flaky or passes-alone.\nRisk: a real bug that fails only sometimes, or only next to other tests, then passes the check"},
 		{[]string{"junit"}, "<file>", "write this shard's JUnit XML"},
@@ -103,6 +104,7 @@ var checkCommand = command{
 		{[]string{"junit"}, "<file>", "write the merged JUnit XML"},
 		{[]string{"summary"}, "<file>", "write a Markdown summary, for example to $GITHUB_STEP_SUMMARY"},
 		{[]string{"cover"}, "<file>", "write the merged coverage profile; every shard must have run with --cover"},
+		{[]string{"results"}, "<file>", "join the results of the passed shards into this file, for vtc test --results of the next run"},
 		{[]string{"json"}, "", "print the verdict as JSON"},
 		cwdOption,
 	},
@@ -192,13 +194,17 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
 	build := *buildFlag || buildsAtPlan(t.step)
-	selection := ""
+	warnUnmatched(stderr, t, res.files, res.modules)
+	selection, narrowed := "", ""
 	if *affected {
 		keep, why, err := ciAffected(ctx, env, t, *base, *forceSelection)
 		if err != nil {
 			return err
 		}
 		if keep != nil {
+			if len(listed) > 0 {
+				narrowed = why
+			}
 			listed = slices.DeleteFunc(listed, func(p ci.TestFiles) bool { return !keep[p.ImportPath] })
 		}
 		selection = why
@@ -246,7 +252,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	_, building := trace.Start(ctx, "plan", "build")
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
 		Packages: pkgs, Declared: declared, Modules: res.modules, CutTests: t.cutTests, Subtests: t.subtests, NoCut: t.nocut, Single: t.singleProcess(), Beside: t.beside(), Times: times, Shards: *shards,
-		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, ForceCut: forceCut})
+		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, Narrowed: narrowed, ForceCut: forceCut})
 	building.End()
 	if err != nil {
 		return err
@@ -268,7 +274,9 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	for _, s := range plan.Shards {
 		units += len(s.Units)
 	}
-	if w := emptyShardWarning(*shards, units); w != "" && !*affected && chosen == nil {
+	if plan.NoPackages() {
+		fmt.Fprintf(stderr, "vtc: task %q: %s\n", t.step.ID, plan.NoPackagesMessage())
+	} else if w := emptyShardWarning(*shards, units); w != "" && !*affected && chosen == nil {
 		fmt.Fprint(stderr, w)
 	}
 	if w := lopsidedShardWarning(plan.Shards); w != "" {
@@ -278,7 +286,10 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		if build {
 			buildPlan(ctx, t, plan, path, data, stderr)
 		}
-		return printJSON(stdout, newShardPlanDoc(t.step.ID, path, source, plan))
+		if err := printJSON(stdout, newShardPlanDoc(t.step.ID, path, source, plan)); err != nil {
+			return err
+		}
+		return planVerdict(plan)
 	}
 	fmt.Fprintf(stdout, "plan     %s: %s\n", t.step.ID, plan.Summary())
 	fmt.Fprintf(stdout, "times    %s\n", source)
@@ -294,7 +305,30 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if build {
 		buildPlan(ctx, t, plan, path, data, stdout)
 	}
+	return planVerdict(plan)
+}
+
+func planVerdict(p ci.Plan) error {
+	if p.NoPackages() {
+		return errFailed
+	}
 	return nil
+}
+
+func warnUnmatched(stderr io.Writer, t ciTarget, listed []ci.TestFiles, modules []ci.Module) {
+	if len(listed) == 0 {
+		return
+	}
+	for _, m := range modules {
+		if len(m.Packages) == 0 {
+			fmt.Fprintf(stderr, "vtc: warning: task %q: %s matched no packages in module %s\n", t.step.ID, strings.Join(t.patterns, " "), m.Dir)
+		}
+	}
+	for _, pattern := range t.patterns {
+		if len(modules) == 0 && !slices.ContainsFunc(listed, func(p ci.TestFiles) bool { return slices.Contains(p.Match, pattern) }) {
+			fmt.Fprintf(stderr, "vtc: warning: task %q: %s matched no packages\n", t.step.ID, pattern)
+		}
+	}
 }
 
 func readSelection(env Env, from string, t ciTarget) (ci.SelectionFile, string, error) {
@@ -367,7 +401,7 @@ func notNarrowedWhy(sel selected, step string) string {
 }
 
 func listTestFiles(ctx context.Context, t ciTarget, dir string) ([]ci.TestFiles, error) {
-	out, err := t.runner.Run(ctx, dir, "go", append([]string{"list", "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles"}, t.patterns...)...)
+	out, err := t.runner.Run(ctx, dir, "go", append([]string{"list", gotest.TestFilesJSON}, t.patterns...)...)
 	if err != nil {
 		return nil, fmt.Errorf("go list %s: %w", strings.Join(t.patterns, " "), err)
 	}
@@ -800,6 +834,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	workers := fs.Int("workers", 1, "")
 	junitOut := fs.String("junit", "", "")
 	summaryOut := fs.String("summary", "", "")
+	resultsPath := fs.String("results", "", "")
 	gate := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
@@ -824,7 +859,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	}
 	reports := shardReportPaths{junit: reportPath(env, *junitOut), summary: reportPath(env, *summaryOut)}
 	if repo, ok := env.Registry.Repo.(gitrepo.Repo); ok {
-		repo.Omit = reports.omitted(env.Dir, env.path(*out))
+		repo.Omit = reports.omitted(env.Dir, env.path(*out), reportPath(env, *resultsPath))
 		env.Registry.Repo = repo
 	}
 	_, reading := trace.Start(ctx, "plan", "read")
@@ -886,6 +921,10 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	if err := cleanRecord(dir); err != nil {
 		return err
 	}
+	kept, err := restoreResults(t, reportPath(env, *resultsPath), *withCover, stdout, stderr)
+	if err != nil {
+		return err
+	}
 	rec := ci.Record{Schema: ci.Schema, Plan: ci.ID(data), Task: plan.Task, Shard: shard, Of: len(plan.Shards), Identity: t.identity, Cover: *withCover, FlakyPass: *flakyPass}
 	use := &shardUse{}
 	start := env.Now()
@@ -932,7 +971,7 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		reportStream = parsed.Released(stream)
 	}
 	rec.Packages, rec.Tests, rec.Failed, rec.Died = parsed.Packages, parsed.Tests, parsed.Failed, parsed.Died
-	rec.Passed = len(parsed.Failed) == 0 && !slices.ContainsFunc(rec.ExitCodes, func(c int) bool { return c != 0 })
+	rec.Passed = !plan.NoPackages() && len(parsed.Failed) == 0 && !slices.ContainsFunc(rec.ExitCodes, func(c int) bool { return c != 0 })
 	if *withCover {
 		if err := mergeParts(ctx, parts, filepath.Join(dir, ci.CoverFile)); err != nil {
 			fmt.Fprintf(stderr, "vtc: shard %d: coverage: %v\n", shard, err)
@@ -961,6 +1000,9 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 			}
 		}
 	}
+	if err := kept.save(ctx, env, t, &rec, dir); err != nil {
+		fmt.Fprintf(stderr, "vtc: warning: shard %d: its results are not kept for later runs: %v\n", shard, err)
+	}
 	encoded, err := rec.Bytes()
 	if err != nil {
 		return err
@@ -982,6 +1024,12 @@ func ciTestCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 		verdict = "FAIL"
 	}
 	fmt.Fprintf(stdout, "shard %d of %d: %s in %s, %s%s; record %s\n", shard, len(plan.Shards), verdict, textDuration(rec.WallMS), plural(len(rec.Packages), "package"), cachedNote(parsed.Cached()), dir)
+	if plan.NoPackages() {
+		fmt.Fprintf(stdout, "error    %s\n", plan.NoPackagesMessage())
+	}
+	if plan.NothingAffected() {
+		fmt.Fprintf(stdout, "nothing affected: %s\n", plan.Narrowed)
+	}
 	for _, f := range rec.Failed {
 		fmt.Fprintf(stdout, "fail     %s\n", f)
 	}
@@ -1130,6 +1178,9 @@ func shardOptions(p ci.Plan, rec ci.Record, accepted bool) junit.Options {
 	for _, t := range tests {
 		opts.Gaps = append(opts.Gaps, junit.Gap{Name: t, Message: fmt.Sprintf("planned test did not run in shard %d", rec.Shard)})
 	}
+	if p.NoPackages() {
+		opts.Gaps = append(opts.Gaps, junit.Gap{Name: p.Task, Message: p.NoPackagesMessage()})
+	}
 	return opts
 }
 
@@ -1140,11 +1191,15 @@ func writeShardReports(p ci.Plan, rec ci.Record, stream []byte, verdict string, 
 		}
 		return []junit.Stream{{Name: fmt.Sprintf("shard %d", rec.Shard), Reader: bytes.NewReader(stream)}}
 	}
+	if paths.junit == "" && paths.summary == "" {
+		return nil
+	}
 	var errs []error
+	report, unread := junit.Read(opts, streams()...)
 	if paths.junit != "" {
-		x, err := junit.JUnitWith(opts, streams()...)
+		err := unread
 		if err == nil {
-			err = writeAtomic(paths.junit, x)
+			err = writeAtomic(paths.junit, report.XML())
 		}
 		errs = append(errs, err)
 	}
@@ -1153,10 +1208,17 @@ func writeShardReports(p ci.Plan, rec ci.Record, stream []byte, verdict string, 
 		if p.Selection != nil {
 			md += p.Selection.Line() + "\n\n"
 		}
-		md += junit.SummaryWith(opts, streams()...)
+		md += markdownOf(report, unread)
 		errs = append(errs, writeAtomic(paths.summary, []byte(md)))
 	}
 	return errors.Join(errs...)
+}
+
+func markdownOf(r junit.Report, unread error) string {
+	if unread != nil {
+		return unread.Error() + "\n"
+	}
+	return r.Markdown()
 }
 
 func cleanRecord(dir string) error {
@@ -1170,7 +1232,7 @@ func cleanRecord(dir string) error {
 	stale = append(stale, parts...)
 	stale = append(stale, laneLogs...)
 	stale = append(stale, reruns...)
-	for _, f := range append(stale, ci.RecordFile, ci.StreamFile, ci.CoverFile, ci.TimesFile, ci.LogFile) {
+	for _, f := range append(stale, ci.RecordFile, ci.StreamFile, ci.CoverFile, ci.TimesFile, ci.LogFile, ci.ResultsFile) {
 		if !filepath.IsAbs(f) {
 			f = filepath.Join(dir, f)
 		}
@@ -1594,6 +1656,7 @@ func ciCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 	junitOut := fs.String("junit", "", "")
 	summaryOut := fs.String("summary", "", "")
 	coverOut := fs.String("cover", "", "")
+	resultsPath := fs.String("results", "", "")
 	asJSON := fs.Bool("json", false, "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
@@ -1650,18 +1713,29 @@ func ciCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) e
 			v.Problems = append(v.Problems, "coverage: "+err.Error())
 		}
 	}
+	var report junit.Report
+	var unread error
+	if *junitOut != "" || *summaryOut != "" {
+		report, unread = junit.Read(junit.Options{}, streams()...)
+	}
 	if *junitOut != "" {
-		x, err := junit.JUnitWithGaps(checkGaps(v), streams()...)
-		if err != nil {
-			return err
+		if unread != nil {
+			return unread
 		}
-		if err := writeFile(env.path(*junitOut), x); err != nil {
+		if err := writeFile(env.path(*junitOut), report.WithGaps(checkGaps(plan, v)).XML()); err != nil {
 			return err
 		}
 	}
 	text := checkText(plan, shards, v)
+	if *resultsPath != "" {
+		note, err := joinResults(env, plan, ci.ID(data), env.path(*resultsPath), shards)
+		if err != nil {
+			note = err.Error()
+		}
+		text = "results  " + note + "\n" + text
+	}
 	if *summaryOut != "" {
-		md := checkMarkdown(plan, shards, v) + "\n" + junit.Summary(streams()...)
+		md := checkMarkdown(plan, shards, v) + "\n" + markdownOf(report, unread)
 		if err := writeFile(env.path(*summaryOut), []byte(md)); err != nil {
 			return err
 		}
@@ -1734,6 +1808,10 @@ func mergeCover(ctx context.Context, shards []shardFiles, out string) error {
 
 func verdictWord(p ci.Plan, v ci.Verdict) string {
 	switch {
+	case p.NoPackages():
+		return "FAIL: the patterns of the task matched no packages, so no test ran"
+	case v.OK() && p.NothingAffected():
+		return "PASS, NOTHING AFFECTED: " + p.Narrowed + "; no test ran"
 	case v.OK() && p.Selection != nil && p.Selection.Empty:
 		return "NOTHING SELECTED: the selection named no unit, so no test ran and nothing passed"
 	case !v.Complete && !slices.ContainsFunc(v.Problems, func(p string) bool { return !strings.HasPrefix(p, "coverage: ") }):
@@ -1769,8 +1847,11 @@ func identityRefusal(shard int, diff []string) error {
 		public: fmt.Sprintf("shard %d refused: this machine does not match the plan: %s (%s)", shard, strings.Join(shown, "; "), fix)}
 }
 
-func checkGaps(v ci.Verdict) []junit.Gap {
+func checkGaps(p ci.Plan, v ci.Verdict) []junit.Gap {
 	var gaps []junit.Gap
+	if p.NoPackages() {
+		gaps = append(gaps, junit.Gap{Name: p.Task, Message: p.NoPackagesMessage()})
+	}
 	for _, i := range v.MissingShards {
 		gaps = append(gaps, junit.Gap{Name: fmt.Sprintf("shard %d", i), Message: fmt.Sprintf("shard %d: no record", i)})
 	}

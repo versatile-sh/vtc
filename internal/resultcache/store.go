@@ -155,6 +155,22 @@ func (c *Cache) Store(key string, e Entry) error {
 	return nil
 }
 
+// Forget drops the entry stored under key, for a run that ended badly while it was replayed.
+func (c *Cache) Forget(key string) error {
+	if !validKey(key) {
+		return nil
+	}
+	r, err := c.root()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	if err := r.Remove(name(key)); err != nil && !errors.Is(err, iofs.ErrNotExist) {
+		return fmt.Errorf("result cache: %w", err)
+	}
+	return nil
+}
+
 type stored struct {
 	name string
 	size int64

@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -40,6 +41,10 @@ type fakeResult struct {
 	Duration float64 `json:"duration"`
 	Retry    int     `json:"retry"`
 	Status   string  `json:"status"`
+}
+
+type fakeError struct {
+	Message string `json:"message"`
 }
 
 type fakeNode struct {
@@ -113,7 +118,12 @@ func fakeNpx(args []string) int {
 	}
 	files := map[string]*fakeNode{}
 	var order []string
+	failed := 0
 	for k, t := range picked {
+		status, result := "expected", "passed"
+		if fail := os.Getenv("FAKE_FAIL"); fail != "" && strings.Contains(t.ID, fail) {
+			status, result, failed = "unexpected", "failed", failed+1
+		}
 		root := files[t.File]
 		if root == nil {
 			root = &fakeNode{Title: t.File, File: t.File}
@@ -136,15 +146,22 @@ func fakeNpx(args []string) int {
 			cur = next
 		}
 		cur.Specs = append(cur.Specs, fakeSpec{Title: parts[len(parts)-1], File: t.File, Line: t.Line,
-			Tests: []fakeTest{{ProjectName: t.Project, ExpectedStatus: "passed", Status: "expected", Results: []fakeResult{{Duration: float64(100 * (k + 1)), Status: "passed"}}}}})
+			Tests: []fakeTest{{ProjectName: t.Project, ExpectedStatus: "passed", Status: status, Results: []fakeResult{{Duration: float64(100 * (k + 1)), Status: result}}}}})
 	}
 	doc := struct {
 		Suites []*fakeNode    `json:"suites"`
-		Errors []string       `json:"errors"`
+		Errors []fakeError    `json:"errors"`
 		Stats  map[string]int `json:"stats"`
-	}{Errors: []string{}, Stats: map[string]int{"expected": len(picked), "skipped": 0, "unexpected": 0, "flaky": 0}}
+	}{Errors: []fakeError{}, Stats: map[string]int{"expected": len(picked), "skipped": 0, "unexpected": failed, "flaky": 0}}
 	for _, f := range order {
 		doc.Suites = append(doc.Suites, files[f])
+	}
+	exit, _ := strconv.Atoi(os.Getenv("FAKE_EXIT"))
+	if failed > 0 {
+		exit = 1
+	}
+	if text := os.Getenv("FAKE_ERROR"); text != "" {
+		doc.Errors, exit = append(doc.Errors, fakeError{Message: text}), 1
 	}
 	if flag := os.Getenv("FAKE_NO_REPORT"); flag != "" {
 		if _, err := os.Stat(flag); err == nil {
@@ -167,7 +184,7 @@ func fakeNpx(args []string) int {
 			return 2
 		}
 	}
-	return 0
+	return exit
 }
 
 const playwrightProject = `version: 1
@@ -384,7 +401,50 @@ func TestPlaywrightShardRefusesAPlanThatAddedTestsOutdated(t *testing.T) {
 	}
 }
 
-func TestPlaywrightShardOnAnUnchangedTreeStartsNpxOnce(t *testing.T) {
+func TestARecordOfAnEarlierPlanDoesNotStandForAShardThatNeverRan(t *testing.T) {
+	env := playwrightEnv(t)
+	for range 2 {
+		if r := cli(t, env, "playwright", "plan", "e2e", "--shards", "2"); r.code != app.ExitOK {
+			t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+		}
+		if r := cli(t, env, "playwright", "test", "--shard", "0"); r.code != app.ExitOK {
+			t.Fatalf("shard 0: %d\n%s%s", r.code, r.stdout, r.stderr)
+		}
+		if _, err := os.Stat(filepath.Join(env.Dir, ".vtc", "playwright", "1", "record.json")); err != nil {
+			if r := cli(t, env, "playwright", "test", "--shard", "1"); r.code != app.ExitOK {
+				t.Fatalf("shard 1: %d\n%s%s", r.code, r.stdout, r.stderr)
+			}
+		}
+	}
+	check := cli(t, env, append([]string{"playwright", "check", filepath.Join(env.Dir, ".vtc", "playwright-plan.json")}, shardDirs(env, 2)...)...)
+	if check.code == app.ExitOK || !strings.Contains(check.stderr, "ran another plan") {
+		t.Fatalf("shard 1 of the second plan never ran: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+}
+
+func TestPlaywrightShardRefusesAPlanOfAnEnvironmentThatListsOtherTests(t *testing.T) {
+	env := playwrightEnv(t)
+	if r := cli(t, env, "playwright", "plan", "e2e", "--shards", "2"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if r := cli(t, withEnv(env, "STAGING=1"), "playwright", "test", "--shard", "0"); r.code != app.ExitOK {
+		t.Fatalf("the same tests under another variable: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "internal", "split", "playwright", "testdata", "list-serial.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := filepath.Join(t.TempDir(), "list.json")
+	if err := os.WriteFile(list, bytes.Replace(raw, []byte("pays [card]"), []byte("pays [card] on staging"), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := cli(t, withEnv(env, "FAKE_LIST="+list), "playwright", "test", "--shard", "0")
+	if r.code == app.ExitOK || !strings.Contains(r.stderr, "list other tests than the plan") {
+		t.Fatalf("a test only this environment makes never runs, and the shard says ok: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
+func TestPlaywrightShardListsTheSuiteItselfAndThenRunsOnce(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "npx.log")
 	env := playwrightEnv(t, "FAKE_NPX_LOG="+log)
 	pkg := filepath.Join(env.Dir, "node_modules", "@playwright", "test")
@@ -408,8 +468,8 @@ func TestPlaywrightShardOnAnUnchangedTreeStartsNpxOnce(t *testing.T) {
 		t.Fatalf("shard: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	ran, err := os.ReadFile(log)
-	if err != nil || strings.Count(string(ran), "\n") != 1 || strings.Contains(string(ran), "--list") || strings.Contains(string(ran), "--version") {
-		t.Fatalf("shard npx calls %q %v, want only the run itself", ran, err)
+	if err != nil || strings.Count(string(ran), "\n") != 2 || strings.Count(string(ran), "--list") != 1 || strings.Contains(string(ran), "--version") {
+		t.Fatalf("shard npx calls %q %v, want one listing and the run", ran, err)
 	}
 }
 

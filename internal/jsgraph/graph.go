@@ -25,6 +25,7 @@ type Graph struct {
 	rdeps   [][]int
 	scanned []bool
 	taint   []string
+	outside [][]string
 	configs map[string]bool
 	known   []string
 	leaves  bool
@@ -215,6 +216,7 @@ func (g *Graph) node(abs string) (int, bool) {
 	g.files = append(g.files, rel)
 	g.deps = append(g.deps, nil)
 	g.scanned = append(g.scanned, false)
+	g.outside = append(g.outside, nil)
 	taint := ""
 	if g.s.opaqueExt(rel) {
 		taint = "module " + rel + " is not JavaScript or TypeScript"
@@ -245,6 +247,9 @@ func (g *Graph) expand(st *store, r *resolver, pending []int) ([]int, error) {
 		for _, rf := range results[i].Refs {
 			res := r.resolve(paths[i], rf)
 			g.leaves = g.leaves || strings.HasPrefix(res.pkg, "pkg:") || strings.HasPrefix(res.pkg, "file:")
+			if res.pkg != "" && rf.Kind != kindTypes {
+				g.outside[id] = append(g.outside[id], res.pkg)
+			}
 			if res.unresolved {
 				if g.taint[id] == "" {
 					g.taint[id] = fmt.Sprintf("unresolved import %q", rf.Spec)
