@@ -131,6 +131,8 @@ func exitCode(t *testing.T, err error) int {
 	return 0
 }
 
+var linkerNote = regexp.MustCompile(`(?m)^vxtest: note: building a linker that makes edits faster, once for .*\n`)
+
 func engine(t *testing.T, bin, dir, cache string, words []string, extra ...string) (outcome, bool) {
 	t.Helper()
 	var out, errs bytes.Buffer
@@ -143,7 +145,7 @@ func engine(t *testing.T, bin, dir, cache string, words []string, extra ...strin
 	}
 	r := vxengine.Request{Binary: bin, Dir: dir, Args: words, Environ: environ(extra...), Stdout: &out, Stderr: &errs, Cache: cache}
 	code := vxengine.Run(t.Context(), r, fallback)
-	return outcome{code, events(t, out.Bytes()), errs.String(), out.Bytes()}, fellBack
+	return outcome{code, events(t, out.Bytes()), linkerNote.ReplaceAllString(errs.String(), ""), out.Bytes()}, fellBack
 }
 
 func TestTheEngineGivesGoTestsEventsStderrAndExitCodeOnEveryRun(t *testing.T) {
