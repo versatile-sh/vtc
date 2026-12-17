@@ -248,7 +248,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	plan.Dir = t.step.Dir
 	plan.Changed = base
-	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Tree: &tree, Cache: playwright.CacheRootsOf(t.dir, listing), Suite: listing.Suite, Run: newPlanRun(), Plan: plan}.Bytes()
+	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Tree: &tree, Cache: playwright.CacheRootsOf(t.dir, listing), Suite: listing.Suite, Run: newPlanRun(env), Plan: plan}.Bytes()
 	if err != nil {
 		return err
 	}

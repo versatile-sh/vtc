@@ -543,6 +543,7 @@ jobs:
     timeout-minutes: 30
     env:
       VTC_SKIP_VXTEST_PARITY: "1"
+      VTC_PLAN_RUN: ${{ github.run_id }}-${{ matrix.goos }}
     strategy:
       fail-fast: false
       matrix:

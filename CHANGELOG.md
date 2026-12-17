@@ -63,6 +63,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `VTC_PLAN_RUN` names the planning run, so CI jobs that each plan for themselves make the same plan and `check` accepts their records; with a random name per job the plans of a matrix never matched.
 - A CI checkout without a branch (a detached `HEAD`) at a commit of the default branch no longer runs no test and exits 0: `vtc vitest run`, `vtc playwright plan` and the `--affected` of `vtc jest run`, `vtc run` and `vtc plan` run everything there, unless a base is named.
 - In CI, `vtc vitest run`, `vtc playwright plan`, `vtc run --affected` and `vtc plan --affected` run everything on the default branch itself when nothing changed, where they ran nothing and exited 0; outside CI they still run nothing.
 - On macOS and Windows a tag with the name of the checked-out branch no longer hides that branch from vtc.
