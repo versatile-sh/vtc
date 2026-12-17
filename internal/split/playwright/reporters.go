@@ -71,9 +71,6 @@ func withoutLine(names string) string {
 // ReportFolders sends what the config's HTML and blob reporters write to dir, so shards of one checkout neither mix it nor change the tree the
 // plan was made for; folders the user set stay.
 func ReportFolders(environ []string, dir string) []string {
-	if environ == nil {
-		environ = os.Environ()
-	}
 	out := slices.Clone(environ)
 	for _, f := range reportFolders {
 		if _, set := lookEnv(environ, f); !set {
