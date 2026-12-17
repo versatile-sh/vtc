@@ -164,6 +164,15 @@ func post(ctx context.Context, client *http.Client, cfg Config, signal, endpoint
 	return nil
 }
 
+func isRefused(err error) bool {
+	for _, target := range refused {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
+}
+
 func failureClass(err error) string {
 	var dns *net.DNSError
 	var cert x509.UnknownAuthorityError
@@ -171,7 +180,7 @@ func failureClass(err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded), isTimeout(err):
 		return "timed out"
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case isRefused(err):
 		return "connection refused"
 	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return "connection closed"
