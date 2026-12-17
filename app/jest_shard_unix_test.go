@@ -396,6 +396,31 @@ func TestJestAffectedCountsWhatTheConfigLoadsAndWhatGitIgnores(t *testing.T) {
 	run("every test file runs: ../../part.js, which the Jest config loads, changed", app.ExitFail)
 }
 
+func TestJestAffectedRunsATestWhosePackageMayReadTheChangeAndAllAfterAnEditInNodeModules(t *testing.T) {
+	env, dir := twoPlainTests(t)
+	for name, body := range map[string]string{
+		"node_modules/rd/package.json": `{"name":"rd","main":"i.js"}`, "node_modules/rd/i.js": "module.exports = (f) => require('fs').readFileSync(f, 'utf8')\n",
+		"src/x.js": "module.exports = 1\n", "tests/x.test.js": "test('x', () => { expect(require('../src/x')).toBeGreaterThan(0) })\n",
+		"tests/reads.test.js": "test('reads', () => { expect(require('rd')('src/x.js')).toContain('1') })\n",
+	} {
+		writeJestFile(t, dir, name, body)
+	}
+	writeJestFile(t, dir, "node_modules/.package-lock.json", "{}\n")
+	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")
+	writeJestFile(t, dir, "src/x.js", "module.exports = 2\n")
+	run := func(want string) {
+		t.Helper()
+		r := cli(t, env, "jest", "run", "--affected", "--base", "HEAD")
+		if r.code != app.ExitFail || !strings.Contains(r.stdout, want) {
+			t.Fatalf("want %q and a failure, got %d\n%s%s", want, r.code, r.stdout, r.stderr)
+		}
+	}
+	run("affected 2 of 4 test files: 1 of 4 tests reach the change, 1 more may read files")
+	writeJestFile(t, dir, "src/x.js", "module.exports = 1\n")
+	writeJestFile(t, dir, "node_modules/rd/i.js", "module.exports = () => ''\n")
+	run("affected 4 of 4 test files: every test file runs: node_modules/rd/i.js is newer than the install record")
+}
+
 func TestJestRunOnTheDefaultBranchItselfRunsEveryFile(t *testing.T) {
 	env, dir := twoPlainTests(t)
 	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")

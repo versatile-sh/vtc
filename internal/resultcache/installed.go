@@ -28,15 +28,44 @@ func installedAt(modules string) time.Time {
 	return at
 }
 
-func (a *ambient) edited(modules string) error {
-	entries, err := os.ReadDir(modules)
+// EditedPackage names a file of the node_modules folders a project at root resolves from that is newer than the record of the install, such
+// as one edited by hand, or a folder with no record; "" when every installed file is as the install left it.
+func EditedPackage(root string) (string, error) {
+	abs, err := filepath.Abs(root)
 	if err != nil {
-		return absent(err)
+		return "", err
+	}
+	dirs, _ := ancestry(abs)
+	for _, d := range dirs {
+		modules := filepath.Join(d, "node_modules")
+		found, err := newerThanInstall(modules)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if len(found) > 0 {
+			rel, err := filepath.Rel(abs, found[0])
+			return filepath.ToSlash(rel), err
+		}
+	}
+	return "", nil
+}
+
+func installedEntries(modules string) ([]fs.DirEntry, error) {
+	entries, err := os.ReadDir(modules)
+	return slices.DeleteFunc(entries, func(e fs.DirEntry) bool {
+		return !e.IsDir() && e.Type()&fs.ModeSymlink != 0 || strings.HasPrefix(e.Name(), ".") && !slices.Contains(packageStores, e.Name())
+	}), err
+}
+
+func newerThanInstall(modules string) ([]string, error) {
+	entries, err := installedEntries(modules)
+	if err != nil {
+		return nil, err
 	}
 	since := installedAt(modules)
-	entries = slices.DeleteFunc(entries, func(e fs.DirEntry) bool {
-		return !e.IsDir() && e.Type()&fs.ModeSymlink != 0 || strings.HasPrefix(e.Name(), ".") && !slices.Contains(packageStores, e.Name())
-	})
 	found, errs := make([][]string, len(entries)), make([]error, len(entries))
 	work := make(chan int)
 	var wg sync.WaitGroup
@@ -52,13 +81,22 @@ func (a *ambient) edited(modules string) error {
 	}
 	close(work)
 	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
+	return slices.Concat(found...), errors.Join(errs...)
+}
+
+func (a *ambient) edited(modules string) error {
+	entries, err := installedEntries(modules)
+	if err != nil {
+		return absent(err)
+	}
+	found, err := newerThanInstall(modules)
+	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUncacheable, err)
 	}
 	for _, e := range entries {
 		fmt.Fprintf(a.h, "installed %q\n", e.Name())
 	}
-	for _, p := range slices.Concat(found...) {
+	for _, p := range found {
 		rel, err := filepath.Rel(modules, p)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrUncacheable, err)

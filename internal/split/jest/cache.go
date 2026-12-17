@@ -50,6 +50,7 @@ type Project struct {
 	GlobalTeardown       string            `json:"globalTeardown"`
 	SnapshotResolver     string            `json:"snapshotResolver"`
 	Runner               string            `json:"runner"`
+	TestEnvironment      string            `json:"testEnvironment"`
 	raw                  json.RawMessage
 }
 

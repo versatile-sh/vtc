@@ -9,8 +9,10 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -103,13 +105,18 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 	if req.Unknown != "" {
 		return paths, "every test file runs: " + req.Unknown
 	}
-	_, graph, err := g.build()
+	project, graph, err := g.build()
 	if err != nil {
 		return paths, "every test file runs: " + err.Error()
 	}
 	dir := req.Options.Dir
 	if f := jestConfigLoads(dir, g.listing.Loaded, req.Changed); f != "" {
 		return paths, "every test file runs: " + f + ", which the Jest config loads, changed"
+	}
+	if f, err := resultcache.EditedPackage(dir); err != nil {
+		return paths, "every test file runs: " + err.Error()
+	} else if f != "" {
+		return paths, "every test file runs: " + f + " is newer than the install record"
 	}
 	affected, all, reason := graph.Affected(req.Changed, paths)
 	if all {
@@ -124,6 +131,12 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 		}
 		if reads && len(req.Changed) > 0 {
 			return paths, "every test file runs: " + f + ", which all of them may load, may read the change"
+		}
+	}
+	packages := jest.OpenPackages(dir, req.Graph)
+	for _, name := range project.SetupPackages() {
+		if by := packages.Reader(dir, name); by != "" && len(req.Changed) > 0 {
+			return paths, "every test file runs: the package " + by + ", which the Jest config runs, may read the change"
 		}
 	}
 	reached := map[string][]string{"": shared}
@@ -149,13 +162,14 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 		case slices.Contains(affected, p):
 		case slices.ContainsFunc(files, hidden):
 			unseen++
-		case len(req.Changed) > 0 && reader.Reads(files...):
+		case len(req.Changed) > 0 && (reader.Reads(files...) || jestPackageReads(graph, packages, dir, names[i])):
 			readers++
 		default:
 			continue
 		}
 		out = append(out, p)
 	}
+	_ = packages.Save()
 	if readers > 0 {
 		reason += fmt.Sprintf(", %d more may read files or start processes", readers)
 	}
@@ -163,6 +177,14 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 		reason += fmt.Sprintf(", %d more import a file git ignores", unseen)
 	}
 	return out, reason
+}
+
+func jestPackageReads(graph *jsgraph.Graph, packages *jest.Packages, dir, test string) bool {
+	outside, _ := graph.Beyond(test, func(string) bool { return false })
+	return slices.ContainsFunc(outside, func(o string) bool {
+		name, ok := strings.CutPrefix(o, "pkg:")
+		return ok && packages.Reader(filepath.Join(dir, filepath.FromSlash(path.Dir(test))), name) != ""
+	})
 }
 
 func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep []string, replay *jestReplay) []string {

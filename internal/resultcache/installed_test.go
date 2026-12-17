@@ -53,6 +53,22 @@ func TestAmbientChangesWithAnInstalledFileEditedByHand(t *testing.T) {
 	}
 }
 
+func TestEditedPackageNamesAFileNewerThanTheInstall(t *testing.T) {
+	root := installed(t)
+	if got, err := resultcache.EditedPackage(root); got != "" || err != nil {
+		t.Fatalf("a fresh install: %q, %v", got, err)
+	}
+	if got, err := resultcache.EditedPackage(t.TempDir()); got != "" || err != nil {
+		t.Fatalf("no node_modules: %q, %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "node_modules", "a", "index.js"), []byte("2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := resultcache.EditedPackage(root); got != "node_modules/a/index.js" || err != nil {
+		t.Fatalf("an edited file: %q, %v", got, err)
+	}
+}
+
 func TestAmbientChangesWithAFilePutIntoNodeModulesByHand(t *testing.T) {
 	root := installed(t)
 	for _, name := range []string{"a.js", "a/lib/y.js"} {

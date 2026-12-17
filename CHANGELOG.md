@@ -78,6 +78,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `vtc jest run` in CI mode kept the passes of a run that Jest failed for another reason than a failed test, and said `ok` from the second run on. Only a run Jest ended with 0 is kept now, and such a failure drops what was replayed. Results kept by earlier versions are not read.
 - The result cache of Jest refuses a config with a `globalSetup`, a `globalTeardown`, coverage, its own reporters, a `testResultsProcessor` or a custom `runner`, which the flags alone did not show, and follows the imports of a test environment, a transformer, a resolver and the Babel config.
 - The result cache of Jest runs a file that asks a server, uses the clock or chance, starts a thread or reaches `fs` by another way than an import.
+- `vtc jest run` narrowed to a change always runs a test that imports an installed package which may read files by itself, and runs every file when `node_modules` holds a file newer than the install.
 - `vtc jest run` narrowed to a change runs every file when a file the Jest config loads changed, also one above the Jest folder or one a test imports too, and always runs a test that imports a file git ignores.
 - `vtc jest run --affected` on the default branch itself runs every file when there is no base to compare with or nothing differs from it; it said `ok` with no test run.
 - `vtc jest run` ends with `NO TEST RAN: <why>` when it started no test.
