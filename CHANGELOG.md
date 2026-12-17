@@ -58,6 +58,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Go test shards run the vxtest engine from the first run, cold or warm; `SHINSOKU_ENGINE=go` and `SHINSOKU_VXTEST=off` keep `go test`. Coverage shards, `-v` and `GOFLAGS` stay on `go test`.
 - The vxtest engine builds its test binaries through `go test -c` (`-build go`) instead of its native builder: the cold first run is 0.94 of `go test`'s time (n=5) instead of 1.10, with the same cold peak memory (256 to 275 MB against 258 to 280 MB for `go test`); with kept caches runs 2 to 4 took 9.2 s against 9.5 s for `go test` (#562).
 
+### Fixed
+
+- Playwright, part of #637: `vtc run` runs the shards of a step whose config has a `webServer` one at a time, so `reuseExistingServer: !process.env.CI` no longer makes them fight for the port.
+- Playwright: stopping a run (Ctrl-C, TERM, or the death of vtc on Linux) interrupts Playwright first, so it closes its browsers and its web server instead of leaving the server alive for the next run.
+- Playwright: a reporter of vtc tells which projects others depend on (`dependencies`, `teardown`), which the JSON report hides, so a change to a setup project such as a login runs every test in `plan --since` (it kept 1 of 19) and keeps `test --cache` off.
+- Playwright: a setup project runs in every shard and a plan or selection narrowed by a change keeps it, so `vtc playwright check` no longer fails a suite that passed; naming it under `shared` is not needed.
+- Playwright: a step keeps the transformed specs between two runs, in the folder a plain `npx playwright test` uses, unless `PLAYWRIGHT_TRANSFORM_CACHE_DIR` or `PWTEST_CACHE_DIR` is set.
+- Playwright: `test --cache` keys the content of every installed package and every dot folder of the checkout (except `.git` and `.vtc`), so an edit in `node_modules` or a saved login such as `.login/user.json` runs the files again instead of replaying a pass.
+
 ## [1.0.0] - 2026-12-13
 
 First stable release: everything listed below ships in it.

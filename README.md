@@ -69,12 +69,10 @@ Each feature has one state:
 
 "Not wired" is not available in `main`: [Being wired](#being-wired) describes it, and its names may change.
 
-**Known issues.** Three cases report an ok that the inputs do not support ([#637](https://github.com/versatile-sh/vtc/issues/637)). The fixes are not in this release; until they land, use the workaround.
+**Known issues.** One case reports an ok that the inputs do not support ([#637](https://github.com/versatile-sh/vtc/issues/637)). The fix is not in this release; until it lands, use the workaround.
 
 | Where | When | Until the fix |
 |---|---|---|
-| Playwright, `vtc playwright plan --since` | The suite has a setup project, such as a login step, and it changed since the base. The plan can keep far too few tests (1 of 19 was seen) | `vtc playwright plan --all` |
-| Playwright, `vtc playwright test --cache` | A package under `node_modules` was edited, the saved login state is in a folder whose name starts with a dot, or the setup project changed | Do not pass `--cache` |
 | Jest in CI, the result cache | A package under `node_modules` was edited, or a snapshot file was left over | `VTC_RESULT_CACHE=off` |
 
 <a id="how-it-works"></a>
