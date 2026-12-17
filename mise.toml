@@ -1,6 +1,6 @@
 [env]
 VXLINT_REV = "6566155e466cef8aa310a8c59fdf8478b98f2922"
-VXTEST_REV = "a28f0eeae3fb79deefe753757d3ebcbfa071953f"
+VXTEST_REV = "6bc4fe5fe2433ed7c6bcd434e41270c8ad3771fc"
 
 [tools]
 go = "1.27.5"

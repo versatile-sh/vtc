@@ -153,9 +153,8 @@ func envKey(environ []string, goos string) map[string]string {
 	return out
 }
 
-// Inputs are the files a test file reads: its transitive imports and any data file it opens or fixture it loads, which
-// the port must add; Complete is false when the graph met an opaque or unresolved import or read, and
-// Outside names the modules of Node and the packages they take.
+// Inputs are the files a test file reads: its transitive imports and any data file or fixture the port adds.
+// Complete is false when the graph met an opaque or unresolved import or read; Outside names the Node modules.
 type Inputs struct {
 	Files    []string
 	Complete bool

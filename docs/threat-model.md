@@ -71,6 +71,8 @@ The connections:
   for test results and Go build outputs (`vxc/kit/cache`). Its entries carry a checksum that detects corruption, not
   tampering: a client that can write the store can make a test report as passed or place compiled code into the test
   binaries that run. Give write access only to trusted CI jobs and read access elsewhere.
+- **A local probe before replaying Playwright results.** vtc connects to `127.0.0.1` and `::1` on the port of each origin the tests use, to refuse a replay when a server it did not start already answers (`internal/split/playwright`). It contacts no other host.
+- **The vxtest engine local build socket.** The engine shares a build between its processes on this machine over a local socket (`vxc/test/build`); it leaves the machine through no connection.
 - **The programs vtc runs.** `go`, `git`, `mise`, `node` and the project's tests use the network under their own
   settings (`GOPROXY`, `GOTOOLCHAIN`, npm configuration).
 

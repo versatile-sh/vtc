@@ -29,12 +29,12 @@ func (t ciTarget) keepsResults(withCover bool) bool {
 
 func restoreResults(t ciTarget, path string, withCover bool, stdout, stderr io.Writer) (*shardResults, error) {
 	if path == "" {
-		return nil, nil
+		return &shardResults{}, nil
 	}
 	dir := vxengine.CacheDir(t.environ)
 	if !t.keepsResults(withCover) || dir == "" {
 		fmt.Fprintf(stderr, "vtc: warning: --results does nothing for task %q: only the vxtest engine replays results, without -count=1 and --cover\n", t.id)
-		return nil, nil
+		return &shardResults{}, nil
 	}
 	f, err := ciresults.Open(path)
 	switch {
@@ -64,7 +64,7 @@ func restoreResults(t ciTarget, path string, withCover bool, stdout, stderr io.W
 }
 
 func (s *shardResults) save(ctx context.Context, env Env, t ciTarget, rec *ci.Record, dir string) error {
-	if s == nil || !rec.Passed {
+	if s == nil || s.dir == "" || !rec.Passed {
 		return nil
 	}
 	passed := map[string]bool{}

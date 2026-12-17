@@ -2,6 +2,8 @@
 # tools/no-network.sh fails when this list and the binary differ. docs/threat-model.md describes each connection.
 github.com/versatile-sh/vtc/app                  passes an http.Client to the OTLP exporter, used only when OTEL_EXPORTER_OTLP_* is set
 github.com/versatile-sh/vtc/internal/otlp        OTLP/HTTP JSON export of the run record to the collector OTEL_EXPORTER_OTLP_* names; off by default
+github.com/versatile-sh/vtc/internal/split/playwright   probes 127.0.0.1 and ::1 to see whether a server the tests use already answers; no other host is contacted
 github.com/versatile-sh/vxc/kit/cache            the vxtest engine's remote cache client, used only with VXTEST_REMOTE or -remote (http(s):// or s3://)
 github.com/versatile-sh/vxc/test/app             the vxtest engine's OTLP export, used only when OTEL_EXPORTER_OTLP_* is set or -otlp is passed
 github.com/versatile-sh/vxc/test/telemetry       the vxtest engine's OTLP/HTTP client, used by the export above
+github.com/versatile-sh/vxc/test/build           the vxtest engine local build-sharing socket on this machine, used while it builds
