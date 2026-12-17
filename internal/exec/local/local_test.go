@@ -141,6 +141,20 @@ func TestCancellationKillsTheWholeProcessGroup(t *testing.T) {
 	waitDead(t, childPID(t, inv))
 }
 
+func TestAGentleStepMayCloseWhatItStartedWhenItIsStopped(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "browsers", Run: []string{`trap 'echo closed > closed; exit 130' INT; echo up > up; while :; do sleep 0.05; done`}})
+	inv.Gentle = true
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	out := local.Executor{Environ: os.Environ()}.Execute(ctx, inv)
+	if out.Status != schema.StatusCancelled {
+		t.Fatalf("outcome %+v", out)
+	}
+	if _, err := os.Stat(filepath.Join(inv.Dir, "closed")); err != nil {
+		t.Fatalf("the step was killed before it could close what it started: %v", err)
+	}
+}
+
 func TestBackgroundProcessesDieWithTheirStep(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")

@@ -188,6 +188,7 @@ func Build(in Input) (Plan, error) {
 	if dflt == 0 {
 		dflt = DefaultTest
 	}
+	in.Shared = in.Listing.shared(in.Shared)
 	tests := slices.Clone(in.Listing.Tests)
 	slices.SortFunc(tests, func(a, b Test) int {
 		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), strings.Compare(a.Project, b.Project), strings.Compare(a.ID, b.ID))

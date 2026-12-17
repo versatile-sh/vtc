@@ -134,15 +134,21 @@ func lookPath(name string, environ []string) (string, bool) {
 	return "", false
 }
 
-// Execute runs argv, which must start with npx (npx playwright runs the local bin as Exec does), in dir with environ, output to log.
-// It returns the exit status; a program that cannot start is an error, a failing one is not.
+const closeGrace = 10 * time.Second
+
+// Execute runs argv, which must start with npx, in dir with environ, output to log, and returns the exit status, as Exec finds the program.
+// When ctx ends, Playwright is interrupted, as by Ctrl-C, so it closes its browsers and its web server.
 func Execute(ctx context.Context, dir string, environ, argv []string, log io.Writer) (int, error) {
 	if len(argv) == 0 || argv[0] != "npx" {
 		return 0, fmt.Errorf("%w: %v", ErrInvalidInput, argv)
 	}
 	cmd := command(ctx, dir, environ, argv[1:])
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, environ, log, log
+	ownGroup(cmd)
+	cmd.Cancel = func() error { return interrupt(cmd) }
+	cmd.WaitDelay = closeGrace
 	err := trace.Run(ctx, cmd)
+	sweep(cmd)
 	var ee *exec.ExitError
 	switch {
 	case err == nil:

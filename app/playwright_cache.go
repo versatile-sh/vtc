@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/versatile-sh/vtc/internal/jsgraph"
@@ -67,7 +68,11 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 	if err != nil {
 		return nil, err.Error()
 	}
-	lockfile = lockfile + "\n" + ambient
+	modules, err := resultcache.Modules(t.dir, modulesMemo(env, t.dir))
+	if err != nil {
+		return nil, "node_modules could not be read: " + err.Error()
+	}
+	lockfile = strings.Join([]string{lockfile, ambient, modules}, "\n")
 	browsers, err := playwright.Browsers(t.dir, t.environ)
 	if err != nil {
 		return nil, "no playwright-core/browsers.json to read the browser builds from"
@@ -135,6 +140,10 @@ func openPlaywrightCache(ctx context.Context, env Env, t playwrightTarget, file 
 		return nil, "no test file of this shard has a complete import graph"
 	}
 	return c, ""
+}
+
+func modulesMemo(env Env, dir string) string {
+	return filepath.Join(env.cache(), "vtc", "modules", projectKey(dir))
 }
 
 func (c *pwCache) finish(reportPath string, ran bool, stdout io.Writer) (bool, error) {

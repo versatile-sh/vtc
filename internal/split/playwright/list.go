@@ -63,8 +63,12 @@ func CheckArgs(args []string) error {
 	return nil
 }
 
-func listArgs(args []string) []string {
-	return append([]string{"playwright", "test", "--list", "--reporter=json"}, args...)
+func listArgs(facts string, args []string) []string {
+	reporter := "--reporter=json"
+	if facts != "" {
+		reporter += "," + filepath.Join(facts, factsScript)
+	}
+	return append([]string{"playwright", "test", "--list", reporter}, args...)
 }
 
 // List runs npx playwright test --list --reporter=json with the user's arguments and returns every test it reports.
@@ -76,7 +80,9 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, e
 	if err := CheckArgs(args); err != nil {
 		return Listing{}, err
 	}
-	out, err := t.run.Run(ctx, dir, "npx", listArgs(args)...)
+	facts, drop := factsDir()
+	defer drop()
+	out, err := t.run.Run(ctx, dir, "npx", listArgs(facts, args)...)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -87,22 +93,35 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, e
 	if len(rep.Errors) > 0 {
 		return Listing{}, fmt.Errorf("%w: playwright could not load every spec: %s", ErrInvalidInput, strings.TrimSpace(rep.Errors[0].Message))
 	}
+	return t.listing(items, rep, readFacts(facts)), nil
+}
+
+func (t *Tests) listing(items []parsed, rep jsonReport, facts []ProjectFacts) Listing {
+	known := facts != nil
+	if !known {
+		facts, known = rep.facts()
+	}
 	l := Listing{Root: rep.Config.RootDir, Version: versionPattern.FindString(rep.Config.Version),
 		Workers: rep.Config.Workers, FullyParallel: rep.Config.FullyParallel, Tests: make([]Test, len(items))}
 	l.stopAfter = rep.Config.MaxFailures
 	l.reach = reachConfig{config: rep.Config.ConfigFile, setup: scripts(rep.Config.GlobalSetup, rep.Config.GlobalTeardown), needed: map[string]bool{},
 		server: serverOf(rep.Config.WebServer, filepath.Dir(rep.Config.ConfigFile))}
 	l.Origins = originsOf(rep.Config.WebServer, func(yield func(string)) {
-		for _, p := range rep.Config.Projects {
-			yield(p.Use.BaseURL)
+		for _, p := range facts {
+			yield(p.BaseURL)
 		}
 	})
 	for _, p := range rep.Config.Projects {
 		l.inputs = append(l.inputs, p.TestDir)
 		l.outputs = append(l.outputs, p.OutputDir)
 		l.reach.testDirs = append(l.reach.testDirs, p.TestDir)
-		for _, d := range p.Dependencies {
-			l.reach.needed[d] = true
+	}
+	l.reach.blind = !known
+	for _, p := range facts {
+		for _, d := range append(slices.Clone(p.Dependencies), p.Teardown) {
+			if d != "" {
+				l.reach.needed[d] = true
+			}
 		}
 	}
 	l.inputs = append(l.inputs, rep.Config.ConfigFile)
@@ -112,5 +131,5 @@ func (t *Tests) List(ctx context.Context, dir string, args []string) (Listing, e
 		l.Tests[i].Group = groups[i]
 	}
 	l.Notes = notes
-	return l, nil
+	return l
 }

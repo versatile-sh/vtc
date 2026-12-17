@@ -200,6 +200,33 @@ func TestPlaywrightShardRunsAgainWhenAnUnimportedServerScriptChanges(t *testing.
 	checkOnce(t, env, "after a server script change")
 }
 
+func TestPlaywrightShardRunsAgainWhenAPackageOrAStoredLoginIsEditedInPlace(t *testing.T) {
+	for _, name := range []string{"node_modules/lib/index.js", ".auth/user.json"} {
+		t.Run(name, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "npx.log")
+			env := cachedPlaywrightEnv(t, log)
+			file := filepath.Join(env.Dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte("1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			timedPlaywrightPlan(t, env)
+			if r := cli(t, env, "playwright", "test", "--shard", "0", "--cache"); r.code != app.ExitOK || !strings.Contains(r.stdout, "3 files stored") {
+				t.Fatalf("storing run: %d\n%s%s", r.code, r.stdout, r.stderr)
+			}
+			if err := os.WriteFile(file, []byte("2\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r := cli(t, env, "playwright", "test", "--shard", "0", "--cache")
+			if r.code != app.ExitOK || !strings.Contains(r.stdout, "cache    0 files replayed, 3 files stored") {
+				t.Fatalf("%s changed and a pass was replayed: %d\n%s%s", name, r.code, r.stdout, r.stderr)
+			}
+		})
+	}
+}
+
 func TestPlaywrightShardStoresNothingWhenARunWritesNoReport(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "npx.log")
 	env := cachedPlaywrightEnv(t, log)

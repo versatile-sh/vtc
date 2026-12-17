@@ -227,7 +227,7 @@ type StepSource interface {
 	Gate(ctx context.Context, root, arg string, opts SourceOptions) (Gate, error)
 }
 
-// Invocation is one step to execute, with the absolute paths it runs in and writes to.
+// Invocation is one step to execute, with the absolute paths it runs in and writes to; Gentle interrupts a stopped command before killing it.
 type Invocation struct {
 	Step    Step
 	Dir     string
@@ -241,6 +241,7 @@ type Invocation struct {
 	AsWritten  bool
 	State      string
 	Beside     bool
+	Gentle     bool
 }
 
 // Outcome is how one execution ended and what the kernel accounted for it.

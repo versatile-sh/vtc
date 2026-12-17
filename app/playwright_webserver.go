@@ -17,13 +17,13 @@ func lockWebServer(env Env, s port.Step, warn io.Writer) port.Step {
 	if s.Split == nil || s.Split.By != playwrightsplit.Name || slices.Contains(s.Locks, webServerLock) {
 		return s
 	}
-	fixed, ok := playwright.FindFixedPortServer(filepath.Join(env.Dir, s.Dir))
+	fixed, ok := playwright.FindServer(filepath.Join(env.Dir, s.Dir))
 	if !ok {
 		return s
 	}
 	s.Locks = append(slices.Clone(s.Locks), webServerLock)
 	if warn != nil {
-		fmt.Fprintf(warn, "webserver %s:%d pins a port without reusing a server, so the shards of %s run one at a time; set reuseExistingServer or a port per shard to run them together\n", fixed.File, fixed.Line, s.ID)
+		fmt.Fprintf(warn, "webserver %s:%d starts a server on the same port for every shard of %s, so they run one at a time\n", fixed.File, fixed.Line, s.ID)
 	}
 	return s
 }

@@ -340,7 +340,7 @@ func (r *stepRunner) removeTree(ctx context.Context, tree string) error {
 
 func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 	ctx, sp := trace.Start(ctx, "step", step.ID)
-	out := r.runStep(ctx, step)
+	out := r.runStep(ctx, keepTransforms(step, r.env.Environ))
 	sp.Str("status", string(out.Status))
 	sp.Int("exit", int64(out.ExitCode))
 	sp.Int("user_ms", out.UserCPU.Milliseconds())
@@ -351,7 +351,7 @@ func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 }
 
 func (r *stepRunner) runStep(ctx context.Context, step port.Step) port.Outcome {
-	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(step.ID), AsWritten: r.reference || pinnedToGo(r.splits[step.SplitOf]), State: filepath.Join(absDir(r.env.Dir), stateDir)}
+	inv := port.Invocation{Step: step, Dir: filepath.Join(r.env.Dir, step.Dir), Log: r.log(step.ID), AsWritten: r.reference || pinnedToGo(r.splits[step.SplitOf]), State: filepath.Join(absDir(r.env.Dir), stateDir), Gentle: runsPlaywright(step)}
 	if step.Splitter != "" {
 		inv.Results = r.results(step.ID)
 	}

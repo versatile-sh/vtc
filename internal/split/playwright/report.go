@@ -21,15 +21,8 @@ type jsonReport struct {
 		GlobalSetup    json.RawMessage `json:"globalSetup"`
 		GlobalTeardown json.RawMessage `json:"globalTeardown"`
 		WebServer      json.RawMessage `json:"webServer"`
-		Projects       []struct {
-			Name         string   `json:"name"`
-			OutputDir    string   `json:"outputDir"`
-			TestDir      string   `json:"testDir"`
-			Dependencies []string `json:"dependencies"`
-			Use          struct {
-				BaseURL string `json:"baseURL"`
-			} `json:"use"`
-		} `json:"projects"`
+		Projects       []jsonProject   `json:"projects"`
+		Filtered       []jsonProject   `json:"filteredProjects"`
 	} `json:"config"`
 	Suites []jsonSuite `json:"suites"`
 	Errors []struct {
