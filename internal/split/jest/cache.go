@@ -20,11 +20,12 @@ import (
 )
 
 // Listing is what the vtc sequencer sends from inside Jest: the tests, the resolved project configs, the global
-// config and its bail, the Jest version and the Node version and architecture.
+// config and its bail, the project files Jest has loaded (its config and what that requires), and the Jest and Node versions.
 type Listing struct {
 	Paths   []string          `json:"paths"`
 	Configs []json.RawMessage `json:"configs"`
 	Global  json.RawMessage   `json:"global"`
+	Loaded  []string          `json:"loaded"`
 	Bail    int               `json:"bail"`
 	Version string            `json:"version"`
 	Node    string            `json:"node"`
@@ -57,6 +58,9 @@ var (
 	toolConfigs   = []string{
 		"babel.config.js", "babel.config.cjs", "babel.config.mjs", "babel.config.json", "babel.config.cts", "babel.config.ts",
 		".babelrc", ".babelrc.js", ".babelrc.cjs", ".babelrc.mjs", ".babelrc.json", ".swcrc", "tsconfig.json",
+	}
+	jestConfigs = []string{
+		"jest.config.js", "jest.config.cjs", "jest.config.mjs", "jest.config.ts", "jest.config.cts", "jest.config.mts",
 	}
 	lockFiles = []string{
 		"package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb",
@@ -386,6 +390,22 @@ func (r *FileReader) uses(f string) uses {
 // Reads reports whether a source module among files may read files or start processes: it names a module that does, or cannot be read.
 func (r *FileReader) Reads(files ...string) bool {
 	return slices.ContainsFunc(files, func(f string) bool { return source(f) && r.uses(f).files })
+}
+
+var configReads = regexp.MustCompile(`\b(?:readFile|readJson|readdir|exists|opendir|createReadStream|glob|exec|spawn|fork)\w*\s*\(`)
+
+// ConfigReads reports whether the Jest config at file reads more than .swcrc, whose change runs every test by itself.
+func (r *FileReader) ConfigReads(file string) bool {
+	raw, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(file)))
+	if err != nil {
+		return true
+	}
+	for line := range strings.Lines(string(raw)) {
+		if configReads.MatchString(line) && !strings.Contains(line, ".swcrc") {
+			return true
+		}
+	}
+	return false
 }
 
 // Open reports whether a source module among files depends on more than files and variables: it reads files on its own, asks a

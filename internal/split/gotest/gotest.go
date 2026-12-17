@@ -409,11 +409,11 @@ func SubtestPattern(test string, subs []string) string {
 	out := "^" + regexp.QuoteMeta(test) + "$/"
 	leaves := make([]string, len(subs))
 	for i, s := range subs {
-		dir, leaf := "", s
+		dir, leaf, below := "", s, false
 		if j := strings.LastIndex(s, "/"); j >= 0 {
-			dir, leaf = s[:j], s[j+1:]
+			dir, leaf, below = s[:j], s[j+1:], true
 		}
-		if i == 0 && dir != "" {
+		if i == 0 && below {
 			for _, c := range strings.Split(dir, "/") {
 				out += "^" + regexp.QuoteMeta(c) + "$/"
 			}

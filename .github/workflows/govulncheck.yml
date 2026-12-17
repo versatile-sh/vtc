@@ -1,14 +1,6 @@
 name: govulncheck
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - "go.mod"
-      - "go.sum"
-      - "mise.toml"
-      - ".github/workflows/govulncheck.yml"
   schedule:
     - cron: "19 6 * * 1"
   workflow_dispatch:

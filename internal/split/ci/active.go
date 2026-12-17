@@ -54,6 +54,18 @@ func (c *clocks) top(key string) *topClock {
 	return t
 }
 
+func (c *clocks) saw(key string) bool {
+	if c == nil {
+		return false
+	}
+	for k := range c.nodes {
+		if k == key || strings.HasPrefix(k, key+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *clocks) observe(e event) {
 	if e.Package == "" || e.Test == "" || e.Time.IsZero() {
 		return

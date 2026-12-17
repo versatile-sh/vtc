@@ -34,6 +34,10 @@ func TestCombineKeepsTheFirstNonZeroExit(t *testing.T) {
 }
 
 func TestTrustedProbeMatchesOnlyAnEarnedStreak(t *testing.T) {
+	probe, absErr := filepath.Abs("bench/trusted.py")
+	if absErr != nil {
+		t.Fatal(absErr)
+	}
 	cases := map[string]struct {
 		report string
 		want   bool
@@ -54,14 +58,14 @@ func TestTrustedProbeMatchesOnlyAnEarnedStreak(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(run, "report.json"), []byte(c.report), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			_, err := script(t, nil, "", "python3", "-I", "bench/trusted.py", dir)
+			_, err := scriptIn(t, t.TempDir(), nil, "", "python3", "-I", probe, dir)
 			if got := err == nil; got != c.want {
 				t.Fatalf("trusted.py = %v, want %v", got, c.want)
 			}
 		})
 	}
 	t.Run("no run recorded", func(t *testing.T) {
-		if _, err := script(t, nil, "", "python3", "-I", "bench/trusted.py", t.TempDir()); err == nil {
+		if _, err := scriptIn(t, t.TempDir(), nil, "", "python3", "-I", probe, t.TempDir()); err == nil {
 			t.Fatal("trusted.py passed with no run")
 		}
 	})
@@ -116,10 +120,19 @@ func fake(t *testing.T, dir, name, body string) {
 
 func script(t *testing.T, env []string, stdin string, name string, args ...string) (string, error) {
 	t.Helper()
+	return scriptIn(t, "", env, stdin, name, args...)
+}
+
+func scriptIn(t *testing.T, dir string, env []string, stdin string, name string, args ...string) (string, error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
+	if dir != "" {
+		cmd.Env = append(cmd.Env, "PWD="+dir)
+	}
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

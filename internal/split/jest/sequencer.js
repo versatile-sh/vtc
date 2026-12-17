@@ -60,6 +60,7 @@ function listing(tests, globalConfig) {
     paths: tests.map((t) => t.path),
     configs: [...configs.values()],
     global: globalConfig,
+    loaded: Object.keys(require.cache).filter((p) => !p.split(path.sep).includes('node_modules') && p !== __filename),
     bail: Number(globalConfig.bail) || 0,
     version: jestVersion(),
     node: process.version,

@@ -16,8 +16,9 @@ import (
 	"time"
 )
 
-// CacheRoots are what a shard needs to key the result cache, relative to the step directory: rootDir, test directories,
-// config and setup files, project dependencies, maxFailures, the origins its tests use and whether it starts a web server.
+// CacheRoots are what a shard needs to key the result cache, relative to the step directory: the report's rootDir, every test
+// directory, the config and global setup files every test depends on, whether a project depends on another, the config's
+// maxFailures, the origins its tests use and whether it starts a web server.
 type CacheRoots struct {
 	Root      string   `json:"root"`
 	TestDirs  []string `json:"test_dirs"`

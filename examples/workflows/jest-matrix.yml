@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  VTC_REF: b3da7dbf4f2bba550d394319e06707eb79603fb1
+  VTC_REF: f74e7509387fd5c129f3db8526fc0abc6ac4c00e
 
 jobs:
   prepare:

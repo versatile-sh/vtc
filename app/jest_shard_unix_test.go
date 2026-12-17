@@ -368,6 +368,70 @@ func TestJestAffectedRunsATestThatMayReadTheChangeWithoutImportingIt(t *testing.
 	}
 }
 
+func TestJestAffectedCountsWhatTheConfigLoadsAndWhatGitIgnores(t *testing.T) {
+	env, dir := twoPlainTests(t)
+	above := filepath.Join(dir, "packages", "a")
+	for name, body := range map[string]string{
+		"jest.base.js": "module.exports = { transform: {}, globals: { N: require('./part').n } }\n", "part.js": "exports.n = 1\n", "gen/made.js": "module.exports = 1\n",
+		"packages/a/package.json": "{}\n", "packages/a/package-lock.json": "{}\n", "packages/a/jest.config.js": "module.exports = { ...require('../../jest.base') }\n",
+		"packages/a/plain.test.js": "test('plain', () => { expect(1).toBe(1) })\n", "packages/a/part.test.js": "test('part', () => { expect(require('../../part').n).toBeGreaterThan(0) })\n",
+		"packages/a/global.test.js": "test('global', () => { expect(N).toBe(1) })\n", "packages/a/made.test.js": "test('made', () => { expect(require('../../gen/made')).toBe(1) })\n",
+	} {
+		writeJestFile(t, dir, name, body)
+	}
+	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\ngen/\n")
+	env.Dir = above
+	run := func(want string, code int) {
+		t.Helper()
+		r := cli(t, env, "jest", "run", "--affected", "--base", "HEAD")
+		if r.code != code || !strings.Contains(r.stdout, want) {
+			t.Fatalf("want %q and %d, got %d\n%s%s", want, code, r.code, r.stdout, r.stderr)
+		}
+	}
+	run("affected 1 of 4 test files: no change reaches the import graph, 1 more import a file git ignores", app.ExitOK)
+	writeJestFile(t, dir, "gen/made.js", "module.exports = 2\n")
+	run("affected 1 of 4 test files", app.ExitFail)
+	writeJestFile(t, dir, "gen/made.js", "module.exports = 1\n")
+	writeJestFile(t, dir, "part.js", "exports.n = 2\n")
+	run("every test file runs: ../../part.js, which the Jest config loads, changed", app.ExitFail)
+}
+
+func TestJestRunOnTheDefaultBranchItselfRunsEveryFile(t *testing.T) {
+	env, dir := twoPlainTests(t)
+	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")
+	git(t, dir, "branch", "-M", "main")
+	run := func(want string) {
+		t.Helper()
+		r := cli(t, env, "jest", "run", "--affected")
+		if r.code != app.ExitOK || !strings.Contains(r.stdout, want) {
+			t.Fatalf("want %q, got %d\n%s%s", want, r.code, r.stdout, r.stderr)
+		}
+	}
+	run("affected 2 of 2 test files: every test file runs: main is the default branch itself, so there is no base to compare with")
+	git(t, dir, "update-ref", "refs/remotes/origin/main", "main")
+	git(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	run("every test file runs: main is the default branch itself and holds nothing origin/main does not")
+}
+
+func TestJestRunSaysInWordsWhenNoTestRan(t *testing.T) {
+	env, dir := twoPlainTests(t)
+	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")
+	git(t, dir, "branch", "-M", "main")
+	git(t, dir, "checkout", "-q", "-b", "feature")
+	run := func(want string, args ...string) {
+		t.Helper()
+		r := cli(t, env, append([]string{"jest", "run"}, args...)...)
+		if r.code != app.ExitOK || !strings.Contains(r.stdout, want) {
+			t.Fatalf("want %q, got %d\n%s%s", want, r.code, r.stdout, r.stderr)
+		}
+	}
+	run("\nNO TEST RAN: no test file reaches the change", "--affected")
+	for range 2 {
+		run("plan     2 files in 1 shard", "--all", "--shard", "1/1")
+	}
+	run("\nNO TEST RAN: the passes of 2 test files come from earlier runs", "--all", "--shard", "1/1")
+}
+
 func mustRead(t *testing.T, path string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -421,6 +485,7 @@ func TestJestRunRunsEveryFileUnlessAffectedNarrowsIt(t *testing.T) {
 	env, dir := jestProject(t)
 	env.Exe = builtVtc(t)
 	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")
+	git(t, dir, "checkout", "-q", "-b", "feature")
 	text := filepath.Join(dir, "src", "text.js")
 	if err := os.WriteFile(text, append(mustRead(t, text), "\n// edited\n"...), 0o644); err != nil {
 		t.Fatal(err)

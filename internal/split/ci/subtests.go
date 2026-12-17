@@ -241,6 +241,63 @@ func (p Plan) splitParent(id string) bool {
 	return false
 }
 
+// Vanished returns the tests ("package Test") of shard i that passed although none of the subtests planned for them there ran,
+// each with the names it missed.
+func Vanished(p Plan, i int, r Record) map[string][]string {
+	out := map[string][]string{}
+	if i < 0 || i >= len(p.Shards) {
+		return out
+	}
+	for pkg, tests := range p.splitParents(i) {
+		for test, held := range tests {
+			passed := slices.ContainsFunc(r.Tests[pkg], func(t Result) bool { return t.Name == test && t.Result == "pass" })
+			ran := slices.ContainsFunc(r.Subtests[pkg], func(s Subtest) bool { return strings.HasPrefix(s.Name, test+"/") })
+			if names := slices.DeleteFunc(slices.Clone(held), func(s string) bool { return s == "" }); passed && !ran && len(names) > 0 {
+				slices.Sort(names)
+				out[pkg+" "+test] = names
+			}
+		}
+	}
+	return out
+}
+
+// Confirm returns the entries of Record.Gone for the names of test in pkg when s, a run of the whole test, passed and shows
+// none of them; a name it does show means that the pattern of the shard failed to select it.
+func (s Stream) Confirm(p Plan, pkg, test string, names []string) ([]string, bool) {
+	if !s.WholePassed(pkg, test) {
+		return nil, false
+	}
+	out := make([]string, len(names))
+	for i, name := range names {
+		full := test + "/" + name
+		shows := func(sub Subtest) bool { return sub.Name == full || strings.HasPrefix(sub.Name, full+"/") }
+		if slices.ContainsFunc(s.Subtests[pkg], shows) || slices.ContainsFunc(s.PlannedSubtests(p)[pkg], shows) || s.clock.saw(pkg+" "+full) {
+			return nil, false
+		}
+		out[i] = pkg + " " + full
+	}
+	return out, true
+}
+
+func (p Plan) renamed(records []Record, r Record, pkg, test string, held []string) bool {
+	remainder := false
+	for _, other := range records {
+		if other.Shard < 0 || other.Shard >= len(p.Shards) {
+			return false
+		}
+		if slices.ContainsFunc(other.Subtests[pkg], func(s Subtest) bool {
+			return slices.ContainsFunc(held, func(sub string) bool { return sub != "" && s.Name == test+"/"+sub })
+		}) {
+			return false
+		}
+		if slices.Contains(p.splitParents(other.Shard)[pkg][test], "") && other.Passed {
+			remainder = slices.ContainsFunc(other.Tests[pkg], func(t Result) bool { return t.Name == test && t.Result == "pass" })
+		}
+	}
+	confirmed := !slices.ContainsFunc(held, func(sub string) bool { return sub != "" && !slices.Contains(r.Gone, pkg+" "+test+"/"+sub) })
+	return r.Passed && remainder && confirmed
+}
+
 func subtestCoverage(p Plan, records []Record) (missing, doubled, unexpected, gone []string) {
 	seen := map[string]int{}
 	for _, r := range records {
@@ -296,7 +353,7 @@ func subtestCoverage(p Plan, records []Record) (missing, doubled, unexpected, go
 						gone = append(gone, pkg+"."+test+"/"+sub)
 					}
 				}
-				if planned > 0 && !anyRan && parent[test] != "" && parent[test] != "skip" {
+				if planned > 0 && !anyRan && parent[test] != "" && parent[test] != "skip" && !p.renamed(records, r, pkg, test, held) {
 					missing = append(missing, pkg+"."+test+" (none of its "+strconv.Itoa(planned)+" planned subtests ran)")
 				}
 			}

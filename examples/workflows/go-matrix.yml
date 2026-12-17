@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  VTC_REF: b3da7dbf4f2bba550d394319e06707eb79603fb1
+  VTC_REF: f74e7509387fd5c129f3db8526fc0abc6ac4c00e
   TASK: test
   RESULTS: ${{ vars.VTC_SHARED_RESULTS == 'on' && '--results .vtc/results.bin' || '' }}
 
@@ -58,7 +58,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: versatile-sh/vtc/action/deps-cache@b3da7dbf4f2bba550d394319e06707eb79603fb1
+      - uses: versatile-sh/vtc/action/deps-cache@f74e7509387fd5c129f3db8526fc0abc6ac4c00e
         with:
           save: "true"
           vtc: ${{ runner.temp }}/bin/vtc
@@ -88,7 +88,7 @@ jobs:
           go-version-file: go.mod
           cache: ${{ vars.VTC_DEPS_CACHE == 'off' }}
       - if: ${{ vars.VTC_DEPS_CACHE != 'off' }}
-        uses: versatile-sh/vtc/action/deps-cache@b3da7dbf4f2bba550d394319e06707eb79603fb1
+        uses: versatile-sh/vtc/action/deps-cache@f74e7509387fd5c129f3db8526fc0abc6ac4c00e
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vtc

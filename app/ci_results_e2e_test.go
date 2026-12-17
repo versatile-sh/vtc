@@ -160,21 +160,11 @@ func TestOnlyPassedAndWholeShardsGiveResultsToTheNextRun(t *testing.T) {
 		env   []string
 		spoil func(t *testing.T, dir string)
 	}{
-		"a failed shard": {want: map[int]int{0: app.ExitFail}, env: []string{"RES_BREAK=p1"}},
-		"a killed shard": {spoil: func(t *testing.T, dir string) {
-			t.Helper()
-			remove(t, filepath.Join(dir, ci.RecordFile))
-		}},
-		"a file cut short": {spoil: func(t *testing.T, dir string) {
-			t.Helper()
-			truncate(t, filepath.Join(dir, ci.ResultsFile))
-		}},
-		"a file of another shard": {spoil: func(t *testing.T, dir string) {
-			t.Helper()
-			writeTree(t, dir, map[string]string{ci.ResultsFile: "other"})
-		}},
+		"a failed shard":          {want: map[int]int{0: app.ExitFail}, env: []string{"RES_BREAK=p1"}},
+		"a killed shard":          {spoil: func(t *testing.T, dir string) { remove(t, filepath.Join(dir, ci.RecordFile)) }},
+		"a file cut short":        {spoil: func(t *testing.T, dir string) { truncate(t, filepath.Join(dir, ci.ResultsFile)) }},
+		"a file of another shard": {spoil: func(t *testing.T, dir string) { writeTree(t, dir, map[string]string{ci.ResultsFile: "other"}) }},
 		"a record of a different plan": {spoil: func(t *testing.T, dir string) {
-			t.Helper()
 			replaceIn(t, filepath.Join(dir, ci.RecordFile), `"plan": "sha256:`, `"plan": "sha256:0`)
 		}},
 	} {

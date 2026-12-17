@@ -153,8 +153,12 @@ type Plan struct {
 	IdealMS         int64                       `json:"ideal_ms"`
 	Selection       *Selection                  `json:"selection,omitempty"`
 	// Narrowed says which change left packages out of the listing, and is empty for a plan of every package its patterns match.
-	Narrowed string  `json:"narrowed,omitempty"`
-	Shards   []Shard `json:"shards"`
+	Narrowed string `json:"narrowed,omitempty"`
+	// IgnoredTests are the tests of each _test.go file in a folder git ignores, which the tree hash does not cover.
+	IgnoredTests map[string][]string `json:"ignored_tests,omitempty"`
+	// Run names the planning run, so that no record left by an earlier plan of the same content stands for a shard of this one.
+	Run    string  `json:"run,omitempty"`
+	Shards []Shard `json:"shards"`
 }
 
 // NoPackages reports whether the patterns of p matched no package and nothing narrowed them: go test fails there, with no packages to test.
@@ -195,6 +199,8 @@ type Input struct {
 
 	Selection *Selection
 	Narrowed  string
+	Run       string
+	Ignored   map[string][]string
 	ForceCut  []string
 }
 
@@ -266,7 +272,7 @@ func Build(in Input) (Plan, error) {
 	}
 	p := Plan{Schema: Schema, Gate: in.Gate, Task: in.Task, Dir: in.Dir, Patterns: slices.Clone(in.Patterns), Identity: in.Identity,
 		Generation: generation(in), Listing: listing, Modules: in.Modules, TestMain: testMain, WholeTests: wholeTests(in.Identity.Flags), Cut: best.cut,
-		Subtests: l.subtestsOf(best.cut), Method: best.method, Even: l.even, Selection: in.Selection, Narrowed: in.Narrowed}
+		Subtests: l.subtestsOf(best.cut), Method: best.method, Even: l.even, Selection: in.Selection, Narrowed: in.Narrowed, Run: in.Run, IgnoredTests: in.Ignored}
 	p.Digest = digest(p)
 	for i, b := range best.bins {
 		p.Shards = append(p.Shards, Shard{Index: i, Units: b})
@@ -709,7 +715,7 @@ func digest(p Plan) string {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
-// Bytes encodes the plan as indented JSON; the same plan always gives the same bytes.
+// Bytes encodes the plan as indented JSON; the same plan, its Run included, gives the same bytes.
 func (p Plan) Bytes() ([]byte, error) {
 	data, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {

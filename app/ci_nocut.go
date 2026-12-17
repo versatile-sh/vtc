@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,43 +64,68 @@ func rerunTogether(ctx context.Context, env Env, t ciTarget, apart []ci.Apart, r
 	return passed, nil
 }
 
+func wholeTest(ctx context.Context, env Env, t ciTarget, pkg, test string, shard int, out string) (parsed ci.Stream, clean bool, err error) {
+	tmp, err := os.MkdirTemp(env.temp(), "vtc-nocut-")
+	if err != nil {
+		return ci.Stream{}, false, err
+	}
+	var scratch ci.Record
+	inv := ci.Invocation{Packages: []string{pkg}, Run: gotest.RunPattern([]string{test})}
+	stream, _, err := runShard(ctx, env, t, []ci.Lane{{Invocations: []ci.Invocation{inv}}}, tmp, shard, false, &scratch, nil)
+	var log []byte
+	if err == nil {
+		log, err = os.ReadFile(filepath.Clean(filepath.Join(tmp, ci.LogFile)))
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+	}
+	if rmErr := os.RemoveAll(tmp); err == nil {
+		err = rmErr
+	}
+	if err != nil {
+		return ci.Stream{}, false, err
+	}
+	if err := writeFile(out+".json", stream); err != nil {
+		return ci.Stream{}, false, err
+	}
+	if len(log) > 0 {
+		if err := writeFile(out+".log", log); err != nil {
+			return ci.Stream{}, false, err
+		}
+	}
+	parsed, err = ci.ReadStream(stream)
+	return parsed, err == nil && !slices.ContainsFunc(scratch.ExitCodes, func(c int) bool { return c != 0 }), err
+}
+
+func confirmGone(ctx context.Context, env Env, t ciTarget, plan ci.Plan, rec ci.Record, dir string, stderr io.Writer) ([]string, error) {
+	var gone []string
+	vanished := ci.Vanished(plan, rec.Shard, rec)
+	for i, unit := range slices.Sorted(maps.Keys(vanished)) {
+		pkg, test, _ := strings.Cut(unit, " ")
+		out := filepath.Join(dir, fmt.Sprintf("nocut-gone-%d", i))
+		parsed, clean, err := wholeTest(ctx, env, t, pkg, test, rec.Shard, out)
+		if err != nil {
+			return nil, err
+		}
+		verdict := "its run does not show that they are gone, so the check will fail"
+		if names, ok := parsed.Confirm(plan, pkg, test, vanished[unit]); ok && clean {
+			gone = append(gone, names...)
+			verdict = "it passes and has none of them, so they were renamed or removed"
+		}
+		fmt.Fprintf(stderr, "vtc: shard %d: none of the subtests planned for %s ran (%s); ran the test whole (%s.json): %s\n", rec.Shard, unit, strings.Join(vanished[unit], ", "), out, verdict)
+	}
+	return gone, nil
+}
+
 func rerunWhole(ctx context.Context, env Env, t ciTarget, units []string, dir string, shard int, stderr io.Writer) ([]string, error) {
 	var passed []string
 	for i, u := range units {
 		pkg, test, _ := strings.Cut(u, " ")
-		tmp, err := os.MkdirTemp(env.temp(), "vtc-nocut-")
+		parsed, clean, err := wholeTest(ctx, env, t, pkg, test, shard, filepath.Join(dir, fmt.Sprintf("nocut-%d", i)))
 		if err != nil {
 			return nil, err
 		}
-		var scratch ci.Record
-		inv := ci.Invocation{Packages: []string{pkg}, Run: gotest.RunPattern([]string{test})}
-		stream, _, err := runShard(ctx, env, t, []ci.Lane{{Invocations: []ci.Invocation{inv}}}, tmp, shard, false, &scratch, nil)
-		var log []byte
-		if err == nil {
-			log, err = os.ReadFile(filepath.Clean(filepath.Join(tmp, ci.LogFile)))
-			if errors.Is(err, os.ErrNotExist) {
-				err = nil
-			}
-		}
-		if rmErr := os.RemoveAll(tmp); err == nil {
-			err = rmErr
-		}
-		if err != nil {
-			return nil, err
-		}
-		if err := writeFile(filepath.Join(dir, fmt.Sprintf("nocut-%d.json", i)), stream); err != nil {
-			return nil, err
-		}
-		if len(log) > 0 {
-			if err := writeFile(filepath.Join(dir, fmt.Sprintf("nocut-%d.log", i)), log); err != nil {
-				return nil, err
-			}
-		}
-		parsed, err := ci.ReadStream(stream)
-		if err != nil {
-			return nil, err
-		}
-		ok := !slices.ContainsFunc(scratch.ExitCodes, func(c int) bool { return c != 0 }) && parsed.WholePassed(pkg, test)
+		ok := clean && parsed.WholePassed(pkg, test)
 		verdict := "it fails whole too, so the failure stands"
 		if ok {
 			passed = append(passed, u)

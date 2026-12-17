@@ -11,7 +11,7 @@ import (
 // Playwright is started without npx.
 func WithBins(environ []string, dir string) []string {
 	if environ == nil {
-		return nil
+		environ = os.Environ()
 	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
