@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/versatile-sh/vtc/internal/vxengine"
@@ -286,6 +287,17 @@ func results(lines []string) []string {
 	})
 }
 
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
 func TestTheEngineWritesGoTestsTextWithoutJSON(t *testing.T) {
 	bin := vxtestBinary(t)
 	t.Setenv("GOFLAGS", "")
@@ -303,13 +315,13 @@ func TestTheEngineWritesGoTestsTextWithoutJSON(t *testing.T) {
 				c.Dir, c.Env, c.Stdout, c.Stderr = dir, environ(), stdout, stderr
 				return exitCode(t, c.Run())
 			}
-			var want, got bytes.Buffer
+			var want, got lockedBuffer
 			wantCode := goTo(&want, &want)
 			r := vxengine.Request{Binary: bin, Dir: dir, Args: words, Environ: environ(), Stdout: &got, Stderr: &got, Cache: cache}
 			code := vxengine.Run(t.Context(), r, func() int { return goTo(&got, &got) })
-			lines, wantLines := textLines(got.Bytes()), textLines(want.Bytes())
+			lines, wantLines := textLines(got.buf.Bytes()), textLines(want.buf.Bytes())
 			if code != wantCode || !slices.Equal(results(lines), results(wantLines)) || !slices.Equal(slices.Sorted(slices.Values(lines)), slices.Sorted(slices.Values(wantLines))) {
-				t.Errorf("%q, run %d: exit %d, go test %d\n--- engine\n%s--- go test\n%s", words, run, code, wantCode, got.String(), want.String())
+				t.Errorf("%q, run %d: exit %d, go test %d\n--- engine\n%s--- go test\n%s", words, run, code, wantCode, got.buf.String(), want.buf.String())
 			}
 		}
 	}
