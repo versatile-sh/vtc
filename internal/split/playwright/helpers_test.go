@@ -35,7 +35,7 @@ func (f fakeRunner) Run(_ context.Context, dir, name string, args ...string) ([]
 		return []byte(f.version), nil
 	case slices.Contains(args, "--help"):
 		return []byte(f.help), nil
-	case slices.Contains(args, "--list") && slices.Contains(args, "--reporter=json"):
+	case slices.Contains(args, "--list") && slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--reporter=json") }):
 		return []byte(f.list), nil
 	}
 	return nil, errors.New("unexpected args")

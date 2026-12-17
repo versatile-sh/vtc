@@ -169,7 +169,11 @@ func TestListPassesTheUsersArgumentsAndRefusesTheOnesAShardCannotHonour(t *testi
 		t.Fatal(err)
 	}
 	want := []string{"playwright", "test", "--list", "--reporter=json", "--project", "alpha", "-c", "e2e.config.ts", "--grep=@smoke"}
-	if !slices.Equal(calls[0], want) {
+	got := slices.Clone(calls[0])
+	if reporters, facts, ok := strings.Cut(got[3], ","); ok && filepath.Base(facts) == "facts.cjs" {
+		got[3] = reporters
+	}
+	if !slices.Equal(got, want) {
 		t.Fatalf("argv %q", calls[0])
 	}
 	for _, bad := range []string{"--shard=1/2", "--test-list", "--reporter=line", "--repeat-each=3", "--last-failed", "--only-changed", "-x", "--max-failures=1", "--list"} {

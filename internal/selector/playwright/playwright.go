@@ -97,8 +97,8 @@ func (s Selector) choose(ctx context.Context, req port.SelectRequest, repo port.
 	if reach.All {
 		return port.Selection{All: true, Reason: reach.Reason}, nil
 	}
-	units := reach.Listing.IDs()
-	reason := fmt.Sprintf("%d tests %s", len(units), note)
+	units := reach.Planned().IDs()
+	reason := fmt.Sprintf("%d tests %s", len(reach.Listing.Tests), note)
 	if len(reach.Skipped) > 0 {
 		left := make([]string, len(reach.Skipped))
 		for i, s := range reach.Skipped {

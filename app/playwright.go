@@ -330,7 +330,7 @@ func playwrightListing(ctx context.Context, env Env, t playwrightTarget, since s
 	if reach.All {
 		return reach.Listing, "", "every test, since " + reach.Reason + note, nil
 	}
-	return reach.Listing, ch.Base, fmt.Sprintf("%s import a file changed since %s%s%s", plural(len(reach.Listing.Tests), "test"), short(ch.Base), note, whyText(reach)), nil
+	return reach.Planned(), ch.Base, fmt.Sprintf("%s import a file changed since %s%s%s", plural(len(reach.Listing.Tests), "test"), short(ch.Base), note, whyText(reach)), nil
 }
 
 func trustedCoverage(ctx context.Context, env Env, t playwrightTarget) (*playwright.Coverage, string, error) {
@@ -479,7 +479,7 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 		}
 		var err error
 		if fixed, ok := playwright.FindFixedPortServer(t.dir); ok {
-			fmt.Fprintf(stdout, "webserver %s:%d pins a port without reusing a server, so the shards of this checkout run one at a time; set reuseExistingServer or a port per shard to run them together\n", fixed.File, fixed.Line)
+			fmt.Fprintf(stdout, "webserver %s:%d pins a port, so the shards of this checkout run one at a time; set a port per shard to run them together\n", fixed.File, fixed.Line)
 			err = playwright.WithLock(ctx, filepath.Join(t.dir, ".vtc", "playwright-webserver.lock"), runShard)
 		} else {
 			err = runShard()

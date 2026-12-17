@@ -122,6 +122,15 @@ func inliner() local.Inliner {
 	return nil
 }
 
+func tempOf(environ []string) string {
+	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
+		if v, ok := lookupEnv(environ, k); ok && v != "" {
+			return v
+		}
+	}
+	return os.TempDir()
+}
+
 func self() string {
 	exe, err := os.Executable()
 	if err != nil {

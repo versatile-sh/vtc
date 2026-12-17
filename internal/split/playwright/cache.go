@@ -32,7 +32,7 @@ func CacheRootsOf(dir string, l Listing) *CacheRoots {
 	if l.Root == "" || !ok || len(l.reach.testDirs) == 0 || l.reach.config == "" {
 		return nil
 	}
-	c := &CacheRoots{Root: root, Dependent: len(l.reach.needed) > 0, StopAfter: l.stopAfter}
+	c := &CacheRoots{Root: root, Dependent: l.reach.blind || len(l.reach.needed) > 0, StopAfter: l.stopAfter}
 	for _, g := range append([]string{l.reach.config}, l.reach.setup...) {
 		rel, ok := relativeTo(dir, g)
 		if !ok {
@@ -252,62 +252,17 @@ func Lockfile(dir string) (string, error) {
 	}
 }
 
-// World digests the repository holding dir but node_modules, .git, .vtc, skipped outputs, dot directories outside the
-// test directories and, inside them, the keyed step-relative files (specs and their imports); "" when too big to hash.
+// World digests the repository holding dir but node_modules, version control, .vtc, skipped outputs and, inside the test directories, the
+// keyed step-relative files (specs and their imports); "" when it is too big to hash or a link leaves it.
 func World(dir string, roots CacheRoots, skip, keyed []string) (string, error) {
-	abs, err := filepath.Abs(dir)
+	f, err := Snapshot(dir)
+	if errors.Is(err, errTreeTooBig) {
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}
-	top := abs
-	for d := abs; ; d = filepath.Dir(d) {
-		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
-			top = d
-			break
-		}
-		if filepath.Dir(d) == d {
-			break
-		}
-	}
-	var tests []string
-	for _, t := range roots.TestDirs {
-		tests = append(tests, filepath.Join(abs, filepath.FromSlash(t)))
-	}
-	inTests := func(path string) bool {
-		return slices.ContainsFunc(tests, func(t string) bool { return inside(t, path) })
-	}
-	covered := map[string]bool{}
-	for _, k := range keyed {
-		covered[filepath.Join(abs, filepath.FromSlash(k))] = true
-	}
-	th := &treeHash{h: sha256.New(), skip: map[string]bool{}, omit: func(path string) bool {
-		return covered[path] && inTests(path)
-	}, dots: func(path string) bool {
-		name := filepath.Base(path)
-		return name != ".git" && name != stateDirName && inTests(path)
-	}}
-	realTop, err := filepath.EvalSymlinks(top)
-	if err != nil {
-		return "", err
-	}
-	th.link = func(path string) bool {
-		target, err := filepath.EvalSymlinks(path)
-		if err != nil {
-			return true
-		}
-		rel, err := filepath.Rel(realTop, target)
-		return err == nil && (rel == "." || filepath.IsLocal(rel))
-	}
-	for _, s := range skip {
-		th.skip[filepath.Clean(filepath.Join(abs, filepath.FromSlash(s)))] = true
-	}
-	if err := th.walk(top); err != nil {
-		if errors.Is(err, errTreeTooBig) {
-			return "", nil
-		}
-		return "", err
-	}
-	return hex.EncodeToString(th.h.Sum(nil)), nil
+	return f.World(dir, roots, skip, keyed, nil), nil
 }
 
 const stateDirName = ".vtc"

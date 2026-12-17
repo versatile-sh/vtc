@@ -2,7 +2,11 @@ package playwright_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,5 +61,32 @@ func TestCoverageSelectorValidatesAndRunsEveryTestWithoutABase(t *testing.T) {
 	got, err := sel.Select(context.Background(), port.SelectRequest{Step: split(), Root: "/repo", Changed: []string{"src/app.ts"}})
 	if err != nil || !got.All || got.Reason == "" {
 		t.Fatalf("no base: %+v %v", got, err)
+	}
+}
+
+type loginSuite string
+
+func (root loginSuite) Run(context.Context, string, string, ...string) ([]byte, error) {
+	spec := func(file, project string) map[string]any {
+		return map[string]any{"title": file, "file": file, "specs": []any{map[string]any{"title": "works", "file": file, "line": 1, "column": 1,
+			"tests": []any{map[string]any{"projectName": project, "results": []any{}}}}}}
+	}
+	projects := []any{map[string]any{"name": "setup", "testDir": string(root), "dependencies": []string{}},
+		map[string]any{"name": "chromium", "testDir": string(root), "dependencies": []string{"setup"}}}
+	return json.Marshal(map[string]any{"errors": []any{}, "suites": []any{spec("a.spec.ts", "chromium"), spec("b.spec.ts", "chromium"), spec("login.setup.ts", "setup")},
+		"config": map[string]any{"rootDir": string(root), "configFile": filepath.Join(string(root), "playwright.config.ts"), "version": "1.65.2", "projects": projects, "filteredProjects": projects}})
+}
+
+func TestASelectionHoldsTheSetupPlaywrightRunsBeforeIt(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a.spec.ts", "b.spec.ts", "login.setup.ts", "playwright.config.ts"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("export {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := playwright.Selector{Runner: loginSuite(root)}.Select(t.Context(), port.SelectRequest{Step: split(), Root: root, Base: "base", Changed: []string{"a.spec.ts"}})
+	want := []string{"setup › login.setup.ts:1 › works", "chromium › a.spec.ts:1 › works"}
+	if err != nil || got.All || !slices.Equal(got.Units, want) {
+		t.Fatalf("selection %+v, %v; want %q", got, err, want)
 	}
 }

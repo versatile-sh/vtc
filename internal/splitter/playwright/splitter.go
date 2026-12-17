@@ -160,9 +160,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	out := port.SplitPlan{Balanced: p.Mode != pw.ModeShard, Units: port.Units{All: p.IDs(), Parts: map[string][]string{}}}
-	if len(o.Shared) > 0 {
+	if len(p.Shared) > 0 {
 		for _, test := range p.Tests {
-			if slices.Contains(o.Shared, test.Project) {
+			if slices.Contains(p.Shared, test.Project) {
 				out.Units.Parts["shared"] = append(out.Units.Parts["shared"], test.ID)
 			}
 		}

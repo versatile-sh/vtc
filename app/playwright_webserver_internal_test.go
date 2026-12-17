@@ -34,15 +34,21 @@ func TestWithWebServerLocksSerializesTheShardsOfAFixedPortServer(t *testing.T) {
 	}
 }
 
-func TestWithWebServerLocksLeavesAServerThatReusesAlone(t *testing.T) {
-	dir := t.TempDir()
-	config := "export default {\n  webServer: { reuseExistingServer: true, port: 3000 },\n};\n"
-	if err := os.WriteFile(filepath.Join(dir, "playwright.config.mjs"), []byte(config), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	g := port.Gate{Steps: []port.Step{{ID: "e2e", Split: &port.Split{By: "playwright"}}}}
-	if got := withWebServerLocks(Env{Dir: dir}, g, nil); len(got.Steps[0].Locks) != 0 {
-		t.Fatalf("locks %v", got.Steps[0].Locks)
+func TestWithWebServerLocksSerializesShardsThatWouldReuseEachOthersServer(t *testing.T) {
+	for name, config := range map[string]string{
+		"the template of Playwright":  "export default {\n  webServer: { command: 'npm start', url: 'http://localhost:3000', reuseExistingServer: !process.env.CI },\n};\n",
+		"a port from the environment": "const port = Number(process.env.PORT);\nexport default {\n  webServer: { command: 'npm start', url: `http://localhost:${port}`, reuseExistingServer: true },\n};\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "playwright.config.mjs"), []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			g := port.Gate{Steps: []port.Step{{ID: "e2e", Split: &port.Split{By: "playwright"}}}}
+			if got := withWebServerLocks(Env{Dir: dir}, g, nil); !slices.Equal(got.Steps[0].Locks, []string{webServerLock}) {
+				t.Fatalf("locks %v: two shards would start a server on one port", got.Steps[0].Locks)
+			}
+		})
 	}
 }
 

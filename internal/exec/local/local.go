@@ -23,6 +23,8 @@ import (
 
 const killGrace = 2 * time.Second
 
+const closeGrace = 12 * time.Second
+
 // Executor implements port.Executor: Environ is the environment of every step, Shell runs each command, Faster may put an
 // equal one in its place and Inline may run it in this process instead.
 type Executor struct {
@@ -122,6 +124,10 @@ func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, co
 	dieWithGate(cmd.SysProcAttr)
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = killGrace
+	if inv.Gentle {
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT) }
+		cmd.WaitDelay = closeGrace
+	}
 	err := trace.Run(ctx, cmd)
 	if cmd.ProcessState == nil {
 		return rusage{}, schema.NoExit, fmt.Errorf("start %s: %w", shell, err)

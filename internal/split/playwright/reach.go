@@ -17,6 +17,7 @@ type reachConfig struct {
 	setup    []string
 	testDirs []string
 	needed   map[string]bool
+	blind    bool
 	server   serverInfo
 }
 
@@ -30,6 +31,8 @@ type Reach struct {
 	Listing Listing
 	Skipped []Skip
 	Why     map[string]string
+
+	setup []Test
 }
 
 // Graph is where the import graph keeps its scan cache and the clock that lets it trust a stat stamp; a zero Graph hashes every file.
@@ -190,10 +193,13 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 		}
 		return true
 	})
+	if l.reach.blind {
+		return all("Playwright did not say which projects others depend on")
+	}
 	if i := slices.IndexFunc(narrowed.Tests, func(test Test) bool { return l.reach.needed[test.Project] }); i >= 0 {
 		return all(fmt.Sprintf("%s belongs to project %s, which other projects depend on", narrowed.Tests[i].ID, narrowed.Tests[i].Project))
 	}
-	return Reach{Listing: narrowed, Skipped: skipped, Why: why}, nil
+	return Reach{Listing: narrowed, Skipped: skipped, Why: why, setup: l.setup()}, nil
 }
 
 func (c reachConfig) unsure(changed []string) (string, []string) {

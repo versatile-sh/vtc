@@ -16,7 +16,7 @@ func TestFindFixedPortServer(t *testing.T) {
 	}{
 		"a pinned port with reuse off":        {"export default {\n  webServer: {\n    reuseExistingServer: false,\n    url: 'http://localhost:4000',\n  },\n};\n", 3, true},
 		"a pinned port with no reuse setting": {"export default {\n  webServer: {\n    url: 'http://localhost:4000',\n  },\n};\n", 2, true},
-		"reuse on":                            {"export default {\n  webServer: {\n    reuseExistingServer: !process.env.CI,\n    port: 3000,\n  },\n};\n", 0, false},
+		"reuse on":                            {"export default {\n  webServer: {\n    reuseExistingServer: !process.env.CI,\n    port: 3000,\n  },\n};\n", 2, true},
 		"no webServer":                        {"export default { workers: 4 };\n", 0, false},
 		"a commented line":                    {"export default {\n  // webServer: { reuseExistingServer: false, url: 'http://localhost:4000' },\n  workers: 4,\n};\n", 0, false},
 		"a commented block":                   {"export default {\n  /*\n  webServer: { reuseExistingServer: false, port: 3000 },\n  */\n  workers: 4,\n};\n", 0, false},
