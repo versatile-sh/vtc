@@ -1,0 +1,25 @@
+examples/go/catalog/fault_test.go
+  s_5ef23b16811ebf::t_5888d29d7682a7 1-71
+examples/go/catalog/catalog_test.go
+  s_5ef23b16811ebf::t_5888d29d7682a7 11
+examples/go/catalog/broken_test.go
+  s_5ef23b16811ebf::t_5888d29d7682a7 1-5
+examples/go/README.md
+  s_5ef23b16811ebf::t_2f141d1177a4e9 57-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "258f7918a2a198299946a0f8bc2ff476af1b27ba",
+  "prompts": {},
+  "sessions": {
+    "s_5ef23b16811ebf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "281693e2-c079-41cc-885c-e9cf3d0851f5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
