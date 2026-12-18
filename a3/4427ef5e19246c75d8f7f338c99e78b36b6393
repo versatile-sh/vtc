@@ -1,0 +1,131 @@
+internal/ui/events.go
+  s_64096cc20b07d0::t_a060f1f9512909 1-172
+  s_64096cc20b07d0::t_6790b274ecaf47 173-180
+internal/ui/web/app.js
+  s_64096cc20b07d0::t_bd74118b61d60e 1-314
+  s_64096cc20b07d0::t_07661894563959 315-329
+internal/ui/prompt.go
+  s_64096cc20b07d0::t_40ed05828d8fed 1-174
+  s_64096cc20b07d0::t_93bfa24ef78eea 175-189
+internal/ui/corpus.go
+  s_64096cc20b07d0::t_7af12e35bab878 1-331
+  s_64096cc20b07d0::t_fa8b2d5efc0c2d 332-334
+internal/ui/ledger.go
+  s_64096cc20b07d0::t_513bbbac124889 1-165
+internal/ui/web/views/setup.js
+  s_64096cc20b07d0::t_2593118c74ffeb 14
+  s_64096cc20b07d0::t_68edd0c9b079fe 1-13,15-25
+internal/ui/findings.go
+  s_64096cc20b07d0::t_e06df08537b97d 1-248
+  s_64096cc20b07d0::t_f4dd7942df8706 249-257
+internal/ui/core_test.go
+  s_64096cc20b07d0::t_b2a7f62892f806 1-254
+  s_64096cc20b07d0::t_0070c51c1f8ae8 255-256
+internal/ui/server.go
+  s_64096cc20b07d0::t_248eaee6c03c38 1-288,290-291
+  s_64096cc20b07d0::t_e4607972af9a97 289,292-325
+internal/insight/findings.go
+  s_64096cc20b07d0::t_2a52633e826862 152-156
+internal/ui/agent.go
+  s_64096cc20b07d0::t_cf120410731641 1-124
+internal/ui/agent_test.go
+  s_64096cc20b07d0::t_33869605889a10 1-65
+internal/ui/diagnose.go
+  s_64096cc20b07d0::t_7839b7169446a3 1-240
+internal/ui/diagnose_test.go
+  s_64096cc20b07d0::t_8a27f0e1e8862f 1-51
+internal/ui/flaky.go
+  s_64096cc20b07d0::t_00d4f147f676d8 1-127
+internal/ui/flaky_test.go
+  s_64096cc20b07d0::t_af6a7aefbfea1b 1-41
+internal/ui/insights.go
+  s_64096cc20b07d0::t_bc7ba4c0645178 1-103
+internal/ui/insights_test.go
+  s_64096cc20b07d0::t_10ad9994a2fd18 1-52
+internal/ui/overview.go
+  s_64096cc20b07d0::t_f5c919b3a8051e 1-194
+internal/ui/overview_test.go
+  s_64096cc20b07d0::t_4be4943f9f6408 1-81
+internal/ui/prs.go
+  s_64096cc20b07d0::t_bba4a891e5841f 1-292
+internal/ui/prs_test.go
+  s_64096cc20b07d0::t_42fae28530acf4 1-60
+internal/ui/run.go
+  s_64096cc20b07d0::t_20e4b7cd5068bd 1-304
+internal/ui/run_test.go
+  s_64096cc20b07d0::t_4275a035bd7b7c 1-112
+internal/ui/runs.go
+  s_64096cc20b07d0::t_ef144761405a27 1-83
+internal/ui/runs_test.go
+  s_64096cc20b07d0::t_381987fbfee561 1-30
+internal/ui/setup.go
+  s_64096cc20b07d0::t_87a56d747e00f1 1-82
+internal/ui/setup_test.go
+  s_64096cc20b07d0::t_ceafe6eba0435b 1-41
+internal/ui/shell.go
+  s_64096cc20b07d0::t_4a925ac1040bdc 1-34
+internal/ui/testhistory.go
+  s_64096cc20b07d0::t_9dae7e740d96b9 1-358
+internal/ui/testhistory_test.go
+  s_64096cc20b07d0::t_519d3708476684 1-126
+internal/ui/web/app.css
+  s_64096cc20b07d0::t_f35c248d41d8af 1-152
+internal/ui/web/css/agent.css
+  s_64096cc20b07d0::t_7254cb27d5a81d 1-19
+internal/ui/web/css/diagnose.css
+  s_64096cc20b07d0::t_d8da31490a66d3 1-7
+internal/ui/web/css/flaky.css
+  s_64096cc20b07d0::t_fe274c2f48d75f 1-5
+internal/ui/web/css/insights.css
+  s_64096cc20b07d0::t_dc19f204748510 1-9
+internal/ui/web/css/overview.css
+  s_64096cc20b07d0::t_cac92727ec5bdf 1-8
+internal/ui/web/css/prs.css
+  s_64096cc20b07d0::t_11922d216d1485 1-6
+internal/ui/web/css/run.css
+  s_64096cc20b07d0::t_9556dc07c89759 1-15
+internal/ui/web/css/runs.css
+  s_64096cc20b07d0::t_e1f54c9e6d07ba 1-8
+internal/ui/web/css/setup.css
+  s_64096cc20b07d0::t_f7b8d68ec927cd 1-7
+internal/ui/web/css/test.css
+  s_64096cc20b07d0::t_bdcb601cedda3f 1-14
+internal/ui/web/index.html
+  s_64096cc20b07d0::t_e11750368010ae 1-17
+internal/ui/web/views/agent.js
+  s_64096cc20b07d0::t_2375351ab85be3 1-58
+internal/ui/web/views/diagnose.js
+  s_64096cc20b07d0::t_6baab5620d4af1 1-81
+internal/ui/web/views/flaky.js
+  s_64096cc20b07d0::t_610979de613d34 1-65
+internal/ui/web/views/insights.js
+  s_64096cc20b07d0::t_6cfa4335357a7d 1-96
+internal/ui/web/views/overview.js
+  s_64096cc20b07d0::t_c61a58f08e6159 1-77
+internal/ui/web/views/pr.js
+  s_64096cc20b07d0::t_73a36899bb979a 1-40
+internal/ui/web/views/prs.js
+  s_64096cc20b07d0::t_6be96c805b615b 1-22
+internal/ui/web/views/run.js
+  s_64096cc20b07d0::t_befc78fe69cdd3 1-164
+internal/ui/web/views/runs.js
+  s_64096cc20b07d0::t_c501b88217b2b5 1-67
+internal/ui/web/views/test.js
+  s_64096cc20b07d0::t_80d9b4bbf7ea4e 1-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a34427ef5e19246c75d8f7f338c99e78b36b6393",
+  "prompts": {},
+  "sessions": {
+    "s_64096cc20b07d0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4529815a-bcf4-4f8f-93ea-04b3e7cc21ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
