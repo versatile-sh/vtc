@@ -231,6 +231,10 @@ func dispatch(ctx context.Context, env Env, args []string, stdout, stderr io.Wri
 		err = cleanCmd(env, args[1:], stdout)
 	case "flaky":
 		err = flakyCmd(env, args[1:], stdout)
+	case "ui":
+		err = uiCmd(ctx, env, args[1:], stdout, stderr)
+	case "insight":
+		err = insightCmd(ctx, env, args[1:], stdout)
 	case "explain":
 		err = explainCmd(ctx, env, args[1:], stdout)
 	case "schema":
