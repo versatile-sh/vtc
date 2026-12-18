@@ -1,7 +1,7 @@
 description: "The demo of vtc ui. 13 runs of the full Go example on main and two branches, with a flaky test (TestQuoteCache), a timeout (TestInvoiceExport) fixed on feat/fix-invoice-export and merged with --no-ff, and an open feat/split-close."
 example: go
 origin: https://github.com/example/shop.git
-slow: 13 runs of the full Go example, about 3 minutes
+slow: 13 runs of the full Go example, over a minute
 steps:
   - env: {DEMO_FLAKE: ""}
   - commit: Add the shop packages

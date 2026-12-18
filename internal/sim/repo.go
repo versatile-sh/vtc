@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/versatile-sh/vtc/internal/trace"
 )
 
 const module = "module github.com/versatile-sh/vtc\n"
@@ -35,7 +37,7 @@ func BuildVTC(ctx context.Context, root, dir string) (string, error) {
 	bin := filepath.Join(dir, "vtc")
 	cmd := exec.CommandContext(ctx, "go", "build", "-o", bin, "./cmd/vtc")
 	cmd.Dir = root
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := trace.CombinedOutput(ctx, cmd); err != nil {
 		return "", fmt.Errorf("go build ./cmd/vtc: %w: %s", err, bytes.TrimSpace(out))
 	}
 	return bin, nil

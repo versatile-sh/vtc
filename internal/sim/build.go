@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/versatile-sh/vtc/internal/trace"
 )
 
 // Options say where a scenario is built, with which vtc binary and from which environment (KEY=value entries).
@@ -222,7 +224,7 @@ func (b *builder) git(ctx context.Context, args ...string) error {
 }
 
 func (b *builder) output(ctx context.Context, args ...string) (string, error) {
-	out, err := b.gitCmd(ctx, args...).CombinedOutput()
+	out, err := trace.CombinedOutput(ctx, b.gitCmd(ctx, args...))
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, bytes.TrimSpace(out))
 	}
@@ -285,7 +287,7 @@ func (b *builder) run(ctx context.Context, r Run) error {
 		cmd.Dir, cmd.Env = b.o.Out, env
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
-		err = cmd.Run()
+		err = trace.Run(ctx, cmd)
 		code := cmd.ProcessState.ExitCode()
 		if err != nil && code != 1 {
 			return fmt.Errorf("vtc run --gate %s exited %d: %w\n%s", r.Gate, code, err, tail(out.Bytes()))

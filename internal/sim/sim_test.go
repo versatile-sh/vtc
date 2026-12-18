@@ -117,6 +117,7 @@ func TestScenariosEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	slots := make(chan struct{}, 3)
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			s, err := Load(filepath.Join(Scenarios(root), name+".yml"))
@@ -127,6 +128,8 @@ func TestScenariosEndToEnd(t *testing.T) {
 				t.Skip("short mode: slow scenario: " + s.Slow)
 			}
 			t.Parallel()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			out := t.TempDir()
 			res, err := Build(t.Context(), s, Options{Root: root, Out: out, VTC: bin, Env: os.Environ()})
 			if err != nil {
