@@ -1,0 +1,15 @@
+main .recovered{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:14px;padding:12px 0}
+main .recovered+.recovered{border-top:1px solid var(--line)}
+main .timeline{overflow-x:auto}
+main .timeline .rows{min-width:780px}
+main .shard{display:grid;grid-template-columns:var(--label,42px) 1fr 148px 190px 150px;gap:16px;align-items:center;min-height:39px;border-bottom:1px solid var(--line)}
+main .shard.head{min-height:34px}
+main .shard .meter{position:relative}
+main .shard .meter:after,main .shard .tick{content:'';position:absolute;top:-3px;bottom:-3px;border-left:2px solid var(--ink)}
+main .shard .meter:after{left:var(--limit,100%);border-left:1px dashed var(--blue)}
+main .shard .tick{left:var(--plan,0%)}
+main .shard .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main .fx{margin:0 0 16px}
+main .leaves{margin:0;padding:0;list-style:none}
+main .more{font-size:13px}
+@media (max-width:860px){main .metrics>div{flex:1 1 40%;border-left:0}}

@@ -1,0 +1,7 @@
+main .checks{list-style:none;margin:0;padding:0}
+main .checks li{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;align-items:baseline;padding:13px 22px;border-top:1px solid var(--line)}
+main .checks strong{font-weight:500;color:var(--ink)}
+main .checks .ink{color:#d2d7df}
+main .cmd{gap:12px}
+main .cmd code{overflow-wrap:anywhere}
+@media (max-width:860px){main .checks li{grid-template-columns:minmax(0,1fr);gap:4px}}

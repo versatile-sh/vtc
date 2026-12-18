@@ -1,0 +1,6 @@
+main .prs td:first-child p.subject{margin-top:2px;max-width:46ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main .names{margin:8px 0 0;padding-left:20px;font-size:13px}
+main details summary{font-size:14px}
+main #check-text{white-space:pre-wrap}
+main .metrics .big{white-space:normal}
+@media (max-width:860px){main .prs,main .card .t{display:block;overflow-x:auto}}

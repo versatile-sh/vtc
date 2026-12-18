@@ -1,0 +1,8 @@
+main .listing{overflow:visible}main .listing :is(th,td){padding:6px 11px;white-space:nowrap}
+main .listing th:first-child{border-radius:9px 0 0}main .listing th:last-child{border-radius:0 9px 0 0}
+main .foot{border-top:1px solid var(--line);padding:12px 22px}main button:disabled{opacity:.45;cursor:default}
+main .wrap{flex-wrap:wrap}
+main select,main input[type=search]{min-height:36px;background:var(--panel);color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:0 10px;font:inherit;font-size:14px}
+main input[type=search]{width:280px;max-width:100%}
+main input[type=checkbox]{accent-color:var(--lime)}
+@media (max-width:900px){main .listing{display:block;overflow-x:auto}}

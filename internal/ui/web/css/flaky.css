@@ -1,0 +1,5 @@
+main .tasklist .pick.labels{align-items:end;border-top:0;border-radius:9px 9px 0 0}
+main .tasklist .pick[aria-current=true]{box-shadow:inset 3px 0 var(--lime);background:#1a2016}
+main .tasklist .pick strong{overflow-wrap:anywhere}
+main .tasklist .headnote .between{align-items:baseline}
+main .tasklist .paperfoot{justify-content:space-between}

@@ -149,3 +149,8 @@ func dur(ms int64) string {
 	}
 	return d.Round(10 * time.Millisecond).String()
 }
+
+// FixFor returns the class of fix a finding of kind points to, or "" for a kind with none.
+func FixFor(kind string) string {
+	return fixes[kind]
+}

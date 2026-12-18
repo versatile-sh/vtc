@@ -1318,7 +1318,7 @@ func jestChanges(ctx context.Context, env Env, base string) ([]string, string, e
 		if base, err = defaultBase(ctx, env); err != nil {
 			return nil, "", err
 		}
-		if name, ok := strings.CutPrefix(base, "origin/"); name == gitrepo.Branch(env.Dir) {
+		if name, ok := strings.CutPrefix(base, "origin/"); name == gitrepo.Branch(ctx, env.Dir) {
 			if !ok {
 				return nil, name + " is the default branch itself, so there is no base to compare with (fix: pass --base <rev>)", nil
 			}

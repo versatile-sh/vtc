@@ -989,3 +989,46 @@ func (Repo) DefaultBranch(ctx context.Context, dir string) (string, error) {
 	}
 	return "", fmt.Errorf("no default branch found: origin/HEAD is not set and there is no main or master (fix: pass --base <rev>): %w", port.ErrInvalid)
 }
+
+func branchFromGit(ctx context.Context, dir string) string {
+	out, err := output(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	name := strings.TrimSpace(out)
+	if err != nil || strings.ContainsAny(name, "\n\r") {
+		return ""
+	}
+	return name
+}
+
+func safeRev(rev string) bool {
+	return rev != "" && !strings.HasPrefix(rev, "-") && !strings.Contains(rev, "..") && !strings.ContainsAny(rev, " \t\n\r\\~^:?*[")
+}
+
+// RemoteURL returns the URL of the origin remote of the repository holding dir, or "" when it has none.
+func RemoteURL(ctx context.Context, dir string) string {
+	out, err := output(ctx, dir, "remote", "get-url", "origin")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// IsAncestor reports whether commit is an ancestor of rev, or rev itself, in the repository holding dir.
+func IsAncestor(ctx context.Context, dir, commit, rev string) bool {
+	if !safeRev(commit) || !safeRev(rev) {
+		return false
+	}
+	_, err := output(ctx, dir, "merge-base", "--is-ancestor", commit, rev)
+	return err == nil
+}
+
+// Subject returns the subject line of commit in the repository holding dir, or "" when git cannot name it.
+func Subject(ctx context.Context, dir, commit string) string {
+	if !safeRev(commit) {
+		return ""
+	}
+	out, err := output(ctx, dir, "log", "-1", "--format=%s", commit, "--")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
