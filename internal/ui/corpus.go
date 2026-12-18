@@ -101,6 +101,7 @@ type Run struct {
 	Full       bool           `json:"full"`
 	ShardsOf   int            `json:"shards_of"`
 	Shards     []Shard        `json:"shards"`
+	Missing    []int          `json:"missing_shards,omitempty"`
 	Tests      []runrec.Unit  `json:"-"`
 	Packages   []runrec.Unit  `json:"-"`
 	Flaky      []runrec.Flaky `json:"-"`
@@ -286,6 +287,18 @@ func finish(run *Run) {
 	run.Full = run.Cache.Unaffected == 0 && run.Status != "cancelled"
 	if run.Kind == runrec.KindShard {
 		run.Full = run.Full && len(run.Shards) == run.ShardsOf
+		seen := map[int]bool{}
+		for _, s := range run.Shards {
+			seen[s.Index] = true
+		}
+		for i := range run.ShardsOf {
+			if !seen[i] {
+				run.Missing = append(run.Missing, i)
+			}
+		}
+		if len(run.Missing) > 0 {
+			run.Status = worse(run.Status, "failed")
+		}
 	}
 	for _, p := range run.Packages {
 		if i, ok := at[p.Step]; ok {

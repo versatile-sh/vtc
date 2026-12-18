@@ -98,6 +98,28 @@ func TestLoadGroupsTheCIShardRecordsOfOneRun(t *testing.T) {
 	}
 }
 
+func TestACIRunWithAShardThatLeftNoRecordFails(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "runs")
+	for _, i := range []int{0, 2} {
+		r := record("20261215T12000"+string(rune('0'+i))+"Z-aaaaaaa-shard"+string(rune('0'+i))+"-test", "main", "aaaaaaa", time.Duration(i)*time.Second, "passed",
+			runrec.Unit{Name: "p.TestX" + string(rune('A'+i)), Step: "test", Outcome: "pass", MS: 100})
+		r.Kind, r.Task, r.Shard = runrec.KindShard, "test", &runrec.ShardOf{Index: i, Of: 3}
+		r.Steps = []runrec.Step{{ID: "test", Status: "passed", WallMS: 5_000, EstimateMS: 4_000}}
+		write(t, root, r)
+	}
+	c, err := Load(root, filepath.Join(t.TempDir(), "ui"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := c.Runs[0]
+	if r.Status != "failed" || r.Full || len(r.Missing) != 1 || r.Missing[0] != 1 {
+		t.Fatalf("run with a lost shard: status %q full %v missing %v", r.Status, r.Full, r.Missing)
+	}
+	if got := rnTitle(r, nil); got != "Shard 1 of 3 left no record" {
+		t.Fatalf("title %q", got)
+	}
+}
+
 func TestFindingsKeepTheirNumberAndCloseWhenTheLatestRunNoLongerShowsThem(t *testing.T) {
 	root, state := fixture(t)
 	c, _ := Load(root, state)

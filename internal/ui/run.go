@@ -192,6 +192,10 @@ func rnTitle(run Run, failures []rnFailure) string {
 	switch {
 	case run.Status == "cancelled":
 		return "Run cancelled"
+	case len(run.Missing) == 1:
+		return fmt.Sprintf("Shard %d of %d left no record", run.Missing[0], run.ShardsOf)
+	case len(run.Missing) > 1:
+		return fmt.Sprintf("%d of %d shards left no record", len(run.Missing), run.ShardsOf)
 	case n > 0:
 		count := fmt.Sprint(n)
 		if n < len(numberWords) {
