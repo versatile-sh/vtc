@@ -72,6 +72,12 @@ The connections:
   tampering: a client that can write the store can make a test report as passed or place compiled code into the test
   binaries that run. Give write access only to trusted CI jobs and read access elsewhere.
 - **A local probe before replaying Playwright results.** vtc connects to `127.0.0.1` and `::1` on the port of each origin the tests use, to refuse a replay when a server it did not start already answers (`internal/split/playwright`). It contacts no other host.
+- **The local web app, on request.** `vtc ui` listens on a loopback address (`127.0.0.1:7357` by default; it refuses
+  any other) and serves pages and JSON built from `.vtc/runs` (`internal/ui`, `app/ui.go`). It answers only requests
+  whose `Host` is a loopback name or address, so a web page cannot reach it through DNS rebinding, sends a
+  `Content-Security-Policy` that loads nothing from another origin, and changes state only on a `POST` that carries the
+  `X-VTC-UI` header, which a page of another origin cannot send without a CORS preflight vtc ui never grants. Those
+  writes stay under `.vtc/ui/`. Anyone with a shell on the same machine can read the pages, as they can read `.vtc/runs`.
 - **The vxtest engine local build socket.** The engine shares a build between its processes on this machine over a local socket (`vxc/test/build`); it leaves the machine through no connection.
 - **The programs vtc runs.** `go`, `git`, `mise`, `node` and the project's tests use the network under their own
   settings (`GOPROXY`, `GOTOOLCHAIN`, npm configuration).

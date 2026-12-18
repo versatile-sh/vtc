@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `vtc ui` serves a local web app over the run records on a loopback address: an overview of the default branch, runs and their shards against the plan, shard diagnosis, test history, flaky tests, numbered findings each with a prompt for a coding agent, the handoff of a prompt to a branch and its confirmation on the default branch, and branches compared with the default branch. It answers only loopback hosts, loads nothing from another origin and writes only under `.vtc/ui/`. `vtc insight [n] [--prompt]` lists the same findings and prints a prompt as Markdown.
 - `vtc test --shard --results <file>` replays the passing results of earlier CI runs and writes those of a passed shard beside its record, and `vtc check --results <file>` joins the results of all shards into one file for the next run, so a package replays on whichever machine the next plan puts it. Only passed shards of the checked plan give results, a damaged entry is left out and its tests run, and nothing is written in a `pull_request_target` or `workflow_run` run. Results of another engine version are not used. The shard record gains the optional `results_sha256`. The README no longer says that `action/deps-cache` with `results` replays the tests of the default engine: that cache holds only what `go test` keeps.
 - A shard that fails with no failed test prints the last lines of its log as `error` lines, so a command the shell could not run shows its cause in the CI log.
 - `vtc plan --shards` warns on stderr when one shard is estimated at more than twice the median shard: its biggest unit could not be cut or its recorded times are stale.
@@ -62,6 +63,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **The replay of Jest files in CI mode is off** unless `VTC_RESULT_CACHE=on` is set; before, it was on unless `VTC_RESULT_CACHE=off` was set.
 
 ### Fixed
+
+- On macOS and every platform but Linux the run record names the branch again: the branch was read only through the in-process repository lookup, which needs a Linux file system call, so records written elsewhere had no `branch`.
 
 - The OTLP export percent-decodes header keys and values without turning `+` into a space, names only the signal and the failure class (`connection refused`, `timed out`, ...) when a request fails, never the collector host or port, and refuses redirects, so `OTEL_EXPORTER_OTLP_HEADERS` is never forwarded and a 3xx counts as a failed export (#334).
 - A test whose subtests all share a name that begins with a slash, such as `/api/users` and `/api/items`, is cut by subtest correctly: the shard with the remainder did not skip the subtests of the other shards, so they ran twice and `vtc check` failed. A test now proves with the matcher of `testing` itself that every subtest name runs in exactly one shard.
