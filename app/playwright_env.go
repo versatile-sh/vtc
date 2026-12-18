@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -30,6 +33,23 @@ func keepTransforms(step port.Step, environ []string) port.Step {
 	}
 	step.Env = env
 	return step
+}
+
+func onlyMarked(env Env, step port.Step, whole []string, err error, live io.Writer) (port.SplitPlan, bool) {
+	var f *playwright.FocusError
+	if !env.marks || !errors.As(err, &f) || inCI(env, step) {
+		return port.SplitPlan{}, false
+	}
+	fmt.Fprintf(live, "only     %s  test.only at %s leaves out %d of %d tests, as in npx playwright test\n", step.ID, f.Where(), f.Left, f.Of)
+	return port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Whole: true, Note: "unsplit, for test.only"}, true
+}
+
+func inCI(env Env, step port.Step) bool {
+	v, set := step.Env["CI"]
+	if !set {
+		v, _ = env.lookup("CI")
+	}
+	return v != "" && v != "0" && v != "false"
 }
 
 type keeper interface {

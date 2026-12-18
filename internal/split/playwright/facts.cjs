@@ -8,8 +8,9 @@ class Facts {
     return false;
   }
 
-  onBegin(config) {
+  onBegin(config, suite) {
     this.config = config;
+    this.focus = focusOf(config.rootDir, suite);
     this.write({});
   }
 
@@ -25,8 +26,30 @@ class Facts {
       baseURL: (p.use && p.use.baseURL) || '',
       storageState: p.use && typeof p.use.storageState === 'string' ? p.use.storageState : '',
     }));
-    fs.writeFileSync(path.join(__dirname, 'facts.json'), JSON.stringify({ projects, ...more }));
+    fs.writeFileSync(path.join(__dirname, 'facts.json'), JSON.stringify({ projects, focus: this.focus, ...more }));
   }
+}
+
+function focusOf(root, suite) {
+  const tests = {};
+  let marked = false;
+  const at = l => `${path.relative(root, l.file).split(path.sep).join('/')}:${l.line}`;
+  const visit = (parent, titles, way) => {
+    const suites = parent.suites || [];
+    [...suites, ...(parent.tests || [])].forEach((entry, i) => {
+      const only = entry._only && entry.location ? at(entry.location) : '';
+      if (only) marked = true;
+      const here = [...way, { node: `${way.length ? way[way.length - 1].node : ''}/${i}`, only }];
+      if (i < suites.length) visit(entry, entry.type === 'describe' && entry.title ? [...titles, entry.title] : titles, here);
+      else tests[[projectOf(entry), at(entry.location), ...titles, entry.title].join(' \u203a ')] = here;
+    });
+  };
+  if (suite) visit(suite, [], []);
+  return marked ? tests : undefined;
+}
+
+function projectOf(test) {
+  return test.titlePath()[1] || '';
 }
 
 async function ownReporters(file) {

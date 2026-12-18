@@ -535,6 +535,9 @@ func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, e
 	trace.File(ctx, "read", r.env.times().Path(step.ID))
 	g.req.Root = root
 	p, err := sp.Plan(ctx, g.req)
+	if only, ok := onlyMarked(r.env, step, whole, err, r.live); ok {
+		p, err = only, nil
+	}
 	switch {
 	case err == nil:
 		p.Note = narrowNote(p.Note, g.req.Only)

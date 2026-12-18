@@ -188,6 +188,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 			return !slices.Contains(req.Only, test.ID) && !slices.Contains(o.Shared, test.Project)
 		})
 	}
+	if err := listing.LeftOut(); err != nil {
+		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
+	}
 	in := pw.Input{Listing: listing, Args: o.Args, Times: req.Times, Count: 1, Level: o.Level, Mode: pw.ModeGrep,
 		Reporters: []string{"line"}, Shared: o.Shared, Overhead: o.Overhead, Default: o.Default, Narrowed: len(req.Only) > 0}
 	if supported {

@@ -185,6 +185,7 @@ func runOrPlan(ctx context.Context, env Env, c command, args []string, stdout, s
 	}
 	env.overlap = o.overlap
 	env.debug = o.debug
+	env.marks = true
 	ctx = withGoEnvMemo(ctx)
 	_, loading := trace.Start(ctx, "config", "load")
 	cfg, err := loadConfig(env)

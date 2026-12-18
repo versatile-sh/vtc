@@ -232,6 +232,9 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	if err := listing.LostReporter(version); err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
+	if err := listing.LeftOut(); err != nil {
+		return fmt.Errorf("task %q: %w", t.step.ID, err)
+	}
 	tree, err := playwright.TreeOf(t.dir, listing)
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
@@ -439,7 +442,8 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	if err != nil {
 		return err
 	}
-	if err := refuseStalePlan(ctx, t, file, stdout); err != nil {
+	only, err := refuseStalePlan(ctx, t, file, stdout)
+	if err != nil {
 		return fmt.Errorf("shard %d refused: %w", shard, err)
 	}
 	dir := *outDir
@@ -455,7 +459,11 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	start := env.Now()
 	run := plan
 	var rc *pwCache
-	if *useCache && len(plan.Shards[shard].IDs) > 0 {
+	switch {
+	case !*useCache || len(plan.Shards[shard].IDs) == 0:
+	case only != "":
+		fmt.Fprintf(stdout, "cache    off: the suite has a test.only (%s)\n", only)
+	default:
 		var why string
 		if rc, why = openPlaywrightCache(ctx, env, t, file, shard); rc == nil {
 			fmt.Fprintf(stdout, "cache    off: %s\n", why)
@@ -569,30 +577,30 @@ func recordShard(env Env, dir, reportPath string, plan playwright.Plan, shard in
 	return verdict, pwWrite(filepath.Join(dir, playwrightRecord), append(encoded, '\n'))
 }
 
-func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.File, stdout io.Writer) error {
+func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.File, stdout io.Writer) (string, error) {
 	if v, err := t.tests.Installed(ctx, t.dir); err != nil {
-		return err
+		return "", err
 	} else if file.Version != "" && v != file.Version {
-		return fmt.Errorf("this machine has Playwright %s and the plan was made with %s (fix: plan again here, or install the same version)", v, file.Version)
+		return "", fmt.Errorf("this machine has Playwright %s and the plan was made with %s (fix: plan again here, or install the same version)", v, file.Version)
 	}
 	if file.Tree != nil {
 		if same, err := file.Tree.Same(t.dir); err != nil {
-			return err
+			return "", err
 		} else if !same && file.Plan.Changed != "" {
-			return fmt.Errorf("the tree changed since a plan narrowed to the change since %s (fix: plan again on this tree)", short(file.Plan.Changed))
+			return "", fmt.Errorf("the tree changed since a plan narrowed to the change since %s (fix: plan again on this tree)", short(file.Plan.Changed))
 		} else if !same {
 			fmt.Fprintf(stdout, "note     the tree changed since the plan\n")
 		}
 	}
 	listing, err := t.tests.List(ctx, t.dir, file.Plan.Args)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if listing.Digest() == cmpOr(file.Suite, file.Plan.Digest) {
-		return nil
+		return listing.Focused(), listing.Of(file.Plan.IDs()).LeftOut()
 	}
 	if file.Plan.Changed != "" {
-		return errors.New("this tree and environment list other tests than the plan, which holds only what a change reaches (fix: plan again here; a variable that makes tests must be set in the plan job too)")
+		return "", errors.New("this tree and environment list other tests than the plan, which holds only what a change reaches (fix: plan again here; a variable that makes tests must be set in the plan job too)")
 	}
 	planned := map[string]bool{}
 	for _, id := range file.Plan.IDs() {
@@ -610,7 +618,7 @@ func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.Fi
 		gone = append(gone, id)
 	}
 	slices.Sort(gone)
-	return fmt.Errorf("this tree and environment list other tests than the plan: %d added%s, %d gone%s (fix: plan again here; a variable that makes tests must be set in the plan job too)", len(added), firstOf(added), len(gone), firstOf(gone))
+	return "", fmt.Errorf("this tree and environment list other tests than the plan: %d added%s, %d gone%s (fix: plan again here; a variable that makes tests must be set in the plan job too)", len(added), firstOf(added), len(gone), firstOf(gone))
 }
 
 func firstOf(ids []string) string {

@@ -25,6 +25,8 @@ type Listing struct {
 	inputs        []string
 	outputs       []string
 	reach         reachConfig
+	focus         focus
+	after         map[string][]string
 	stopAfter     int
 	unread        bool
 }
@@ -120,7 +122,9 @@ func (t *Tests) listing(items []parsed, rep jsonReport, told configFacts) Listin
 		l.reach.testDirs = append(l.reach.testDirs, p.TestDir)
 	}
 	l.reach.blind = !known
+	l.focus, l.after = told.Focus, map[string][]string{}
 	for _, p := range facts {
+		l.after[p.Name] = append(slices.Clone(p.Dependencies), p.Teardown)
 		for _, d := range append(slices.Clone(p.Dependencies), p.Teardown) {
 			if d != "" {
 				l.reach.needed[d] = true

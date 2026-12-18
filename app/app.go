@@ -54,6 +54,7 @@ type Env struct {
 	build   buildMark
 	overlap bool
 	debug   bool
+	marks   bool
 }
 
 func (env Env) temp() string {

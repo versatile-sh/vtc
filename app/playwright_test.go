@@ -73,6 +73,9 @@ func fakeNpx(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
+		if err := fakeFocus(raw, args); err != nil {
+			return 2
+		}
 		os.Stdout.Write(raw)
 		return 0
 	}
@@ -112,6 +115,9 @@ func fakeNpx(args []string) int {
 		}
 	} else {
 		picked = listing.Tests
+	}
+	if slices.ContainsFunc(picked, fakeMarked) {
+		picked = slices.DeleteFunc(slices.Clone(picked), func(t playwright.Test) bool { return !fakeMarked(t) })
 	}
 	if drop := os.Getenv("FAKE_DROP"); drop != "" {
 		picked = slices.DeleteFunc(slices.Clone(picked), func(t playwright.Test) bool { return strings.Contains(t.ID, drop) })
@@ -185,6 +191,39 @@ func fakeNpx(args []string) int {
 		}
 	}
 	return exit
+}
+
+func fakeMarked(t playwright.Test) bool {
+	only := os.Getenv("FAKE_ONLY")
+	return only != "" && strings.Contains(t.ID, only)
+}
+
+func fakeFocus(raw []byte, args []string) error {
+	at := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "--reporter=json,") })
+	if at < 0 || os.Getenv("FAKE_ONLY") == "" {
+		return nil
+	}
+	pw, err := playwright.New(staticList(raw))
+	if err != nil {
+		return err
+	}
+	listing, err := pw.List(context.Background(), "/x", nil)
+	if err != nil {
+		return err
+	}
+	focus := map[string][]map[string]string{}
+	for k, t := range listing.Tests {
+		only := ""
+		if fakeMarked(t) {
+			only = fmt.Sprintf("%s:%d", t.File, t.Line)
+		}
+		focus[t.ID] = []map[string]string{{"node": "/0"}, {"node": fmt.Sprintf("/0/%d", k), "only": only}}
+	}
+	doc, err := json.Marshal(map[string]any{"focus": focus})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(filepath.Dir(strings.TrimPrefix(args[at], "--reporter=json,")), "facts.json"), doc, 0o600)
 }
 
 const playwrightProject = `version: 1
