@@ -350,3 +350,43 @@ func (f telling) Run(ctx context.Context, dir, name string, args ...string) ([]b
 	}
 	return f.fake.Run(ctx, dir, name, args...)
 }
+
+func TestCheckTakesASetupThatRanOnlyInTheShardsOfPlaywrightThatNeedIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		times map[string]time.Duration
+		setup [2]int
+		ok    bool
+	}{
+		"its own shards, one needs the setup":        {setup: [2]int{1, 0}, ok: true},
+		"its own shards, both need it":               {setup: [2]int{1, 1}, ok: true},
+		"its own shards, the setup never ran":        {setup: [2]int{0, 0}},
+		"its own shards, twice in one":               {setup: [2]int{3, 0}},
+		"a test list that names it, lost in a shard": {times: allTimes(t), setup: [2]int{1, 0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sp, req := requestOf(t, step(2, map[string][]string{"shared": {"beta"}}), c.times)
+			plan, err := sp.Plan(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Units = plan.Units
+			ran := make([]port.ShardResults, 2)
+			free := 0
+			for _, id := range plan.Units.All {
+				if strings.HasPrefix(id, "alpha") {
+					ran[free%2].Tests = append(ran[free%2].Tests, port.TestResult{Name: id, Result: "passed"})
+					free++
+					continue
+				}
+				for shard, n := range c.setup {
+					for range n {
+						ran[shard].Tests = append(ran[shard].Tests, port.TestResult{Name: id, Result: "passed"})
+					}
+				}
+			}
+			if err := sp.Check(t.Context(), req, ran); (err == nil) != c.ok || (err != nil && !errors.Is(err, balance.ErrIncomplete)) {
+				t.Fatalf("check says %v, want ok %v", err, c.ok)
+			}
+		})
+	}
+}

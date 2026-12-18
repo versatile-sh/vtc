@@ -10,6 +10,16 @@ import (
 // CheckRan fails unless each planned test ran exactly once and nothing unplanned ran.
 // A shared id must run once in every shard that ran a non-shared test; ran holds the ids each shard executed.
 func CheckRan(planned, shared []string, ran [][]string) error {
+	return checkRan(planned, shared, ran, false)
+}
+
+// CheckOwnShards is CheckRan for Playwright's own --shard: it runs a project others depend on only in the shards that hold a dependent, so a
+// shared id must run in one of them at least and at most once in each.
+func CheckOwnShards(planned, shared []string, ran [][]string) error {
+	return checkRan(planned, shared, ran, true)
+}
+
+func checkRan(planned, shared []string, ran [][]string, own bool) error {
 	isShared := make(map[string]bool, len(shared))
 	for _, id := range shared {
 		isShared[id] = true
@@ -35,14 +45,17 @@ func CheckRan(planned, shared []string, ran [][]string) error {
 	}
 	var missing, doubled, unexpected []string
 	for _, id := range planned {
-		want := 1
+		least, most := 1, 1
 		if isShared[id] {
-			want = active
+			least, most = active, active
+			if own {
+				least, most = 1, max(1, active)
+			}
 		}
 		switch n := count[id]; {
-		case n < want:
+		case n < least:
 			missing = append(missing, id)
-		case n > want:
+		case n > most:
 			doubled = append(doubled, id)
 		}
 	}
@@ -67,7 +80,7 @@ func (p Plan) Check(reports [][]byte) error {
 			ran[i] = append(ran[i], r.ID)
 		}
 	}
-	return CheckRan(p.IDs(), p.sharedIDs(), ran)
+	return checkRan(p.IDs(), p.sharedIDs(), ran, p.Mode == ModeShard)
 }
 
 // IDs returns the planned test ids in listing order.

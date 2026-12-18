@@ -32,6 +32,8 @@ const RawSuffix = ".cov"
 
 const (
 	resultsEnv   = `PLAYWRIGHT_JSON_OUTPUT_FILE="$VTC_RESULTS"`
+	sharedPart   = "shared"
+	ownPart      = "shared in its own shards"
 	listVar      = `"$l"`
 	listSentinel = "\x00list"
 	emptyReport  = `printf '{"suites":[]}' > "$VTC_RESULTS"`
@@ -224,9 +226,13 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 	}
 	out := port.SplitPlan{Balanced: p.Mode != pw.ModeShard, Units: port.Units{All: p.IDs(), Parts: map[string][]string{}}}
 	if len(p.Shared) > 0 {
+		part := sharedPart
+		if p.Mode == pw.ModeShard {
+			part = ownPart
+		}
 		for _, test := range p.Tests {
 			if slices.Contains(p.Shared, test.Project) {
-				out.Units.Parts["shared"] = append(out.Units.Parts["shared"], test.ID)
+				out.Units.Parts[part] = append(out.Units.Parts[part], test.ID)
 			}
 		}
 	}
@@ -330,7 +336,7 @@ func (s Splitter) Verify(ctx context.Context, req port.SplitRequest) (port.Split
 	for i, sh := range got.plan.Shards {
 		ran[i] = sh.IDs
 	}
-	if err := pw.CheckRan(got.listing.IDs(), out.Units.Parts["shared"], ran); err != nil {
+	if err := pw.CheckRan(got.listing.IDs(), out.Units.Parts[sharedPart], ran); err != nil {
 		return out, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	return out, nil
@@ -348,7 +354,11 @@ func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.Shard
 			shards[i] = append(shards[i], t.Name)
 		}
 	}
-	if err := pw.CheckRan(req.Units.All, req.Units.Parts["shared"], shards); err != nil {
+	check, shared := pw.CheckRan, req.Units.Parts[sharedPart]
+	if own := req.Units.Parts[ownPart]; len(own) > 0 {
+		check, shared = pw.CheckOwnShards, own
+	}
+	if err := check(req.Units.All, shared, shards); err != nil {
 		return fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	return nil
