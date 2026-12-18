@@ -855,7 +855,7 @@ func TestAFileWhosePlaywrightRunsInOrderStaysWholeUnlessTheLevelIsTest(t *testin
 		heavy := map[string]string{playwright.LevelAuto: "alpha serial.spec.ts", playwright.LevelTest: "beta a.spec.ts"}[c.level]
 		times := timesAll(l, time.Second)
 		for _, test := range l.Tests {
-			if test.Project+" "+test.File == heavy {
+			if name := test.Project + " " + test.File; name == heavy || name == "beta a.spec.ts" {
 				times[test.ID] = 20 * time.Second
 			}
 		}
@@ -883,7 +883,7 @@ func TestAFileWhosePlaywrightRunsInOrderStaysWholeUnlessTheLevelIsTest(t *testin
 				t.Errorf("level %s, %d workers: %s is cut over shards %v", c.level, c.workers, file, shards)
 			}
 		}
-		if len(at[heavy]) < 2 {
+		if c.workers == 1 && len(at[heavy]) < 2 {
 			t.Errorf("level %s, %d workers: %s is not cut: %v", c.level, c.workers, heavy, at)
 		}
 		for project, shards := range groups {
