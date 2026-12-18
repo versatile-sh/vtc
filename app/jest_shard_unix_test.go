@@ -421,6 +421,33 @@ func TestJestAffectedRunsATestWhosePackageMayReadTheChangeAndAllAfterAnEditInNod
 	run("affected 4 of 4 test files: every test file runs: node_modules/rd/i.js is newer than the install record")
 }
 
+func TestJestAffectedRunsEveryFileWhenVtcCannotTellWhatAnImportNames(t *testing.T) {
+	for name, c := range map[string]struct{ config, file, body, want string }{
+		"a resolver": {"resolver: '<rootDir>/part.js'", "part.js", "module.exports = (r, o) => o.defaultResolver(r === './x' ? './y' : r, o)\n", "a custom resolver decides"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, dir := twoPlainTests(t)
+			manifest := strings.Replace(string(mustRead(t, filepath.Join(dir, "package.json"))), `"jest": {`, `"unused": {`, 1)
+			for file, body := range map[string]string{
+				"package.json": manifest, "jest.config.js": "module.exports = { transform: {}, " + c.config + " }\n", c.file: c.body, "src/x.js": "module.exports = 1\n", "src/y.js": "module.exports = 1\n",
+				"node_modules/babel-plugin-rd/package.json": `{"name":"babel-plugin-rd","main":"i.js"}`,
+				"node_modules/babel-plugin-rd/i.js": "const n = () => Number(require('fs').readFileSync('src/y.js', 'utf8').match(/[0-9]/)[0])\n" +
+					"module.exports = ({ types: t }) => ({ visitor: { Identifier(p) { if (p.node.name === 'WORD') p.replaceWith(t.numericLiteral(n())) } } })\n",
+				"src/x.test.js": "test('x', () => { expect(require('./x')).toBe(1) })\n", "src/y.test.js": "test('y', () => { expect(require('./y')).toBeGreaterThan(0) })\n",
+			} {
+				writeJestFile(t, dir, file, body)
+			}
+			writeJestFile(t, dir, "node_modules/.package-lock.json", "{}\n")
+			commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")
+			writeJestFile(t, dir, "src/y.js", "module.exports = 2\n")
+			r := cli(t, env, "jest", "run", "--affected", "--base", "HEAD")
+			if !strings.Contains(r.stdout, "affected 4 of 4 test files: every test file runs: ") || !strings.Contains(r.stdout, c.want) {
+				t.Fatalf("%d\n%s%s", r.code, r.stdout, r.stderr)
+			}
+		})
+	}
+}
+
 func TestJestRunOnTheDefaultBranchItselfRunsEveryFile(t *testing.T) {
 	env, dir := twoPlainTests(t)
 	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")

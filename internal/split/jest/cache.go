@@ -51,6 +51,8 @@ type Project struct {
 	SnapshotResolver     string            `json:"snapshotResolver"`
 	Runner               string            `json:"runner"`
 	TestEnvironment      string            `json:"testEnvironment"`
+	Resolver             string            `json:"resolver"`
+	Haste                haste             `json:"haste"`
 	raw                  json.RawMessage
 }
 
@@ -72,7 +74,26 @@ var (
 	}
 )
 
-// SoleProject decodes the one project config of a listing; several projects or a custom snapshotResolver are refused.
+type haste struct {
+	DefaultPlatform string   `json:"defaultPlatform"`
+	ImplModulePath  string   `json:"hasteImplModulePath"`
+	Platforms       []string `json:"platforms"`
+}
+
+func (p Project) unresolvable() string {
+	switch {
+	case p.SnapshotResolver != "":
+		return "a custom snapshotResolver names snapshots vtc cannot find"
+	case p.Resolver != "":
+		return "a custom resolver decides what an import names"
+	case p.Haste.DefaultPlatform != "" || p.Haste.ImplModulePath != "" || len(p.Haste.Platforms) > 0:
+		return "the haste config names files by platform or by a name of their own"
+	}
+	return ""
+}
+
+// SoleProject decodes the one project config of a listing; several projects, or a config that resolves imports or snapshots in a way
+// of its own, are refused.
 func SoleProject(l Listing) (Project, error) {
 	if len(l.Configs) != 1 {
 		return Project{}, fmt.Errorf("%w, not %d", errOneProject, len(l.Configs))
@@ -81,8 +102,8 @@ func SoleProject(l Listing) (Project, error) {
 	if err := json.Unmarshal(l.Configs[0], &p); err != nil {
 		return Project{}, fmt.Errorf("jest project config: %w", err)
 	}
-	if p.SnapshotResolver != "" {
-		return Project{}, errors.New("a custom snapshotResolver names snapshots the result cache cannot key")
+	if why := p.unresolvable(); why != "" {
+		return Project{}, errors.New(why)
 	}
 	p.raw = l.Configs[0]
 	return p, nil

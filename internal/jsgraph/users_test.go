@@ -22,3 +22,22 @@ func TestReachedNamesFilesOutsideTheRootAndSharedWhatEveryTestLoads(t *testing.T
 		t.Errorf("Shared = %q, want %q", got, want)
 	}
 }
+
+func TestALinkReachesTheFileItPointsTo(t *testing.T) {
+	root := materialize(t, map[string]string{
+		"package.json": "{}\n", "real/x.js": "require('./y')\n", "real/y.js": "1\n", "file.test.js": "require('./x')\n", "dir.test.js": "require('./src/x')\n", "plain.test.js": "1\n",
+	}, map[string]string{"x.js": "real/x.js", "src": "real"})
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []string{"dir.test.js", "file.test.js", "plain.test.js"}
+	for changed, want := range map[string][]string{"real/x.js": tests[:2], "real/y.js": tests[:2], "x.js": tests[1:2]} {
+		if got, all, why := g.Affected([]string{changed}, tests); all || !slices.Equal(got, want) {
+			t.Errorf("%s: %q (all %v, %s), want %q", changed, got, all, why, want)
+		}
+	}
+	if got, want := g.Reached("dir.test.js"), []string{"dir.test.js", "real/x.js", "real/y.js"}; !slices.Equal(got, want) {
+		t.Errorf("Reached = %q, want %q", got, want)
+	}
+}
