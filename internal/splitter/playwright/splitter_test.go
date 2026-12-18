@@ -404,7 +404,7 @@ func TestEachShardWritesToAnOutputFolderOfItsOwn(t *testing.T) {
 				t.Errorf("%s: shard %d runs %s, want%s", name, i+1, s.Run[0], want)
 			}
 		}
-		if !slices.Equal(plan.Clear, []string{filepath.FromSlash("/repo/test-results")}) {
+		if !slices.Equal(plan.Clear, []string{"/repo/test-results"}) {
 			t.Errorf("%s: clears %q, want the folder Playwright clears", name, plan.Clear)
 		}
 		sp, req = requestOf(t, step(1, nil), times)
