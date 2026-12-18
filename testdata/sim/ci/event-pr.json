@@ -1,0 +1,15 @@
+{
+  "action": "synchronize",
+  "number": 42,
+  "pull_request": {
+    "number": 42,
+    "title": "Add billing rate check",
+    "state": "open",
+    "head": {
+      "ref": "feat/billing-rate"
+    },
+    "base": {
+      "ref": "main"
+    }
+  }
+}

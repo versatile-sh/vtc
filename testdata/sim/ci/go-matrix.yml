@@ -1,0 +1,129 @@
+name: go tests (sim)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  TASK: test
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Stage prebuilt vtc
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cp /vtc-sim-bin/vtc "$RUNNER_TEMP/bin/vtc"
+          chmod +x "$RUNNER_TEMP/bin/vtc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin/vtc
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vtc/times.json
+          key: vtc-times-${{ env.TASK }}-${{ github.run_id }}
+          restore-keys: vtc-times-${{ env.TASK }}-
+      - run: '"$RUNNER_TEMP/bin/vtc" plan "$TASK" --shards 3'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: plan
+          path: .vtc/plan.json
+          include-hidden-files: true
+
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - name: Simulate lost shard
+        if: ${{ env.SIM_LOST_SHARD != '' && env.SIM_LOST_SHARD == env.SHARD }}
+        run: |
+          echo "simulating lost shard $SHARD" >&2
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: plan
+          path: .vtc
+      - run: chmod +x "$RUNNER_TEMP/bin/vtc"
+      - run: '"$RUNNER_TEMP/bin/vtc" test --shard "$SHARD" --junit "$RUNNER_TEMP/shard.xml" --summary "$GITHUB_STEP_SUMMARY"'
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shard-${{ matrix.shard }}
+          path: .vtc/shards/${{ matrix.shard }}
+          include-hidden-files: true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: run-shard-${{ matrix.shard }}
+          path: .vtc/runs
+          include-hidden-files: true
+
+  check:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: plan
+          path: .vtc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: shard-*
+          path: .vtc/shards
+      - run: chmod +x "$RUNNER_TEMP/bin/vtc"
+      - name: Check every planned package and test ran exactly once
+        run: '"$RUNNER_TEMP/bin/vtc" check .vtc/plan.json .vtc/shards/shard-* --junit "$RUNNER_TEMP/junit.xml" --summary "$GITHUB_STEP_SUMMARY"'
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vtc/times.json
+          key: vtc-times-${{ env.TASK }}-${{ github.run_id }}
+          restore-keys: vtc-times-${{ env.TASK }}-
+      - if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/bin/vtc" times merge .vtc/times.json .vtc/shards/shard-* --task "$TASK"'
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vtc/times.json
+          key: vtc-times-${{ env.TASK }}-${{ github.run_id }}
