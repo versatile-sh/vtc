@@ -1,0 +1,27 @@
+app/jest.go
+  s_64096cc20b07d0::t_da1bd48bd1dba9 1321
+app/runrecord.go
+  s_64096cc20b07d0::t_b54148d82c870c 40,46,92,194
+internal/gitrepo/branch.go
+  s_64096cc20b07d0::t_0775d1e6459c7e 4,9-11,14
+internal/gitrepo/branch_test.go
+  s_64096cc20b07d0::t_00e1202501c886 5,32,36,64,67,71-92
+internal/gitrepo/gitrepo.go
+  s_64096cc20b07d0::t_0c9041e2ba7937 992-1034
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fc23e357d530c71f7f952e689b5f2b0a843cde8b",
+  "prompts": {},
+  "sessions": {
+    "s_64096cc20b07d0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4529815a-bcf4-4f8f-93ea-04b3e7cc21ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
