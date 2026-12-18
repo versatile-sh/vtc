@@ -1,0 +1,21 @@
+testdata/sim/ci/event-pr.json
+  s_cba2f1ffb0aa90::t_44983caa7d2eb6 1-15
+testdata/sim/ci/go-matrix.yml
+  s_cba2f1ffb0aa90::t_4d707e5616d925 1-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e9abf762c54dc71713007aa024d291a0fa38db05",
+  "prompts": {},
+  "sessions": {
+    "s_cba2f1ffb0aa90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2869a-e0f4-72d0-afa2-1ae349839ab9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
