@@ -1,0 +1,9 @@
+main .list-head{padding:14px 18px}
+main .list-head select{max-width:150px;min-height:34px}
+main .pick[hidden]{display:none}
+main .paperfoot{flex-wrap:wrap}
+main .paperfoot .actions{display:flex;gap:10px;flex-wrap:wrap}
+main .handoff-form{flex-basis:100%;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:14px}
+main .handoff-form[hidden]{display:none!important}
+main .handoff-form input{flex:1;min-width:0;font:13px var(--mono)}
+main .handoff-form [data-error]:empty{display:none}

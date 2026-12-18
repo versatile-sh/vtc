@@ -1,0 +1,7 @@
+main .figures{gap:28px!important}
+main .bars{height:112px;display:flex;align-items:end;gap:5px;border-bottom:1px solid var(--edge);background:repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 28px);margin:15px 0 6px}
+main .bars i{background:var(--dim);flex:1;border-radius:3px 3px 0 0;min-height:2px}
+main .bars i.solid{background:var(--unit)}
+main .bars i.here{outline:2px solid var(--ink);outline-offset:1px}
+main .scale{display:flex;justify-content:space-between;font-size:12px;color:var(--dim)}
+main .bar-note{font-size:12px;color:var(--dim)}

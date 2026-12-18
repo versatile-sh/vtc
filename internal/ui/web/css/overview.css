@@ -1,0 +1,8 @@
+main .ov-split{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:32px;align-items:center}
+main .ov-split h2{overflow-wrap:anywhere}
+main .stack.tight{gap:6px}
+main .ov-plot{margin-bottom:46px}
+main .ov-plot .dates span:last-child{transform:translateX(-100%)}
+main .ov-plot .point{text-decoration:none}
+main .ov-plot .ref{pointer-events:none}
+@media (max-width:760px){main .ov-split{grid-template-columns:minmax(0,1fr)}}

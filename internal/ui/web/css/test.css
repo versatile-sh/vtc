@@ -1,0 +1,14 @@
+.timeline{display:grid;grid-template-columns:50px minmax(0,1fr);margin:22px 0 16px}
+.strip{display:grid;column-gap:2px;grid-template-rows:118px 22px;position:relative;background:linear-gradient(transparent 37px,var(--line) 37px 38px,transparent 38px 77px,var(--line) 77px 78px,transparent 78px 117px,var(--line) 117px 118px,transparent 118px)}
+.labels{position:relative}.labels span{position:absolute}.labels span:nth-child(2){top:28px}.labels span:nth-child(3){top:68px}.labels span:last-child{top:108px}
+main .cell{display:flex;flex-direction:column;justify-content:space-between;position:relative;grid-row:1;text-decoration:none;color:inherit}
+main .cell.lime{color:var(--lime)}main .cell.amber{color:var(--amber)}main .cell.red{color:var(--red)}main .cell.muted{color:var(--dim)}
+.cell:hover,.cell:focus-visible{outline:1px solid var(--ink)}.outcome{background:currentColor;height:19px;border-radius:3px;display:grid;place-items:center}
+.cell.muted .outcome{background:var(--line)}.outcome .i{color:var(--bg);width:14px;height:14px}
+.duration{height:80px;display:flex;align-items:end;justify-content:center}.duration i{background:var(--dim);width:75%;border-radius:2px 2px 0 0;min-height:1px}
+.marker{position:absolute;top:-5px;bottom:-4px;left:50%;border-left:2px dashed var(--blue);transform:translateX(-50%);filter:drop-shadow(0 0 1px var(--bg));pointer-events:none}
+.strip>span{font:12px 'JetBrains Mono',monospace;grid-row:2;align-self:end;color:var(--dim)}
+.strip .change{justify-self:center;color:var(--ink)}.strip .end{justify-self:end}
+main .t td .tiny{margin-top:2px}
+.scroll{overflow-x:auto}
+@media (max-width:860px){main .prompt.wide{grid-template-columns:minmax(0,1fr)}main .toolbar{flex-wrap:wrap}}

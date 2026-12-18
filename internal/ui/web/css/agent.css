@@ -1,0 +1,19 @@
+main .steps{display:grid;grid-template-columns:repeat(5,1fr);padding:15px 0}
+.steps>div{padding:0 20px;border-left:1px solid var(--line)}
+.steps>div:first-child{border:0}
+.steps p{color:#afb8c4}
+.steps .num{font-size:12px;color:var(--lime);margin-right:10px}
+.filters{display:flex;align-items:center;gap:10px;padding:10px 18px;flex-wrap:wrap}
+.filters button{background:none;border:none;color:#c3c8cf;font:500 14px var(--sans);padding:9px 13px;border-radius:5px}
+.filters button:hover{color:var(--ink);background:var(--line)}
+.filters button[aria-pressed=true]{color:var(--lime);background:#202918}
+.filters .num{font-size:12px;margin-left:4px}
+.handoffs tr:target{background:#1a2016;box-shadow:inset 3px 0 var(--lime)}
+.handoffs tr[hidden]{display:none}
+.progress{display:inline-flex;gap:4px;vertical-align:middle}
+.progress i{display:block;width:20px;height:6px;background:#303846;border-radius:2px}
+.progress i.done{background:var(--lime)}
+main .handoffs :is(th,td){padding-block:9px}
+.handoffs td:nth-child(2) p{margin:1px 0 0 22px}
+.handoffs .neutral{color:#c3c8cf}
+@media (max-width:860px){main .steps{grid-template-columns:minmax(0,1fr);gap:12px}.steps>div{border-left:0;border-top:1px solid var(--line);padding-top:12px}.steps>div:first-child{border-top:0;padding-top:0}main .handoffs{display:block;overflow-x:auto}}
