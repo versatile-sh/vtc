@@ -71,6 +71,19 @@ for (const width of [1440, 390]) {
       await page.screenshot({ path, fullPage: true, animations: 'disabled' });
       await testInfo.attach(`${name} at ${width}px`, { path, contentType: 'image/png' });
       expect(failures).toEqual([]);
+      if (width === 390) {
+        const layout = await page.evaluate(() => ({
+          viewport: document.documentElement.clientWidth,
+          page: document.scrollingElement.scrollWidth,
+          body: document.body.scrollWidth,
+        }));
+        const overflowing = await page.evaluate(() => [...document.querySelectorAll('main *')]
+          .filter(el => el.getBoundingClientRect().right > innerWidth)
+          .slice(0, 12)
+          .map(el => `${el.tagName}.${el.getAttribute('class') ?? ''}`));
+        expect(layout, `Elements beyond the viewport: ${overflowing.join(', ')}`)
+          .toEqual({ viewport: width, page: width, body: width });
+      }
     });
   }
 }

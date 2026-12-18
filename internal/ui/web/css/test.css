@@ -11,4 +11,4 @@ main .cell.lime{color:var(--lime)}main .cell.amber{color:var(--amber)}main .cell
 .strip .change{justify-self:center;color:var(--ink)}.strip .end{justify-self:end}
 main .t td .tiny{margin-top:2px}
 .scroll{overflow-x:auto}
-@media (max-width:860px){main .prompt.wide{grid-template-columns:minmax(0,1fr)}main .toolbar{flex-wrap:wrap}}
+@media (max-width:860px){main .prompt.wide{grid-template-columns:minmax(0,1fr)}}
