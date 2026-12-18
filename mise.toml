@@ -67,6 +67,10 @@ run = "python3 -B -W ignore -m unittest discover -s .github/bench -p 'test_*.py'
 description = "Scenario engine: vtcsim list, or vtcsim build <scenario> --out <dir> [--vtc <binary>] [--var name=value] to build a project folder with real run records from testdata/scenarios"
 run = "go run ./internal/sim/cmd/vtcsim"
 
+[tasks."sim:ci"]
+description = "Run the examples/go CI matrix locally under act and collect shard run records into <dir>/.vtc/runs for vtc ui"
+run = "tools/sim-ci.sh"
+
 [tasks.check]
 description = "Everything: lint, the network and licence guards, tests, Semgrep"
 run = [

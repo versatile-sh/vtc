@@ -20,3 +20,15 @@ The timing file is kept in the Actions cache between runs, so each plan is balan
 Building vtc needs the Go version its own `go.mod` names; the workflows set `GOTOOLCHAIN=auto` for that build, so go fetches it (`setup-go` sets `local`). The Playwright workflow installs browsers on every shard job; drop `npx playwright install --with-deps` if your tests open no page.
 
 These files are examples and are not run by this repository's CI. The workflow that is run, on the example suites, is [`../../.github/workflows/examples.yml`](../../.github/workflows/examples.yml).
+
+## Local CI simulation with `act`
+
+To run the Go 3-shard matrix locally in Linux containers (requiring Docker and [`act`](https://github.com/nektos/act)) using the `vtc` built from this checkout and collect the resulting shard records into `<dir>/.vtc/runs` for `vtc ui`:
+
+```sh
+mise run sim:ci -- /path/to/dir                  # push event, 3 shards
+mise run sim:ci -- /path/to/dir --pr             # pull_request event (testdata/sim/ci/event-pr.json)
+mise run sim:ci -- /path/to/dir --lost-shard 1   # fail shard 1 before upload so check fails and ui sees 2/3 shards
+```
+
+The simulation uses [`../../testdata/sim/ci/go-matrix.yml`](../../testdata/sim/ci/go-matrix.yml) rather than modifying `go-matrix.yml`: it mounts the cross-compiled `vtc` binary from the working tree instead of cloning `VTC_REF` from GitHub, pins `actions/upload-artifact` and `actions/download-artifact` at v4 for `act 0.2.99` artifact-server compatibility, and uploads each shard's `.vtc/runs` record so `tools/sim-ci.sh` can unpack them into `<dir>/.vtc/runs`.
