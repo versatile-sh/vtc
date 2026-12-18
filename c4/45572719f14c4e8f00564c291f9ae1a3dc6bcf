@@ -1,0 +1,53 @@
+.github/dependabot.yml
+  s_64096cc20b07d0::t_5183f347af5e80 30
+CHANGELOG.md
+  s_64096cc20b07d0::t_282b0f6af88309 10-11
+README.md
+  s_64096cc20b07d0::t_8c33112ace5444 259-267
+examples/README.md
+  s_64096cc20b07d0::t_10d12686e41df5 14-17
+internal/ui/server.go
+  s_64096cc20b07d0::t_e61f43dfd60b10 18
+internal/ui/web/app.css
+  s_64096cc20b07d0::t_3fe06cc99c176a 152
+internal/ui/web/css/test.css
+  s_64096cc20b07d0::t_b4f239fec188a6 14
+internal/ui/web/e2e/.gitignore
+  s_64096cc20b07d0::t_8117a17575e7fe 1-5
+internal/ui/web/e2e/interactions.spec.js
+  s_64096cc20b07d0::t_3dd43766f4c4a1 1-122
+internal/ui/web/e2e/make-demo.sh
+  s_64096cc20b07d0::t_72d08617d3f0a5 1-115
+internal/ui/web/e2e/package-lock.json
+  s_64096cc20b07d0::t_3a5747315295ce 1-58
+internal/ui/web/e2e/package.json
+  s_64096cc20b07d0::t_ca5e9558b348d8 1-11
+internal/ui/web/e2e/playwright.config.js
+  s_64096cc20b07d0::t_391e3dbbda9bc9 1-12
+internal/ui/web/e2e/routes.spec.js
+  s_64096cc20b07d0::t_0f86bd818aaf3d 1-94
+internal/ui/web/e2e/setup.js
+  s_64096cc20b07d0::t_d0d2c3f7650a05 1-38
+internal/ui/web/e2e/site.js
+  s_64096cc20b07d0::t_d62d0fbb669331 1-97
+internal/ui/web/e2e/states.spec.js
+  s_64096cc20b07d0::t_c9c4ced247cd9a 1-36
+mise.toml
+  s_64096cc20b07d0::t_53877d961590c3 29-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c445572719f14c4e8f00564c291f9ae1a3dc6bcf",
+  "prompts": {},
+  "sessions": {
+    "s_64096cc20b07d0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4529815a-bcf4-4f8f-93ea-04b3e7cc21ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
