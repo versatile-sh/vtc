@@ -26,6 +26,17 @@ run = [
 description = "Race tests"
 run = "VTC_SKIP_VXTEST_CUTOFF=1 VTC_VXTEST_PARITY=\"$(tools/vxtest.sh)\" go test -race -count=1 ./..."
 
+[tasks."sim:e2e"]
+description = "Run Chromium browser tests for vtc ui over the demo scenario"
+dir = "internal/ui/web/e2e"
+run = '''
+set -e
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/.cache/browsers}"
+npm ci --cache "$PWD/.cache/npm" --no-audit --no-fund
+./node_modules/.bin/playwright install chromium
+npm test -- "$@"
+'''
+
 [tasks.semgrep]
 description = "Semgrep on the new findings since the merge base; dangerous-exec-command is excluded because running the commands of vtc.yml is the purpose of vtc run (see SECURITY.md)"
 run = """

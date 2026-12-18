@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-//go:embed web
+//go:embed web/index.html web/app.css web/app.js web/css web/views
 var web embed.FS
 
 // App serves the pages and the JSON the pages read, from one Source.

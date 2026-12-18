@@ -254,6 +254,15 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `vtc --version` | Prints one line, the version |
 | `vtc help <command>` | The flags of a command and an example of it |
 
+<a id="ui-browser-tests"></a>
+
+**Browser tests for `vtc ui`.** With Node.js 20 or later and the repository's Go toolchain,
+run `mise run sim:e2e` to install the pinned Playwright dependencies and Chromium and test
+the local UI. The suite builds vtc and generates fresh `demo` run records. Set
+`VTC_E2E_PROJECT` and `VTC_E2E_VTC` to absolute paths to reuse a prepared demo project
+and binary. Each spec serves its own copy of the project on an OS-assigned loopback port.
+Screenshots at 1440 px and 390 px are saved under `internal/ui/web/e2e/test-results/`.
+
 **Inspecting.** `history`, `times`, `explain` and `flaky` read the records a run already left; nothing new is stored.
 
 ```
