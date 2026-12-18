@@ -1,0 +1,28 @@
+description: "A test hangs (VTC_EXAMPLE_FAULT=timeout) until go test -timeout=3s stops the binary; one passing run before and after."
+example: go
+origin: https://github.com/example/shop.git
+steps:
+  - remove: [accounts, billing, ledger]
+  - commit: Add the shop packages
+  - write:
+      path: vtc.yml
+      content: |
+        version: 1
+        gates:
+          check:
+            steps:
+              - id: test
+                run: go test -count=1 -timeout=3s ./...
+                split:
+                  by: gotest
+                  shards: 3
+                  tests: true
+                  timeout-scope: process
+                  flags: "-count=1 -timeout=3s"
+  - commit: Bound the tests to 3s
+  - run: {gate: check, expect: {status: passed}}
+  - run:
+      gate: check
+      env: {VTC_EXAMPLE_FAULT: timeout}
+      expect: {status: failed, outcomes: {example.com/shop/catalog: fail}}
+  - run: {gate: check, expect: {status: passed}}

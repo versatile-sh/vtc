@@ -1,0 +1,12 @@
+description: "The catalog package does not compile (GOFLAGS=-tags=vtc_example_broken): a build failure with no test events; one passing run before and after."
+example: go
+origin: https://github.com/example/shop.git
+steps:
+  - remove: [accounts, billing, ledger]
+  - commit: Add the shop packages
+  - run: {gate: check, expect: {status: passed}}
+  - run:
+      gate: check
+      env: {GOFLAGS: -tags=vtc_example_broken}
+      expect: {status: failed, outcomes: {example.com/shop/catalog: build-failed}}
+  - run: {gate: check, expect: {status: passed}}

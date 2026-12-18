@@ -1,0 +1,12 @@
+description: "A test panics (VTC_EXAMPLE_FAULT=panic): the test binary dies and the rest of its package reports nothing; one passing run before and after."
+example: go
+origin: https://github.com/example/shop.git
+steps:
+  - remove: [accounts, billing, ledger]
+  - commit: Add the shop packages
+  - run: {gate: check, expect: {status: passed}}
+  - run:
+      gate: check
+      env: {VTC_EXAMPLE_FAULT: panic}
+      expect: {status: failed, outcomes: {example.com/shop/catalog.TestTea: fail}}
+  - run: {gate: check, expect: {status: passed}}

@@ -1,0 +1,22 @@
+description: "A failing test on main (a finding) fixed on fix/tea-price, merged with --no-ff, then the 5 runs on main a handoff needs to be confirmed. The handoff itself is a POST to vtc ui, not part of the records."
+example: go
+origin: https://github.com/example/shop.git
+steps:
+  - remove: [accounts, billing, ledger]
+  - commit: Add the shop packages
+  - run: {gate: check, repeat: "2", expect: {status: passed}}
+  - replace: {path: catalog/catalog.go, old: "return 450", new: "return 405"}
+  - commit: Round the tea price
+  - run:
+      gate: check
+      repeat: "2"
+      expect: {status: failed, outcomes: {example.com/shop/catalog.TestTea: fail}}
+  - branch: fix/tea-price
+  - replace: {path: catalog/catalog.go, old: "return 405", new: "return 450"}
+  - commit: Restore the tea price
+  - run: {gate: check, repeat: "2", expect: {status: passed}}
+  - switch: main
+  - write: {path: NOTES.md, content: "Prices are in cents.\n"}
+  - commit: Note the price unit
+  - merge: {branch: fix/tea-price, mode: noff, message: Merge fix/tea-price}
+  - run: {gate: check, repeat: "5", expect: {status: passed}}

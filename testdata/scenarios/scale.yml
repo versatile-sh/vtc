@@ -1,0 +1,22 @@
+description: "Many runs over main and four branches (catalog and rates), one in three failing a flaky TestCake. --var runs=<n> sets the runs per branch (default 2, so 10 runs); VTC_RUN_RECORDS is raised so no record is pruned."
+vars: {runs: "2"}
+slow: "--var runs=200 gives 1000 runs"
+example: go
+origin: https://github.com/example/shop.git
+steps:
+  - remove: [accounts, billing, ledger]
+  - commit: Add the shop packages
+  - env: {VTC_RUN_RECORDS: "1000000", VTC_EXAMPLE_FAULT: "flaky:TestCake", VTC_EXAMPLE_SEED: "11"}
+  - run: {gate: check, repeat: "${runs}"}
+  - branch: feat/a
+  - run: {gate: check, repeat: "${runs}"}
+  - switch: main
+  - branch: feat/b
+  - run: {gate: check, repeat: "${runs}"}
+  - switch: main
+  - branch: feat/c
+  - run: {gate: check, repeat: "${runs}"}
+  - switch: main
+  - branch: feat/d
+  - run: {gate: check, repeat: "${runs}"}
+  - switch: main

@@ -1,0 +1,93 @@
+description: "The demo of vtc ui. 13 runs of the full Go example on main and two branches, with a flaky test (TestQuoteCache), a timeout (TestInvoiceExport) fixed on feat/fix-invoice-export and merged with --no-ff, and an open feat/split-close."
+example: go
+origin: https://github.com/example/shop.git
+slow: 13 runs of the full Go example, about 3 minutes
+steps:
+  - env: {DEMO_FLAKE: ""}
+  - commit: Add the shop packages
+  - run: {gate: check, repeat: "3", expect: {status: passed}}
+  - write:
+      path: rates/flaky_test.go
+      content: |
+        package rates
+
+        import (
+        	"os"
+        	"testing"
+        	"time"
+        )
+
+        func TestQuoteCache(t *testing.T) {
+        	time.Sleep(300 * time.Millisecond)
+        	if _, err := os.Stat(os.Getenv("DEMO_FLAKE")); os.Getenv("DEMO_FLAKE") != "" && err == nil {
+        		t.Fatal("cache returned a stale quote: got 1.07, want 1.09")
+        	}
+        }
+  - commit: Cache rate quotes
+  - run: {gate: check, expect: {status: passed}}
+  - run:
+      gate: check
+      env: {DEMO_FLAKE: "${OUT}/go.mod"}
+      expect: {status: failed, outcomes: {example.com/shop/rates.TestQuoteCache: fail}}
+  - run: {gate: check, expect: {status: passed}}
+  - write:
+      path: billing/timeout_test.go
+      content: |
+        package billing
+
+        import (
+        	"context"
+        	"testing"
+        	"time"
+        )
+
+        func TestInvoiceExport(t *testing.T) {
+        	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+        	defer cancel()
+        	select {
+        	case <-time.After(2 * time.Second):
+        	case <-ctx.Done():
+        		t.Fatalf("export_test.go:14: %v after 800ms waiting for the invoice writer", ctx.Err())
+        	}
+        }
+  - commit: Export invoices
+  - run:
+      gate: check
+      repeat: "2"
+      expect: {status: failed, outcomes: {example.com/shop/billing.TestInvoiceExport: fail}}
+  - branch: feat/fix-invoice-export
+  - replace: {path: billing/timeout_test.go, old: "2 * time.Second", new: "100 * time.Millisecond"}
+  - commit: Stop waiting for the invoice writer
+  - run: {gate: check, repeat: "2", expect: {status: passed}}
+  - switch: main
+  - merge: {branch: feat/fix-invoice-export, mode: noff, message: Merge feat/fix-invoice-export}
+  - run: {gate: check, repeat: "2", expect: {status: passed}}
+  - branch: feat/split-close
+  - write:
+      path: ledger/ledger_test.go
+      content: |
+        package ledger
+
+        import (
+        	"testing"
+        	"time"
+        )
+
+        func check(t *testing.T, wait time.Duration, entries []int, want int) {
+        	t.Helper()
+        	time.Sleep(wait)
+        	if got := Balance(entries); got != want {
+        		t.Fatalf("Balance(%v) = %d, want %d", entries, got, want)
+        	}
+        }
+
+        func TestPost(t *testing.T)      { check(t, 2*time.Second, []int{500}, 500) }
+        func TestReconcile(t *testing.T) { check(t, 2*time.Second, []int{500, -200}, 300) }
+        func TestClose(t *testing.T) {
+        	for _, c := range []struct{ name string; in []int }{{"zero", []int{500, -500}}, {"empty", nil}} {
+        		t.Run(c.name, func(t *testing.T) { t.Parallel(); check(t, 2500*time.Millisecond, c.in, 0) })
+        	}
+        }
+  - commit: Split TestClose into parallel cases
+  - run: {gate: check, expect: {status: passed}}
+  - switch: main
