@@ -114,3 +114,16 @@ func TestASetupProjectRunsInEveryShardWithoutBeingNamedAsShared(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type toldRunner struct {
+	list, facts string
+}
+
+func (r toldRunner) Run(_ context.Context, _, _ string, args ...string) ([]byte, error) {
+	for _, a := range args {
+		if names, ok := strings.CutPrefix(a, "--reporter=json,"); ok {
+			return []byte(r.list), os.WriteFile(filepath.Join(filepath.Dir(names), "facts.json"), []byte(r.facts), 0o600)
+		}
+	}
+	return nil, nil
+}

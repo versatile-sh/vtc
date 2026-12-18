@@ -46,7 +46,7 @@ const (
 	ModeShard Mode = "shard"
 )
 
-// LevelAuto keeps files whole and cuts only a file heavier than an even share, along serial groups.
+// LevelAuto keeps files whole and cuts only a file heavier than an even share, where Playwright itself would run its tests apart.
 const LevelAuto = "auto"
 
 // Overhead is the time a file costs each shard that runs any of its tests, and the time a shard costs to start.
@@ -86,6 +86,7 @@ type Input struct {
 	FullyParallel bool
 	Narrowed      bool
 	Output        string
+	inOrder       bool
 }
 
 // Shard is one part of a plan: the tests it runs in listing order, their --test-list rows, its estimate, its files and its worker lanes.
@@ -165,6 +166,7 @@ type piece struct {
 	key, project, file string
 	ids                []string
 	cost               time.Duration
+	apart              bool
 }
 
 // Build packs the listing into Count shards by recorded time and overhead, keeping each serial group on one shard.
@@ -191,6 +193,7 @@ func Build(in Input) (Plan, error) {
 		dflt = DefaultTest
 	}
 	in.Shared = in.Listing.shared(in.Shared)
+	in.inOrder = level == LevelAuto
 	tests := slices.Clone(in.Listing.Tests)
 	slices.SortFunc(tests, func(a, b Test) int {
 		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), strings.Compare(a.Project, b.Project), strings.Compare(a.ID, b.ID))
@@ -217,7 +220,11 @@ func Build(in Input) (Plan, error) {
 	if err != nil {
 		return best, err
 	}
-	return p.fewest(in, level, costs, best), nil
+	best = p.fewest(in, level, costs, best)
+	if in.inOrder {
+		best.Notes = append(best.Notes, best.uncut()...)
+	}
+	return best, nil
 }
 
 func (p Plan) arrange(in Input, level string, costs map[string]time.Duration) (Plan, error) {
@@ -266,6 +273,43 @@ func emptyShards(n int) []Shard {
 		shards[i] = Shard{Index: i + 1, Count: n}
 	}
 	return shards
+}
+
+func (p Plan) uncut() []string {
+	var total, most time.Duration
+	slowest, busy := -1, 0
+	for i, s := range p.Shards {
+		if len(s.IDs) == 0 {
+			continue
+		}
+		busy++
+		total += s.Cost
+		if s.Cost > most {
+			slowest, most = i, s.Cost
+		}
+	}
+	if busy < 2 || most*time.Duration(busy)*10 <= total*11 {
+		return nil
+	}
+	ids := map[string]bool{}
+	for _, id := range p.Shards[slowest].IDs {
+		ids[id] = true
+	}
+	file, n := "", 0
+	for _, t := range p.Tests {
+		if !ids[t.ID] || slices.Contains(p.Shared, t.Project) {
+			continue
+		}
+		if t.apart || file != "" && file != t.File {
+			return nil
+		}
+		file = t.File
+		n++
+	}
+	if n < 2 {
+		return nil
+	}
+	return []string{fmt.Sprintf("the slowest shard is one file, %s, which stays whole because Playwright runs its tests in order; fullyParallel, or test.describe.configure({ mode: 'parallel' }) in it, would let vtc cut it", file)}
 }
 
 func (p Plan) slowest() time.Duration {
@@ -513,15 +557,23 @@ func piecesOf(tests []Test, costs map[string]time.Duration, level string, in Inp
 		var out []piece
 		at := map[string]int{}
 		for _, t := range ts {
-			if t.Group == "" {
-				out = append(out, piece{key: t.ID, project: t.Project, file: t.File, ids: []string{t.ID}, cost: costs[t.ID]})
+			group := t.Group
+			apart := in.inOrder && t.apart
+			switch {
+			case apart:
+				group = t.unit
+			case in.inOrder:
+				group = t.Project + "\x00" + t.File
+			}
+			if group == "" {
+				out = append(out, piece{key: t.ID, project: t.Project, file: t.File, ids: []string{t.ID}, cost: costs[t.ID], apart: apart})
 				continue
 			}
-			i, ok := at[t.Group]
+			i, ok := at[group]
 			if !ok {
 				i = len(out)
-				at[t.Group] = i
-				out = append(out, piece{key: t.Group, project: t.Project, file: t.File})
+				at[group] = i
+				out = append(out, piece{key: group, project: t.Project, file: t.File, apart: apart})
 			}
 			out[i].ids = append(out[i].ids, t.ID)
 			out[i].cost += costs[t.ID]

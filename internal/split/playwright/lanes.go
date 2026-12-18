@@ -94,7 +94,7 @@ func jobsOf(pieces []piece, projects map[string]int, fullyParallel bool) []job {
 	out := make([]job, len(pieces))
 	for i, pc := range pieces {
 		key := pc.project + "\x00" + pc.file
-		if fullyParallel {
+		if fullyParallel || pc.apart {
 			key += "\x00" + pc.key
 		}
 		out[i] = job{key: key, rank: projects[pc.project], file: pc.file, cost: pc.cost}

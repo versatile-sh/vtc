@@ -92,6 +92,17 @@ func (l Listing) Outputs(dir string) []string {
 	return out
 }
 
+func (told configFacts) unit(t Test, fullyParallel bool) (string, bool) {
+	if told.Apart == nil {
+		return t.Group, fullyParallel
+	}
+	in, apart := told.Apart[t.ID]
+	if in != "" {
+		in = t.Project + "\x00" + t.File + "\x00" + in
+	}
+	return in, apart
+}
+
 func listArgs(facts string, args []string) []string {
 	return append([]string{"playwright", "test", "--list", "--reporter=json," + filepath.Join(facts, factsScript)}, args...)
 }
@@ -160,6 +171,7 @@ func (t *Tests) listing(items []parsed, rep jsonReport, told configFacts) Listin
 	for i, item := range items {
 		l.Tests[i] = item.test
 		l.Tests[i].Group = groups[i]
+		l.Tests[i].unit, l.Tests[i].apart = told.unit(l.Tests[i], l.FullyParallel)
 	}
 	l.Notes, l.Reporters, l.Reports = notes, told.Reporters, told.Reports
 	l.unread = told.Projects != nil && told.Reporters == nil

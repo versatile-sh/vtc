@@ -10,7 +10,7 @@ class Facts {
 
   onBegin(config, suite) {
     this.config = config;
-    this.focus = focusOf(config.rootDir, suite);
+    Object.assign(this, treeOf(config.rootDir, suite));
     this.write({});
   }
 
@@ -28,12 +28,13 @@ class Facts {
       baseURL: (p.use && p.use.baseURL) || '',
       storageState: p.use && typeof p.use.storageState === 'string' ? p.use.storageState : '',
     }));
-    fs.writeFileSync(path.join(__dirname, 'facts.json'), JSON.stringify({ projects, focus: this.focus, ...more }));
+    fs.writeFileSync(path.join(__dirname, 'facts.json'), JSON.stringify({ projects, focus: this.focus, apart: this.apart, ...more }));
   }
 }
 
-function focusOf(root, suite) {
+function treeOf(root, suite) {
   const tests = {};
+  const apart = {};
   let marked = false;
   const at = l => `${path.relative(root, l.file).split(path.sep).join('/')}:${l.line}`;
   const visit = (parent, titles, way) => {
@@ -41,13 +42,19 @@ function focusOf(root, suite) {
     [...suites, ...(parent.tests || [])].forEach((entry, i) => {
       const only = entry._only && entry.location ? at(entry.location) : '';
       if (only) marked = true;
-      const here = [...way, { node: `${way.length ? way[way.length - 1].node : ''}/${i}`, only }];
+      const node = `${way.length ? way[way.length - 1].node : ''}/${i}`;
+      const here = [...way, { node, only, mode: entry._parallelMode }];
       if (i < suites.length) visit(entry, entry.type === 'describe' && entry.title ? [...titles, oneLine(entry.title)] : titles, here);
-      else tests[[projectOf(entry), at(entry.location), ...titles, oneLine(entry.title)].join(' \u203a ')] = here;
+      else {
+        const id = [projectOf(entry), at(entry.location), ...titles, oneLine(entry.title)].join(' \u203a ');
+        tests[id] = here.map(({ node, only }) => ({ node, only }));
+        const inOrder = here.find(n => n.mode === 'serial' || n.mode === 'default');
+        if (here.some(n => n.mode === 'parallel')) apart[id] = inOrder ? inOrder.node : '';
+      }
     });
   };
   if (suite) visit(suite, [], []);
-  return marked ? tests : undefined;
+  return { focus: marked ? tests : undefined, apart };
 }
 
 function oneLine(title) {

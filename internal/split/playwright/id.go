@@ -33,6 +33,8 @@ type Test struct {
 	Title   string `json:"title"`
 	Group   string `json:"group,omitempty"`
 
+	unit       string
+	apart      bool
 	unlistable bool
 	padded     bool
 }

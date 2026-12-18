@@ -45,10 +45,11 @@ func factsDir() (string, func(), error) {
 }
 
 type configFacts struct {
-	Projects  []ProjectFacts `json:"projects"`
-	Reporters []string       `json:"reporters"`
-	Reports   []ReportFile   `json:"reports"`
-	Focus     focus          `json:"focus"`
+	Projects  []ProjectFacts    `json:"projects"`
+	Reporters []string          `json:"reporters"`
+	Reports   []ReportFile      `json:"reports"`
+	Focus     focus             `json:"focus"`
+	Apart     map[string]string `json:"apart"`
 }
 
 func readFacts(dir string) configFacts {

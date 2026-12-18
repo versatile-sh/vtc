@@ -70,6 +70,16 @@ func serialListing(t *testing.T) playwright.Listing {
 	return l
 }
 
+func parallelListing(t *testing.T) playwright.Listing {
+	t.Helper()
+	raw := strings.Replace(fixture(t, "list-serial.json"), `"fullyParallel": false`, `"fullyParallel": true`, 1)
+	l, err := newTests(t, raw, "Version 1.56.1\n").List(context.Background(), "/repo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
 func ids(tests []playwright.Test) []string {
 	out := make([]string, len(tests))
 	for i, t := range tests {
