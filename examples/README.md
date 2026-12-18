@@ -11,3 +11,7 @@ Small projects whose tests only wait a known time, so the balance vtc reaches an
 | [`workflows/`](workflows/) | GitHub Actions | Ready-to-copy matrix workflows for Go, Jest and Playwright |
 
 The [`examples` workflow](../.github/workflows/examples.yml) runs every example on each pull request that touches the CLI or the examples, and on demand. For each one it runs the plain runner, vtc on one machine and vtc across a matrix of jobs; it fails unless `compare` says SAME (Go, Playwright and the monorepo), `check` passes, and the shards report the same test results as the plain run. Its job summary holds a table of wall time (Relógio), CPU time and peak memory per example.
+
+The [browser tests for `vtc ui`](../README.md#ui-browser-tests) use the `demo` scenario based on
+[`go/`](go/). Run `mise run sim:e2e` from the repository root to generate real run
+records and exercise them in Chromium.
