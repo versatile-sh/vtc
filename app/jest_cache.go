@@ -69,6 +69,18 @@ func (g *jestGraph) build() (jest.Project, *jsgraph.Graph, error) {
 
 type ignorer interface {
 	Ignored(ctx context.Context, dir string, paths []string) ([]string, error)
+	IgnoredTree(ctx context.Context, dir string) ([]string, error)
+}
+
+func jestUnlisted(ctx context.Context, env Env, dir string) (bool, error) {
+	git, ok := env.Registry.Repo.(ignorer)
+	if !ok {
+		return true, nil
+	}
+	ignored, err := git.IgnoredTree(ctx, dir)
+	return slices.ContainsFunc(ignored, func(f string) bool {
+		return !slices.ContainsFunc(strings.Split(f, "/"), func(part string) bool { return part == "node_modules" || part == stateDir })
+	}), err
 }
 
 func jestConfigLoads(root string, loaded, changed []string) string {
@@ -113,6 +125,9 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 	if f := jestConfigLoads(dir, g.listing.Loaded, req.Changed); f != "" {
 		return paths, "every test file runs: " + f + ", which the Jest config loads, changed"
 	}
+	if f := project.Ambient(dir, req.Changed); f != "" {
+		return paths, "every test file runs: " + f + " declares types for all of them"
+	}
 	if f, err := resultcache.EditedPackage(dir); err != nil {
 		return paths, "every test file runs: " + err.Error()
 	} else if f != "" {
@@ -122,6 +137,11 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 	if all {
 		return affected, "every test file runs: " + reason
 	}
+	secret, err := jestUnlisted(ctx, env, dir)
+	if err != nil {
+		return paths, "every test file runs: " + err.Error()
+	}
+	mayRead := len(req.Changed) > 0 || secret
 	reader := &jest.FileReader{Root: dir}
 	shared := graph.Shared()
 	for _, f := range shared {
@@ -129,15 +149,18 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 		if jest.IsConfig(f) {
 			reads = reader.ConfigReads(f)
 		}
-		if reads && len(req.Changed) > 0 {
+		if reads && mayRead {
 			return paths, "every test file runs: " + f + ", which all of them may load, may read the change"
 		}
 	}
 	packages := jest.OpenPackages(dir, req.Graph)
 	for _, name := range project.SetupPackages() {
-		if by := packages.Reader(dir, name); by != "" && len(req.Changed) > 0 {
+		if by := packages.Reader(dir, name); by != "" && mayRead {
 			return paths, "every test file runs: the package " + by + ", which the Jest config runs, may read the change"
 		}
+	}
+	if by := packages.Tool(dir, project, shared); by != "" && mayRead {
+		return paths, "every test file runs: the package " + by + ", which the transform uses, may read the change"
 	}
 	reached := map[string][]string{"": shared}
 	names := make([]string, len(paths))
@@ -162,7 +185,7 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 		case slices.Contains(affected, p):
 		case slices.ContainsFunc(files, hidden):
 			unseen++
-		case len(req.Changed) > 0 && (reader.Reads(files...) || jestPackageReads(graph, packages, dir, names[i])):
+		case mayRead && (reader.Reads(files...) || jestPackage(graph, packages.Reader, dir, names[i]) != ""):
 			readers++
 		default:
 			continue
@@ -179,12 +202,16 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 	return out, reason
 }
 
-func jestPackageReads(graph *jsgraph.Graph, packages *jest.Packages, dir, test string) bool {
+func jestPackage(graph *jsgraph.Graph, ask func(from, name string) string, dir, test string) string {
 	outside, _ := graph.Beyond(test, func(string) bool { return false })
-	return slices.ContainsFunc(outside, func(o string) bool {
-		name, ok := strings.CutPrefix(o, "pkg:")
-		return ok && packages.Reader(filepath.Join(dir, filepath.FromSlash(path.Dir(test))), name) != ""
-	})
+	for _, o := range outside {
+		if name, ok := strings.CutPrefix(o, "pkg:"); ok {
+			if by := ask(filepath.Join(dir, filepath.FromSlash(path.Dir(test))), name); by != "" {
+				return by
+			}
+		}
+	}
+	return ""
 }
 
 func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep []string, replay *jestReplay) []string {

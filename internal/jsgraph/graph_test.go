@@ -536,3 +536,18 @@ func TestReachableIsOpaqueWhenARootedModuleComputesAnImport(t *testing.T) {
 		t.Fatal("a closure without it is not opaque")
 	}
 }
+
+func TestASnapshotThatBelongsToNoFileRunsEveryTest(t *testing.T) {
+	root := materialize(t, map[string]string{"a.test.js": "1\n", "b.test.js": "1\n", "__snapshots__/a.test.js.snap": "", "__snapshots__/gone.test.js.snap": ""}, nil)
+	g, err := Build(root, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []string{"a.test.js", "b.test.js"}
+	if got, all, _ := g.Affected([]string{"__snapshots__/a.test.js.snap"}, tests); all || !slices.Equal(got, tests[:1]) {
+		t.Errorf("a snapshot of a test: %q, all %v", got, all)
+	}
+	if _, all, _ := g.Affected([]string{"__snapshots__/gone.test.js.snap"}, tests); !all {
+		t.Error("a snapshot without its test must run every file, as Jest fails for it")
+	}
+}

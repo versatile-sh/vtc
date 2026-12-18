@@ -2,10 +2,13 @@ package jest
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 func walkStrings(v any, visit func(string)) {
@@ -45,7 +48,8 @@ func (p Project) named(root string) []string {
 	return slices.Sorted(maps.Keys(files))
 }
 
-// Modules are the project modules the config names, setup files and the configs of Jest and Babel among them, relative to root.
+// Modules are the project modules the config names, setup files, the configs of Jest and Babel and the files those name by a relative
+// path among them, relative to root.
 func (p Project) Modules(root string) ([]string, error) {
 	var out []string
 	for _, f := range p.setup() {
@@ -60,6 +64,16 @@ func (p Project) Modules(root string) ([]string, error) {
 			out = append(out, name)
 		}
 	}
+	inside, outside, err := p.toolParts(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, rel := range outside {
+		if !strings.HasPrefix(path.Base(rel), "tsconfig") && !babelFile.MatchString(path.Base(rel)) {
+			return nil, fmt.Errorf("%s, which the transform uses, is outside the project", rel)
+		}
+	}
+	out = append(out, inside...)
 	slices.Sort(out)
 	return slices.Compact(out), nil
 }

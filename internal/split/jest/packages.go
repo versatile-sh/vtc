@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const packagesSchema = 1
+const packagesSchema = 2
 
 var (
 	packageReads = regexp.MustCompile("[\"'`](?:node:)?(?:fs|fs/promises|child_process|worker_threads)[\"'`]" +
@@ -30,11 +30,12 @@ var (
 type packageFacts struct {
 	Stamp string   `json:"stamp"`
 	Reads bool     `json:"reads"`
+	Ends  bool     `json:"ends"`
 	Needs []string `json:"needs"`
 }
 
-// Packages tells which installed packages may read files or start processes on their own, by the text of the package and of every
-// package it depends on. What it learns of a package is kept under the cache folder.
+// Packages tells which installed packages may read files, start processes or depend on more than files, by the text of the package and
+// of every package it depends on. What it learns of a package is kept under the cache folder.
 type Packages struct {
 	path  string
 	known map[string]packageFacts
@@ -87,25 +88,46 @@ func (p *Packages) Save() error {
 // Reader names the package that may read files on its own when a module in the folder from imports the package name: that package or one
 // it depends on, or "" when none does. A package that is not installed counts as one that reads.
 func (p *Packages) Reader(from, name string) string {
-	if runnerOwn(name) {
-		return ""
+	return p.find(from, name, "reads", runnerOwn, func(f packageFacts) bool { return f.Reads })
+}
+
+// Opener is as Reader for a package that may also ask a server, the clock or chance.
+func (p *Packages) Opener(from, name string) string {
+	return p.find(from, name, "opens", runnerOwn, func(f packageFacts) bool { return f.Reads || f.Ends })
+}
+
+// Tool names a transformer or a Babel plugin of the project at root, or a package it depends on, that may read files on its own; the
+// packages of Babel itself do not count. configs are the project's shared files.
+func (p *Packages) Tool(root string, project Project, configs []string) string {
+	for _, name := range project.tools(root, configs) {
+		by := p.find(root, name, "tool", func(n string) bool { return runnerOwn(n) || strings.HasPrefix(n, "@babel/") }, func(f packageFacts) bool { return f.Reads })
+		if by != "" {
+			return by
+		}
 	}
-	dir, ok := installedIn(from, name)
-	if !ok {
-		return name
-	}
-	if by, ok := p.seen[dir]; ok {
-		return by
-	}
-	p.seen[dir] = p.search(dir, name)
-	return p.seen[dir]
+	return ""
 }
 
 func runnerOwn(name string) bool {
 	return slices.Contains(runnerPackage, name) || strings.HasPrefix(name, "@jest/") || strings.HasPrefix(name, "@types/")
 }
 
-func (p *Packages) search(dir, name string) string {
+func (p *Packages) find(from, name, question string, own func(string) bool, is func(packageFacts) bool) string {
+	if own(name) {
+		return ""
+	}
+	dir, ok := installedIn(from, name)
+	if !ok {
+		return name
+	}
+	key := question + " " + dir
+	if _, ok := p.seen[key]; !ok {
+		p.seen[key] = p.search(dir, name, own, is)
+	}
+	return p.seen[key]
+}
+
+func (p *Packages) search(dir, name string, own func(string) bool, is func(packageFacts) bool) string {
 	type at struct{ dir, name string }
 	met, queue := map[string]bool{dir: true}, []at{{dir, name}}
 	for len(queue) > 0 {
@@ -115,11 +137,11 @@ func (p *Packages) search(dir, name string) string {
 			continue
 		}
 		facts, err := p.facts(q.dir)
-		if err != nil || facts.Reads || slices.Contains(loaders, q.name) {
+		if err != nil || is(facts) || slices.Contains(loaders, q.name) {
 			return q.name
 		}
 		for _, need := range facts.Needs {
-			if d, ok := installedIn(q.dir, need); ok && !met[d] && !runnerOwn(need) {
+			if d, ok := installedIn(q.dir, need); ok && !met[d] && !own(need) {
 				met[d] = true
 				queue = append(queue, at{d, need})
 			}
@@ -156,20 +178,19 @@ func (p *Packages) facts(dir string) (packageFacts, error) {
 		maps.Copy(all, m)
 	}
 	f.Needs = slices.Sorted(maps.Keys(all))
-	if f.Reads, err = textReads(dir); err != nil {
+	if f.Reads, f.Ends, err = textOf(dir); err != nil {
 		return packageFacts{}, err
 	}
 	p.next[dir] = f
 	return f, nil
 }
 
-func textReads(dir string) (bool, error) {
+func textOf(dir string) (reads, ends bool, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	defer root.Close()
-	reads := false
 	err = fs.WalkDir(root.FS(), ".", func(f string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
@@ -188,13 +209,14 @@ func textReads(dir string) (bool, error) {
 		if err != nil {
 			return err
 		}
+		ends = ends || openEnds.Match(raw)
 		if packageReads.Match(raw) {
 			reads = true
 			return fs.SkipAll
 		}
 		return nil
 	})
-	return reads, err
+	return reads, ends, err
 }
 
 func installedIn(from, name string) (string, bool) {
@@ -214,20 +236,91 @@ func installedIn(from, name string) (string, bool) {
 
 // SetupPackages are the installed packages the config runs beside the tests: setup files, test environments, a globalSetup or globalTeardown.
 func (p Project) SetupPackages() []string {
-	var out []string
-	for _, f := range append(p.setup(), p.TestEnvironment) {
-		parts := strings.Split(filepath.ToSlash(f), "/")
-		for i := len(parts) - 1; i > 0; i-- {
-			if parts[i-1] != "node_modules" {
-				continue
-			}
-			name := parts[i]
-			if strings.HasPrefix(name, "@") && i+1 < len(parts) {
-				name += "/" + parts[i+1]
-			}
-			out = append(out, name)
-			break
+	return packagesOf(strings.Join(append(p.setup(), p.TestEnvironment), "\n"))
+}
+
+var (
+	quotedName = regexp.MustCompile("(\\brequire\\(\\s*|\\bfrom\\s*|\\bimport\\s*\\(?\\s*)?[\"'`](module:)?((?:@[\\w.-]+/)?[\\w-][\\w.-]*|@[\\w.-]+)(?:/[\\w./-]*)?[\"'`]")
+	babelFile  = regexp.MustCompile(`^(?:babel\.config|\.babelrc)(?:\.|$)`)
+	babelNamed = regexp.MustCompile(`^(?:@[\w.-]+/)?babel-(?:plugin|preset)(?:-|$)`)
+)
+
+func (p Project) tools(root string, configs []string) []string {
+	out := packagesOf(string(p.Transform))
+	texts := pluginsOf(p.Transform)
+	for _, f := range configs {
+		base := path.Base(f)
+		if !babelFile.MatchString(base) && base != "package.json" {
+			continue
 		}
+		raw, err := os.ReadFile(filepath.Clean(filepath.Join(root, filepath.FromSlash(f))))
+		if err == nil && (base != "package.json" || strings.Contains(string(raw), `"babel"`)) {
+			texts = append(texts, string(raw))
+		}
+	}
+	for _, text := range texts {
+		for _, m := range quotedName.FindAllStringSubmatch(text, -1) {
+			names := []string{m[3]}
+			if m[1] == "" && m[2] == "" && !babelNamed.MatchString(m[3]) {
+				names = babelNames(m[3])
+			}
+			out = append(out, slices.DeleteFunc(names, func(n string) bool { _, ok := installedIn(root, n); return !ok })...)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func babelNames(name string) []string {
+	scope, rest, scoped := strings.Cut(name, "/")
+	switch {
+	case scoped:
+		return []string{name, scope + "/babel-plugin-" + rest, scope + "/babel-preset-" + rest}
+	case strings.HasPrefix(name, "@"):
+		return []string{name + "/babel-plugin", name + "/babel-preset"}
+	}
+	return []string{"babel-plugin-" + name, "babel-preset-" + name}
+}
+
+func pluginsOf(transform json.RawMessage) []string {
+	var decoded any
+	if json.Unmarshal(transform, &decoded) != nil {
+		return nil
+	}
+	var out []string
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case map[string]any:
+			for key, e := range x {
+				if key == "plugins" || key == "presets" {
+					raw, _ := json.Marshal(e)
+					out = append(out, string(raw))
+				}
+				walk(e)
+			}
+		}
+	}
+	walk(decoded)
+	return out
+}
+
+var modulePath = regexp.MustCompile(`node_modules/((?:@[\w.-]+/)?[\w.-]+)(?:/[\w.@-]+)*`)
+
+func packagesOf(text string) []string {
+	var out []string
+	for _, m := range modulePath.FindAllString(filepath.ToSlash(text), -1) {
+		last := m[strings.LastIndex(m, "node_modules/")+len("node_modules/"):]
+		parts := strings.SplitN(last, "/", 3)
+		n := 1
+		if strings.HasPrefix(last, "@") && len(parts) > 1 {
+			n = 2
+		}
+		out = append(out, strings.Join(parts[:n], "/"))
 	}
 	return out
 }

@@ -391,7 +391,10 @@ func (g *Graph) classify(changed []string) verdict {
 		}
 		v.live = true
 		if test, ok := snapshotOf(rel); ok {
-			v.direct[test] = true
+			if v.direct[test] = true; !fileExists(filepath.Join(g.root, filepath.FromSlash(test))) {
+				v.all, v.reason = true, "snapshot "+rel+" belongs to no file"
+				return v
+			}
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(g.root, filepath.FromSlash(rel))); err != nil {

@@ -52,6 +52,7 @@ type Project struct {
 	Runner               string            `json:"runner"`
 	TestEnvironment      string            `json:"testEnvironment"`
 	Resolver             string            `json:"resolver"`
+	Transform            json.RawMessage   `json:"transform"`
 	Haste                haste             `json:"haste"`
 	raw                  json.RawMessage
 }
@@ -211,6 +212,10 @@ func Facts(root string, l Listing, p Project, imports Imports, args, environ []s
 	if err != nil {
 		return resultcache.Facts{}, err
 	}
+	types, err := p.ambientTypes(root)
+	if err != nil {
+		return resultcache.Facts{}, err
+	}
 	lock, err := present(tree, lockFiles)
 	if err != nil {
 		return resultcache.Facts{}, err
@@ -218,7 +223,7 @@ func Facts(root string, l Listing, p Project, imports Imports, args, environ []s
 	f := resultcache.Facts{
 		Tool:      resultcache.Jest,
 		Version:   l.Version,
-		Config:    cache.Digest([]byte(config + "\n" + global)),
+		Config:    cache.Digest([]byte(config + "\n" + global + "\n" + types)),
 		Env:       resultcache.EnvKey(environ),
 		Args:      FactArgs(args),
 		StopAfter: l.Bail,
@@ -274,6 +279,9 @@ func configDigest(tree fingerprint.Tree, p Project, imports Imports) (string, er
 	}
 	reader := &FileReader{Root: tree.Root}
 	for _, rel := range modules {
+		if named[rel] = true; !source(rel) {
+			continue
+		}
 		files, complete := imports(rel)
 		if reader.Open(append(slices.Clone(files), rel)...) {
 			return "", fmt.Errorf("%w: %s, which the Jest config names, depends on more than files", resultcache.ErrUncacheable, rel)
@@ -288,6 +296,17 @@ func configDigest(tree fingerprint.Tree, p Project, imports Imports) (string, er
 	extra, err := present(tree, toolConfigs)
 	if err != nil {
 		return "", err
+	}
+	_, outside, err := p.toolParts(tree.Root)
+	if err != nil {
+		return "", err
+	}
+	for _, rel := range outside {
+		raw, err := readIn(tree.Root, rel)
+		if err != nil {
+			return "", err
+		}
+		extra = append(extra, cache.File{Path: rel, Digest: cache.Digest(raw)})
 	}
 	mocks, err := mockFiles(tree, p.Roots)
 	if err != nil {
@@ -392,6 +411,11 @@ type FileReader struct {
 	seen map[string]uses
 }
 
+var (
+	environmentOf = regexp.MustCompile(`@jest-environment\s+(\S+)`)
+	runnerEnvs    = []string{"node", "jsdom", "jest-environment-node", "jest-environment-jsdom"}
+)
+
 type uses struct {
 	files, ends bool
 }
@@ -400,13 +424,18 @@ func (r *FileReader) uses(f string) uses {
 	u, ok := r.seen[f]
 	if !ok {
 		raw, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(f)))
-		u = uses{files: err != nil || fileReads.Match(raw), ends: openEnds.Match(raw)}
+		u = uses{files: err != nil || fileReads.Match(raw) || ownEnvironment(raw), ends: openEnds.Match(raw)}
 		if r.seen == nil {
 			r.seen = map[string]uses{}
 		}
 		r.seen[f] = u
 	}
 	return u
+}
+
+func ownEnvironment(raw []byte) bool {
+	m := environmentOf.FindSubmatch(raw)
+	return m != nil && !slices.Contains(runnerEnvs, string(m[1]))
 }
 
 // Reads reports whether a source module among files may read files or start processes: it names a module that does, or cannot be read.

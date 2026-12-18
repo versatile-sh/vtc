@@ -88,6 +88,27 @@ func TestChangesAreRelativeToTheProjectFolder(t *testing.T) {
 	}
 }
 
+func TestChangesNameTheFilesGitWasToldNotToWatch(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"assumed.txt", "skipped.txt", "absent.txt", "plain.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, dir, "init", "-q", "-b", "main")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "init")
+	git(t, dir, "update-index", "--assume-unchanged", "assumed.txt")
+	git(t, dir, "update-index", "--skip-worktree", "skipped.txt", "absent.txt")
+	if err := os.Remove(filepath.Join(dir, "absent.txt")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := gitrepo.Repo{}.Changes(t.Context(), dir, "main")
+	if want := []string{"assumed.txt", "skipped.txt"}; err != nil || !slices.Equal(got.Files, want) {
+		t.Fatalf("files %v, %v, want %v", got.Files, err, want)
+	}
+}
+
 func TestUnknownRevisionIsInvalid(t *testing.T) {
 	dir, _ := repo(t)
 	_, err := gitrepo.Repo{}.Changes(t.Context(), dir, "no-such-branch")

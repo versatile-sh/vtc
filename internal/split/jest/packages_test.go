@@ -62,3 +62,40 @@ func TestReaderNamesThePackageThatMayReadFilesAlsoBehindAnother(t *testing.T) {
 		t.Fatalf("%v %v", info, err)
 	}
 }
+
+func TestOpenerAndToolNameThePackageThatDependsOnMore(t *testing.T) {
+	root := t.TempDir()
+	for name, code := range map[string]string{
+		"clock": "module.exports = () => Date.now()", "ask": "require('https').get(u)", "still": "module.exports = 1", "babel-plugin-reads": "require('fs')",
+		"@babel/preset-env": "require('fs')", "tr": "require('fs')", "@s/babel-preset-x": "require('fs')",
+	} {
+		writeIn(t, root, map[string]string{"node_modules/" + name + "/package.json": `{"peerDependencies":{"@babel/preset-env":"*"}}`, "node_modules/" + name + "/index.js": code})
+	}
+	p := jest.OpenPackages(root, "")
+	for name, want := range map[string]string{"clock": "clock", "ask": "ask", "still": "@babel/preset-env"} {
+		if got := p.Opener(root, name); got != want {
+			t.Errorf("Opener(%s) = %q, want %q", name, got, want)
+		}
+	}
+	if got := p.Reader(root, "clock"); got != "@babel/preset-env" {
+		t.Errorf("Reader(clock) = %q", got)
+	}
+	for config, want := range map[string]string{
+		"module.exports = { presets: ['@babel/preset-env'], plugins: ['still'] }": "", "module.exports = { plugins: [['reads', {}]] }": "babel-plugin-reads",
+		"module.exports = { presets: ['@s/x'] }": "@s/babel-preset-x", "module.exports = { plugins: ['./own.js', 'tr'] }": "",
+		"module.exports = { plugins: [require('tr')] }": "tr", "module.exports = { plugins: ['module:tr'] }": "tr",
+	} {
+		writeIn(t, root, map[string]string{"babel.config.js": config})
+		if got := jest.OpenPackages(root, "").Tool(root, jest.Project{}, []string{"babel.config.js", "package.json"}); got != want {
+			t.Errorf("%s: %q, want %q", config, got, want)
+		}
+	}
+	transform := jest.Project{Transform: []byte(`[["\\.js$","` + filepath.ToSlash(root) + `/node_modules/tr/index.js",{}]]`)}
+	inline := jest.Project{Transform: []byte(`[["\\.js$","/r/node_modules/babel-jest/build/index.js",{"parser":{"syntax":"tr"},"plugins":[["reads",{}]]}]]`)}
+	if got := p.Tool(root, inline, nil); got != "babel-plugin-reads" {
+		t.Errorf("a plugin in the options of the transform: %q", got)
+	}
+	if got := p.Tool(root, transform, nil); got != "tr" {
+		t.Errorf("a transformer that reads: %q", got)
+	}
+}

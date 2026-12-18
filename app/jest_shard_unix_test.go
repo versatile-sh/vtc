@@ -424,6 +424,9 @@ func TestJestAffectedRunsATestWhosePackageMayReadTheChangeAndAllAfterAnEditInNod
 func TestJestAffectedRunsEveryFileWhenVtcCannotTellWhatAnImportNames(t *testing.T) {
 	for name, c := range map[string]struct{ config, file, body, want string }{
 		"a resolver": {"resolver: '<rootDir>/part.js'", "part.js", "module.exports = (r, o) => o.defaultResolver(r === './x' ? './y' : r, o)\n", "a custom resolver decides"},
+		"a Babel plugin": {
+			"transform: { '\\\\.js$': 'babel-jest' }", "babel.config.js", "module.exports = { plugins: ['rd'] }\n", "the package babel-plugin-rd, which the transform uses, may read the change",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env, dir := twoPlainTests(t)
@@ -445,6 +448,33 @@ func TestJestAffectedRunsEveryFileWhenVtcCannotTellWhatAnImportNames(t *testing.
 				t.Fatalf("%d\n%s%s", r.code, r.stdout, r.stderr)
 			}
 		})
+	}
+}
+
+func TestJestAffectedRunsWhatNeitherGitNorTheImportsTell(t *testing.T) {
+	env, dir := twoPlainTests(t)
+	const environment = "const N = require('jest-environment-node').default\nconst x = require('./x')\nmodule.exports = class extends N { async setup() { await super.setup(); this.global.X = x } }\n"
+	for name, body := range map[string]string{
+		"x.js": "module.exports = 1\n", "y.js": "module.exports = 1\n", "tools/env.js": strings.Replace(environment, "./x", "../x", 1), ".env": "A=1\n",
+		"tests/x.test.js": "test('x', () => { expect(require('../x')).toBeGreaterThan(0) })\n", "tests/y.test.js": "test('y', () => { expect(require('../y')).toBe(1) })\n",
+		"tests/env.test.js": "/** @jest-environment ./tools/env.js */\ntest('env', () => { expect(X).toBe(1) })\n", "tests/dot.test.js": "test('dot', () => { expect(require('fs').readFileSync('.env', 'utf8')).toBe('A=1\\n') })\n",
+	} {
+		writeJestFile(t, dir, name, body)
+	}
+	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n.env\n")
+	git(t, dir, "update-index", "--assume-unchanged", "y.js")
+	for _, c := range []struct{ file, before, after, fails string }{
+		{"x.js", "module.exports = 1\n", "module.exports = 2\n", "tests/env.test.js"}, {"y.js", "module.exports = 1\n", "module.exports = 2\n", "tests/y.test.js"}, {".env", "A=1\n", "A=2\n", "tests/dot.test.js"},
+	} {
+		writeJestFile(t, dir, c.file, c.after)
+		if r := cli(t, env, "jest", "run", "--affected", "--base", "HEAD"); r.code != app.ExitFail || !strings.Contains(r.stdout, "fail     "+c.fails+"\n") {
+			t.Errorf("%s changed: %d\n%s%s", c.file, r.code, r.stdout, r.stderr)
+		}
+		writeJestFile(t, dir, c.file, c.before)
+	}
+	writeJestFile(t, dir, "tests/__snapshots__/gone.test.js.snap", cleanSnapshot)
+	if r := cli(t, env, "jest", "run", "--affected", "--base", "HEAD"); r.code != app.ExitFail || !strings.Contains(r.stdout, "belongs to no file") {
+		t.Errorf("a snapshot without its test: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 }
 
