@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_5ef23b16811ebf::t_43915424592cdc 9
+README.md
+  s_5ef23b16811ebf::t_b1fc6107f3e05e 145-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "646db15be88061dcfce6060d7862e91c31ee61a0",
+  "prompts": {},
+  "sessions": {
+    "s_5ef23b16811ebf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "281693e2-c079-41cc-885c-e9cf3d0851f5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
