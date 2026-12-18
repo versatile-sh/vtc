@@ -1,0 +1,83 @@
+internal/sim/scenario.go
+  s_5ef23b16811ebf::t_0516595e9829f0 1-142
+testdata/scenarios/huge-log.yml
+  s_5ef23b16811ebf::t_88d974e7756545 1
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-12
+testdata/scenarios/merge-noff.yml
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-22
+  s_5ef23b16811ebf::t_88d974e7756545 1
+testdata/scenarios/agent-handoff.yml
+  s_5ef23b16811ebf::t_88d974e7756545 1
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-22
+testdata/scenarios/non-utf8.yml
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-12
+  s_5ef23b16811ebf::t_88d974e7756545 1
+internal/sim/build.go
+  s_5ef23b16811ebf::t_dc2a6ddbd0323e 1-18,20-23,25-130,132-133,135-179,181-212,214-233,235-389
+  s_5ef23b16811ebf::t_d168efb81912a5 19,24,213,234
+  s_5ef23b16811ebf::t_b04bf6a2dc77d7 131,134,180
+testdata/scenarios/merge-squash.yml
+  s_5ef23b16811ebf::t_88d974e7756545 1
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-22
+testdata/scenarios/timeout.yml
+  s_5ef23b16811ebf::t_88d974e7756545 1
+  s_5ef23b16811ebf::t_35433b97fd072c 27
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-26,28
+mise.toml
+  s_5ef23b16811ebf::t_89cf5c9160f1fc 55-58
+testdata/scenarios/panic.yml
+  s_5ef23b16811ebf::t_88d974e7756545 1
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-12
+internal/sim/repo.go
+  s_5ef23b16811ebf::t_72b254057efacb 1-42
+testdata/scenarios/happy-main.yml
+  s_5ef23b16811ebf::t_88d974e7756545 1
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-8
+internal/sim/cmd/vtcsim/main.go
+  s_5ef23b16811ebf::t_72b254057efacb 1-16,18-51,53-63,65-73,75-80,82-98,100-105
+  s_5ef23b16811ebf::t_19015b9faf3599 17,52,64,74,81
+  s_5ef23b16811ebf::t_d168efb81912a5 99
+testdata/scenarios/merge-rebase.yml
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-22
+  s_5ef23b16811ebf::t_88d974e7756545 1
+testdata/scenarios/demo.yml
+  s_5ef23b16811ebf::t_bcdd82bb94a9d8 6
+  s_5ef23b16811ebf::t_88d974e7756545 1
+  s_5ef23b16811ebf::t_8151818a81ef69 2-5,7-93
+.config/lint/.golangci.yml
+  s_5ef23b16811ebf::t_2a5b19034eb5ba 132-133
+  s_5ef23b16811ebf::t_2a41ea8e594281 131,134
+.config/lint/golangci.local.yml
+  s_5ef23b16811ebf::t_2a41ea8e594281 22,25
+  s_5ef23b16811ebf::t_19015b9faf3599 23-24
+testdata/scenarios/build-fail.yml
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-12
+  s_5ef23b16811ebf::t_88d974e7756545 1
+testdata/scenarios/flaky-seeded.yml
+  s_5ef23b16811ebf::t_88d974e7756545 1
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-7
+  s_5ef23b16811ebf::t_35433b97fd072c 8-12
+testdata/scenarios/scale.yml
+  s_5ef23b16811ebf::t_88d974e7756545 1
+  s_5ef23b16811ebf::t_e8655f91560fe5 2-22
+internal/sim/sim_test.go
+  s_5ef23b16811ebf::t_7abc9e4535cde5 1-115,120-130,132-148
+  s_5ef23b16811ebf::t_d168efb81912a5 131
+  s_5ef23b16811ebf::t_19b520a05d09b7 116-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fa2223ee15b1c11f3acd57ef21613338248d3267",
+  "prompts": {},
+  "sessions": {
+    "s_5ef23b16811ebf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "281693e2-c079-41cc-885c-e9cf3d0851f5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
