@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -388,5 +389,28 @@ func TestCheckTakesASetupThatRanOnlyInTheShardsOfPlaywrightThatNeedIt(t *testing
 				t.Fatalf("check says %v, want ok %v", err, c.ok)
 			}
 		})
+	}
+}
+
+func TestEachShardWritesToAnOutputFolderOfItsOwn(t *testing.T) {
+	for name, times := range map[string]map[string]time.Duration{"test lists": allTimes(t), "Playwright's own shards": nil} {
+		sp, req := requestOf(t, step(2, nil), times)
+		plan, err := sp.Plan(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, s := range plan.Shards {
+			if want := fmt.Sprintf(" --output=test-results/shard-%d", i+1); !strings.Contains(s.Run[0], want) {
+				t.Errorf("%s: shard %d runs %s, want%s", name, i+1, s.Run[0], want)
+			}
+		}
+		if !slices.Equal(plan.Clear, []string{filepath.FromSlash("/repo/test-results")}) {
+			t.Errorf("%s: clears %q, want the folder Playwright clears", name, plan.Clear)
+		}
+		sp, req = requestOf(t, step(1, nil), times)
+		one, err := sp.Plan(t.Context(), req)
+		if err != nil || strings.Contains(one.Shards[0].Run[0], "--output") || one.Clear != nil {
+			t.Errorf("%s: one shard runs %v and clears %q, %v; want the folder of a plain run", name, one.Shards, one.Clear, err)
+		}
 	}
 }

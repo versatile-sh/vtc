@@ -241,7 +241,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	in := playwright.Input{Listing: listing, Args: t.opts.Args, Times: times, Count: *shards, Level: cmpOr(*level, t.opts.Level), Mode: playwright.ModeGrep,
 		Reporters: []string{"junit", "line"}, Shared: t.opts.Shared, Overhead: t.opts.Overhead, Default: t.opts.Default,
-		Workers: listing.Workers, FullyParallel: listing.FullyParallel, Narrowed: base != ""}
+		Workers: listing.Workers, FullyParallel: listing.FullyParallel, Narrowed: base != "", Output: listing.Output(t.dir)}
 	if supported {
 		in.Mode = playwright.ModeList
 	}

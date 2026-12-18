@@ -68,6 +68,29 @@ func CheckArgs(args []string) error {
 	return nil
 }
 
+// Output returns the output folder of the first project relative to dir, with slashes; empty when the listing names none.
+func (l Listing) Output(dir string) string {
+	if len(l.outputs) == 0 || l.outputs[0] == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(dir, l.outputs[0])
+	if err != nil {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// Outputs returns the output folders of the projects, which Playwright clears when it starts, but none that holds dir.
+func (l Listing) Outputs(dir string) []string {
+	var out []string
+	for _, d := range l.outputs {
+		if d != "" && !inside(d, dir) && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 func listArgs(facts string, args []string) []string {
 	return append([]string{"playwright", "test", "--list", "--reporter=json," + filepath.Join(facts, factsScript)}, args...)
 }

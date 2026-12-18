@@ -215,7 +215,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
 	}
 	in := pw.Input{Listing: listing, Args: o.Args, Times: req.Times, Count: 1, Level: o.Level, Mode: pw.ModeGrep,
-		Reporters: []string{"line"}, Shared: o.Shared, Overhead: o.Overhead, Default: o.Default, Narrowed: len(req.Only) > 0}
+		Reporters: []string{"line"}, Shared: o.Shared, Overhead: o.Overhead, Default: o.Default, Narrowed: len(req.Only) > 0, Output: listing.Output(dir)}
 	if supported {
 		in.Mode = pw.ModeList
 	}
@@ -245,6 +245,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 		out.Shards = append(out.Shards, port.Shard{Run: []string{run}, Estimate: sh.Cost, Units: sh.IDs})
 	}
 	out.Note = noteOf(p)
+	if len(p.Shards) > 1 {
+		out.Clear = listing.Outputs(dir)
+	}
 	return planned{plan: p, listing: listing}, out, nil
 }
 

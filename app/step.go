@@ -557,6 +557,11 @@ func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, e
 	g.req.Cut, g.req.Units, g.fallback = p.Cut, p.Units, g.fallback || p.Whole
 	r.collect.planned(step.ID, g.req, p)
 	r.collect.watching(ctx, step.ID, g.req, p)
+	for _, left := range p.Clear {
+		if err := os.RemoveAll(left); err != nil {
+			fmt.Fprintf(r.live, "vtc: clear %s: %v\n", left, err)
+		}
+	}
 	shards, sum := shard.Of(step, p)
 	g.timeout = step.Timeout
 	r.mu.Lock()

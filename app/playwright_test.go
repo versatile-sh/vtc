@@ -336,6 +336,50 @@ func TestASplitPlaywrightRunComparesSameWithTheSerialRunTestByTest(t *testing.T)
 	}
 }
 
+func TestShardsOfOneCheckoutDoNotClearTheOutputOfEachOther(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "npx.log")
+	env := playwrightEnv(t, "FAKE_NPX_LOG="+log)
+	raw, err := os.ReadFile(filepath.Join("..", "internal", "split", "playwright", "testdata", "list-serial.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := json.Marshal(filepath.Join(env.Dir, "test-results"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := filepath.Join(t.TempDir(), "list.json")
+	old := filepath.Join(env.Dir, "test-results", "old", "trace.zip")
+	for path, body := range map[string]string{list: strings.ReplaceAll(string(raw), `"/repo/test-results"`, string(output)), old: "of an earlier run"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := cli(t, withEnv(env, "FAKE_LIST="+list), "plan"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Fatalf("a plan that runs nothing cleared the output folder: %v", err)
+	}
+	if r := cli(t, withEnv(env, "FAKE_LIST="+list), "run"); r.code != app.ExitOK {
+		t.Fatalf("run: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("what an earlier run left is still there: %v", err)
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 3; i++ {
+		if want := fmt.Sprintf("--output=test-results/shard-%d", i); strings.Count(string(calls), want) != 1 {
+			t.Errorf("%s is not in one command:\n%s", want, calls)
+		}
+	}
+}
+
 func TestAShardThatLosesATestFailsTheCompletenessCheck(t *testing.T) {
 	env := playwrightEnv(t)
 	if r := cli(t, env, "run"); r.code != app.ExitOK {
