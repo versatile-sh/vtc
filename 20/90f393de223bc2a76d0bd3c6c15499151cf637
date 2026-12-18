@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_64096cc20b07d0::t_1890de51190799 9,67-68
+README.md
+  s_64096cc20b07d0::t_2721e835b4d35e 243-244
+docs/threat-model.md
+  s_64096cc20b07d0::t_9cf7ce5ebf0aad 75-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2090f393de223bc2a76d0bd3c6c15499151cf637",
+  "prompts": {},
+  "sessions": {
+    "s_64096cc20b07d0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4529815a-bcf4-4f8f-93ea-04b3e7cc21ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
