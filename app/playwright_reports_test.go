@@ -27,8 +27,13 @@ func reportsEnv(t *testing.T, version string) configReports {
 	if err != nil {
 		t.Fatal(err)
 	}
+	config, err := json.Marshal(filepath.Join(env.Dir, "playwright.config.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	list := filepath.Join(t.TempDir(), "list.json")
-	r.write(t, list, strings.ReplaceAll(string(raw), `"version": "1.56.1"`, `"version": "`+version+`"`))
+	listed := strings.NewReplacer(`"version": "1.56.1"`, `"version": "`+version+`"`, `"configFile": "/repo/playwright.config.ts"`, `"configFile": `+string(config)).Replace(string(raw))
+	r.write(t, list, listed)
 	r.write(t, filepath.Join(env.Dir, "node_modules", "@playwright", "test", "package.json"), `{"version": "`+version+`"}`)
 	r.env = withEnv(env, "FAKE_REPORTS="+string(told), "FAKE_LIST="+list)
 	return r
