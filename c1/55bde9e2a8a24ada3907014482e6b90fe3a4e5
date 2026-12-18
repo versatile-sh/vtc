@@ -1,0 +1,24 @@
+internal/ui/web/e2e/routes.spec.js
+  s_cba2f1ffb0aa90::t_ce2ba1b5101739 80-85
+  s_cba2f1ffb0aa90::t_1cc1e5cb56de15 74-79,86
+internal/ui/web/app.css
+  s_cba2f1ffb0aa90::t_11a9c1b9b61bb5 152
+internal/ui/web/css/test.css
+  s_cba2f1ffb0aa90::t_24925f330c0777 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c155bde9e2a8a24ada3907014482e6b90fe3a4e5",
+  "prompts": {},
+  "sessions": {
+    "s_cba2f1ffb0aa90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2869a-e0f4-72d0-afa2-1ae349839ab9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
