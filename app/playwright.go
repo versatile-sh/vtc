@@ -529,7 +529,12 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 		rec.ExitCode = code
 	}
 	if _, missing := os.Stat(reportPath); rc != nil && (argv == nil || missing == nil) {
-		ok, err := rc.finish(reportPath, argv != nil, rec.ExitCode, stdout)
+		ok, err := rc.finish(reportPath, argv != nil, rec.ExitCode, func() map[string]string {
+			if again, _ := openPlaywrightCache(ctx, env, t, file, shard); again != nil {
+				return again.keys
+			}
+			return map[string]string{}
+		}, stdout)
 		if err != nil {
 			return err
 		}

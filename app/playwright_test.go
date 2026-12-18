@@ -79,6 +79,9 @@ func fakeNpx(args []string) int {
 		os.Stdout.Write(raw)
 		return 0
 	}
+	if path := os.Getenv("FAKE_MENDS"); path != "" && os.WriteFile(path, []byte("export const h = 1\n"), 0o644) != nil {
+		return 2
+	}
 	raw, err := os.ReadFile(os.Getenv("FAKE_LIST"))
 	if err != nil {
 		return 2
