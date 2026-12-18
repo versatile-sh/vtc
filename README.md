@@ -140,7 +140,7 @@ SAME: 3 steps agree between 20261207T233428Z-b547e63-serial-reference and 202612
 
 <a id="examples"></a>
 
-**Examples.** [`examples/`](examples/) holds small projects whose tests only wait a known time, each with a table of its durations, the distribution to expect over 3 shards and the commands to copy: [Go](examples/go/) (5 packages, a slow `TestMain`), [Jest](examples/jest/) (test names with special characters), [Playwright](examples/playwright/) (a serial group, no browser), a [monorepo](examples/monorepo/) of two apps and a shared package (only the apps a change reaches), and [workflows](examples/workflows/) to copy for a GitHub Actions matrix. The `examples` workflow runs each one serially, on one machine and as a matrix, and fails unless the split run matches the serial one.
+**Examples.** [`examples/`](examples/) holds small projects whose tests only wait a known time, each with a table of its durations, the distribution to expect over 3 shards and the commands to copy: [Go](examples/go/) (5 packages, a slow `TestMain`), [Jest](examples/jest/) (test names with special characters), [Playwright](examples/playwright/) (a serial group, no browser), a [monorepo](examples/monorepo/) of two apps and a shared package (only the apps a change reaches), and [workflows](examples/workflows/) to copy for a GitHub Actions matrix. The `examples` workflow runs each one serially, on one machine and as a matrix, and fails unless the split run matches the serial one. To run the Go matrix locally under `act` and inspect the collected shard records in `vtc ui`, run `mise run sim:ci -- <dir>` (see [`examples/workflows/README.md`](examples/workflows/README.md)).
 
 <a id="changed-by-default"></a>
 
