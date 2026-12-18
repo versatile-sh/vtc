@@ -51,6 +51,8 @@ func ID(project, file string, line int, titlePath string) (string, error) {
 	return project + Sep + fmt.Sprintf("%s:%d", file, line) + Sep + titlePath, nil
 }
 
+func (t Test) unnamed() bool { return t.unlistable && !t.padded }
+
 func (t Test) listLine() string {
 	loc := fmt.Sprintf("%s:%d", t.File, t.Line)
 	if t.Project == "" {

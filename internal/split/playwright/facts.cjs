@@ -40,12 +40,16 @@ function focusOf(root, suite) {
       const only = entry._only && entry.location ? at(entry.location) : '';
       if (only) marked = true;
       const here = [...way, { node: `${way.length ? way[way.length - 1].node : ''}/${i}`, only }];
-      if (i < suites.length) visit(entry, entry.type === 'describe' && entry.title ? [...titles, entry.title] : titles, here);
-      else tests[[projectOf(entry), at(entry.location), ...titles, entry.title].join(' \u203a ')] = here;
+      if (i < suites.length) visit(entry, entry.type === 'describe' && entry.title ? [...titles, oneLine(entry.title)] : titles, here);
+      else tests[[projectOf(entry), at(entry.location), ...titles, oneLine(entry.title)].join(' \u203a ')] = here;
     });
   };
   if (suite) visit(suite, [], []);
   return marked ? tests : undefined;
+}
+
+function oneLine(title) {
+  return title.replace(/\r/g, '\\r').replace(/\n/g, '\\n');
 }
 
 function projectOf(test) {

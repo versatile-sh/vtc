@@ -151,3 +151,27 @@ func TestReachedRunsEveryTestWhenItCannotBeSure(t *testing.T) {
 		}
 	}
 }
+
+type renamed struct {
+	reachRunner
+	title string
+}
+
+func (r renamed) Run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+	raw, err := r.reachRunner.Run(ctx, dir, name, args...)
+	return []byte(strings.ReplaceAll(string(raw), `"title":"works"`, `"title":"`+r.title+`"`)), err
+}
+
+func TestAChangeThatReachesATestNoListCanNameRunsEveryTest(t *testing.T) {
+	root := reachTree(t)
+	for title, all := range map[string]bool{"left › right": true, `two\nlines`: true, "blank end ": false, "works": false} {
+		pw, err := playwright.New(renamed{reachRunner{root: root}, title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := pw.Reached(t.Context(), root, nil, "base", []string{filepath.Join(root, "tests", "c.spec.ts")}, playwright.Graph{})
+		if err != nil || r.All != all {
+			t.Fatalf("%q: all %v (%s), %v; want all %v", title, r.All, r.Reason, err, all)
+		}
+	}
+}

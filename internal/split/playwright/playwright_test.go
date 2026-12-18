@@ -575,16 +575,21 @@ func TestBuildNamesATestWithABlankEndByGrepWhenThePlanIsNarrowed(t *testing.T) {
 }
 
 func TestBuildLeavesTheSplitToPlaywrightForATitleATestListCannotNameWhenNothingIsNarrowed(t *testing.T) {
-	raw := `{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[
-	  {"title":"left › right","file":"a.spec.ts","line":2,"tests":[{"projectName":"p"}]},
-	  {"title":"fine","file":"a.spec.ts","line":3,"tests":[{"projectName":"p"}]}]}]}`
-	l, err := newTests(t, raw, "Version 1.56.1").List(context.Background(), "/repo", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 2))
-	if err != nil || p.Mode != playwright.ModeShard || !strings.Contains(p.Reason, "left › right") {
-		t.Fatalf("mode %s reason %q err %v", p.Mode, p.Reason, err)
+	for title, named := range map[string]string{"left › right": "left › right", `two\nlines`: `two\nlines`, `group\r\nof`: `group\r\nof`} {
+		raw := `{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[
+	  {"title":"fine","file":"a.spec.ts","line":3,"tests":[{"projectName":"p","results":[{"status":"passed"}]}]}],"suites":[{"title":"outer ` + title + `","line":1,"specs":[
+	  {"title":"` + title + `","file":"a.spec.ts","line":2,"tests":[{"projectName":"p","results":[{"status":"passed"}]}]}]}]}]}`
+		l, err := newTests(t, raw, "Version 1.56.1").List(context.Background(), "/repo", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 2))
+		if err != nil || p.Mode != playwright.ModeShard || !strings.Contains(p.Reason, "p › a.spec.ts:2 › outer "+named+" › "+named+")") {
+			t.Fatalf("mode %s reason %q err %v", p.Mode, p.Reason, err)
+		}
+		if err := p.Check([][]byte{[]byte(raw)}); err != nil {
+			t.Fatalf("the same names in the report: %v", err)
+		}
 	}
 }
 

@@ -87,6 +87,10 @@ func decodeReport(raw []byte) (jsonReport, error) {
 	return jsonReport{}, fmt.Errorf("%w: playwright json report", ErrInvalidInput)
 }
 
+var oneLine = strings.NewReplacer("\r", `\r`, "\n", `\n`)
+
+func broken(d suiteRef) bool { return strings.ContainsAny(d.title, "\r\n") }
+
 func parse(raw []byte) ([]parsed, jsonReport, error) {
 	rep, err := decodeReport(raw)
 	if err != nil {
@@ -98,10 +102,11 @@ func parse(raw []byte) ([]parsed, jsonReport, error) {
 		titles := make([]string, 0, len(describes)+1)
 		for _, d := range describes {
 			if d.title != "" {
-				titles = append(titles, d.title)
+				titles = append(titles, oneLine.Replace(d.title))
 			}
 		}
-		title := strings.Join(append(titles, spec.Title), Sep)
+		own := oneLine.Replace(spec.Title)
+		title := strings.Join(append(titles, own), Sep)
 		id, err := ID(test.ProjectName, spec.File, spec.Line, title)
 		if err != nil {
 			return err
@@ -114,8 +119,8 @@ func parse(raw []byte) ([]parsed, jsonReport, error) {
 		if expected == "" {
 			expected = "passed"
 		}
-		parts := append(titles, spec.Title, spec.File)
-		hard := slices.ContainsFunc(parts, func(p string) bool { return p == "" || strings.Contains(p, "›") })
+		parts := append(titles, own, spec.File)
+		hard := own != spec.Title || slices.ContainsFunc(describes, broken) || slices.ContainsFunc(parts, func(p string) bool { return p == "" || strings.Contains(p, "›") })
 		padded := slices.ContainsFunc(parts, func(p string) bool { return p != strings.TrimSpace(p) })
 		out = append(out, parsed{
 			test:      Test{ID: id, Project: test.ProjectName, File: spec.File, Line: spec.Line, Title: title, unlistable: hard || padded, padded: !hard},
