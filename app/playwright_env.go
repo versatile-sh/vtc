@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,29 +36,67 @@ func keepTransforms(step port.Step, environ []string) port.Step {
 	return step
 }
 
-type marker interface {
-	Marked(ctx context.Context, req port.SplitRequest) error
+type unsplitter interface {
+	Unsplit(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error)
 }
 
-func marksRefused(ctx context.Context, env Env, sp port.Splitter, req port.SplitRequest, live io.Writer) error {
-	m, ok := sp.(marker)
+func (r *stepRunner) unsplit(ctx context.Context, sp port.Splitter, req port.SplitRequest) error {
+	u, ok := sp.(unsplitter)
 	if !ok {
 		return nil
 	}
-	err := m.Marked(ctx, req)
-	if _, follow := onlyMarked(env, req.Step, nil, err, live); follow {
-		return nil
+	p, err := u.Unsplit(ctx, req)
+	if _, follow := onlyMarked(r.env, req.Step, nil, p, err, r.live); err != nil && !follow {
+		return err
 	}
-	return err
+	if p.Note != "" {
+		fmt.Fprintf(r.live, "reports  %s  %s\n", req.Step.ID, p.Note)
+	}
+	r.prepare(req.Step.ID, p)
+	return nil
 }
 
-func onlyMarked(env Env, step port.Step, whole []string, err error, live io.Writer) (port.SplitPlan, bool) {
+func (r *stepRunner) prepare(id string, p port.SplitPlan) {
+	for _, left := range p.Clear {
+		if err := os.RemoveAll(left); err != nil {
+			fmt.Fprintf(r.live, "vtc: clear %s: %v\n", left, err)
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.copyTo[id] = p.Results
+}
+
+func (r *stepRunner) copyResults(id, from string) {
+	r.mu.Lock()
+	to := r.copyTo[id]
+	r.mu.Unlock()
+	if to == "" {
+		return
+	}
+	raw, err := os.ReadFile(filepath.Clean(from))
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err == nil {
+		err = pwWrite(to, raw)
+	}
+	if err != nil {
+		fmt.Fprintf(r.live, "vtc: copy the results of %s to %s: %v\n", id, to, err)
+	}
+}
+
+func onlyMarked(env Env, step port.Step, whole []string, p port.SplitPlan, err error, live io.Writer) (port.SplitPlan, bool) {
 	var f *playwright.FocusError
 	if !env.marks || !errors.As(err, &f) || inCI(env, step) {
 		return port.SplitPlan{}, false
 	}
 	fmt.Fprintf(live, "only     %s  test.only at %s leaves out %d of %d tests, as in npx playwright test\n", step.ID, f.Where(), f.Left, f.Of)
-	return port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Whole: true, Note: "unsplit, for test.only"}, true
+	note := "unsplit, for test.only"
+	if p.Note != "" {
+		note = appendNote(note, p.Note)
+	}
+	return port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Whole: true, Note: note, Clear: p.Clear, Results: p.Results}, true
 }
 
 func inCI(env Env, step port.Step) bool {
@@ -77,7 +116,7 @@ func keeps(ctx context.Context, sp port.Splitter, req port.SplitRequest) bool {
 	return !ok || k.Keeps(ctx, req) == nil
 }
 
-func keepReporters(step port.Step, env Env) port.Step {
+func keepReporters(step port.Step, env Env, split bool) port.Step {
 	if step.Splitter != playwrightsplit.Name {
 		return step
 	}
@@ -86,11 +125,7 @@ func keepReporters(step port.Step, env Env) port.Step {
 	}
 	step.Run = slices.Clone(step.Run)
 	for i, command := range step.Run {
-		step.Run[i] = playwright.AddReportersInShell(command, func(name string) bool {
-			_, set := step.Env[name]
-			_, inherited := lookupEnv(env.Environ, name)
-			return set || inherited
-		})
+		step.Run[i] = playwright.AddReportersInShell(command, split)
 	}
 	return step
 }

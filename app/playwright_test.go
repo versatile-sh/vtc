@@ -200,7 +200,8 @@ func fakeMarked(t playwright.Test) bool {
 
 func fakeFocus(raw []byte, args []string) error {
 	at := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "--reporter=json,") })
-	if at < 0 || os.Getenv("FAKE_ONLY") == "" {
+	reports := os.Getenv("FAKE_REPORTS")
+	if at < 0 || os.Getenv("FAKE_ONLY")+reports == "" {
 		return nil
 	}
 	pw, err := playwright.New(staticList(raw))
@@ -219,7 +220,14 @@ func fakeFocus(raw []byte, args []string) error {
 		}
 		focus[t.ID] = []map[string]string{{"node": "/0"}, {"node": fmt.Sprintf("/0/%d", k), "only": only}}
 	}
-	doc, err := json.Marshal(map[string]any{"focus": focus})
+	told := map[string]any{}
+	if os.Getenv("FAKE_ONLY") != "" {
+		told["focus"] = focus
+	}
+	if reports != "" {
+		told["reports"] = json.RawMessage(reports)
+	}
+	doc, err := json.Marshal(told)
 	if err != nil {
 		return err
 	}

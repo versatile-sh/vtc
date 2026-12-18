@@ -409,7 +409,7 @@ func TestEachShardWritesToAnOutputFolderOfItsOwn(t *testing.T) {
 		}
 		sp, req = requestOf(t, step(1, nil), times)
 		one, err := sp.Plan(t.Context(), req)
-		if err != nil || strings.Contains(one.Shards[0].Run[0], "--output") || one.Clear != nil {
+		if err != nil || strings.Contains(one.Shards[0].Run[0], "--output") || len(one.Clear) > 0 {
 			t.Errorf("%s: one shard runs %v and clears %q, %v; want the folder of a plain run", name, one.Shards, one.Clear, err)
 		}
 	}

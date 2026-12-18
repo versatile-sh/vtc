@@ -32,3 +32,21 @@ func TestAWebServerFindsItsProgramAsUnderNpx(t *testing.T) {
 		t.Fatalf("the server program of node_modules/.bin: %d %v %q", code, err, log.String())
 	}
 }
+
+func TestAPlaceForTheJSONReportDoesNotTakeTheListing(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "node_modules", ".bin", "playwright")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$PLAYWRIGHT_JSON_OUTPUT_FILE|$VTC_LISTED_PLAYWRIGHT_JSON_OUTPUT_FILE\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := playwright.ExecEnv([]string{"PLAYWRIGHT_JSON_OUTPUT_FILE=r.json", "PATH=" + os.Getenv("PATH")})
+	for args, want := range map[string]string{"--list": "|r.json\n", "--reporter=json": "r.json|\n"} {
+		out, err := run.Run(t.Context(), dir, "npx", "playwright", "test", args)
+		if err != nil || string(out) != want {
+			t.Errorf("%s: Playwright sees %q, %v; want %q", args, out, err, want)
+		}
+	}
+}

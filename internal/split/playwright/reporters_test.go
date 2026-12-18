@@ -28,18 +28,20 @@ func TestAddReportersLeavesTheReportersOfTheConfigInPlace(t *testing.T) {
 	if want := []string{"npx", "playwright", "test", "--add-reporter=json,junit", "-c", "x.ts"}; !slices.Equal(got, want) {
 		t.Fatalf("argv %q, want %q", got, want)
 	}
-	never := func(string) bool { return false }
 	for command, want := range map[string]string{
 		`PLAYWRIGHT_JSON_OUTPUT_FILE="$VTC_RESULTS" npx playwright test --reporter=json,line --project a`: ` npx playwright test --add-reporter=json --project a`,
 		`PLAYWRIGHT_JSON_OUTPUT_FILE="$VTC_RESULTS" npx playwright test --reporter=json,line`:             ` npx playwright test --add-reporter=json`,
 		`PLAYWRIGHT_JSON_OUTPUT_FILE="$VTC_RESULTS" npx playwright test --reporter=json,line; s=$?`:       ` npx playwright test --add-reporter=json; s=$?`,
 	} {
-		got := playwright.AddReportersInShell(command, never)
-		if !strings.HasSuffix(got, want) || !strings.Contains(got, `PLAYWRIGHT_HTML_OUTPUT_DIR="$TMPDIR/`) {
-			t.Errorf("%s\nbecame %s", command, got)
+		got := playwright.AddReportersInShell(command, true)
+		if !strings.HasSuffix(got, want) || !strings.Contains(got, `PLAYWRIGHT_HTML_OUTPUT_DIR="$TMPDIR/`) || !strings.Contains(got, `PLAYWRIGHT_JUNIT_OUTPUT_FILE="$TMPDIR/`) {
+			t.Errorf("in a split, %s\nbecame %s", command, got)
+		}
+		if got, plain := playwright.AddReportersInShell(command, false), `PLAYWRIGHT_JSON_OUTPUT_FILE="$VTC_RESULTS"`+want; got != plain {
+			t.Errorf("unsplit, %s\nbecame %s\nwant %s", command, got, plain)
 		}
 	}
-	if got := playwright.AddReportersInShell("printf x", never); got != "printf x" {
+	if got := playwright.AddReportersInShell("printf x", true); got != "printf x" {
 		t.Errorf("another command became %s", got)
 	}
 }

@@ -88,6 +88,7 @@ type stepRunner struct {
 	shared    map[string]*sharedTmp
 	scripted  map[string]bool
 	units     map[string]int
+	copyTo    map[string]string
 	capture   map[string]bool
 	observe   func(id string, got port.ShardResults)
 	reference bool
@@ -98,6 +99,7 @@ func newStepRunner(env Env, executor port.Executor, dir port.RunDir) *stepRunner
 		env: env, executor: executor, dir: dir, collect: newCollector(env), live: io.Discard, worktrees: map[string]string{},
 		groups: map[string]*splitGroup{}, wholes: map[string][]string{}, reused: map[string]schema.StepRun{}, slotBases: map[string]bool{},
 		shared: map[string]*sharedTmp{}, scripted: map[string]bool{}, units: map[string]int{},
+		copyTo: map[string]string{},
 	}
 }
 
@@ -340,7 +342,7 @@ func (r *stepRunner) removeTree(ctx context.Context, tree string) error {
 
 func (r *stepRunner) run(ctx context.Context, step port.Step) port.Outcome {
 	ctx, sp := trace.Start(ctx, "step", step.ID)
-	out := r.runStep(ctx, keepReporters(keepTransforms(step, r.env.Environ), r.env))
+	out := r.runStep(ctx, keepReporters(keepTransforms(step, r.env.Environ), r.env, step.SplitOf != step.ID))
 	sp.Str("status", string(out.Status))
 	sp.Int("exit", int64(out.ExitCode))
 	sp.Int("user_ms", out.UserCPU.Milliseconds())
@@ -392,7 +394,7 @@ func (r *stepRunner) ready(ctx context.Context, step port.Step) string {
 			return sched.PlanReason(err)
 		}
 	}
-	if err := marksRefused(ctx, r.env, sp, req, r.live); err != nil {
+	if err := r.unsplit(ctx, sp, req); err != nil {
 		return sched.PlanReason(err)
 	}
 	v, ok := sp.(validator)
@@ -456,6 +458,7 @@ func (r *stepRunner) execute(ctx context.Context, step port.Step, inv port.Invoc
 		r.note(inv.Log, hint)
 	}
 	if inv.Results != "" {
+		r.copyResults(step.ID, inv.Results)
 		if got, ok := r.collect.collect(step, inv.Results, inv.Log); ok {
 			r.keepResults(step, got, out.Status == schema.StatusPassed)
 		}
@@ -538,7 +541,7 @@ func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, e
 	trace.File(ctx, "read", r.env.times().Path(step.ID))
 	g.req.Root = root
 	p, err := sp.Plan(ctx, g.req)
-	if only, ok := onlyMarked(r.env, step, whole, err, r.live); ok {
+	if only, ok := onlyMarked(r.env, step, whole, p, err, r.live); ok {
 		p, err = only, nil
 	}
 	switch {
@@ -557,12 +560,10 @@ func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, e
 	g.req.Cut, g.req.Units, g.fallback = p.Cut, p.Units, g.fallback || p.Whole
 	r.collect.planned(step.ID, g.req, p)
 	r.collect.watching(ctx, step.ID, g.req, p)
-	for _, left := range p.Clear {
-		if err := os.RemoveAll(left); err != nil {
-			fmt.Fprintf(r.live, "vtc: clear %s: %v\n", left, err)
-		}
-	}
 	shards, sum := shard.Of(step, p)
+	if len(shards) > 0 {
+		r.prepare(shards[0].ID, p)
+	}
 	g.timeout = step.Timeout
 	r.mu.Lock()
 	for i := range shards {
@@ -574,7 +575,7 @@ func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, e
 		r.captureReplay(step, p.Units.All, shards)
 	}
 	for i := range shards {
-		shards[i] = keepReporters(shards[i], r.env)
+		shards[i] = keepReporters(shards[i], r.env, len(shards) > 1)
 	}
 	if err := r.scripts(shards); err != nil {
 		r.drop(ctx, g)

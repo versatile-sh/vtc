@@ -50,7 +50,7 @@ func (r execRunner) Run(ctx context.Context, dir, name string, args ...string) (
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrInvalidInput, name)
 	}
-	cmd.Dir, cmd.Env = dir, WithBins(r.env, dir)
+	cmd.Dir, cmd.Env = dir, listedEnv(WithBins(r.env, dir), args)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := trace.Output(ctx, cmd)
@@ -62,6 +62,20 @@ func (r execRunner) Run(ctx context.Context, dir, name string, args ...string) (
 		return out, fmt.Errorf("%s: %w: %s", name, err, text)
 	}
 	return out, nil
+}
+
+func listedEnv(environ, args []string) []string {
+	if environ == nil || !slices.Contains(args, "--list") {
+		return environ
+	}
+	out := make([]string, len(environ))
+	for i, kv := range environ {
+		if strings.HasPrefix(kv, "PLAYWRIGHT_JSON_OUTPUT_") {
+			kv = "VTC_LISTED_" + kv
+		}
+		out[i] = kv
+	}
+	return out
 }
 
 func command(ctx context.Context, dir string, environ, args []string) *exec.Cmd {

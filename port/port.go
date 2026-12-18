@@ -125,7 +125,7 @@ type Shard struct {
 }
 
 // SplitPlan is the shards of a split step; Balanced is false when no recorded time guided it, Note says why, Cut and Units go
-// back to Check, Whole marks the unsplit command, Layout (each shard's units, tests included) goes to the next plan, and Clear is removed first.
+// back to Check, Whole marks the unsplit command, Layout (each shard's units, tests included) goes to the next plan, Clear is removed first, and Results is a second place for the results.
 type SplitPlan struct {
 	Shards   []Shard
 	Balanced bool
@@ -135,6 +135,7 @@ type SplitPlan struct {
 	Whole    bool
 	Layout   [][]string
 	Clear    []string
+	Results  string
 }
 
 // TestResult is one test or package a shard ran and how it ended; Package is the package it belongs to, and Cached

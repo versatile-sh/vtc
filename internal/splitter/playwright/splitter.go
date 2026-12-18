@@ -144,25 +144,40 @@ func (s Splitter) Keeps(ctx context.Context, req port.SplitRequest) error {
 	return nil
 }
 
-// Marked fails, wrapping ErrInvalid and a FocusError, when .only marks make the unsplit command of Whole leave tests out. A suite that cannot be
-// listed is left to that command, which fails on it.
-func (s Splitter) Marked(ctx context.Context, req port.SplitRequest) error {
+// Unsplit returns the Clear, Results and Note of the unsplit command of Whole. It fails, wrapping ErrInvalid and a FocusError, when .only marks
+// make that command leave tests out; a suite that cannot be listed is left to the command, which fails on it.
+func (s Splitter) Unsplit(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
 	o, err := parse(req.Step)
 	if err != nil {
-		return err
+		return port.SplitPlan{}, err
 	}
 	t, err := s.tests(req.Step)
 	if err != nil {
-		return err
+		return port.SplitPlan{}, err
 	}
 	listing, err := t.List(ctx, filepath.Join(req.Root, req.Step.Dir), o.Args)
 	if err != nil {
-		return ctx.Err()
+		return port.SplitPlan{}, ctx.Err()
 	}
+	out := unsplit(listing)
 	if err := listing.LeftOut(); err != nil {
-		return fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
+		return out, fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
 	}
-	return nil
+	return out, nil
+}
+
+func unsplit(l pw.Listing) port.SplitPlan {
+	if pw.KeepsReporters(l.Version) {
+		return port.SplitPlan{Results: l.ReportPath("json")}
+	}
+	return port.SplitPlan{Clear: l.ReportPaths(), Note: l.ReportNote("vtc report shows this run, and Playwright 1.63 or later keeps the reporters of the config")}
+}
+
+func joinNotes(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + "; " + b
 }
 
 func (s Splitter) runner(env map[string]string) pw.Runner {
@@ -212,7 +227,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 		})
 	}
 	if err := listing.LeftOut(); err != nil {
-		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
+		return planned{}, unsplit(listing), fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
 	}
 	in := pw.Input{Listing: listing, Args: o.Args, Times: req.Times, Count: 1, Level: o.Level, Mode: pw.ModeGrep,
 		Reporters: []string{"line"}, Shared: o.Shared, Overhead: o.Overhead, Default: o.Default, Narrowed: len(req.Only) > 0, Output: listing.Output(dir)}
@@ -246,7 +261,11 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 	}
 	out.Note = noteOf(p)
 	if len(p.Shards) > 1 {
-		out.Clear = listing.Outputs(dir)
+		out.Clear = slices.Concat(listing.Outputs(dir), listing.ReportPaths())
+		out.Note = joinNotes(out.Note, listing.ReportNote("a shard would leave its own tests only; vtc report shows this run whole, and vtc run --serial writes it"))
+	} else {
+		alone := unsplit(listing)
+		out.Clear, out.Results, out.Note = alone.Clear, alone.Results, joinNotes(out.Note, alone.Note)
 	}
 	return planned{plan: p, listing: listing}, out, nil
 }

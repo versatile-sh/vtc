@@ -11,7 +11,7 @@ import (
 )
 
 // Listing is every test npx playwright test --list reports, in order, with serial group, version and worker setup.
-// Notes say where a group stayed whole; Suite is the Digest before a selection narrows it; Reporters are the config's.
+// Notes say where a group stayed whole; Suite is the Digest before a selection narrows it; Reporters are the config's, Reports their files.
 type Listing struct {
 	Tests         []Test
 	Root          string
@@ -22,6 +22,7 @@ type Listing struct {
 	Origins       []string
 	Suite         string
 	Reporters     []string
+	Reports       []ReportFile
 	inputs        []string
 	outputs       []string
 	reach         reachConfig
@@ -160,7 +161,7 @@ func (t *Tests) listing(items []parsed, rep jsonReport, told configFacts) Listin
 		l.Tests[i] = item.test
 		l.Tests[i].Group = groups[i]
 	}
-	l.Notes, l.Reporters = notes, told.Reporters
+	l.Notes, l.Reporters, l.Reports = notes, told.Reporters, told.Reports
 	l.unread = told.Projects != nil && told.Reporters == nil
 	l.Suite = l.Digest()
 	return l

@@ -160,7 +160,7 @@ func expandPlans(ctx context.Context, env Env, g port.Gate, jobs int, only map[s
 			return port.Gate{}, nil, nil, err
 		}
 		p, err := sp.Plan(ctx, req)
-		if only, ok := onlyMarked(env, s, whole, err, warn); ok {
+		if only, ok := onlyMarked(env, s, whole, p, err, warn); ok {
 			p, err = only, nil
 		}
 		switch {

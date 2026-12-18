@@ -442,7 +442,7 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	if err != nil {
 		return err
 	}
-	only, err := refuseStalePlan(ctx, t, file, stdout)
+	listing, err := refuseStalePlan(ctx, t, file, stdout)
 	if err != nil {
 		return fmt.Errorf("shard %d refused: %w", shard, err)
 	}
@@ -461,8 +461,8 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	var rc *pwCache
 	switch {
 	case !*useCache || len(plan.Shards[shard].IDs) == 0:
-	case only != "":
-		fmt.Fprintf(stdout, "cache    off: the suite has a test.only (%s)\n", only)
+	case listing.Focused() != "":
+		fmt.Fprintf(stdout, "cache    off: the suite has a test.only (%s)\n", listing.Focused())
 	default:
 		var why string
 		if rc, why = openPlaywrightCache(ctx, env, t, file, shard); rc == nil {
@@ -476,6 +476,12 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 		return err
 	}
 	reportPath := filepath.Join(dir, playwrightReport)
+	kept, whole := playwright.KeepsReporters(file.Version), len(plan.Shards) == 1 && argv != nil && (rc == nil || len(rc.replay) == 0)
+	if kept && whole {
+		defer copyReports(listing, dir, stdout)
+	} else if err := clearReports(listing, stdout); err != nil {
+		return err
+	}
 	switch {
 	case argv == nil && rc != nil:
 	case argv == nil:
@@ -486,13 +492,16 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	default:
 		var log bytes.Buffer
 		environ := append(slices.Clone(t.environ), "PLAYWRIGHT_JSON_OUTPUT_FILE="+reportPath, "PLAYWRIGHT_JUNIT_OUTPUT_FILE="+filepath.Join(dir, playwrightJUnit))
-		if playwright.KeepsReporters(file.Version) {
+		if kept {
+			argv = playwright.AddReporters(argv)
+		}
+		if kept && !whole {
 			reports, err := os.MkdirTemp(env.temp(), "vtc-playwright-")
 			if err != nil {
 				return err
 			}
 			defer func() { _ = os.RemoveAll(reports) }()
-			argv, environ = playwright.AddReporters(argv), playwright.ReportFolders(environ, reports)
+			environ = playwright.ReportFolders(environ, reports)
 		}
 		var code int
 		runShard := func() (rerr error) {
@@ -577,30 +586,30 @@ func recordShard(env Env, dir, reportPath string, plan playwright.Plan, shard in
 	return verdict, pwWrite(filepath.Join(dir, playwrightRecord), append(encoded, '\n'))
 }
 
-func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.File, stdout io.Writer) (string, error) {
+func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.File, stdout io.Writer) (playwright.Listing, error) {
 	if v, err := t.tests.Installed(ctx, t.dir); err != nil {
-		return "", err
+		return playwright.Listing{}, err
 	} else if file.Version != "" && v != file.Version {
-		return "", fmt.Errorf("this machine has Playwright %s and the plan was made with %s (fix: plan again here, or install the same version)", v, file.Version)
+		return playwright.Listing{}, fmt.Errorf("this machine has Playwright %s and the plan was made with %s (fix: plan again here, or install the same version)", v, file.Version)
 	}
 	if file.Tree != nil {
 		if same, err := file.Tree.Same(t.dir); err != nil {
-			return "", err
+			return playwright.Listing{}, err
 		} else if !same && file.Plan.Changed != "" {
-			return "", fmt.Errorf("the tree changed since a plan narrowed to the change since %s (fix: plan again on this tree)", short(file.Plan.Changed))
+			return playwright.Listing{}, fmt.Errorf("the tree changed since a plan narrowed to the change since %s (fix: plan again on this tree)", short(file.Plan.Changed))
 		} else if !same {
 			fmt.Fprintf(stdout, "note     the tree changed since the plan\n")
 		}
 	}
 	listing, err := t.tests.List(ctx, t.dir, file.Plan.Args)
 	if err != nil {
-		return "", err
+		return playwright.Listing{}, err
 	}
 	if listing.Digest() == cmpOr(file.Suite, file.Plan.Digest) {
-		return listing.Focused(), listing.Of(file.Plan.IDs()).LeftOut()
+		return listing, listing.Of(file.Plan.IDs()).LeftOut()
 	}
 	if file.Plan.Changed != "" {
-		return "", errors.New("this tree and environment list other tests than the plan, which holds only what a change reaches (fix: plan again here; a variable that makes tests must be set in the plan job too)")
+		return playwright.Listing{}, errors.New("this tree and environment list other tests than the plan, which holds only what a change reaches (fix: plan again here; a variable that makes tests must be set in the plan job too)")
 	}
 	planned := map[string]bool{}
 	for _, id := range file.Plan.IDs() {
@@ -618,7 +627,33 @@ func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.Fi
 		gone = append(gone, id)
 	}
 	slices.Sort(gone)
-	return "", fmt.Errorf("this tree and environment list other tests than the plan: %d added%s, %d gone%s (fix: plan again here; a variable that makes tests must be set in the plan job too)", len(added), firstOf(added), len(gone), firstOf(gone))
+	return playwright.Listing{}, fmt.Errorf("this tree and environment list other tests than the plan: %d added%s, %d gone%s (fix: plan again here; a variable that makes tests must be set in the plan job too)", len(added), firstOf(added), len(gone), firstOf(gone))
+}
+
+func clearReports(l playwright.Listing, stdout io.Writer) error {
+	if err := l.RemoveReports(); err != nil {
+		return err
+	}
+	if note := l.ReportNote("vtc playwright check writes the whole suite with --junit and --summary"); note != "" {
+		fmt.Fprintf(stdout, "reports  %s\n", note)
+	}
+	return nil
+}
+
+func copyReports(l playwright.Listing, dir string, stdout io.Writer) {
+	for name, own := range map[string]string{"json": playwrightReport, "junit": playwrightJUnit} {
+		to := l.ReportPath(name)
+		raw, err := os.ReadFile(filepath.Clean(filepath.Join(dir, own)))
+		if to == "" || errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			err = pwWrite(to, raw)
+		}
+		if err != nil {
+			fmt.Fprintf(stdout, "note     the %s report of the config: %v\n", name, err)
+		}
+	}
 }
 
 func firstOf(ids []string) string {
