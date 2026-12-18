@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -77,6 +78,15 @@ func (l Listing) ReportPath(name string) string {
 		}
 	}
 	return ""
+}
+
+// WriteReport writes data to the file the reporter name of the config writes.
+func (l Listing) WriteReport(name string, data []byte) error {
+	to := filepath.Clean(l.ReportPath(name))
+	if err := os.MkdirAll(filepath.Dir(to), 0o750); err != nil {
+		return err
+	}
+	return os.WriteFile(to, data, 0o600)
 }
 
 // ReportNote says that no report is left at the places the config names, and where is what to use instead; empty when the config names none.

@@ -647,13 +647,12 @@ func clearReports(l playwright.Listing, stdout io.Writer) error {
 
 func copyReports(l playwright.Listing, dir string, stdout io.Writer) {
 	for name, own := range map[string]string{"json": playwrightReport, "junit": playwrightJUnit} {
-		to := l.ReportPath(name)
 		raw, err := os.ReadFile(filepath.Clean(filepath.Join(dir, own)))
-		if to == "" || errors.Is(err, os.ErrNotExist) {
+		if l.ReportPath(name) == "" || errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err == nil {
-			err = pwWrite(to, raw)
+			err = l.WriteReport(name, raw)
 		}
 		if err != nil {
 			fmt.Fprintf(stdout, "note     the %s report of the config: %v\n", name, err)
