@@ -1,0 +1,8 @@
+description: "Green runs on main only (catalog and rates), the baseline to compare with. --var runs=<n> sets how many."
+vars: {runs: "10"}
+example: go
+origin: https://github.com/example/shop.git
+steps:
+  - remove: [accounts, billing, ledger]
+  - commit: Add the shop packages
+  - run: {gate: check, repeat: "${runs}", expect: {status: passed}}

@@ -52,6 +52,10 @@ run = "tools/pr-body-check.test.sh"
 description = "Unit tests of the compare-bench driver and grid scripts under .github/bench"
 run = "python3 -B -W ignore -m unittest discover -s .github/bench -p 'test_*.py'"
 
+[tasks.sim]
+description = "Scenario engine: vtcsim list, or vtcsim build <scenario> --out <dir> [--vtc <binary>] [--var name=value] to build a project folder with real run records from testdata/scenarios"
+run = "go run ./internal/sim/cmd/vtcsim"
+
 [tasks.check]
 description = "Everything: lint, the network and licence guards, tests, Semgrep"
 run = [

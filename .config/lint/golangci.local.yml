@@ -19,3 +19,7 @@ exclusions:
     - path: '^(\.\./\.\./)?tools/release/sbom/main\.go$'
       linters: [gosec]
       text: 'G(204|304)'
+    # The scenario engine is a test tool: it runs git, go build and the vtc binary it is given, reads the scenario files, the example and the run records it wrote, and writes only inside the project folder it builds.
+    - path: '^(\.\./\.\./)?internal/sim/.+\.go$'
+      linters: [gosec]
+      text: 'G(204|304|703)'

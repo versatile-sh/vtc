@@ -1,0 +1,12 @@
+description: "TestCake fails about one run in three, decided by a fixed seed (VTC_EXAMPLE_FAULT=flaky:TestCake, VTC_EXAMPLE_SEED=7), on one commit of main, so the same tree both passes and fails."
+example: go
+origin: https://github.com/example/shop.git
+steps:
+  - remove: [accounts, billing, ledger]
+  - commit: Add the shop packages
+  - env: {VTC_EXAMPLE_FAULT: "flaky:TestCake", VTC_EXAMPLE_SEED: "7", VTC_EXAMPLE_FLAKE_RATE: "3"}
+  - run: {gate: check, repeat: "2", expect: {status: passed}}
+  - run:
+      gate: check
+      expect: {status: failed, outcomes: {example.com/shop/catalog.TestCake: fail}}
+  - run: {gate: check, repeat: "5", expect: {status: passed}}

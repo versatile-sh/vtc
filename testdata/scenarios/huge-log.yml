@@ -1,0 +1,12 @@
+description: "A failing test writes about 300 KB (VTC_EXAMPLE_FAULT=huge), over the 256 KB a log keeps; one passing run before and after."
+example: go
+origin: https://github.com/example/shop.git
+steps:
+  - remove: [accounts, billing, ledger]
+  - commit: Add the shop packages
+  - run: {gate: check, expect: {status: passed}}
+  - run:
+      gate: check
+      env: {VTC_EXAMPLE_FAULT: huge}
+      expect: {status: failed, outcomes: {example.com/shop/catalog.TestTea: fail}}
+  - run: {gate: check, expect: {status: passed}}

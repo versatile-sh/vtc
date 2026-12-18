@@ -1,0 +1,22 @@
+description: "A failing test on main is fixed on fix/tea-price and merged with --no-ff; the branch's commits become ancestors of main."
+example: go
+origin: https://github.com/example/shop.git
+steps:
+  - remove: [accounts, billing, ledger]
+  - commit: Add the shop packages
+  - run: {gate: check, repeat: "2", expect: {status: passed}}
+  - replace: {path: catalog/catalog.go, old: "return 450", new: "return 405"}
+  - commit: Round the tea price
+  - run:
+      gate: check
+      repeat: "2"
+      expect: {status: failed, outcomes: {example.com/shop/catalog.TestTea: fail}}
+  - branch: fix/tea-price
+  - replace: {path: catalog/catalog.go, old: "return 405", new: "return 450"}
+  - commit: Restore the tea price
+  - run: {gate: check, repeat: "2", expect: {status: passed}}
+  - switch: main
+  - write: {path: NOTES.md, content: "Prices are in cents.\n"}
+  - commit: Note the price unit
+  - merge: {branch: fix/tea-price, mode: noff, message: Merge fix/tea-price}
+  - run: {gate: check, repeat: "3", expect: {status: passed}}
