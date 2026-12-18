@@ -1,0 +1,23 @@
+internal/sim/sim_test.go
+  s_5ef23b16811ebf::t_3d4a3fb79d8e75 120,131-132
+internal/sim/build.go
+  s_5ef23b16811ebf::t_f8a36f495eee5b 17-18,227,290
+internal/sim/repo.go
+  s_5ef23b16811ebf::t_f8a36f495eee5b 10-11,40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f10c9acb38120f8672b1376e090290b2e92e6aaa",
+  "prompts": {},
+  "sessions": {
+    "s_5ef23b16811ebf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "281693e2-c079-41cc-885c-e9cf3d0851f5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
