@@ -3,6 +3,7 @@ package jest_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/versatile-sh/vtc/internal/split/jest"
@@ -97,5 +98,36 @@ func TestOpenerAndToolNameThePackageThatDependsOnMore(t *testing.T) {
 	}
 	if got := p.Tool(root, transform, nil); got != "tr" {
 		t.Errorf("a transformer that reads: %q", got)
+	}
+}
+
+func TestPackageOfReadsTheNamesOfTheImportGraph(t *testing.T) {
+	for outside, want := range map[string]string{
+		"pkg:a": "a", "pkg:@s/a": "@s/a", "node:fs": "", "types:node": "", "file:/r/node_modules/a/i.js": "a", "file:/r/node_modules/.pnpm/a@1/node_modules/@s/b/i.js": "@s/b",
+	} {
+		if got := jest.PackageOf(outside); got != want {
+			t.Errorf("PackageOf(%s) = %q, want %q", outside, got, want)
+		}
+	}
+}
+
+func TestSetupPackagesAreAllThatTheConfigRuns(t *testing.T) {
+	root := t.TempDir()
+	at := func(name string) string {
+		return filepath.Join(root, "node_modules", filepath.FromSlash(name), "index.js")
+	}
+	for _, name := range []string{"ser", "@s/setup", "env", "tr", "prettier", "mapped"} {
+		writeIn(t, root, map[string]string{"node_modules/" + name + "/index.js": "1"})
+	}
+	p, err := jest.SoleProject(listingFor(t, map[string]any{
+		"rootDir": root, "snapshotSerializers": []string{at("ser")}, "setupFilesAfterEnv": []string{at("@s/setup"), filepath.Join(root, "own.js")}, "testEnvironment": at("env"),
+		"transform": [][]any{{".js$", at("tr"), map[string]any{}}}, "prettierPath": at("prettier"), "moduleNameMapper": [][]string{{"^m$", at("mapped")}},
+		"transformIgnorePatterns": []string{"/node_modules/kept/"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := p.SetupPackages(), []string{"@s/setup", "env", "ser"}; !slices.Equal(got, want) {
+		t.Fatalf("%q, want %q", got, want)
 	}
 }

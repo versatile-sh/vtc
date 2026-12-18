@@ -423,7 +423,8 @@ func TestJestAffectedRunsATestWhosePackageMayReadTheChangeAndAllAfterAnEditInNod
 
 func TestJestAffectedRunsEveryFileWhenVtcCannotTellWhatAnImportNames(t *testing.T) {
 	for name, c := range map[string]struct{ config, file, body, want string }{
-		"a resolver": {"resolver: '<rootDir>/part.js'", "part.js", "module.exports = (r, o) => o.defaultResolver(r === './x' ? './y' : r, o)\n", "a custom resolver decides"},
+		"a resolver":              {"resolver: '<rootDir>/part.js'", "part.js", "module.exports = (r, o) => o.defaultResolver(r === './x' ? './y' : r, o)\n", "a custom resolver decides"},
+		"a package of the config": {"testTimeout: require('babel-plugin-rd') ? 5000 : 1", "part.js", "module.exports = 1\n", "the package babel-plugin-rd, which the Jest config runs, may read the change"},
 		"a Babel plugin": {
 			"transform: { '\\\\.js$': 'babel-jest' }", "babel.config.js", "module.exports = { plugins: ['rd'] }\n", "the package babel-plugin-rd, which the transform uses, may read the change",
 		},

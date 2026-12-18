@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -154,10 +155,10 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 		}
 	}
 	packages := jest.OpenPackages(dir, req.Graph)
-	for _, name := range project.SetupPackages() {
-		if by := packages.Reader(dir, name); by != "" && mayRead {
-			return paths, "every test file runs: the package " + by + ", which the Jest config runs, may read the change"
-		}
+	if by, err := jestConfigPackage(graph, project, packages, dir, packages.Reader); err != nil {
+		return paths, "every test file runs: " + err.Error()
+	} else if by != "" && mayRead {
+		return paths, "every test file runs: the package " + by + ", which the Jest config runs, may read the change"
 	}
 	if by := packages.Tool(dir, project, shared); by != "" && mayRead {
 		return paths, "every test file runs: the package " + by + ", which the transform uses, may read the change"
@@ -205,7 +206,7 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 func jestPackage(graph *jsgraph.Graph, ask func(from, name string) string, dir, test string) string {
 	outside, _ := graph.Beyond(test, func(string) bool { return false })
 	for _, o := range outside {
-		if name, ok := strings.CutPrefix(o, "pkg:"); ok {
+		if name := jest.PackageOf(o); name != "" {
 			if by := ask(filepath.Join(dir, filepath.FromSlash(path.Dir(test))), name); by != "" {
 				return by
 			}
@@ -214,13 +215,26 @@ func jestPackage(graph *jsgraph.Graph, ask func(from, name string) string, dir, 
 	return ""
 }
 
-func jestOpenPackage(root string, project jest.Project, packages *jest.Packages, shared []string) string {
+func jestConfigPackage(graph *jsgraph.Graph, project jest.Project, packages *jest.Packages, dir string, ask func(from, name string) string) (string, error) {
 	for _, name := range project.SetupPackages() {
-		if by := packages.Opener(root, name); by != "" {
-			return by
+		if by := ask(dir, name); by != "" {
+			return by, nil
 		}
 	}
-	return packages.Tool(root, project, shared)
+	modules, err := project.Modules(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, m := range modules {
+		of := ask
+		if jest.IsBabelConfig(m) {
+			of = packages.PluginReader
+		}
+		if by := jestPackage(graph, of, dir, m); by != "" {
+			return by, nil
+		}
+	}
+	return "", nil
 }
 
 func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep []string, replay *jestReplay) []string {
@@ -255,7 +269,12 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 		kept = ""
 	}
 	packages := jest.OpenPackages(root, kept)
-	if by := jestOpenPackage(root, project, packages, graph.Shared()); by != "" {
+	by, err := jestConfigPackage(graph, project, packages, root, packages.Opener)
+	if err != nil {
+		replay.Reason = err.Error()
+		return keep
+	}
+	if by = cmp.Or(by, packages.Tool(root, project, graph.Shared())); by != "" {
 		replay.Reason = "the package " + by + ", which the Jest config runs, depends on more than files"
 		return keep
 	}

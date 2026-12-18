@@ -23,7 +23,7 @@ var (
 		"|\\b(?:getBuiltinModule|_linkedBinding|dlopen)\\b|\\bprocess\\.binding\\(\\s*(?:[\"'`](?:fs|spawn_sync|process_wrap|natives|contextify)|[^\"'`\\s])")
 	loaders       = []string{"proxyquire", "rewire", "import-fresh", "mock-require", "require-all", "esmock", "jiti", "tsx", "ts-node"}
 	runnerPackage = []string{
-		"jest", "jest-circus", "jest-environment-jsdom", "jest-environment-node", "jest-jasmine2", "jest-runner", "babel-jest", "ts-jest", "@swc/jest", "expect", "@testing-library/dom",
+		"jest", "jest-circus", "jest-environment-jsdom", "jest-environment-node", "jest-jasmine2", "jest-runner", "jest-config", "babel-jest", "ts-jest", "@swc/jest", "expect", "@testing-library/dom",
 	}
 )
 
@@ -100,9 +100,27 @@ func (p *Packages) Opener(from, name string) string {
 // packages of Babel itself do not count. configs are the project's shared files.
 func (p *Packages) Tool(root string, project Project, configs []string) string {
 	for _, name := range project.tools(root, configs) {
-		by := p.find(root, name, "tool", func(n string) bool { return runnerOwn(n) || strings.HasPrefix(n, "@babel/") }, func(f packageFacts) bool { return f.Reads })
-		if by != "" {
+		if by := p.PluginReader(root, name); by != "" {
 			return by
+		}
+	}
+	return ""
+}
+
+// PluginReader is as Reader for what a Babel config loads: the packages of Babel itself do not count.
+func (p *Packages) PluginReader(from, name string) string {
+	return p.find(from, name, "tool", func(n string) bool { return runnerOwn(n) || strings.HasPrefix(n, "@babel/") }, func(f packageFacts) bool { return f.Reads })
+}
+
+// PackageOf is the installed package an import outside the project goes to, as the import graph names it: pkg:<name>, or file:<path> for
+// a file in node_modules; "" for anything else.
+func PackageOf(outside string) string {
+	if name, ok := strings.CutPrefix(outside, "pkg:"); ok {
+		return name
+	}
+	if file, ok := strings.CutPrefix(outside, "file:"); ok {
+		if names := packagesOf(file); len(names) > 0 {
+			return names[0]
 		}
 	}
 	return ""
@@ -234,9 +252,27 @@ func installedIn(from, name string) (string, bool) {
 	}
 }
 
-// SetupPackages are the installed packages the config runs beside the tests: setup files, test environments, a globalSetup or globalTeardown.
+// SetupPackages are the installed packages the config runs beside the tests: setup files, environments, snapshot serializers and all
+// else it names, but the transform, which Tool covers, the mapped modules and prettier.
 func (p Project) SetupPackages() []string {
-	return packagesOf(strings.Join(append(p.setup(), p.TestEnvironment), "\n"))
+	var decoded map[string]any
+	if json.Unmarshal(p.raw, &decoded) != nil {
+		return nil
+	}
+	for _, key := range []string{"transform", "moduleNameMapper", "prettierPath", "cacheDirectory"} {
+		delete(decoded, key)
+	}
+	var out []string
+	walkStrings(decoded, func(s string) {
+		if !filepath.IsAbs(s) {
+			return
+		}
+		if info, err := os.Stat(s); err == nil && info.Mode().IsRegular() {
+			out = append(out, packagesOf(s)...)
+		}
+	})
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 var (

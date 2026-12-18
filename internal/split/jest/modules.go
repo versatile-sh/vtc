@@ -82,5 +82,8 @@ func source(rel string) bool {
 	return slices.Contains([]string{".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"}, filepath.Ext(rel))
 }
 
+// IsBabelConfig reports whether rel is a config file of Babel.
+func IsBabelConfig(rel string) bool { return babelFile.MatchString(path.Base(rel)) }
+
 // IsConfig reports whether rel is a Jest config file at the root.
 func IsConfig(rel string) bool { return slices.Contains(jestConfigs, rel) }
