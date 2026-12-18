@@ -2,6 +2,7 @@ package gitrepo_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -28,11 +29,11 @@ func TestBranchReadsHEADWithoutGit(t *testing.T) {
 		if err := os.WriteFile(head, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got := gitrepo.Branch(filepath.Join(dir, "pkg")); got != want {
+		if got := gitrepo.Branch(t.Context(), filepath.Join(dir, "pkg")); got != want {
 			t.Errorf("HEAD %q: branch %q, want %q", text, got, want)
 		}
 	}
-	if got := gitrepo.Branch(t.TempDir()); got != "" {
+	if got := gitrepo.Branch(t.Context(), t.TempDir()); got != "" {
 		t.Errorf("outside a repository: %q", got)
 	}
 }
@@ -60,10 +61,32 @@ func TestBranchReadsTheHEADOfALinkedWorktree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := gitrepo.Branch(linked); got != "feat/316-runs" {
+	if got := gitrepo.Branch(t.Context(), linked); got != "feat/316-runs" {
 		t.Fatalf("linked worktree: branch %q, want its own HEAD's", got)
 	}
-	if got := gitrepo.Branch(main); got != "main" {
+	if got := gitrepo.Branch(t.Context(), main); got != "main" {
 		t.Fatalf("main worktree: branch %q", got)
+	}
+}
+
+func TestBranchNamesTheBranchOfARealRepositoryOnEveryPlatform(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "feat/42-ui"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	sub := filepath.Join(dir, "pkg")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitrepo.Branch(t.Context(), sub); got != "feat/42-ui" {
+		t.Fatalf("branch %q, want feat/42-ui", got)
+	}
+	if out, err := exec.Command("git", "-C", dir, "checkout", "-q", "--detach").CombinedOutput(); err != nil {
+		t.Fatalf("detach: %v: %s", err, out)
+	}
+	if got := gitrepo.Branch(t.Context(), dir); got != "" {
+		t.Fatalf("detached HEAD: branch %q, want none", got)
 	}
 }
