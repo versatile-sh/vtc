@@ -1,7 +1,7 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
-const { pathToFileURL } = require('url');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 class Facts {
   printsToStdio() {
