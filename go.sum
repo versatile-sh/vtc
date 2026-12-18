@@ -1,9 +1,9 @@
-github.com/versatile-sh/vxc/kit v0.5.2-0.20261217183019-d93a1879911d h1:jWulD0NMGahL30mro+r8ap21mKUPYIBdhG1I8KcJoxQ=
-github.com/versatile-sh/vxc/kit v0.5.2-0.20261217183019-d93a1879911d/go.mod h1:CkgQjqs/b2V+q8YsPJ5Ht8OhTzBVccMurPXxqhhdnOM=
-github.com/versatile-sh/vxc/parser v0.5.2-0.20261217183019-d93a1879911d h1:h6xO5n6DJ8LkBa6ej1RR3PPaxIwB9QpbgMlHOZL2Bfk=
-github.com/versatile-sh/vxc/parser v0.5.2-0.20261217183019-d93a1879911d/go.mod h1:Zn7YXOEYRGOz4guMcmAt3+mRWf9OgqcKmuXyiGXJsiY=
-github.com/versatile-sh/vxc/test v0.5.2-0.20261217183019-d93a1879911d h1:7BmMF7KZ19ImgPz4BFpW+Tl0QfmchpdLuS/O2QfocMg=
-github.com/versatile-sh/vxc/test v0.5.2-0.20261217183019-d93a1879911d/go.mod h1:e3TptYkTUVSHlkwfH9XA5yNx3zagFKonheQYjD0GVxU=
+github.com/versatile-sh/vxc/kit v0.5.2-0.20261218000111-7c4ec6468c67 h1:puQB6KvI/Rft48TTRnPE0DkE6IbGap/T6UVeYWavE6U=
+github.com/versatile-sh/vxc/kit v0.5.2-0.20261218000111-7c4ec6468c67/go.mod h1:CkgQjqs/b2V+q8YsPJ5Ht8OhTzBVccMurPXxqhhdnOM=
+github.com/versatile-sh/vxc/parser v0.5.2-0.20261218000111-7c4ec6468c67 h1:lRBzcg41pGQOYidB3w97OG5ByIq6ZoEBWNrtf9oNoME=
+github.com/versatile-sh/vxc/parser v0.5.2-0.20261218000111-7c4ec6468c67/go.mod h1:Zn7YXOEYRGOz4guMcmAt3+mRWf9OgqcKmuXyiGXJsiY=
+github.com/versatile-sh/vxc/test v0.5.2-0.20261218000111-7c4ec6468c67 h1:9Y8ndkEkTGX000xsSht00llPdeH/+RKw+6ISxyLm2l4=
+github.com/versatile-sh/vxc/test v0.5.2-0.20261218000111-7c4ec6468c67/go.mod h1:e3TptYkTUVSHlkwfH9XA5yNx3zagFKonheQYjD0GVxU=
 github.com/zeebo/xxh3 v1.2.0 h1:J5D9epA3pBi041LR569/d9Adg8FoKMDlRPkipmnvPBg=
 github.com/zeebo/xxh3 v1.2.0/go.mod h1:Ixz7D6573Znr/qeF4abgw0rLO/D2WsgAjKl9Z1IwJak=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
