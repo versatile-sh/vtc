@@ -21,13 +21,7 @@ export default function setup() {
   const binary = VTC_E2E_VTC ? resolve(VTC_E2E_VTC) : join(seed, 'vtc');
   const project = VTC_E2E_PROJECT ? resolve(VTC_E2E_PROJECT) : join(seed, 'demo');
   if (!VTC_E2E_VTC) run('go', ['build', '-o', binary, './cmd/vtc']);
-  if (!VTC_E2E_PROJECT) {
-    if (existsSync(join(repo, 'internal/sim/cmd/vtcsim'))) {
-      run('go', ['run', './internal/sim/cmd/vtcsim', 'build', 'demo', '--out', project, '--vtc', binary]);
-    } else {
-      run('sh', [fileURLToPath(new URL('make-demo.sh', import.meta.url)), join(repo, 'examples/go'), project, binary]);
-    }
-  }
+  if (!VTC_E2E_PROJECT) run('go', ['run', './internal/sim/cmd/vtcsim', 'build', 'demo', '--out', project, '--vtc', binary]);
 
   process.env.VTC_E2E_SEED = seed;
   process.env.VTC_E2E_VTC = binary;
