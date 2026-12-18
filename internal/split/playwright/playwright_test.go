@@ -155,12 +155,30 @@ func TestListFailsWhenASpecDoesNotLoad(t *testing.T) {
 	}
 }
 
-func TestListRejectsADuplicateID(t *testing.T) {
-	raw := `{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[
-	  {"title":"adds","file":"a.spec.ts","line":2,"tests":[{"projectName":"alpha"}]},
-	  {"title":"adds","file":"a.spec.ts","line":2,"tests":[{"projectName":"alpha"}]}]}]}`
-	if _, err := newTests(t, raw, "Version 1.56.1").List(context.Background(), "/repo", nil); !errors.Is(err, playwright.ErrInvalidInput) {
-		t.Fatalf("duplicate: %v", err)
+func TestATestThatRepeatEachRunsTwiceIsPlannedOnceAndCheckedTwice(t *testing.T) {
+	report := func(times int) []byte {
+		spec := `{"title":"adds","file":"a.spec.ts","line":2,"tests":[{"projectName":"alpha","results":[{"status":"passed","duration":5}]}]}`
+		return []byte(`{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[` + strings.TrimSuffix(strings.Repeat(spec+",", times), ",") + `]}]}`)
+	}
+	l, err := newTests(t, string(report(2)), "Version 1.56.1").List(context.Background(), "/repo", nil)
+	if err != nil || len(l.Tests) != 1 || l.Tests[0].Repeat != 2 {
+		t.Fatalf("listing %+v, %v; want one test that runs twice", l.Tests, err)
+	}
+	p, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 2))
+	if err != nil || p.Mode != playwright.ModeList {
+		t.Fatalf("mode %s, %v", p.Mode, err)
+	}
+	if len(p.Shards[0].Lines)+len(p.Shards[1].Lines) != 1 || max(p.Shards[0].Cost, p.Shards[1].Cost) != 2*time.Second {
+		t.Fatalf("shards %+v, want one row that costs both runs", p.Shards)
+	}
+	for times, want := range map[int]string{1: "missing", 2: "", 3: "doubled"} {
+		err := p.Check([][]byte{report(times)})
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%d runs: %v, want %q", times, err, want)
+		}
+	}
+	if err := p.Check([][]byte{report(1), report(1)}); err != nil {
+		t.Errorf("one run in each of Playwright's own shards: %v", err)
 	}
 }
 

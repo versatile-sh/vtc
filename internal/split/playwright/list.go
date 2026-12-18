@@ -141,7 +141,7 @@ func (t *Tests) listing(items []parsed, rep jsonReport, told configFacts) Listin
 		facts, known = rep.facts()
 	}
 	l := Listing{Root: rep.Config.RootDir, Version: versionPattern.FindString(rep.Config.Version),
-		Workers: rep.Config.Workers, FullyParallel: rep.Config.FullyParallel, Tests: make([]Test, len(items))}
+		Workers: rep.Config.Workers, FullyParallel: rep.Config.FullyParallel, Tests: make([]Test, 0, len(items))}
 	l.stopAfter = rep.Config.MaxFailures
 	l.reach = reachConfig{config: rep.Config.ConfigFile, setup: scripts(rep.Config.GlobalSetup, rep.Config.GlobalTeardown), needed: map[string]bool{},
 		server: serverOf(rep.Config.WebServer, filepath.Dir(rep.Config.ConfigFile)),
@@ -168,10 +168,17 @@ func (t *Tests) listing(items []parsed, rep jsonReport, told configFacts) Listin
 	}
 	l.inputs = append(l.inputs, rep.Config.ConfigFile)
 	groups, notes := t.serialGroups(items, rep.Config.RootDir)
+	at := make(map[string]int, len(items))
 	for i, item := range items {
-		l.Tests[i] = item.test
-		l.Tests[i].Group = groups[i]
-		l.Tests[i].unit, l.Tests[i].apart = told.unit(l.Tests[i], l.FullyParallel)
+		if n, again := at[item.test.ID]; again {
+			l.Tests[n].Repeat = max(l.Tests[n].Repeat, 1) + 1
+			continue
+		}
+		at[item.test.ID] = len(l.Tests)
+		t := item.test
+		t.Group = groups[i]
+		t.unit, t.apart = told.unit(t, l.FullyParallel)
+		l.Tests = append(l.Tests, t)
 	}
 	l.Notes, l.Reporters, l.Reports = notes, told.Reporters, told.Reports
 	l.unread = told.Projects != nil && told.Reporters == nil

@@ -2,12 +2,13 @@ package playwright
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/versatile-sh/vtc/internal/balance"
 )
 
-// CheckRan fails unless each planned test ran exactly once and nothing unplanned ran.
+// CheckRan fails unless each planned test ran as often as planned names it, once without repeatEach, and nothing unplanned ran.
 // A shared id must run once in every shard that ran a non-shared test; ran holds the ids each shard executed.
 func CheckRan(planned, shared []string, ran [][]string) error {
 	return checkRan(planned, shared, ran, false)
@@ -24,12 +25,12 @@ func checkRan(planned, shared []string, ran [][]string, own bool) error {
 	for _, id := range shared {
 		isShared[id] = true
 	}
-	given := make(map[string]bool, len(planned))
+	times := make(map[string]int, len(planned))
 	for _, id := range planned {
-		if id == "" || given[id] {
-			return fmt.Errorf("%w: planned id %q", ErrInvalidInput, id)
+		if id == "" {
+			return fmt.Errorf("%w: an empty planned id", ErrInvalidInput)
 		}
-		given[id] = true
+		times[id]++
 	}
 	count := map[string]int{}
 	active := 0
@@ -44,7 +45,7 @@ func checkRan(planned, shared []string, ran [][]string, own bool) error {
 		}
 	}
 	var missing, doubled, unexpected []string
-	for _, id := range planned {
+	for _, id := range slices.Sorted(maps.Keys(times)) {
 		least, most := 1, 1
 		if isShared[id] {
 			least, most = active, active
@@ -52,6 +53,7 @@ func checkRan(planned, shared []string, ran [][]string, own bool) error {
 				least, most = 1, max(1, active)
 			}
 		}
+		least, most = least*times[id], most*times[id]
 		switch n := count[id]; {
 		case n < least:
 			missing = append(missing, id)
@@ -60,7 +62,7 @@ func checkRan(planned, shared []string, ran [][]string, own bool) error {
 		}
 	}
 	for id := range count {
-		if !given[id] {
+		if times[id] == 0 {
 			unexpected = append(unexpected, id)
 		}
 	}
@@ -83,11 +85,13 @@ func (p Plan) Check(reports [][]byte) error {
 	return checkRan(p.IDs(), p.sharedIDs(), ran, p.Mode == ModeShard)
 }
 
-// IDs returns the planned test ids in listing order.
+// IDs returns the planned test ids in listing order, each as often as a run runs it.
 func (p Plan) IDs() []string {
-	ids := make([]string, len(p.Tests))
-	for i, t := range p.Tests {
-		ids[i] = t.ID
+	ids := make([]string, 0, len(p.Tests))
+	for _, t := range p.Tests {
+		for range max(1, t.Repeat) {
+			ids = append(ids, t.ID)
+		}
 	}
 	return ids
 }

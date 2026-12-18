@@ -97,7 +97,6 @@ func parse(raw []byte) ([]parsed, jsonReport, error) {
 		return nil, rep, err
 	}
 	var out []parsed
-	seen := map[string]bool{}
 	err = walk(rep.Suites, nil, func(spec jsonSpec, test jsonTest, describes []suiteRef) error {
 		titles := make([]string, 0, len(describes)+1)
 		for _, d := range describes {
@@ -111,10 +110,6 @@ func parse(raw []byte) ([]parsed, jsonReport, error) {
 		if err != nil {
 			return err
 		}
-		if seen[id] {
-			return fmt.Errorf("%w: duplicate test %s", ErrInvalidInput, id)
-		}
-		seen[id] = true
 		expected := test.ExpectedStatus
 		if expected == "" {
 			expected = "passed"

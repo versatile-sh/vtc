@@ -530,6 +530,9 @@ func estimate(tests []Test, times Times, dflt time.Duration) (map[string]time.Du
 		}
 		costs[t.ID] = dflt
 	}
+	for _, t := range tests {
+		costs[t.ID] *= time.Duration(max(1, t.Repeat))
+	}
 	return costs, known, nil
 }
 
