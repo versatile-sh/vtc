@@ -44,7 +44,14 @@ func TestATestOnlyRunsAloneOnADevelopersMachineAndIsRefusedWhereTheSuiteIsSplit(
 	if r := cli(t, withEnv(only, "FAKE_FAIL="+marked), "run"); r.code != app.ExitFail {
 		t.Fatalf("a marked test that fails: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	for name, args := range map[string][]string{"vtc run in CI": {"run"}, "a plan of shards": {"playwright", "plan", "e2e", "--shards", "2"}} {
+	serial := cli(t, only, "run", "--serial")
+	if serial.code != app.ExitOK || !strings.Contains(serial.stdout, "only     e2e  test.only at serial.spec.ts:5 leaves out 18 of 20 tests, as in npx playwright test") {
+		t.Fatalf("local serial run: %d\n%s%s", serial.code, serial.stdout, serial.stderr)
+	}
+	if r := cli(t, env, "run", "--serial"); r.code != app.ExitOK || strings.Contains(r.stdout, "test.only") {
+		t.Fatalf("serial run with no mark: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	for name, args := range map[string][]string{"vtc run in CI": {"run"}, "vtc run --serial in CI": {"run", "--serial"}, "a plan of shards": {"playwright", "plan", "e2e", "--shards", "2"}} {
 		e := only
 		if args[0] == "run" {
 			e = withEnv(only, "CI=true")

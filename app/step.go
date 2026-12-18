@@ -392,6 +392,9 @@ func (r *stepRunner) ready(ctx context.Context, step port.Step) string {
 			return sched.PlanReason(err)
 		}
 	}
+	if err := marksRefused(ctx, r.env, sp, req, r.live); err != nil {
+		return sched.PlanReason(err)
+	}
 	v, ok := sp.(validator)
 	if !ok {
 		return ""

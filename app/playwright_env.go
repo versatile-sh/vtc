@@ -35,6 +35,22 @@ func keepTransforms(step port.Step, environ []string) port.Step {
 	return step
 }
 
+type marker interface {
+	Marked(ctx context.Context, req port.SplitRequest) error
+}
+
+func marksRefused(ctx context.Context, env Env, sp port.Splitter, req port.SplitRequest, live io.Writer) error {
+	m, ok := sp.(marker)
+	if !ok {
+		return nil
+	}
+	err := m.Marked(ctx, req)
+	if _, follow := onlyMarked(env, req.Step, nil, err, live); follow {
+		return nil
+	}
+	return err
+}
+
 func onlyMarked(env Env, step port.Step, whole []string, err error, live io.Writer) (port.SplitPlan, bool) {
 	var f *playwright.FocusError
 	if !env.marks || !errors.As(err, &f) || inCI(env, step) {

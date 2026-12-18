@@ -32,7 +32,7 @@ func (e *FocusError) Where() string {
 
 // Error says where the marks are, how many tests they leave out and what to do.
 func (e *FocusError) Error() string {
-	return fmt.Sprintf("test.only at %s leaves out %d of %d tests, and shards must run them all (fix: remove the .only; to run only such tests on purpose, name them in the args of the split and in run, as in npx playwright test %s)", e.Where(), e.Left, e.Of, e.Alone)
+	return fmt.Sprintf("test.only at %s leaves out %d of %d tests, and shards and runs in CI must run them all (fix: remove the .only; to run only such tests on purpose, name them in the args of the split and in run, as in npx playwright test %s)", e.Where(), e.Left, e.Of, e.Alone)
 }
 
 // Unwrap makes it an input that cannot be split.

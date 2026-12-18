@@ -142,6 +142,27 @@ func (s Splitter) Keeps(ctx context.Context, req port.SplitRequest) error {
 	return nil
 }
 
+// Marked fails, wrapping ErrInvalid and a FocusError, when .only marks make the unsplit command of Whole leave tests out. A suite that cannot be
+// listed is left to that command, which fails on it.
+func (s Splitter) Marked(ctx context.Context, req port.SplitRequest) error {
+	o, err := parse(req.Step)
+	if err != nil {
+		return err
+	}
+	t, err := s.tests(req.Step)
+	if err != nil {
+		return err
+	}
+	listing, err := t.List(ctx, filepath.Join(req.Root, req.Step.Dir), o.Args)
+	if err != nil {
+		return ctx.Err()
+	}
+	if err := listing.LeftOut(); err != nil {
+		return fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
+	}
+	return nil
+}
+
 func (s Splitter) runner(env map[string]string) pw.Runner {
 	if e, ok := s.Runner.(envRunner); ok && len(env) > 0 {
 		return e.WithEnv(env)
