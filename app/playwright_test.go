@@ -64,6 +64,8 @@ func fakeNpx(args []string) int {
 		_ = f.Close()
 	}
 	switch {
+	case slices.Contains(args, "merge-reports"):
+		return fakeMerge(args[len(args)-1])
 	case slices.Contains(args, "--version"):
 		fmt.Println("Version 1.56.1")
 		return 0
@@ -181,6 +183,13 @@ func fakeNpx(args []string) int {
 	if err := os.WriteFile(os.Getenv("PLAYWRIGHT_JSON_OUTPUT_FILE"), out, 0o644); err != nil {
 		return 2
 	}
+	if blob := os.Getenv("PLAYWRIGHT_BLOB_OUTPUT_FILE"); blob != "" && strings.Contains(strings.Join(args, " "), ",blob") {
+		if lost := os.Getenv("FAKE_LOST_BLOB"); lost == "" || !strings.Contains(blob, lost) {
+			if err := os.WriteFile(blob, []byte("a blob"), 0o644); err != nil {
+				return 2
+			}
+		}
+	}
 	if path := os.Getenv("PLAYWRIGHT_JUNIT_OUTPUT_FILE"); path != "" {
 		var b strings.Builder
 		b.WriteString(`<testsuites id="" name="" tests="` + strconv.Itoa(len(picked)) + `" failures="0" skipped="0" errors="0" time="1">`)
@@ -194,6 +203,23 @@ func fakeNpx(args []string) int {
 		}
 	}
 	return exit
+}
+
+func fakeMerge(folder string) int {
+	blobs, err := filepath.Glob(filepath.Join(folder, "*.zip"))
+	if err != nil || os.Getenv("FAKE_MERGE_FAILS") != "" {
+		return 1
+	}
+	var reports []struct{ Path string }
+	if json.Unmarshal([]byte(os.Getenv("FAKE_REPORTS")), &reports) != nil {
+		return 2
+	}
+	for _, r := range reports {
+		if os.MkdirAll(filepath.Dir(r.Path), 0o755) != nil || os.WriteFile(r.Path, fmt.Appendf(nil, "whole, of %d blobs", len(blobs)), 0o644) != nil {
+			return 2
+		}
+	}
+	return 0
 }
 
 func fakeMarked(t playwright.Test) bool {
@@ -226,6 +252,9 @@ func fakeFocus(raw []byte, args []string) error {
 	told := map[string]any{}
 	if os.Getenv("FAKE_ONLY") != "" {
 		told["focus"] = focus
+	}
+	if names := os.Getenv("FAKE_REPORTERS"); names != "" {
+		told["reporters"] = strings.Split(names, ",")
 	}
 	if reports != "" {
 		told["reports"] = json.RawMessage(reports)

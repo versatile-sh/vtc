@@ -20,6 +20,8 @@ type File struct {
 	Tree    *Tree       `json:"tree,omitempty"`
 	Cache   *CacheRoots `json:"cache,omitempty"`
 	Suite   string      `json:"suite,omitempty"`
+	Config  string      `json:"config,omitempty"`
+	Reports []string    `json:"reports,omitempty"`
 	Run     string      `json:"run,omitempty"`
 	Plan    Plan        `json:"plan"`
 }

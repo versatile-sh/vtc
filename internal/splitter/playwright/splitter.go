@@ -235,6 +235,12 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 		in.Mode = pw.ModeList
 	}
 	in.Count = shardCount(req, in)
+	merge := port.Merge{Config: listing.Merged(), Files: listing.ReportPaths()}
+	if in.Count < 2 || req.Step.Isolate != "" || merge.Config == "" {
+		merge = port.Merge{}
+	} else {
+		in.Reporters = append(in.Reporters, "blob")
+	}
 	p, err := pw.Build(in)
 	if err != nil {
 		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
@@ -252,6 +258,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 		}
 	}
 	prefix := collection(req, listing.Origins)
+	if merge.Config != "" {
+		prefix += pw.BlobEnv + `="$VTC_RESULTS` + pw.BlobSuffix + `" `
+	}
 	for _, sh := range p.Shards {
 		run, err := shardRun(p, sh, prefix)
 		if err != nil {
@@ -261,9 +270,12 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 	}
 	out.Note = noteOf(p)
 	if len(p.Shards) > 1 {
-		out.Clear = slices.Concat(listing.Outputs(dir), listing.ReportPaths())
+		out.Clear, out.Merge = slices.Concat(listing.Outputs(dir), listing.ReportPaths()), merge
+	}
+	if len(p.Shards) > 1 && merge.Config == "" {
 		out.Note = joinNotes(out.Note, listing.ReportNote("a shard would leave its own tests only; vtc report shows this run whole, and vtc run --serial writes it"))
-	} else {
+	}
+	if len(p.Shards) == 1 {
 		alone := unsplit(listing)
 		out.Clear, out.Results, out.Note = alone.Clear, alone.Results, joinNotes(out.Note, alone.Note)
 	}

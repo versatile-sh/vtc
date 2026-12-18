@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,7 @@ const (
 	playwrightLog       = "log.txt"
 	playwrightTimes     = "times.json"
 	playwrightList      = "list.txt"
+	playwrightBlob      = "blob.zip"
 	recordSchema        = 1
 )
 
@@ -63,12 +65,14 @@ var (
 		{[]string{"plan"}, "<file>", "the plan file (default " + playwrightPlanFile + ")"},
 		{[]string{"shard"}, "<i>", "the shard to run, from 0"},
 		{[]string{"out"}, "<dir>", "where to write the record (default " + playwrightShardDir + "/<i>)"},
+		{[]string{"blob"}, "", "also leave Playwright's blob report in the record, for playwright check --reports"},
 		{[]string{"cache"}, "", "replay files whose tests, imports and run facts are unchanged since they last passed whole"},
 		gateOption, cwdOption,
 	}}
 	playwrightCheckForm = command{name: "playwright check", options: []option{
 		{[]string{"junit"}, "<file>", "write the merged JUnit XML"},
 		{[]string{"summary"}, "<file>", "write a Markdown summary, for example to $GITHUB_STEP_SUMMARY"},
+		{[]string{"reports"}, "", "write the HTML, JUnit and JSON reports the config names, whole, from shards run with --blob"},
 		cwdOption,
 	}}
 	playwrightTimesForm = command{name: "playwright times", options: []option{
@@ -99,7 +103,7 @@ func playwrightCmd(ctx context.Context, env Env, args []string, stdout io.Writer
 	case "test":
 		return playwrightTestCmd(ctx, env, args[1:], stdout)
 	case "check":
-		return playwrightCheckCmd(env, args[1:], stdout)
+		return playwrightCheckCmd(ctx, env, args[1:], stdout)
 	case "times":
 		return playwrightTimesCmd(env, args[1:], stdout)
 	case "-h", "--help", "help":
@@ -251,7 +255,7 @@ func playwrightPlanCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	}
 	plan.Dir = t.step.Dir
 	plan.Changed = base
-	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Tree: &tree, Cache: playwright.CacheRootsOf(t.dir, listing), Suite: listing.Suite, Run: newPlanRun(env), Plan: plan}.Bytes()
+	data, err := playwright.File{Gate: t.gate, Task: t.step.ID, Version: version, Tree: &tree, Cache: playwright.CacheRootsOf(t.dir, listing), Suite: listing.Suite, Run: newPlanRun(env), Plan: plan, Config: fromDir(t.dir, listing.Merged()), Reports: fromDirs(t.dir, listing.ReportPaths())}.Bytes()
 	if err != nil {
 		return err
 	}
@@ -365,6 +369,22 @@ func trustedCoverage(ctx context.Context, env Env, t playwrightTarget) (*playwri
 	return cov, " or exercised changed application source", nil
 }
 
+func fromDir(dir, path string) string {
+	rel, err := filepath.Rel(dir, path)
+	if path == "" || err != nil {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+func fromDirs(dir string, paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		out = append(out, fromDir(dir, p))
+	}
+	return out
+}
+
 func methodText(p playwright.Plan) string {
 	if p.Method == "" {
 		return ""
@@ -412,6 +432,7 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	gate := fs.String("gate", "", "")
 	cwd := fs.String("cwd", "", "")
 	useCache := fs.Bool("cache", false, "")
+	blob := fs.Bool("blob", false, "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
 		return err
@@ -479,7 +500,7 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	kept, whole := playwright.KeepsReporters(file.Version), len(plan.Shards) == 1 && argv != nil && (rc == nil || len(rc.replay) == 0)
 	if kept && whole {
 		defer copyReports(listing, dir, stdout)
-	} else if err := clearReports(listing, stdout); err != nil {
+	} else if err := clearReports(listing, *blob, stdout); err != nil {
 		return err
 	}
 	switch {
@@ -492,6 +513,10 @@ func playwrightTestCmd(ctx context.Context, env Env, args []string, stdout io.Wr
 	default:
 		var log bytes.Buffer
 		environ := append(slices.Clone(t.environ), "PLAYWRIGHT_JSON_OUTPUT_FILE="+reportPath, "PLAYWRIGHT_JUNIT_OUTPUT_FILE="+filepath.Join(dir, playwrightJUnit))
+		if *blob && run.Holds(plan, shard) {
+			argv = playwright.WithBlob(argv)
+			environ = append(environ, playwright.BlobEnv+"="+filepath.Join(dir, playwrightBlob))
+		}
 		if kept {
 			argv = playwright.AddReporters(argv)
 		}
@@ -635,11 +660,15 @@ func refuseStalePlan(ctx context.Context, t playwrightTarget, file playwright.Fi
 	return playwright.Listing{}, fmt.Errorf("this tree and environment list other tests than the plan: %d added%s, %d gone%s (fix: plan again here; a variable that makes tests must be set in the plan job too)", len(added), firstOf(added), len(gone), firstOf(gone))
 }
 
-func clearReports(l playwright.Listing, stdout io.Writer) error {
+func clearReports(l playwright.Listing, blob bool, stdout io.Writer) error {
 	if err := l.RemoveReports(); err != nil {
 		return err
 	}
-	if note := l.ReportNote("vtc playwright check writes the whole suite with --junit and --summary"); note != "" {
+	where := "vtc playwright check writes the whole suite with --junit and --summary, and with --reports these, from shards run with --blob"
+	if blob {
+		where = "vtc playwright check --reports writes it whole, from the blob report of every shard"
+	}
+	if note := l.ReportNote(where); note != "" {
 		fmt.Fprintf(stdout, "reports  %s\n", note)
 	}
 	return nil
@@ -671,7 +700,7 @@ func cleanPlaywrightRecord(dir string) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	for _, f := range []string{playwrightRecord, playwrightReport, playwrightJUnit, playwrightLog, playwrightTimes, playwrightList} {
+	for _, f := range []string{playwrightRecord, playwrightReport, playwrightJUnit, playwrightLog, playwrightTimes, playwrightList, playwrightBlob} {
 		if err := os.Remove(filepath.Join(dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -679,11 +708,12 @@ func cleanPlaywrightRecord(dir string) error {
 	return nil
 }
 
-func playwrightCheckCmd(env Env, args []string, stdout io.Writer) error {
+func playwrightCheckCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
 	c := playwrightCheckForm
 	fs := flagSet(c)
 	junitOut := fs.String("junit", "", "")
 	summaryOut := fs.String("summary", "", "")
+	reportsToo := fs.Bool("reports", false, "")
 	cwd := fs.String("cwd", "", "")
 	positional, err := parseArgs(c, fs, args)
 	if err != nil {
@@ -705,6 +735,7 @@ func playwrightCheckCmd(env Env, args []string, stdout io.Writer) error {
 	}
 	var inputs []playwright.ShardInput
 	var reports, junits [][]byte
+	blobs := map[string]string{}
 	seen := map[int]bool{}
 	for _, arg := range positional[1:] {
 		dir := env.pwPath(arg)
@@ -722,6 +753,9 @@ func playwrightCheckCmd(env Env, args []string, stdout io.Writer) error {
 			return fmt.Errorf("shard %d has two records", rec.Shard)
 		}
 		seen[rec.Shard] = true
+		if !rec.Empty {
+			blobs[strconv.Itoa(rec.Shard)] = filepath.Join(dir, playwrightBlob)
+		}
 		report, err := os.ReadFile(filepath.Clean(filepath.Join(dir, playwrightReport)))
 		if err != nil {
 			return fmt.Errorf("record %s has no report: %w", arg, err)
@@ -774,9 +808,39 @@ func playwrightCheckCmd(env Env, args []string, stdout io.Writer) error {
 			fmt.Fprintf(stdout, "flaky    %s\n", r.ID)
 		}
 	}
+	if *reportsToo {
+		if err := joinReports(ctx, env, file, blobs, stdout); err != nil {
+			return err
+		}
+	}
 	if complete != nil || !summary.OK() {
 		return errFailed
 	}
+	return nil
+}
+
+func joinReports(ctx context.Context, env Env, file playwright.File, blobs map[string]string, stdout io.Writer) error {
+	if file.Config == "" {
+		return badUsage("--reports: the config of the plan names no report to write, or names the blob reporter, or Playwright is older than 1.37")
+	}
+	for _, shard := range slices.Sorted(maps.Keys(blobs)) {
+		if _, err := os.Stat(blobs[shard]); err != nil {
+			return fmt.Errorf("--reports: shard %s left no blob report (fix: run every shard with vtc playwright test --blob, without replayed files)", shard)
+		}
+	}
+	t, err := playwrightTask(env, file.Gate, file.Task)
+	if err != nil {
+		return err
+	}
+	var log bytes.Buffer
+	config := filepath.Join(t.dir, filepath.FromSlash(file.Config))
+	if err := playwright.MergeReports(ctx, t.dir, t.environ, config, filepath.Join(env.Dir, stateDir, "playwright-reports"), blobs, file.Reports, &log); err != nil {
+		for _, f := range file.Reports {
+			_ = os.Remove(filepath.Join(t.dir, filepath.FromSlash(f)))
+		}
+		return fmt.Errorf("--reports: %w\n%s", err, log.String())
+	}
+	fmt.Fprintf(stdout, "reports  %s, from %s\n", strings.Join(file.Reports, ", "), plural(len(blobs), "shard"))
 	return nil
 }
 

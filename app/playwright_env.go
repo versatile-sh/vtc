@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/versatile-sh/vtc/internal/split/playwright"
 	playwrightsplit "github.com/versatile-sh/vtc/internal/splitter/playwright"
 	"github.com/versatile-sh/vtc/port"
+	"github.com/versatile-sh/vtc/schema"
 )
 
 func keepTransforms(step port.Step, environ []string) port.Step {
@@ -65,6 +67,57 @@ func (r *stepRunner) prepare(id string, p port.SplitPlan) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.copyTo[id] = p.Results
+}
+
+func (r *stepRunner) mergeReports(ctx context.Context, step port.Step, g *splitGroup, shards []schema.StepRun) {
+	if g.merge.Config == "" || ctx.Err() != nil {
+		return
+	}
+	blobs := map[string]string{}
+	for _, s := range shards {
+		blob := r.results(s.ID) + playwright.BlobSuffix
+		r.mu.Lock()
+		got, read := g.results[s.ID]
+		r.mu.Unlock()
+		if _, err := os.Stat(blob); err == nil {
+			blobs[s.ID] = blob
+		} else if !read || len(got.Tests) > 0 {
+			fmt.Fprintf(r.live, "reports  %s  the reports of the config are not written: %s left none to join\n", step.ID, s.ID)
+			return
+		}
+	}
+	if len(blobs) == 0 {
+		return
+	}
+	environ := slices.Clone(r.env.Environ)
+	for _, k := range slices.Sorted(maps.Keys(step.Env)) {
+		environ = append(environ, k+"="+step.Env[k])
+	}
+	var out bytes.Buffer
+	log := r.log(step.ID + "#reports")
+	err := playwright.MergeReports(ctx, filepath.Join(g.req.Root, step.Dir), environ, g.merge.Config, filepath.Join(r.dir.Path, "steps", step.ID+".reports"), blobs, g.merge.Files, &out)
+	for _, blob := range blobs {
+		_ = os.Remove(blob)
+	}
+	if werr := pwWrite(log, out.Bytes()); err == nil {
+		err = werr
+	}
+	if err != nil {
+		for _, f := range g.merge.Files {
+			_ = os.Remove(f)
+		}
+		fmt.Fprintf(r.live, "reports  %s  the reports of the config are not written: %v  log %s\n", step.ID, err, log)
+		return
+	}
+	var written []string
+	for _, f := range g.merge.Files {
+		if _, err := os.Stat(f); err == nil {
+			written = append(written, shownPath(r.env, f))
+		}
+	}
+	if len(written) > 0 {
+		fmt.Fprintf(r.live, "reports  %s  %s, from %s\n", step.ID, strings.Join(written, ", "), plural(len(blobs), "shard"))
+	}
 }
 
 func (r *stepRunner) copyResults(id, from string) {

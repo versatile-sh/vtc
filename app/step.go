@@ -38,6 +38,7 @@ type splitGroup struct {
 	results  map[string]port.ShardResults
 	timeout  time.Duration
 	budget   budget
+	merge    port.Merge
 }
 
 type budget struct {
@@ -558,6 +559,7 @@ func (r *stepRunner) expand(ctx context.Context, step port.Step) ([]port.Step, e
 		p, g.fallback = port.SplitPlan{Shards: []port.Shard{{Run: whole}}, Note: "planning failed: " + err.Error()}, true
 	}
 	g.req.Cut, g.req.Units, g.fallback = p.Cut, p.Units, g.fallback || p.Whole
+	g.merge = p.Merge
 	r.collect.planned(step.ID, g.req, p)
 	r.collect.watching(ctx, step.ID, g.req, p)
 	shards, sum := shard.Of(step, p)
@@ -633,6 +635,7 @@ func (r *stepRunner) Check(ctx context.Context, step port.Step, shards []schema.
 		return nil
 	}
 	defer r.drop(context.WithoutCancel(ctx), g)
+	r.mergeReports(ctx, step, g, shards)
 	passed, err := r.check(ctx, step, g, shards)
 	if err != nil {
 		r.note(r.log(step.ID+sched.CheckSuffix), err.Error())
