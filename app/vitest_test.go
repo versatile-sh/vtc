@@ -20,7 +20,7 @@ func vitestRepo(t *testing.T, files map[string]string) (app.Env, string) {
 	writeFiles(t, dir, files)
 	git(t, dir, "init", "-q", "-b", "main")
 	commitChange(t, dir, "init")
-	return newEnv(t, dir), dir
+	return newEnv(t, dir, "CI="), dir
 }
 
 const vitestPackage = `{"name":"p","private":true,"type":"module","devDependencies":{"vitest":"^3"}}` + "\n"

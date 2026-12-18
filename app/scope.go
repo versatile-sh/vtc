@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
+
+	"github.com/versatile-sh/vtc/internal/gitrepo"
 )
 
 type runScope struct {
@@ -22,6 +25,33 @@ func changedScope(ctx context.Context, env Env, all bool) runScope {
 		return runScope{all: true, why: why}
 	}
 	return runScope{}
+}
+
+func nothingNewOnDefault(ctx context.Context, env Env, base string) string {
+	branch, head := gitrepo.Branch(ctx, env.Dir), ""
+	if branch == "" {
+		if head = gitrepo.Detached(ctx, env.Dir); head == "" {
+			return ""
+		}
+	} else if branch != strings.TrimPrefix(base, "origin/") || !env.inCI(base) {
+		return ""
+	}
+	ch, err := env.Registry.Repo.Changes(ctx, env.Dir, base)
+	if err != nil || ch.Unknown != "" || slices.ContainsFunc(ch.Files, func(f string) bool { return f != stateDir && !strings.HasPrefix(f, stateDir+"/") }) {
+		return ""
+	}
+	switch head {
+	case "":
+		return "a CI run of " + branch + ", the default branch itself, and nothing changed"
+	case ch.Base:
+		return "HEAD is detached at a commit of " + base + " and nothing changed since"
+	}
+	return ""
+}
+
+func (env Env) inCI(defaultBranch string) bool {
+	ci, _ := env.lookup("CI")
+	return ci != "" && ci != "0" && !strings.EqualFold(ci, "false") || fullRunEvent(env, func() string { return defaultBranch }) != ""
 }
 
 func fullRunEvent(env Env, defaultBranch func() string) string {

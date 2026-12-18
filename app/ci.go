@@ -252,7 +252,7 @@ func ciPlanCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Wr
 	_, building := trace.Start(ctx, "plan", "build")
 	plan, err := ci.Build(ci.Input{Gate: t.gate, Task: t.step.ID, Dir: t.step.Dir, Patterns: t.patterns, Identity: t.identity,
 		Packages: pkgs, Declared: declared, Modules: res.modules, CutTests: t.cutTests, Subtests: t.subtests, NoCut: t.nocut, Single: t.singleProcess(), Beside: t.beside(), Times: times, Shards: *shards,
-		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, Narrowed: narrowed, Run: newPlanRun(), Ignored: ignoredTests(ctx, t), ForceCut: forceCut})
+		Overhead: t.overhead, Local: localOverhead(env, t.step.ID), Selection: chosen, Narrowed: narrowed, Run: newPlanRun(env), Ignored: ignoredTests(ctx, t), ForceCut: forceCut})
 	building.End()
 	if err != nil {
 		return err
@@ -364,6 +364,9 @@ func ciAffected(ctx context.Context, env Env, t ciTarget, base string, force boo
 	if base == "" {
 		if base, err = defaultBase(ctx, env); err != nil {
 			return nil, "", err
+		}
+		if why := nothingNewOnDefault(ctx, env, base); why != "" {
+			return nil, fmt.Sprintf("since %s: every package of task %s: %s", base, t.step.ID, why), nil
 		}
 	}
 	sel, err := selectSteps(ctx, env, g, base, force)

@@ -94,6 +94,26 @@ func alive(pid int) bool {
 	return len(fields) > 0 && fields[0] != "Z" && fields[0] != "X"
 }
 
+const startLimit = 30 * time.Second
+
+func written(path string) bool {
+	raw, err := os.ReadFile(path)
+	return err == nil && strings.HasSuffix(string(raw), "\n")
+}
+
+func untilWritten(t *testing.T, path string) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), startLimit)
+	t.Cleanup(cancel)
+	go func() {
+		defer cancel()
+		for ctx.Err() == nil && !written(path) {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	return ctx
+}
+
 func childPID(t *testing.T, inv port.Invocation) int {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(inv.Dir, "child.pid"))
@@ -119,8 +139,15 @@ func waitDead(t *testing.T, pid int) {
 }
 
 func TestTimeoutKillsTheWholeProcessGroup(t *testing.T) {
-	inv := invocation(t, port.Step{ID: "slow", Run: []string{`sleep 300 & echo $! > child.pid; wait`}, Timeout: 300 * time.Millisecond})
-	out := local.Executor{Environ: os.Environ()}.Execute(t.Context(), inv)
+	var inv port.Invocation
+	var out port.Outcome
+	for limit := 300 * time.Millisecond; limit < startLimit; limit *= 4 {
+		inv = invocation(t, port.Step{ID: "slow", Run: []string{`sleep 300 & echo $! > child.pid; wait`}, Timeout: limit})
+		out = local.Executor{Environ: os.Environ()}.Execute(t.Context(), inv)
+		if written(filepath.Join(inv.Dir, "child.pid")) {
+			break
+		}
+	}
 	if out.Status != schema.StatusTimedOut || out.ExitCode != schema.NoExit {
 		t.Fatalf("outcome %+v", out)
 	}
@@ -132,9 +159,7 @@ func TestTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 
 func TestCancellationKillsTheWholeProcessGroup(t *testing.T) {
 	inv := invocation(t, port.Step{ID: "slow", Run: []string{`sleep 300 & echo $! > child.pid; wait`}})
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
-	out := local.Executor{Environ: os.Environ()}.Execute(ctx, inv)
+	out := local.Executor{Environ: os.Environ()}.Execute(untilWritten(t, filepath.Join(inv.Dir, "child.pid")), inv)
 	if out.Status != schema.StatusCancelled || out.ExitCode != schema.NoExit {
 		t.Fatalf("outcome %+v", out)
 	}
@@ -144,9 +169,7 @@ func TestCancellationKillsTheWholeProcessGroup(t *testing.T) {
 func TestAGentleStepMayCloseWhatItStartedWhenItIsStopped(t *testing.T) {
 	inv := invocation(t, port.Step{ID: "browsers", Run: []string{`trap 'echo closed > closed; exit 130' INT; echo up > up; while :; do sleep 0.05; done`}})
 	inv.Gentle = true
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-	defer cancel()
-	out := local.Executor{Environ: os.Environ()}.Execute(ctx, inv)
+	out := local.Executor{Environ: os.Environ()}.Execute(untilWritten(t, filepath.Join(inv.Dir, "up")), inv)
 	if out.Status != schema.StatusCancelled {
 		t.Fatalf("outcome %+v", out)
 	}
@@ -188,7 +211,7 @@ func TestAStepDiesWhenGateIsKilled(t *testing.T) {
 	}
 	inv := port.Invocation{Dir: dir}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if raw, err := os.ReadFile(filepath.Join(dir, "child.pid")); err == nil && strings.HasSuffix(string(raw), "\n") {
+		if written(filepath.Join(dir, "child.pid")) {
 			break
 		}
 		if time.Now().After(deadline) {

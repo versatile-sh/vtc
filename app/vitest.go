@@ -93,6 +93,9 @@ func vitestSelect(ctx context.Context, env Env, all bool, base string) ([]string
 	}
 	if base == "" {
 		base = name
+		if why := nothingNewOnDefault(ctx, env, base); why != "" {
+			return nil, why
+		}
 	}
 	ch, err := env.Registry.Repo.Changes(ctx, env.Dir, base)
 	if err != nil {

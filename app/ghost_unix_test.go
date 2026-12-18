@@ -17,6 +17,7 @@ import (
 const helperDir = "VTC_TEST_HELPER_DIR"
 
 func TestMain(m *testing.M) {
+	_ = os.Unsetenv("VTC_PLAN_RUN")
 	if _, set := os.LookupEnv("VXTEST_PATCH_LINK"); !set {
 		_ = os.Setenv("VXTEST_PATCH_LINK", "off")
 	}
