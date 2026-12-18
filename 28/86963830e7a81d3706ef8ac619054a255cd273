@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_cba2f1ffb0aa90::t_bd0deea083494b 9
+README.md
+  s_cba2f1ffb0aa90::t_e3fa08468c6dcd 143
+examples/workflows/README.md
+  s_cba2f1ffb0aa90::t_647fe673f52409 23-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2886963830e7a81d3706ef8ac619054a255cd273",
+  "prompts": {},
+  "sessions": {
+    "s_cba2f1ffb0aa90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2869a-e0f4-72d0-afa2-1ae349839ab9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
