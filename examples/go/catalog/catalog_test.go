@@ -8,6 +8,7 @@ import (
 func check(t *testing.T, wait time.Duration, code string, want int) {
 	t.Helper()
 	time.Sleep(wait)
+	fault(t)
 	if got := Price(code); got != want {
 		t.Fatalf("Price(%q) = %d, want %d", code, got, want)
 	}

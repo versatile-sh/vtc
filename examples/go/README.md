@@ -54,6 +54,16 @@ vtc times merge .vtc/times.json .vtc/shards/*   # one timing file for the next p
 
 `compare` proves the one-machine split against the serial run. The matrix has no run record to compare, so `check` proves it ran the plan exactly once, and the `examples` workflow also checks, test by test, that the three shard jobs reported the same results as `go test`. A ready-to-copy matrix workflow is in [`../workflows/go-matrix.yml`](../workflows/go-matrix.yml).
 
+## Faults on demand
+
+With no variable set, the tests behave as above. The scenario engine (`internal/sim`) sets these to make the `catalog` tests fail in a known way, without editing a file:
+
+| Variable | Effect |
+|---|---|
+| `VTC_EXAMPLE_FAULT=<kind>[:<Test>]` | The named `catalog` test (default `TestTea`) gets the fault; several are separated by commas. Kinds: `fail`; `flaky`, which fails one call in `VTC_EXAMPLE_FLAKE_RATE` (default 3) by `VTC_EXAMPLE_SEED`; `timeout`, which waits an hour, so the step's `-timeout` stops it; `panic`; `huge`, which logs about 300 KB and fails; `nonutf8`, which logs bytes that are not UTF-8 and fails |
+| `VTC_EXAMPLE_STATE=<dir>` | Where `flaky` counts the calls of each test, so a fixed seed gives the same passes and failures run after run; without it the clock decides |
+| `GOFLAGS=-tags=vtc_example_broken` | `catalog` stops compiling (`catalog/broken_test.go`): a build failure with no test events |
+
 ## In CI
 
 The [`examples` workflow](../../.github/workflows/examples.yml) runs this module on every pull request that touches the CLI or the examples: plain `go test ./...`, the three shards on one machine with `compare`, and the three shards as a matrix with `check`. Its job summary is a table of wall time (Relógio), CPU time and peak memory for the three.
