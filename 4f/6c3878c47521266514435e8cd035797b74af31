@@ -1,0 +1,21 @@
+mise.toml
+  s_cba2f1ffb0aa90::t_609cbe4b6b3f86 55-58
+tools/sim-ci.sh
+  s_cba2f1ffb0aa90::t_d0f3c78c74bd87 1-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4f6c3878c47521266514435e8cd035797b74af31",
+  "prompts": {},
+  "sessions": {
+    "s_cba2f1ffb0aa90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2869a-e0f4-72d0-afa2-1ae349839ab9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}
