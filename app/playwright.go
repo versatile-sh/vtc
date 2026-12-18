@@ -116,24 +116,19 @@ func (env Env) pwPath(p string) string {
 }
 
 func pwWrite(path string, data []byte) error {
-	abs, err := filepath.Abs(path)
+	clean := filepath.Clean(path)
+	if err := os.MkdirAll(filepath.Dir(clean), 0o750); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(clean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
-	top := filepath.VolumeName(abs) + string(filepath.Separator)
-	rel, err := filepath.Rel(top, abs)
-	if err != nil {
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
 		return err
 	}
-	root, err := os.OpenRoot(top)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	if err := root.MkdirAll(filepath.Dir(rel), 0o750); err != nil {
-		return err
-	}
-	return root.WriteFile(rel, data, 0o600)
+	return f.Close()
 }
 
 type playwrightTarget struct {
