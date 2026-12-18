@@ -128,6 +128,39 @@ func TestAJestFileThatAsksAServerRunsEveryTime(t *testing.T) {
 	jestShard(t, env, "the server fails", app.ExitFail)
 }
 
+func TestAJestFileWhosePackageReadsFilesRunsEveryTime(t *testing.T) {
+	env, dir := twoPlainTests(t)
+	for name, body := range map[string]string{
+		"node_modules/rd/package.json": `{"name":"rd","main":"i.js"}`, "node_modules/rd/i.js": "module.exports = (f) => require('fs').readFileSync(f, 'utf8')\n",
+		"tests/reads.test.js": "test('reads', () => { expect(require('rd')('data.txt')).toBe('one') })\n", "data.txt": "one",
+	} {
+		writeJestFile(t, dir, name, body)
+	}
+	for range 2 {
+		if out := jestShard(t, env, "before the change", app.ExitOK); replays(t, out) > 2 {
+			t.Fatalf("the file whose package reads files was replayed:\n%s", out)
+		}
+	}
+	writeJestFile(t, dir, "data.txt", "two")
+	jestShard(t, env, "after the change", app.ExitFail)
+}
+
+func TestAJestFileThatReadsVariablesByABuiltNameRunsEveryTimeAndAWholeRefusalIsSaid(t *testing.T) {
+	env, dir := twoPlainTests(t)
+	writeJestFile(t, dir, "tests/env.test.js", "test('env', () => { expect(Object.keys(process.env).filter((k) => k.startsWith('CIRCLE_'))).toEqual([]) })\n")
+	for range 2 {
+		jestShard(t, env, "without the variable", app.ExitOK)
+	}
+	env.Environ = append(env.Environ, "CIRCLE_SHA1=x")
+	jestShard(t, env, "with the variable", app.ExitFail)
+	if err := os.Remove(filepath.Join(dir, "tests", "env.test.js")); err != nil {
+		t.Fatal(err)
+	}
+	if out := jestShard(t, env, "with coverage", app.ExitOK, "--", "--coverage"); !strings.Contains(out, "note     nothing is replayed: the run collects coverage") {
+		t.Fatalf("want the reason in words:\n%s", out)
+	}
+}
+
 func TestJestReplaysOnlyWhenAsked(t *testing.T) {
 	env, _ := twoPlainTests(t)
 	env.Environ = append(env.Environ, "VTC_RESULT_CACHE=")

@@ -214,6 +214,15 @@ func jestPackage(graph *jsgraph.Graph, ask func(from, name string) string, dir, 
 	return ""
 }
 
+func jestOpenPackage(root string, project jest.Project, packages *jest.Packages, shared []string) string {
+	for _, name := range project.SetupPackages() {
+		if by := packages.Opener(root, name); by != "" {
+			return by
+		}
+	}
+	return packages.Tool(root, project, shared)
+}
+
 func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep []string, replay *jestReplay) []string {
 	replay.Keys, replay.Held, replay.Ran = map[string]string{}, map[string]string{}, len(keep)
 	if req.Cache == "" {
@@ -241,6 +250,15 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 		replay.Reason = err.Error()
 		return keep
 	}
+	kept := req.Graph
+	if f, err := resultcache.EditedPackage(root); err != nil || f != "" {
+		kept = ""
+	}
+	packages := jest.OpenPackages(root, kept)
+	if by := jestOpenPackage(root, project, packages, graph.Shared()); by != "" {
+		replay.Reason = "the package " + by + ", which the Jest config runs, depends on more than files"
+		return keep
+	}
 	reader := &jest.FileReader{Root: root}
 	run := make([]string, 0, len(keep))
 	for _, p := range keep {
@@ -250,7 +268,7 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 			continue
 		}
 		files, complete := graph.Inputs(rel)
-		complete = complete && !reader.Open(append(slices.Clone(files), rel)...)
+		complete = complete && !reader.Open(append(slices.Clone(files), rel)...) && jestPackage(graph, packages.Opener, root, rel) == ""
 		key, err := keyer.Key(rel, resultcache.Inputs{Files: files, Complete: complete})
 		if err != nil {
 			run = append(run, p)
@@ -266,6 +284,7 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 		replay.Keys[rel] = key
 		run = append(run, p)
 	}
+	_ = packages.Save()
 	if len(run) == 0 && project.OrphanSnapshot() {
 		replay.Entries, run = nil, keep
 	}

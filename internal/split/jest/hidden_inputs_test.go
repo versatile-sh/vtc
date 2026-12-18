@@ -130,6 +130,8 @@ func TestFileReaderFlagsWhatDependsOnMoreThanFiles(t *testing.T) {
 		"require('http').get(url)": true, "import net from 'node:net'": true, "await fetch(url)": true, "new WebSocket(url)": true,
 		"Date.now()": true, "new Date()": true, "new Date": true, "new Date;": true, "const D = Date": true, "performance.now()": true,
 		"Math.random()": true, "const { random } = Math": true, "crypto.randomUUID()": true, "process.exitCode = 1": true, "process.chdir('/')": true,
+		"process.env['GITHUB_' + x]": true, "Object.keys(process.env)": true, "{ ...process.env }": true, "const { env } = process": true, "const { A } = process.env": true, "process['env'].A": true,
+		"process.env[name]": true, "process.env?.PWD": true, "process.env['SHLVL']": true, "process.env['MODE']": false, "process.env?.MODE": false, "test('process a row', f)": false, "import p from 'node:process'": true,
 		"process.env.GITHUB_SHA": true, "process.env.HOSTNAME": true, "require('fs')": true,
 		"new Date(0)": false, "x instanceof Date": false, "Math.max(1, 2)": false, "process.env.MODE": false, "require('./http')": false, "prefetch(url)": false,
 	} {

@@ -414,6 +414,10 @@ type FileReader struct {
 var (
 	environmentOf = regexp.MustCompile(`@jest-environment\s+(\S+)`)
 	runnerEnvs    = []string{"node", "jsdom", "jest-environment-node", "jest-environment-jsdom"}
+	envUse        = regexp.MustCompile(`\bprocess\s*(?:\?\.|\.)\s*env\b`)
+	envByName     = regexp.MustCompile(`^\s*(?:(?:\?\.|\.)\s*[A-Za-z_$]|(?:\?\.\s*)?\[\s*(?:'[^'\\]*'|"[^"\\]*")\s*\])`)
+	processValue  = regexp.MustCompile(`[=({,\[]\s*process\s*[;,)\]}\[\n]|\bprocess\s*\[|["'](?:node:)?process["']`)
+	volatileNamed = regexp.MustCompile(`\benv\s*(?:\?\.|\.|(?:\?\.\s*)?\[\s*['"])\s*(?:(?:` + strings.Join(resultcache.VolatilePrefixes, "|") + `)\w*|(?:` + strings.Join(resultcache.VolatileEnv, "|") + `)\b)`)
 )
 
 type uses struct {
@@ -424,13 +428,17 @@ func (r *FileReader) uses(f string) uses {
 	u, ok := r.seen[f]
 	if !ok {
 		raw, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(f)))
-		u = uses{files: err != nil || fileReads.Match(raw) || ownEnvironment(raw), ends: openEnds.Match(raw)}
+		u = uses{files: err != nil || fileReads.Match(raw) || ownEnvironment(raw), ends: openEnds.Match(raw) || volatileNamed.Match(raw) || computedEnv(raw)}
 		if r.seen == nil {
 			r.seen = map[string]uses{}
 		}
 		r.seen[f] = u
 	}
 	return u
+}
+
+func computedEnv(raw []byte) bool {
+	return processValue.Match(raw) || slices.ContainsFunc(envUse.FindAllIndex(raw, -1), func(at []int) bool { return !envByName.Match(raw[at[1]:]) })
 }
 
 func ownEnvironment(raw []byte) bool {
