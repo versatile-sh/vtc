@@ -250,20 +250,25 @@ func Build(in Input) (Plan, error) {
 	best := whole
 	if !l.even && in.CutTests && in.Shards > 1 {
 		names := l.candidates()
-		for i, c := range names {
-			cut := append(slices.Clone(best.cut), c)
-			if l.machine.known() {
-				if i >= maxCutTries {
-					break
+		for pass, again := 0, true; again && pass <= len(names); pass++ {
+			again = false
+			for i, c := range names {
+				cut := append(slices.Clone(best.cut), c)
+				if l.machine.known() {
+					if i >= maxCutTries {
+						break
+					}
+					cut = names[:i+1]
+				} else if slices.Contains(best.cut, c) {
+					continue
 				}
-				cut = names[:i+1]
-			}
-			try, err := l.layout(slices.Clone(cut), false)
-			if err != nil {
-				return Plan{}, err
-			}
-			if beats(try, best) {
-				best = try
+				try, err := l.layout(slices.Clone(cut), false)
+				if err != nil {
+					return Plan{}, err
+				}
+				if beats(try, best) {
+					best, again = try, !l.machine.known()
+				}
 			}
 		}
 	}
