@@ -211,7 +211,11 @@ func (t *Tests) ReachedBy(ctx context.Context, dir string, args []string, base s
 	if i := slices.IndexFunc(narrowed.Tests, func(test Test) bool { return l.reach.needed[test.Project] }); i >= 0 {
 		return all(fmt.Sprintf("%s belongs to project %s, which other projects depend on", narrowed.Tests[i].ID, narrowed.Tests[i].Project))
 	}
-	return Reach{Listing: narrowed, Skipped: skipped, Why: why, setup: l.setup()}, nil
+	r := Reach{Listing: narrowed, Skipped: skipped, Why: why, setup: l.setup()}
+	if planned := r.Planned().Tests; slices.ContainsFunc(planned, Test.unnamed) {
+		return all(planned[slices.IndexFunc(planned, Test.unnamed)].ID + " has a title that holds › or a line break, or is empty, which no list of tests can name")
+	}
+	return r, nil
 }
 
 func (c reachConfig) unsure(changed []string) (string, []string) {

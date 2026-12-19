@@ -24,7 +24,7 @@ func (g *Graph) OtherUser(changed, tests []string) string {
 func (g *Graph) Reached(test string) []string {
 	var out []string
 	for id, in := range g.closure(g.ids([]string{test}), g.deps) {
-		if in && !slices.Contains(strings.Split(g.files[id], "/"), "node_modules") {
+		if in && !g.behind[id] && !slices.Contains(strings.Split(g.files[id], "/"), "node_modules") {
 			out = append(out, g.files[id])
 		}
 	}

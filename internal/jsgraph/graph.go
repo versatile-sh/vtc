@@ -26,6 +26,7 @@ type Graph struct {
 	scanned []bool
 	taint   []string
 	outside [][]string
+	behind  map[int]bool
 	configs map[string]bool
 	known   []string
 	leaves  bool
@@ -51,7 +52,7 @@ func Build(root string, cfg Config) (*Graph, error) {
 	if cfg.Now != nil {
 		start = cfg.Now()
 	}
-	g := &Graph{root: abs, alias: given, s: s, index: map[string]int{}}
+	g := &Graph{root: abs, alias: given, s: s, index: map[string]int{}, behind: map[int]bool{}}
 	sources, tsconfigs, err := g.walk()
 	if err != nil {
 		return nil, err
@@ -270,6 +271,13 @@ func (g *Graph) expand(st *store, r *resolver, pending []int) ([]int, error) {
 func (g *Graph) link(r *resolver, from int, f string, next []int) []int {
 	to, isNew := g.node(f)
 	g.deps[from] = append(g.deps[from], to)
+	if real := r.real(f); real != f {
+		if isNew {
+			g.scanned[to], g.behind[to] = true, r.realDir(filepath.Dir(f)) != filepath.Dir(f)
+			return g.link(r, to, real, next)
+		}
+		return next
+	}
 	if isNew && isSource(f) && !r.vendored(f) && r.kind(f) == entryFile {
 		next = append(next, to)
 	}
@@ -383,7 +391,10 @@ func (g *Graph) classify(changed []string) verdict {
 		}
 		v.live = true
 		if test, ok := snapshotOf(rel); ok {
-			v.direct[test] = true
+			if v.direct[test] = true; !fileExists(filepath.Join(g.root, filepath.FromSlash(test))) {
+				v.all, v.reason = true, "snapshot "+rel+" belongs to no file"
+				return v
+			}
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(g.root, filepath.FromSlash(rel))); err != nil {

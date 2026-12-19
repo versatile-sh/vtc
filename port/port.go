@@ -125,7 +125,7 @@ type Shard struct {
 }
 
 // SplitPlan is the shards of a split step; Balanced is false when no recorded time guided it, Note says why, Cut and Units go
-// back to Check, Whole marks the unsplit command, and Layout (each shard's units, tests included) goes to the next plan.
+// back to Check, Whole marks the unsplit command, Layout (each shard's units, tests included) goes to the next plan, Clear is removed first, Results is a second place for the results, and Merge joins the shards' reports.
 type SplitPlan struct {
 	Shards   []Shard
 	Balanced bool
@@ -134,6 +134,15 @@ type SplitPlan struct {
 	Units    Units
 	Whole    bool
 	Layout   [][]string
+	Clear    []string
+	Results  string
+	Merge    Merge
+}
+
+// Merge is the config whose reporters write the reports of all shards of a split once they ended, and the Files they write; empty without any.
+type Merge struct {
+	Config string
+	Files  []string
 }
 
 // TestResult is one test or package a shard ran and how it ended; Package is the package it belongs to, and Cached

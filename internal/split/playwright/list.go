@@ -11,7 +11,7 @@ import (
 )
 
 // Listing is every test npx playwright test --list reports, in order, with serial group, version and worker setup.
-// Notes say where a group stayed whole; Suite is the Digest before a selection narrows it; Reporters are the config's.
+// Notes say where a group stayed whole; Suite is the Digest before a selection narrows it; Reporters are the config's, Reports their files.
 type Listing struct {
 	Tests         []Test
 	Root          string
@@ -22,9 +22,12 @@ type Listing struct {
 	Origins       []string
 	Suite         string
 	Reporters     []string
+	Reports       []ReportFile
 	inputs        []string
 	outputs       []string
 	reach         reachConfig
+	focus         focus
+	after         map[string][]string
 	stopAfter     int
 	unread        bool
 }
@@ -66,6 +69,40 @@ func CheckArgs(args []string) error {
 	return nil
 }
 
+// Output returns the output folder of the first project relative to dir, with slashes; empty when the listing names none.
+func (l Listing) Output(dir string) string {
+	if len(l.outputs) == 0 || l.outputs[0] == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(dir, l.outputs[0])
+	if err != nil {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// Outputs returns the output folders of the projects, which Playwright clears when it starts, but none that holds dir.
+func (l Listing) Outputs(dir string) []string {
+	var out []string
+	for _, d := range l.outputs {
+		if d != "" && !inside(d, dir) && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func (told configFacts) unit(t Test, fullyParallel bool) (string, bool) {
+	if told.Apart == nil {
+		return t.Group, fullyParallel
+	}
+	in, apart := told.Apart[t.ID]
+	if in != "" {
+		in = t.Project + "\x00" + t.File + "\x00" + in
+	}
+	return in, apart
+}
+
 func listArgs(facts string, args []string) []string {
 	return append([]string{"playwright", "test", "--list", "--reporter=json," + filepath.Join(facts, factsScript)}, args...)
 }
@@ -104,7 +141,7 @@ func (t *Tests) listing(items []parsed, rep jsonReport, told configFacts) Listin
 		facts, known = rep.facts()
 	}
 	l := Listing{Root: rep.Config.RootDir, Version: versionPattern.FindString(rep.Config.Version),
-		Workers: rep.Config.Workers, FullyParallel: rep.Config.FullyParallel, Tests: make([]Test, len(items))}
+		Workers: rep.Config.Workers, FullyParallel: rep.Config.FullyParallel, Tests: make([]Test, 0, len(items))}
 	l.stopAfter = rep.Config.MaxFailures
 	l.reach = reachConfig{config: rep.Config.ConfigFile, setup: scripts(rep.Config.GlobalSetup, rep.Config.GlobalTeardown), needed: map[string]bool{},
 		server: serverOf(rep.Config.WebServer, filepath.Dir(rep.Config.ConfigFile)),
@@ -120,7 +157,9 @@ func (t *Tests) listing(items []parsed, rep jsonReport, told configFacts) Listin
 		l.reach.testDirs = append(l.reach.testDirs, p.TestDir)
 	}
 	l.reach.blind = !known
+	l.focus, l.after = told.Focus, map[string][]string{}
 	for _, p := range facts {
+		l.after[p.Name] = append(slices.Clone(p.Dependencies), p.Teardown)
 		for _, d := range append(slices.Clone(p.Dependencies), p.Teardown) {
 			if d != "" {
 				l.reach.needed[d] = true
@@ -129,11 +168,19 @@ func (t *Tests) listing(items []parsed, rep jsonReport, told configFacts) Listin
 	}
 	l.inputs = append(l.inputs, rep.Config.ConfigFile)
 	groups, notes := t.serialGroups(items, rep.Config.RootDir)
+	at := make(map[string]int, len(items))
 	for i, item := range items {
-		l.Tests[i] = item.test
-		l.Tests[i].Group = groups[i]
+		if n, again := at[item.test.ID]; again {
+			l.Tests[n].Repeat = max(l.Tests[n].Repeat, 1) + 1
+			continue
+		}
+		at[item.test.ID] = len(l.Tests)
+		t := item.test
+		t.Group = groups[i]
+		t.unit, t.apart = told.unit(t, l.FullyParallel)
+		l.Tests = append(l.Tests, t)
 	}
-	l.Notes, l.Reporters = notes, told.Reporters
+	l.Notes, l.Reporters, l.Reports = notes, told.Reporters, told.Reports
 	l.unread = told.Projects != nil && told.Reporters == nil
 	l.Suite = l.Digest()
 	return l

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,8 +10,10 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -67,6 +70,18 @@ func (g *jestGraph) build() (jest.Project, *jsgraph.Graph, error) {
 
 type ignorer interface {
 	Ignored(ctx context.Context, dir string, paths []string) ([]string, error)
+	IgnoredTree(ctx context.Context, dir string) ([]string, error)
+}
+
+func jestUnlisted(ctx context.Context, env Env, dir string) (bool, error) {
+	git, ok := env.Registry.Repo.(ignorer)
+	if !ok {
+		return true, nil
+	}
+	ignored, err := git.IgnoredTree(ctx, dir)
+	return slices.ContainsFunc(ignored, func(f string) bool {
+		return !slices.ContainsFunc(strings.Split(f, "/"), func(part string) bool { return part == "node_modules" || part == stateDir })
+	}), err
 }
 
 func jestConfigLoads(root string, loaded, changed []string) string {
@@ -103,7 +118,7 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 	if req.Unknown != "" {
 		return paths, "every test file runs: " + req.Unknown
 	}
-	_, graph, err := g.build()
+	project, graph, err := g.build()
 	if err != nil {
 		return paths, "every test file runs: " + err.Error()
 	}
@@ -111,10 +126,23 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 	if f := jestConfigLoads(dir, g.listing.Loaded, req.Changed); f != "" {
 		return paths, "every test file runs: " + f + ", which the Jest config loads, changed"
 	}
+	if f := project.Ambient(dir, req.Changed); f != "" {
+		return paths, "every test file runs: " + f + " declares types for all of them"
+	}
+	if f, err := resultcache.EditedPackage(dir); err != nil {
+		return paths, "every test file runs: " + err.Error()
+	} else if f != "" {
+		return paths, "every test file runs: " + f + " is newer than the install record"
+	}
 	affected, all, reason := graph.Affected(req.Changed, paths)
 	if all {
 		return affected, "every test file runs: " + reason
 	}
+	secret, err := jestUnlisted(ctx, env, dir)
+	if err != nil {
+		return paths, "every test file runs: " + err.Error()
+	}
+	mayRead := len(req.Changed) > 0 || secret
 	reader := &jest.FileReader{Root: dir}
 	shared := graph.Shared()
 	for _, f := range shared {
@@ -122,9 +150,18 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 		if jest.IsConfig(f) {
 			reads = reader.ConfigReads(f)
 		}
-		if reads && len(req.Changed) > 0 {
+		if reads && mayRead {
 			return paths, "every test file runs: " + f + ", which all of them may load, may read the change"
 		}
+	}
+	packages := jest.OpenPackages(dir, req.Graph)
+	if by, err := jestConfigPackage(graph, project, packages, dir, packages.Reader); err != nil {
+		return paths, "every test file runs: " + err.Error()
+	} else if by != "" && mayRead {
+		return paths, "every test file runs: the package " + by + ", which the Jest config runs, may read the change"
+	}
+	if by := packages.Tool(dir, project, shared); by != "" && mayRead {
+		return paths, "every test file runs: the package " + by + ", which the transform uses, may read the change"
 	}
 	reached := map[string][]string{"": shared}
 	names := make([]string, len(paths))
@@ -149,13 +186,14 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 		case slices.Contains(affected, p):
 		case slices.ContainsFunc(files, hidden):
 			unseen++
-		case len(req.Changed) > 0 && reader.Reads(files...):
+		case mayRead && (reader.Reads(files...) || jestPackage(graph, packages.Reader, dir, names[i]) != ""):
 			readers++
 		default:
 			continue
 		}
 		out = append(out, p)
 	}
+	_ = packages.Save()
 	if readers > 0 {
 		reason += fmt.Sprintf(", %d more may read files or start processes", readers)
 	}
@@ -163,6 +201,40 @@ func jestSelectAffected(ctx context.Context, env Env, req jestAssignRequest, g *
 		reason += fmt.Sprintf(", %d more import a file git ignores", unseen)
 	}
 	return out, reason
+}
+
+func jestPackage(graph *jsgraph.Graph, ask func(from, name string) string, dir, test string) string {
+	outside, _ := graph.Beyond(test, func(string) bool { return false })
+	for _, o := range outside {
+		if name := jest.PackageOf(o); name != "" {
+			if by := ask(filepath.Join(dir, filepath.FromSlash(path.Dir(test))), name); by != "" {
+				return by
+			}
+		}
+	}
+	return ""
+}
+
+func jestConfigPackage(graph *jsgraph.Graph, project jest.Project, packages *jest.Packages, dir string, ask func(from, name string) string) (string, error) {
+	for _, name := range project.SetupPackages() {
+		if by := ask(dir, name); by != "" {
+			return by, nil
+		}
+	}
+	modules, err := project.Modules(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, m := range modules {
+		of := ask
+		if jest.IsBabelConfig(m) {
+			of = packages.PluginReader
+		}
+		if by := jestPackage(graph, of, dir, m); by != "" {
+			return by, nil
+		}
+	}
+	return "", nil
 }
 
 func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep []string, replay *jestReplay) []string {
@@ -192,6 +264,20 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 		replay.Reason = err.Error()
 		return keep
 	}
+	kept := req.Graph
+	if f, err := resultcache.EditedPackage(root); err != nil || f != "" {
+		kept = ""
+	}
+	packages := jest.OpenPackages(root, kept)
+	by, err := jestConfigPackage(graph, project, packages, root, packages.Opener)
+	if err != nil {
+		replay.Reason = err.Error()
+		return keep
+	}
+	if by = cmp.Or(by, packages.Tool(root, project, graph.Shared())); by != "" {
+		replay.Reason = "the package " + by + ", which the Jest config runs, depends on more than files"
+		return keep
+	}
 	reader := &jest.FileReader{Root: root}
 	run := make([]string, 0, len(keep))
 	for _, p := range keep {
@@ -201,7 +287,7 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 			continue
 		}
 		files, complete := graph.Inputs(rel)
-		complete = complete && !reader.Open(append(slices.Clone(files), rel)...)
+		complete = complete && !reader.Open(append(slices.Clone(files), rel)...) && jestPackage(graph, packages.Opener, root, rel) == ""
 		key, err := keyer.Key(rel, resultcache.Inputs{Files: files, Complete: complete})
 		if err != nil {
 			run = append(run, p)
@@ -217,6 +303,7 @@ func jestReplayLookup(req jestAssignRequest, g *jestGraph, plan jest.Plan, keep 
 		replay.Keys[rel] = key
 		run = append(run, p)
 	}
+	_ = packages.Save()
 	if len(run) == 0 && project.OrphanSnapshot() {
 		replay.Entries, run = nil, keep
 	}

@@ -281,3 +281,25 @@ func TestPlaywrightShardStoresNothingWhenARunWritesNoReport(t *testing.T) {
 	}
 	checkOnce(t, env, "after a run without a report")
 }
+
+func TestPlaywrightShardKeepsNoPassOfAFileThatChangedWhileItRan(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "npx.log")
+	env := cachedPlaywrightEnv(t, log)
+	timedPlaywrightPlan(t, env)
+	helper := filepath.Join(env.Dir, "helper.ts")
+	broken := "export const h = 'broken'\n"
+	if err := os.WriteFile(helper, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mended := cli(t, withEnv(env, "FAKE_MENDS="+helper), "playwright", "test", "--shard", "0", "--cache")
+	if mended.code != app.ExitOK || !strings.Contains(mended.stdout, "0 files stored") || !strings.Contains(mended.stdout, "changed while it ran") {
+		t.Fatalf("a helper mended during the run: %d\n%s%s", mended.code, mended.stdout, mended.stderr)
+	}
+	if err := os.WriteFile(helper, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	again := cli(t, withEnv(env, "FAKE_FAIL=adds"), "playwright", "test", "--shard", "0", "--cache")
+	if again.code == app.ExitOK {
+		t.Fatalf("the broken helper is back and its pass is replayed:\n%s%s", again.stdout, again.stderr)
+	}
+}

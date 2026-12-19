@@ -2,8 +2,10 @@ package playwright_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -153,12 +155,30 @@ func TestListFailsWhenASpecDoesNotLoad(t *testing.T) {
 	}
 }
 
-func TestListRejectsADuplicateID(t *testing.T) {
-	raw := `{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[
-	  {"title":"adds","file":"a.spec.ts","line":2,"tests":[{"projectName":"alpha"}]},
-	  {"title":"adds","file":"a.spec.ts","line":2,"tests":[{"projectName":"alpha"}]}]}]}`
-	if _, err := newTests(t, raw, "Version 1.56.1").List(context.Background(), "/repo", nil); !errors.Is(err, playwright.ErrInvalidInput) {
-		t.Fatalf("duplicate: %v", err)
+func TestATestThatRepeatEachRunsTwiceIsPlannedOnceAndCheckedTwice(t *testing.T) {
+	report := func(times int) []byte {
+		spec := `{"title":"adds","file":"a.spec.ts","line":2,"tests":[{"projectName":"alpha","results":[{"status":"passed","duration":5}]}]}`
+		return []byte(`{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[` + strings.TrimSuffix(strings.Repeat(spec+",", times), ",") + `]}]}`)
+	}
+	l, err := newTests(t, string(report(2)), "Version 1.56.1").List(context.Background(), "/repo", nil)
+	if err != nil || len(l.Tests) != 1 || l.Tests[0].Repeat != 2 {
+		t.Fatalf("listing %+v, %v; want one test that runs twice", l.Tests, err)
+	}
+	p, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 2))
+	if err != nil || p.Mode != playwright.ModeList {
+		t.Fatalf("mode %s, %v", p.Mode, err)
+	}
+	if len(p.Shards[0].Lines)+len(p.Shards[1].Lines) != 1 || max(p.Shards[0].Cost, p.Shards[1].Cost) != 2*time.Second {
+		t.Fatalf("shards %+v, want one row that costs both runs", p.Shards)
+	}
+	for times, want := range map[int]string{1: "missing", 2: "", 3: "doubled"} {
+		err := p.Check([][]byte{report(times)})
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%d runs: %v, want %q", times, err, want)
+		}
+	}
+	if err := p.Check([][]byte{report(1), report(1)}); err != nil {
+		t.Errorf("one run in each of Playwright's own shards: %v", err)
 	}
 }
 
@@ -268,7 +288,7 @@ func TestBuildKeepsEverySerialGroupOnOneShard(t *testing.T) {
 }
 
 func TestBuildCutsOnlyAFileHeavierThanAnEvenShare(t *testing.T) {
-	l := serialListing(t)
+	l := parallelListing(t)
 	times := timesAll(l, 10*time.Millisecond)
 	for _, t2 := range l.Tests {
 		if t2.File == "a.spec.ts" && t2.Project == "alpha" {
@@ -311,7 +331,7 @@ func TestBuildCutsOnlyAFileHeavierThanAnEvenShare(t *testing.T) {
 }
 
 func TestBuildLeavesAShardEmptyWhenItWouldNotShortenTheSlowest(t *testing.T) {
-	l := serialListing(t)
+	l := parallelListing(t)
 	times := timesAll(l, 100*time.Millisecond)
 	times[find(t, l, "alpha", "a.spec.ts", "adds").ID] = 3 * time.Second
 	p, err := playwright.Build(buildInput(l, times, 4))
@@ -575,21 +595,26 @@ func TestBuildNamesATestWithABlankEndByGrepWhenThePlanIsNarrowed(t *testing.T) {
 }
 
 func TestBuildLeavesTheSplitToPlaywrightForATitleATestListCannotNameWhenNothingIsNarrowed(t *testing.T) {
-	raw := `{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[
-	  {"title":"left › right","file":"a.spec.ts","line":2,"tests":[{"projectName":"p"}]},
-	  {"title":"fine","file":"a.spec.ts","line":3,"tests":[{"projectName":"p"}]}]}]}`
-	l, err := newTests(t, raw, "Version 1.56.1").List(context.Background(), "/repo", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 2))
-	if err != nil || p.Mode != playwright.ModeShard || !strings.Contains(p.Reason, "left › right") {
-		t.Fatalf("mode %s reason %q err %v", p.Mode, p.Reason, err)
+	for title, named := range map[string]string{"left › right": "left › right", `two\nlines`: `two\nlines`, `group\r\nof`: `group\r\nof`} {
+		raw := `{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[
+	  {"title":"fine","file":"a.spec.ts","line":3,"tests":[{"projectName":"p","results":[{"status":"passed"}]}]}],"suites":[{"title":"outer ` + title + `","line":1,"specs":[
+	  {"title":"` + title + `","file":"a.spec.ts","line":2,"tests":[{"projectName":"p","results":[{"status":"passed"}]}]}]}]}]}`
+		l, err := newTests(t, raw, "Version 1.56.1").List(context.Background(), "/repo", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := playwright.Build(buildInput(l, timesAll(l, time.Second), 2))
+		if err != nil || p.Mode != playwright.ModeShard || !strings.Contains(p.Reason, "p › a.spec.ts:2 › outer "+named+" › "+named+")") {
+			t.Fatalf("mode %s reason %q err %v", p.Mode, p.Reason, err)
+		}
+		if err := p.Check([][]byte{[]byte(raw)}); err != nil {
+			t.Fatalf("the same names in the report: %v", err)
+		}
 	}
 }
 
 func TestSharedProjectTestsJoinEveryBusyShardAndAreCheckedOncePerShard(t *testing.T) {
-	l := serialListing(t)
+	l := parallelListing(t)
 	in := buildInput(l, timesAll(l, time.Second), 3)
 	in.Shared = []string{"beta"}
 	p, err := playwright.Build(in)
@@ -772,17 +797,29 @@ func TestListingDigestChangesWhenATestIsAdded(t *testing.T) {
 
 func TestBuildSplitsFilesWhenWholeFilesLeaveTheSlowestShardAboveTheEvenShare(t *testing.T) {
 	files := map[string][]int{"extra.spec.ts": {120, 90, 90}, "long.spec.ts": {60, 50, 70}, "medium.spec.ts": {30, 45, 25, 20}, "short.spec.ts": {10, 15, 20, 15}}
-	var l playwright.Listing
 	times := playwright.Times{}
-	for file, secs := range files {
-		for i, s := range secs {
-			id, err := playwright.ID("chromium", file, i+1, "t"+strconv.Itoa(i))
+	var suites []map[string]any
+	for _, file := range slices.Sorted(maps.Keys(files)) {
+		var specs []map[string]any
+		for i, sec := range files[file] {
+			title := "t" + strconv.Itoa(i)
+			id, err := playwright.ID("chromium", file, i+1, title)
 			if err != nil {
 				t.Fatal(err)
 			}
-			l.Tests = append(l.Tests, playwright.Test{ID: id, Project: "chromium", File: file, Line: i + 1, Title: "t" + strconv.Itoa(i)})
-			times[id] = time.Duration(s) * time.Second
+			specs = append(specs, map[string]any{"title": title, "file": file, "line": i + 1, "tests": []map[string]any{{"projectName": "chromium"}}})
+			times[id] = time.Duration(sec) * time.Second
 		}
+		suites = append(suites, map[string]any{"title": file, "file": file, "specs": specs})
+	}
+	raw, err := json.Marshal(map[string]any{"config": map[string]any{"fullyParallel": true, "version": "1.56.1"}, "suites": suites})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reading := newTests(t, string(raw), "Version 1.56.1").WithSources(func(string) ([]byte, error) { return []byte("test('t', () => {})\n"), nil })
+	l, err := reading.List(t.Context(), "/repo", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
 	in := buildInput(l, times, 3)
 	in.Overhead = playwright.DefaultOverhead
@@ -796,5 +833,100 @@ func TestBuildSplitsFilesWhenWholeFilesLeaveTheSlowestShardAboveTheEvenShare(t *
 	}
 	if limit := 230 * time.Second; slowest > limit {
 		t.Fatalf("slowest shard %s above %s", slowest, limit)
+	}
+}
+
+func TestAFileWhosePlaywrightRunsInOrderStaysWholeUnlessTheLevelIsTest(t *testing.T) {
+	apart := map[string]string{}
+	l := serialListing(t)
+	for _, test := range l.Tests {
+		if test.Project == "alpha" && test.File == "serial.spec.ts" {
+			apart[test.ID] = ""
+			if strings.HasPrefix(test.Title, "checkout flow") {
+				apart[test.ID] = "/0/2/0"
+			}
+		}
+	}
+	told, err := json.Marshal(map[string]any{"apart": apart})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests, err := playwright.New(toldRunner{list: fixture(t, "list-serial.json"), facts: string(told)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests = tests.WithSources(func(file string) ([]byte, error) {
+		return os.ReadFile(filepath.Join("testdata", "serial", "tests", file))
+	})
+	if l, err = tests.List(t.Context(), "/repo", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		level   string
+		workers int
+		cut     map[string]bool
+	}{
+		{playwright.LevelAuto, 1, map[string]bool{"alpha serial.spec.ts": true}},
+		{playwright.LevelAuto, 3, map[string]bool{"alpha serial.spec.ts": true}},
+		{playwright.LevelTest, 1, map[string]bool{"alpha serial.spec.ts": true, "beta serial.spec.ts": true, "alpha a.spec.ts": true, "beta a.spec.ts": true}},
+	} {
+		heavy := map[string]string{playwright.LevelAuto: "alpha serial.spec.ts", playwright.LevelTest: "beta a.spec.ts"}[c.level]
+		times := timesAll(l, time.Second)
+		for _, test := range l.Tests {
+			if name := test.Project + " " + test.File; name == heavy || name == "beta a.spec.ts" {
+				times[test.ID] = 20 * time.Second
+			}
+		}
+		in := buildInput(l, times, 6)
+		in.Level, in.Workers = c.level, c.workers
+		p, err := playwright.Build(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, groups := map[string]map[int]bool{}, map[string]map[int]bool{}
+		add := func(m map[string]map[int]bool, key string, shard int) {
+			if m[key] == nil {
+				m[key] = map[int]bool{}
+			}
+			m[key][shard] = true
+		}
+		for _, test := range p.Tests {
+			add(at, test.Project+" "+test.File, shardOf(p, test.ID))
+			if strings.HasPrefix(test.Title, "checkout flow") {
+				add(groups, test.Project, shardOf(p, test.ID))
+			}
+		}
+		for file, shards := range at {
+			if (len(shards) > 1) && !c.cut[file] {
+				t.Errorf("level %s, %d workers: %s is cut over shards %v", c.level, c.workers, file, shards)
+			}
+		}
+		if c.workers == 1 && len(at[heavy]) < 2 {
+			t.Errorf("level %s, %d workers: %s is not cut: %v", c.level, c.workers, heavy, at)
+		}
+		for project, shards := range groups {
+			if len(shards) != 1 {
+				t.Errorf("level %s: the serial group of %s is cut", c.level, project)
+			}
+		}
+	}
+}
+
+func TestAPlanWhoseSlowestShardIsOneWholeFileSaysHowToCutIt(t *testing.T) {
+	for name, l := range map[string]playwright.Listing{"in order": serialListing(t), "fully parallel": parallelListing(t)} {
+		times := timesAll(l, 10*time.Millisecond)
+		for _, test := range l.Tests {
+			if test.Project == "alpha" && test.File == "a.spec.ts" {
+				times[test.ID] = 5 * time.Second
+			}
+		}
+		p, err := playwright.Build(buildInput(l, times, 2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := strings.Contains(strings.Join(p.Notes, "\n"), "the slowest shard is one file, a.spec.ts")
+		if said != (name == "in order") {
+			t.Errorf("%s: notes %q", name, p.Notes)
+		}
 	}
 }

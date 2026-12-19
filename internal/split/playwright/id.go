@@ -23,8 +23,8 @@ const LevelFile = "file"
 // LevelTest packs each test alone, so one file can land on several shards.
 const LevelTest = "test"
 
-// Test is one Playwright test. ID is "project › file:line › title path".
-// Title path joins each describe title and the test title with Sep; Group is the serial group it belongs to, or empty.
+// Test is one Playwright test. ID is "project › file:line › title path", whose title path joins each describe title and the test title with Sep.
+// Group is the serial group it belongs to, or empty; Repeat is how often a run runs it, when more than once (repeatEach).
 type Test struct {
 	ID      string `json:"id"`
 	Project string `json:"project"`
@@ -32,7 +32,10 @@ type Test struct {
 	Line    int    `json:"line"`
 	Title   string `json:"title"`
 	Group   string `json:"group,omitempty"`
+	Repeat  int    `json:"repeat,omitempty"`
 
+	unit       string
+	apart      bool
 	unlistable bool
 	padded     bool
 }
@@ -50,6 +53,8 @@ func ID(project, file string, line int, titlePath string) (string, error) {
 	}
 	return project + Sep + fmt.Sprintf("%s:%d", file, line) + Sep + titlePath, nil
 }
+
+func (t Test) unnamed() bool { return t.unlistable && !t.padded }
 
 func (t Test) listLine() string {
 	loc := fmt.Sprintf("%s:%d", t.File, t.Line)

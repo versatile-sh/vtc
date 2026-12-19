@@ -46,7 +46,7 @@ const (
 	ModeShard Mode = "shard"
 )
 
-// LevelAuto keeps files whole and cuts only a file heavier than an even share, along serial groups.
+// LevelAuto keeps files whole and cuts only a file heavier than an even share, where Playwright itself would run its tests apart.
 const LevelAuto = "auto"
 
 // Overhead is the time a file costs each shard that runs any of its tests, and the time a shard costs to start.
@@ -70,7 +70,7 @@ const (
 )
 
 // Input is the listing, arguments, times and split shape; Mode is ModeList or ModeGrep, downgraded to ModeShard when it must, even when Narrowed if its --grep outgrows a command line, which then runs the whole suite.
-// Workers above 1 cuts files into tests and packs worker lanes, scheduled per file as Playwright does (per test when FullyParallel).
+// Workers above 1 cuts files into tests and packs worker lanes, scheduled per file as Playwright does (per test when FullyParallel). Output is Plan's.
 type Input struct {
 	Listing       Listing
 	Args          []string
@@ -85,6 +85,8 @@ type Input struct {
 	Workers       int
 	FullyParallel bool
 	Narrowed      bool
+	Output        string
+	inOrder       bool
 }
 
 // Shard is one part of a plan: the tests it runs in listing order, their --test-list rows, its estimate, its files and its worker lanes.
@@ -99,8 +101,8 @@ type Shard struct {
 	Lanes []time.Duration `json:"lanes_ns,omitempty"`
 }
 
-// Plan is one split into exactly Count shards. Reason says why Mode is ModeShard; Method is the partition method.
-// Known counts the tests with a recorded time; Digest freezes the listing; Changed is the base of a plan narrowed to what a change reaches.
+// Plan is one split into exactly Count shards. Reason says why Mode is ModeShard; Method is the partition method; Known counts the tests with a
+// recorded time; Digest freezes the listing; Changed is the base of a narrowed plan; Output is the folder in which each shard writes to its own.
 type Plan struct {
 	Dir       string   `json:"dir"`
 	Args      []string `json:"args"`
@@ -116,6 +118,7 @@ type Plan struct {
 	Overhead  Overhead `json:"overhead"`
 	Notes     []string `json:"notes,omitempty"`
 	Changed   string   `json:"changed,omitempty"`
+	Output    string   `json:"output,omitempty"`
 }
 
 // Options is the suite to plan: the directory, the user's arguments, the times and the split.
@@ -147,7 +150,7 @@ func (t *Tests) Plan(ctx context.Context, opts Options) (Plan, error) {
 		return Plan{}, err
 	}
 	in := Input{Listing: listing, Args: opts.Args, Times: opts.Times, Count: opts.Count, Level: opts.Level, Mode: ModeGrep,
-		Reporters: opts.Reporters, Shared: opts.Shared, Overhead: DefaultOverhead, Default: opts.Default}
+		Reporters: opts.Reporters, Shared: opts.Shared, Overhead: DefaultOverhead, Default: opts.Default, Output: listing.Output(opts.Dir)}
 	if supported {
 		in.Mode = ModeList
 	}
@@ -163,6 +166,7 @@ type piece struct {
 	key, project, file string
 	ids                []string
 	cost               time.Duration
+	apart              bool
 }
 
 // Build packs the listing into Count shards by recorded time and overhead, keeping each serial group on one shard.
@@ -189,13 +193,14 @@ func Build(in Input) (Plan, error) {
 		dflt = DefaultTest
 	}
 	in.Shared = in.Listing.shared(in.Shared)
+	in.inOrder = level == LevelAuto
 	tests := slices.Clone(in.Listing.Tests)
 	slices.SortFunc(tests, func(a, b Test) int {
 		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), strings.Compare(a.Project, b.Project), strings.Compare(a.ID, b.ID))
 	})
 	p := Plan{Args: slices.Clone(in.Args), Reporters: slices.Clone(in.Reporters), Tests: tests,
 		Shared: slices.Clone(in.Shared), Mode: in.Mode, Overhead: in.Overhead, Digest: in.Listing.Digest(),
-		Notes: slices.Clone(in.Listing.Notes)}
+		Notes: slices.Clone(in.Listing.Notes), Output: in.Output}
 	costs, known, err := estimate(p.Tests, in.Times, dflt)
 	if err != nil {
 		return Plan{}, err
@@ -215,7 +220,11 @@ func Build(in Input) (Plan, error) {
 	if err != nil {
 		return best, err
 	}
-	return p.fewest(in, level, costs, best), nil
+	best = p.fewest(in, level, costs, best)
+	if in.inOrder {
+		best.Notes = append(best.Notes, best.uncut()...)
+	}
+	return best, nil
 }
 
 func (p Plan) arrange(in Input, level string, costs map[string]time.Duration) (Plan, error) {
@@ -264,6 +273,43 @@ func emptyShards(n int) []Shard {
 		shards[i] = Shard{Index: i + 1, Count: n}
 	}
 	return shards
+}
+
+func (p Plan) uncut() []string {
+	var total, most time.Duration
+	slowest, busy := -1, 0
+	for i, s := range p.Shards {
+		if len(s.IDs) == 0 {
+			continue
+		}
+		busy++
+		total += s.Cost
+		if s.Cost > most {
+			slowest, most = i, s.Cost
+		}
+	}
+	if busy < 2 || most*time.Duration(busy)*10 <= total*11 {
+		return nil
+	}
+	ids := map[string]bool{}
+	for _, id := range p.Shards[slowest].IDs {
+		ids[id] = true
+	}
+	file, n := "", 0
+	for _, t := range p.Tests {
+		if !ids[t.ID] || slices.Contains(p.Shared, t.Project) {
+			continue
+		}
+		if t.apart || file != "" && file != t.File {
+			return nil
+		}
+		file = t.File
+		n++
+	}
+	if n < 2 {
+		return nil
+	}
+	return []string{fmt.Sprintf("the slowest shard is one file, %s, which stays whole because Playwright runs its tests in order; fullyParallel, or test.describe.configure({ mode: 'parallel' }) in it, would let vtc cut it", file)}
 }
 
 func (p Plan) slowest() time.Duration {
@@ -401,12 +447,12 @@ func (p *Plan) chooseMode(in Input) error {
 		switch {
 		case !t.unlistable:
 		case !in.Narrowed:
-			p.Mode, p.Reason = ModeShard, "a test ("+t.ID+") has a title that holds › or a blank end, which a test list cannot name, so Playwright's own --shard i/k splits the suite; rename it to balance by time"
+			p.Mode, p.Reason = ModeShard, "a test ("+t.ID+") has a title that holds › or a line break, or has a blank end, which a test list cannot name, so Playwright's own --shard i/k splits the suite; rename it to balance by time"
 			return nil
 		case t.padded:
 			padded = t.ID
 		default:
-			return fmt.Errorf("%w: %s cannot be named in a test list (a title or path holds › or is empty): rename it", ErrInvalidInput, t.ID)
+			return fmt.Errorf("%w: %s cannot be named in a test list (a title or path holds › or a line break, or is empty): rename it", ErrInvalidInput, t.ID)
 		}
 	}
 	if padded != "" && p.Mode == ModeList {
@@ -484,6 +530,9 @@ func estimate(tests []Test, times Times, dflt time.Duration) (map[string]time.Du
 		}
 		costs[t.ID] = dflt
 	}
+	for _, t := range tests {
+		costs[t.ID] *= time.Duration(max(1, t.Repeat))
+	}
 	return costs, known, nil
 }
 
@@ -511,15 +560,23 @@ func piecesOf(tests []Test, costs map[string]time.Duration, level string, in Inp
 		var out []piece
 		at := map[string]int{}
 		for _, t := range ts {
-			if t.Group == "" {
-				out = append(out, piece{key: t.ID, project: t.Project, file: t.File, ids: []string{t.ID}, cost: costs[t.ID]})
+			group := t.Group
+			apart := in.inOrder && t.apart
+			switch {
+			case apart:
+				group = t.unit
+			case in.inOrder:
+				group = t.Project + "\x00" + t.File
+			}
+			if group == "" {
+				out = append(out, piece{key: t.ID, project: t.Project, file: t.File, ids: []string{t.ID}, cost: costs[t.ID], apart: apart})
 				continue
 			}
-			i, ok := at[t.Group]
+			i, ok := at[group]
 			if !ok {
 				i = len(out)
-				at[t.Group] = i
-				out = append(out, piece{key: t.Group, project: t.Project, file: t.File})
+				at[group] = i
+				out = append(out, piece{key: group, project: t.Project, file: t.File, apart: apart})
 			}
 			out[i].ids = append(out[i].ids, t.ID)
 			out[i].cost += costs[t.ID]
@@ -604,8 +661,24 @@ func (p Plan) Command(index int, listPath string) ([]string, error) {
 	if len(p.Reporters) > 0 {
 		flag += "," + strings.Join(p.Reporters, ",")
 	}
-	args = append(args, "--reporter="+flag)
-	return append(args, p.Args...), nil
+	args = append(append(args, "--reporter="+flag), p.Args...)
+	if p.Output != "" && p.busy() > 1 {
+		args = append(args, fmt.Sprintf("--output=%s/shard-%d", p.Output, index))
+	}
+	return args, nil
+}
+
+func (p Plan) busy() int {
+	if p.Mode == ModeShard {
+		return len(p.Shards)
+	}
+	n := 0
+	for _, s := range p.Shards {
+		if len(s.IDs) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 func grepOf(tests []Test) string {

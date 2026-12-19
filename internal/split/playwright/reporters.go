@@ -1,8 +1,10 @@
 package playwright
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -43,9 +45,67 @@ func AddReporters(argv []string) []string {
 	return out
 }
 
-// AddReportersInShell is AddReporters for the shell command of a step; folders the config's reporters write go to the step's temp folder unless
-// has reports that the user set them.
-func AddReportersInShell(command string, has func(name string) bool) string {
+// ReportFile is a file a reporter of the config writes: an HTML page, JUnit or JSON.
+type ReportFile struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// ReportPaths returns the files of l's Reports.
+func (l Listing) ReportPaths() []string {
+	out := make([]string, len(l.Reports))
+	for i, r := range l.Reports {
+		out[i] = r.Path
+	}
+	return out
+}
+
+// RemoveReports removes the files of l's Reports that an earlier run left.
+func (l Listing) RemoveReports() error {
+	for _, r := range l.Reports {
+		if err := os.Remove(r.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReportPath returns the file the reporter name of the config writes, if any.
+func (l Listing) ReportPath(name string) string {
+	for _, r := range l.Reports {
+		if r.Name == name {
+			return r.Path
+		}
+	}
+	return ""
+}
+
+// WriteReport writes data to the file the reporter name of the config writes.
+func (l Listing) WriteReport(name string, data []byte) error {
+	to := filepath.Clean(l.ReportPath(name))
+	if err := os.MkdirAll(filepath.Dir(to), 0o750); err != nil {
+		return err
+	}
+	return os.WriteFile(to, data, 0o600)
+}
+
+// ReportNote says that no report is left at the places the config names, and where is what to use instead; empty when the config names none.
+func (l Listing) ReportNote(where string) string {
+	var names []string
+	for _, r := range l.Reports {
+		if !slices.Contains(names, r.Name) {
+			names = append(names, r.Name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "the " + strings.Join(names, " and ") + " report of the config is not written: " + where
+}
+
+// AddReportersInShell is AddReporters for the shell command of a step. In a split, what the config's HTML, blob and JUnit reporters write goes to
+// the step's temp folder, since each shard would leave its own part at one place.
+func AddReportersInShell(command string, split bool) string {
 	before, after, ok := strings.Cut(command, " --reporter=")
 	if !ok {
 		return command
@@ -56,8 +116,8 @@ func AddReportersInShell(command string, has func(name string) bool) string {
 	if closed {
 		names += ";"
 	}
-	for _, f := range reportFolders {
-		if !has(f) {
+	if split {
+		for _, f := range append([]string{"PLAYWRIGHT_JUNIT_OUTPUT_FILE"}, reportFolders...) {
 			before = strings.Replace(before, "PLAYWRIGHT_JSON_OUTPUT_FILE=", f+`="$TMPDIR/`+strings.ToLower(f)+`" PLAYWRIGHT_JSON_OUTPUT_FILE=`, 1)
 		}
 	}

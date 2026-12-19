@@ -38,12 +38,19 @@ func listingFor(t *testing.T, configs ...map[string]any) jest.Listing {
 	return l
 }
 
-func TestSoleProjectRefusesSeveralProjectsAndACustomSnapshotResolver(t *testing.T) {
+func TestSoleProjectRefusesSeveralProjectsAndAConfigThatResolvesInItsOwnWay(t *testing.T) {
 	if _, err := jest.SoleProject(listingFor(t, map[string]any{"id": "a"}, map[string]any{"id": "b"})); err == nil {
 		t.Error("two projects were accepted")
 	}
-	if _, err := jest.SoleProject(listingFor(t, map[string]any{"id": "a", "snapshotResolver": "/r/snap.js"})); err == nil {
-		t.Error("a custom snapshotResolver was accepted")
+	for key, value := range map[string]any{
+		"snapshotResolver": "/r/snap.js", "resolver": "/r/resolver.js", "haste": map[string]any{"defaultPlatform": "ios", "platforms": []string{"ios"}},
+	} {
+		if _, err := jest.SoleProject(listingFor(t, map[string]any{"id": "a", key: value})); err == nil {
+			t.Errorf("a config with its own %s was accepted", key)
+		}
+	}
+	if _, err := jest.SoleProject(listingFor(t, map[string]any{"id": "a", "resolver": nil, "haste": map[string]any{"computeSha1": false, "throwOnModuleCollision": false}})); err != nil {
+		t.Errorf("the default config: %v", err)
 	}
 }
 

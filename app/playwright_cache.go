@@ -201,7 +201,7 @@ func modulesMemo(env Env, dir string) string {
 	return filepath.Join(env.cache(), "vtc", "modules", projectKey(dir))
 }
 
-func (c *pwCache) finish(reportPath string, ran bool, exit int, stdout io.Writer) (bool, error) {
+func (c *pwCache) finish(reportPath string, ran bool, exit int, keysNow func() map[string]string, stdout io.Writer) (bool, error) {
 	var raw []byte
 	if ran {
 		var err error
@@ -209,7 +209,8 @@ func (c *pwCache) finish(reportPath string, ran bool, exit int, stdout io.Writer
 			return false, err
 		}
 	}
-	stored, why := 0, ""
+	stored, moved, why := 0, 0, ""
+	var now map[string]string
 	if len(raw) > 0 {
 		var err error
 		if why, err = playwright.Unproven(raw, exit); err != nil {
@@ -231,6 +232,13 @@ func (c *pwCache) finish(reportPath string, ran bool, exit int, stdout io.Writer
 			if err != nil || n != want {
 				continue
 			}
+			if now == nil {
+				now = keysNow()
+			}
+			if now[f] != key {
+				moved++
+				continue
+			}
 			err = c.store.Store(key, resultcache.Entry{Tool: resultcache.Playwright, File: f, Fragment: bytes.Clone(fragment), Duration: took})
 			switch {
 			case err == nil:
@@ -248,6 +256,9 @@ func (c *pwCache) finish(reportPath string, ran bool, exit int, stdout io.Writer
 	line := fmt.Sprintf("cache    %s replayed, %s stored", plural(len(c.hits), "file"), plural(stored, "file"))
 	if why != "" {
 		line += ": " + why
+	}
+	if moved > 0 {
+		line += fmt.Sprintf("; %s passed but not kept, since something it depends on changed while it ran", plural(moved, "file"))
 	}
 	if len(c.unkept) > 0 {
 		line += fmt.Sprintf("; %s always run, as %s", plural(len(c.unkept), "file"), c.unkept[0])

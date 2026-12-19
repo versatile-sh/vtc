@@ -343,9 +343,7 @@ func match(toks []token) ([]ref, string) {
 			continue
 		}
 		if i > 0 && isPunct(toks[i-1], ".") {
-			if t.text == "require" && i > 1 && isIdent(toks[i-2], "module") {
-				m.flag("module.require")
-			}
+			m.memberAt(i)
 			continue
 		}
 		switch t.text {
@@ -359,9 +357,27 @@ func match(toks []token) ([]ref, string) {
 			m.jestAt(i)
 		case "createRequire":
 			m.flag("createRequire")
+		case "eval", "Function":
+			if isPunct(m.tok(i+1), "(") {
+				m.flag(t.text + "()")
+			}
 		}
 	}
 	return m.refs, m.opaque
+}
+
+func (m *matcher) memberAt(i int) {
+	name, called := m.toks[i].text, isPunct(m.tok(i+1), "(")
+	switch {
+	case name == "require" && i > 1 && loadsByMember(m.toks[i-2]), name == "_load" && called:
+		m.flag("." + name)
+	case jestMethods[name] && i > 1 && isPunct(m.toks[i-2], ")"):
+		m.jestCall(i)
+	}
+}
+
+func loadsByMember(owner token) bool {
+	return isPunct(owner, ")") || isPunct(owner, "]") || isIdent(owner, "module") || isIdent(owner, "main") || isIdent(owner, "parent")
 }
 
 func (m *matcher) flag(what string) {
@@ -448,8 +464,59 @@ func (m *matcher) requireAt(i int) {
 }
 
 func (m *matcher) jestAt(i int) {
-	if !isPunct(m.tok(i+1), ".") || !jestMethods[m.tok(i+2).text] {
+	next := m.tok(i + 1)
+	switch {
+	case isPunct(next, "."):
+		if jestMethods[m.tok(i+2).text] {
+			m.jestCall(i + 2)
+		}
+	case i > 0 && isIdent(m.toks[i-1], "typeof"):
+	case m.listed(i) && (isPunct(next, ":") != m.binds(i)):
+	default:
+		m.flag("jest used as a value")
+	}
+}
+
+func (m *matcher) jestCall(i int) {
+	what := "jest." + m.toks[i].text
+	at := m.pastTypes(i + 1)
+	if !isPunct(m.tok(at), "(") {
+		m.flag(what + " used as a value")
 		return
 	}
-	m.call(i+3, kindMock, "jest."+m.tok(i+2).text+"()")
+	m.call(at, kindMock, what+"()")
+}
+
+func (m *matcher) pastTypes(i int) int {
+	if !isPunct(m.tok(i), "<") {
+		return i
+	}
+	for depth := 0; i < len(m.toks); i++ {
+		switch {
+		case isPunct(m.toks[i], "<"):
+			depth++
+		case isPunct(m.toks[i], ">") && !isPunct(m.toks[i-1], "="):
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return i
+}
+
+func (m *matcher) listed(i int) bool {
+	next := m.tok(i + 1)
+	return i > 0 && (isPunct(m.toks[i-1], "{") || isPunct(m.toks[i-1], ",")) && (isPunct(next, ":") || isPunct(next, ",") || isPunct(next, "}"))
+}
+
+func (m *matcher) binds(i int) bool {
+	for j := i + 1; j < len(m.toks); j++ {
+		switch t := m.toks[j]; {
+		case isPunct(t, "}"):
+			return isIdent(m.tok(j+1), "from") || isPunct(m.tok(j+1), "=")
+		case t.kind != tokIdent && !isPunct(t, ",") && !isPunct(t, ":"):
+			return false
+		}
+	}
+	return false
 }

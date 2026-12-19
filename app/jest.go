@@ -21,6 +21,7 @@ import (
 
 	"github.com/versatile-sh/vtc/internal/exec/local"
 	"github.com/versatile-sh/vtc/internal/gitrepo"
+	"github.com/versatile-sh/vtc/internal/resultcache"
 	"github.com/versatile-sh/vtc/internal/split/jest"
 	"github.com/versatile-sh/vtc/internal/timing"
 	"github.com/versatile-sh/vtc/port"
@@ -723,6 +724,9 @@ func runJestShardInJest(ctx context.Context, env Env, opts jest.Options, index i
 	}
 	if reports, err = jestReplayMerge(env, dir, cacheDir, replay, &rec, reports, stdout); err != nil {
 		return err
+	}
+	if replay.Reason != "" {
+		fmt.Fprintf(stdout, "note     nothing is replayed: %s\n", strings.TrimPrefix(replay.Reason, resultcache.ErrUncacheable.Error()+": "))
 	}
 	if n := len(replay.Entries); n > 0 {
 		fmt.Fprintf(stdout, "cache    shard %d replays %s\n", index, plural(n, "passing file"))

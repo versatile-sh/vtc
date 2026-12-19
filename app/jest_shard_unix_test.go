@@ -396,6 +396,89 @@ func TestJestAffectedCountsWhatTheConfigLoadsAndWhatGitIgnores(t *testing.T) {
 	run("every test file runs: ../../part.js, which the Jest config loads, changed", app.ExitFail)
 }
 
+func TestJestAffectedRunsATestWhosePackageMayReadTheChangeAndAllAfterAnEditInNodeModules(t *testing.T) {
+	env, dir := twoPlainTests(t)
+	for name, body := range map[string]string{
+		"node_modules/rd/package.json": `{"name":"rd","main":"i.js"}`, "node_modules/rd/i.js": "module.exports = (f) => require('fs').readFileSync(f, 'utf8')\n",
+		"src/x.js": "module.exports = 1\n", "tests/x.test.js": "test('x', () => { expect(require('../src/x')).toBeGreaterThan(0) })\n",
+		"tests/reads.test.js": "test('reads', () => { expect(require('rd')('src/x.js')).toContain('1') })\n",
+	} {
+		writeJestFile(t, dir, name, body)
+	}
+	writeJestFile(t, dir, "node_modules/.package-lock.json", "{}\n")
+	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")
+	writeJestFile(t, dir, "src/x.js", "module.exports = 2\n")
+	run := func(want string) {
+		t.Helper()
+		r := cli(t, env, "jest", "run", "--affected", "--base", "HEAD")
+		if r.code != app.ExitFail || !strings.Contains(r.stdout, want) {
+			t.Fatalf("want %q and a failure, got %d\n%s%s", want, r.code, r.stdout, r.stderr)
+		}
+	}
+	run("affected 2 of 4 test files: 1 of 4 tests reach the change, 1 more may read files")
+	writeJestFile(t, dir, "src/x.js", "module.exports = 1\n")
+	writeJestFile(t, dir, "node_modules/rd/i.js", "module.exports = () => ''\n")
+	run("affected 4 of 4 test files: every test file runs: node_modules/rd/i.js is newer than the install record")
+}
+
+func TestJestAffectedRunsEveryFileWhenVtcCannotTellWhatAnImportNames(t *testing.T) {
+	for name, c := range map[string]struct{ config, file, body, want string }{
+		"a resolver":              {"resolver: '<rootDir>/part.js'", "part.js", "module.exports = (r, o) => o.defaultResolver(r === './x' ? './y' : r, o)\n", "a custom resolver decides"},
+		"a package of the config": {"testTimeout: require('babel-plugin-rd') ? 5000 : 1", "part.js", "module.exports = 1\n", "the package babel-plugin-rd, which the Jest config runs, may read the change"},
+		"a Babel plugin": {
+			"transform: { '\\\\.js$': 'babel-jest' }", "babel.config.js", "module.exports = { plugins: ['rd'] }\n", "the package babel-plugin-rd, which the transform uses, may read the change",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, dir := twoPlainTests(t)
+			manifest := strings.Replace(string(mustRead(t, filepath.Join(dir, "package.json"))), `"jest": {`, `"unused": {`, 1)
+			for file, body := range map[string]string{
+				"package.json": manifest, "jest.config.js": "module.exports = { transform: {}, " + c.config + " }\n", c.file: c.body, "src/x.js": "module.exports = 1\n", "src/y.js": "module.exports = 1\n",
+				"node_modules/babel-plugin-rd/package.json": `{"name":"babel-plugin-rd","main":"i.js"}`,
+				"node_modules/babel-plugin-rd/i.js": "const n = () => Number(require('fs').readFileSync('src/y.js', 'utf8').match(/[0-9]/)[0])\n" +
+					"module.exports = ({ types: t }) => ({ visitor: { Identifier(p) { if (p.node.name === 'WORD') p.replaceWith(t.numericLiteral(n())) } } })\n",
+				"src/x.test.js": "test('x', () => { expect(require('./x')).toBe(1) })\n", "src/y.test.js": "test('y', () => { expect(require('./y')).toBeGreaterThan(0) })\n",
+			} {
+				writeJestFile(t, dir, file, body)
+			}
+			writeJestFile(t, dir, "node_modules/.package-lock.json", "{}\n")
+			commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")
+			writeJestFile(t, dir, "src/y.js", "module.exports = 2\n")
+			r := cli(t, env, "jest", "run", "--affected", "--base", "HEAD")
+			if !strings.Contains(r.stdout, "affected 4 of 4 test files: every test file runs: ") || !strings.Contains(r.stdout, c.want) {
+				t.Fatalf("%d\n%s%s", r.code, r.stdout, r.stderr)
+			}
+		})
+	}
+}
+
+func TestJestAffectedRunsWhatNeitherGitNorTheImportsTell(t *testing.T) {
+	env, dir := twoPlainTests(t)
+	const environment = "const N = require('jest-environment-node').default\nconst x = require('./x')\nmodule.exports = class extends N { async setup() { await super.setup(); this.global.X = x } }\n"
+	for name, body := range map[string]string{
+		"x.js": "module.exports = 1\n", "y.js": "module.exports = 1\n", "tools/env.js": strings.Replace(environment, "./x", "../x", 1), ".env": "A=1\n",
+		"tests/x.test.js": "test('x', () => { expect(require('../x')).toBeGreaterThan(0) })\n", "tests/y.test.js": "test('y', () => { expect(require('../y')).toBe(1) })\n",
+		"tests/env.test.js": "/** @jest-environment ./tools/env.js */\ntest('env', () => { expect(X).toBe(1) })\n", "tests/dot.test.js": "test('dot', () => { expect(require('fs').readFileSync('.env', 'utf8')).toBe('A=1\\n') })\n",
+	} {
+		writeJestFile(t, dir, name, body)
+	}
+	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n.env\n")
+	git(t, dir, "update-index", "--assume-unchanged", "y.js")
+	for _, c := range []struct{ file, before, after, fails string }{
+		{"x.js", "module.exports = 1\n", "module.exports = 2\n", "tests/env.test.js"}, {"y.js", "module.exports = 1\n", "module.exports = 2\n", "tests/y.test.js"}, {".env", "A=1\n", "A=2\n", "tests/dot.test.js"},
+	} {
+		writeJestFile(t, dir, c.file, c.after)
+		if r := cli(t, env, "jest", "run", "--affected", "--base", "HEAD"); r.code != app.ExitFail || !strings.Contains(r.stdout, "fail     "+c.fails+"\n") {
+			t.Errorf("%s changed: %d\n%s%s", c.file, r.code, r.stdout, r.stderr)
+		}
+		writeJestFile(t, dir, c.file, c.before)
+	}
+	writeJestFile(t, dir, "tests/__snapshots__/gone.test.js.snap", cleanSnapshot)
+	if r := cli(t, env, "jest", "run", "--affected", "--base", "HEAD"); r.code != app.ExitFail || !strings.Contains(r.stdout, "belongs to no file") {
+		t.Errorf("a snapshot without its test: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
 func TestJestRunOnTheDefaultBranchItselfRunsEveryFile(t *testing.T) {
 	env, dir := twoPlainTests(t)
 	commitAll(t, dir, "node_modules/\ncoverage/\n.vtc/\n")

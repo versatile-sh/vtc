@@ -32,6 +32,8 @@ const RawSuffix = ".cov"
 
 const (
 	resultsEnv   = `PLAYWRIGHT_JSON_OUTPUT_FILE="$VTC_RESULTS"`
+	sharedPart   = "shared"
+	ownPart      = "shared in its own shards"
 	listVar      = `"$l"`
 	listSentinel = "\x00list"
 	emptyReport  = `printf '{"suites":[]}' > "$VTC_RESULTS"`
@@ -142,6 +144,42 @@ func (s Splitter) Keeps(ctx context.Context, req port.SplitRequest) error {
 	return nil
 }
 
+// Unsplit returns the Clear, Results and Note of the unsplit command of Whole. It fails, wrapping ErrInvalid and a FocusError, when .only marks
+// make that command leave tests out; a suite that cannot be listed is left to the command, which fails on it.
+func (s Splitter) Unsplit(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
+	o, err := parse(req.Step)
+	if err != nil {
+		return port.SplitPlan{}, err
+	}
+	t, err := s.tests(req.Step)
+	if err != nil {
+		return port.SplitPlan{}, err
+	}
+	listing, err := t.List(ctx, filepath.Join(req.Root, req.Step.Dir), o.Args)
+	if err != nil {
+		return port.SplitPlan{}, ctx.Err()
+	}
+	out := unsplit(listing)
+	if err := listing.LeftOut(); err != nil {
+		return out, fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
+	}
+	return out, nil
+}
+
+func unsplit(l pw.Listing) port.SplitPlan {
+	if pw.KeepsReporters(l.Version) {
+		return port.SplitPlan{Results: l.ReportPath("json")}
+	}
+	return port.SplitPlan{Clear: l.ReportPaths(), Note: l.ReportNote("vtc report shows this run, and Playwright 1.63 or later keeps the reporters of the config")}
+}
+
+func joinNotes(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + "; " + b
+}
+
 func (s Splitter) runner(env map[string]string) pw.Runner {
 	if e, ok := s.Runner.(envRunner); ok && len(env) > 0 {
 		return e.WithEnv(env)
@@ -188,25 +226,41 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 			return !slices.Contains(req.Only, test.ID) && !slices.Contains(o.Shared, test.Project)
 		})
 	}
+	if err := listing.LeftOut(); err != nil {
+		return planned{}, unsplit(listing), fmt.Errorf("step %q: %w: %w", req.Step.ID, port.ErrInvalid, err)
+	}
 	in := pw.Input{Listing: listing, Args: o.Args, Times: req.Times, Count: 1, Level: o.Level, Mode: pw.ModeGrep,
-		Reporters: []string{"line"}, Shared: o.Shared, Overhead: o.Overhead, Default: o.Default, Narrowed: len(req.Only) > 0}
+		Reporters: []string{"line"}, Shared: o.Shared, Overhead: o.Overhead, Default: o.Default, Narrowed: len(req.Only) > 0, Output: listing.Output(dir)}
 	if supported {
 		in.Mode = pw.ModeList
 	}
 	in.Count = shardCount(req, in)
+	merge := port.Merge{Config: listing.Merged(), Files: listing.ReportPaths()}
+	if in.Count < 2 || req.Step.Isolate != "" || merge.Config == "" {
+		merge = port.Merge{}
+	} else {
+		in.Reporters = append(in.Reporters, "blob")
+	}
 	p, err := pw.Build(in)
 	if err != nil {
 		return planned{}, port.SplitPlan{}, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	out := port.SplitPlan{Balanced: p.Mode != pw.ModeShard, Units: port.Units{All: p.IDs(), Parts: map[string][]string{}}}
 	if len(p.Shared) > 0 {
+		part := sharedPart
+		if p.Mode == pw.ModeShard {
+			part = ownPart
+		}
 		for _, test := range p.Tests {
 			if slices.Contains(p.Shared, test.Project) {
-				out.Units.Parts["shared"] = append(out.Units.Parts["shared"], test.ID)
+				out.Units.Parts[part] = append(out.Units.Parts[part], test.ID)
 			}
 		}
 	}
 	prefix := collection(req, listing.Origins)
+	if merge.Config != "" {
+		prefix += pw.BlobEnv + `="$VTC_RESULTS` + pw.BlobSuffix + `" `
+	}
 	for _, sh := range p.Shards {
 		run, err := shardRun(p, sh, prefix)
 		if err != nil {
@@ -215,6 +269,16 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) (planned, por
 		out.Shards = append(out.Shards, port.Shard{Run: []string{run}, Estimate: sh.Cost, Units: sh.IDs})
 	}
 	out.Note = noteOf(p)
+	if len(p.Shards) > 1 {
+		out.Clear, out.Merge = slices.Concat(listing.Outputs(dir), listing.ReportPaths()), merge
+	}
+	if len(p.Shards) > 1 && merge.Config == "" {
+		out.Note = joinNotes(out.Note, listing.ReportNote("a shard would leave its own tests only; vtc report shows this run whole, and vtc run --serial writes it"))
+	}
+	if len(p.Shards) == 1 {
+		alone := unsplit(listing)
+		out.Clear, out.Results, out.Note = alone.Clear, alone.Results, joinNotes(out.Note, alone.Note)
+	}
 	return planned{plan: p, listing: listing}, out, nil
 }
 
@@ -306,7 +370,7 @@ func (s Splitter) Verify(ctx context.Context, req port.SplitRequest) (port.Split
 	for i, sh := range got.plan.Shards {
 		ran[i] = sh.IDs
 	}
-	if err := pw.CheckRan(got.listing.IDs(), out.Units.Parts["shared"], ran); err != nil {
+	if err := pw.CheckRan(got.listing.IDs(), out.Units.Parts[sharedPart], ran); err != nil {
 		return out, fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	return out, nil
@@ -324,7 +388,11 @@ func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.Shard
 			shards[i] = append(shards[i], t.Name)
 		}
 	}
-	if err := pw.CheckRan(req.Units.All, req.Units.Parts["shared"], shards); err != nil {
+	check, shared := pw.CheckRan, req.Units.Parts[sharedPart]
+	if own := req.Units.Parts[ownPart]; len(own) > 0 {
+		check, shared = pw.CheckOwnShards, own
+	}
+	if err := check(req.Units.All, shared, shards); err != nil {
 		return fmt.Errorf("step %q: %w", req.Step.ID, err)
 	}
 	return nil

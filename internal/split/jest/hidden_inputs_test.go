@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -104,9 +105,11 @@ func TestFileReaderFlagsEveryWayATestCanReadDataItsImportsDoNotName(t *testing.T
 		"tick.js":    "require(`fs`)\n",
 		"thread.js":  "const { Worker } = require('worker_threads')\n",
 		"create.js":  "import { createRequire } from 'node:module'\n",
+		"env.js":     "/** @jest-environment ./tools/env.js */\n",
+		"node.js":    "/**\n * @jest-environment node\n */\n",
 		"plain.js":   "const a = require('./a')\n",
 	}
-	want := map[string]bool{"plain.js": false}
+	want := map[string]bool{"plain.js": false, "node.js": false}
 	r := &jest.FileReader{Root: root}
 	for name, body := range cases {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
@@ -127,6 +130,8 @@ func TestFileReaderFlagsWhatDependsOnMoreThanFiles(t *testing.T) {
 		"require('http').get(url)": true, "import net from 'node:net'": true, "await fetch(url)": true, "new WebSocket(url)": true,
 		"Date.now()": true, "new Date()": true, "new Date": true, "new Date;": true, "const D = Date": true, "performance.now()": true,
 		"Math.random()": true, "const { random } = Math": true, "crypto.randomUUID()": true, "process.exitCode = 1": true, "process.chdir('/')": true,
+		"process.env['GITHUB_' + x]": true, "Object.keys(process.env)": true, "{ ...process.env }": true, "const { env } = process": true, "const { A } = process.env": true, "process['env'].A": true,
+		"process.env[name]": true, "process.env?.PWD": true, "process.env['SHLVL']": true, "process.env['MODE']": false, "process.env?.MODE": false, "test('process a row', f)": false, "import p from 'node:process'": true,
 		"process.env.GITHUB_SHA": true, "process.env.HOSTNAME": true, "require('fs')": true,
 		"new Date(0)": false, "x instanceof Date": false, "Math.max(1, 2)": false, "process.env.MODE": false, "require('./http')": false, "prefetch(url)": false,
 	} {
@@ -211,6 +216,82 @@ func TestConfigReadsSeesEveryReadButTheOneOfSwcrc(t *testing.T) {
 		}
 		if got := r.ConfigReads("jest.config.js"); got != want {
 			t.Errorf("ConfigReads = %v, want %v for\n%s", got, want, body)
+		}
+	}
+}
+
+func TestModulesHoldWhatTheBabelConfigAndTheTransformNameByPath(t *testing.T) {
+	root := t.TempDir()
+	writeIn(t, root, map[string]string{
+		"babel.config.js": "module.exports = { plugins: ['./tools/plug', ['module-resolver', { alias: { '@': './src' } }]], extends: './base.json' }\n", "tools/plug.js": "1\n", "src/a.js": "1\n",
+		"base.json": `{"plugins": ["./tools/deep.cjs"]}`, "tools/deep.cjs": "1\n", "lib/.babelrc.json": `{"plugins": ["../tools/sub"]}`, "tools/sub/index.js": "1\n",
+		"tsconfig.test.json": "{}", "package.json": `{"files": ["./src/a.js"]}`, "node_modules/x/.babelrc": `{"plugins": ["./no.js"]}`, "node_modules/x/no.js": "1\n",
+	})
+	p, err := jest.SoleProject(listingFor(t, map[string]any{"rootDir": root, "roots": []string{root}, "transform": [][]any{{".ts$", "/m/node_modules/ts-jest/i.js", map[string]any{"tsconfig": "<rootDir>/tsconfig.test.json"}}}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.Modules(root)
+	if want := []string{"babel.config.js", "base.json", "tools/deep.cjs", "tools/plug.js", "tools/sub/index.js", "tsconfig.test.json"}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("%q, %v, want %q", got, err, want)
+	}
+}
+
+func TestAConfigAboveTheProjectIsFollowedAndAnyOtherFileThereRefused(t *testing.T) {
+	top := t.TempDir()
+	root := filepath.Join(top, "packages", "a")
+	transform := func(options map[string]any) jest.Project {
+		return jest.Project{Transform: []byte(`[[".ts$","/m/node_modules/ts-jest/i.js",` + string(must(t, options)) + `]]`)}
+	}
+	writeIn(t, top, map[string]string{"tsconfig.base.json": "{}", "tools/ast.js": "1", "packages/a/tsconfig.spec.json": `{"extends": "../../tsconfig.base.json"}`})
+	if got, err := transform(map[string]any{"tsconfig": "<rootDir>/tsconfig.spec.json"}).Modules(root); err != nil || !slices.Equal(got, []string{"tsconfig.spec.json"}) {
+		t.Errorf("a base config above the project: %q, %v", got, err)
+	}
+	if _, err := transform(map[string]any{"astTransformers": []string{"../../tools/ast.js"}}).Modules(root); err == nil {
+		t.Error("a transformer above the project was accepted")
+	}
+}
+
+func must(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestATypeEveryFileSeesCountsOnlyWhereTypesAreChecked(t *testing.T) {
+	root := hiddenProject(t)
+	writeIn(t, root, map[string]string{"types/g.d.ts": "declare const UNIT: number\n", "src/m.ts": "export const a = 1\n", "src/aug.ts": "export {}\ndeclare global { const B: number }\n"})
+	project := func(transform string) (jest.Project, string) {
+		t.Helper()
+		l := listingFor(t, map[string]any{"rootDir": root, "roots": []string{root}, "transform": [][]string{{".ts$", transform}}})
+		p, err := jest.SoleProject(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := jest.Facts(root, l, p, func(string) ([]string, bool) { return nil, true }, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, f.Config
+	}
+	for transform, checked := range map[string]bool{"/m/node_modules/ts-jest/i.js": true, "/m/node_modules/@swc/jest/i.js": false} {
+		p, was := project(transform)
+		for file, global := range map[string]bool{"types/g.d.ts": true, "src/m.ts": false, "src/aug.ts": true} {
+			if got := p.Ambient(root, []string{file}) != ""; got != (global && checked) {
+				t.Errorf("%s: Ambient(%s) = %v", transform, file, got)
+			}
+			raw, err := os.ReadFile(filepath.Join(root, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeIn(t, root, map[string]string{file: string(raw) + "// edited\n"})
+			if _, now := project(transform); (now != was) != (global && checked) {
+				t.Errorf("%s: editing %s changed the facts: %v", transform, file, now != was)
+			}
+			_, was = project(transform)
 		}
 	}
 }

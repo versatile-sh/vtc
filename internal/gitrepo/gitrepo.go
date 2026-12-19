@@ -898,6 +898,10 @@ func (Repo) Changes(ctx context.Context, dir, since string) (port.Changes, error
 	if err != nil {
 		return port.Changes{}, err
 	}
+	hidden, err := unwatched(ctx, top)
+	if err != nil {
+		return port.Changes{}, err
+	}
 	realTop, err := filepath.EvalSymlinks(top)
 	if err != nil {
 		return port.Changes{}, err
@@ -908,7 +912,7 @@ func (Repo) Changes(ctx context.Context, dir, since string) (port.Changes, error
 	}
 	out := port.Changes{Base: base}
 	seen := map[string]bool{}
-	for _, p := range append(strings.Split(diff, "\x00"), strings.Split(untracked, "\x00")...) {
+	for _, p := range slices.Concat(strings.Split(diff, "\x00"), strings.Split(untracked, "\x00"), hidden) {
 		if p == "" {
 			continue
 		}
@@ -923,6 +927,24 @@ func (Repo) Changes(ctx context.Context, dir, since string) (port.Changes, error
 		}
 	}
 	slices.Sort(out.Files)
+	return out, nil
+}
+
+func unwatched(ctx context.Context, top string) ([]string, error) {
+	listed, err := output(ctx, top, "ls-files", "-v", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for entry := range strings.SplitSeq(listed, "\x00") {
+		tag, p, ok := strings.Cut(entry, " ")
+		if !ok || tag != "S" && tag == strings.ToUpper(tag) {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(top, filepath.FromSlash(p))); err == nil {
+			out = append(out, p)
+		}
+	}
 	return out, nil
 }
 

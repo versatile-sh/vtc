@@ -64,6 +64,8 @@ func fakeNpx(args []string) int {
 		_ = f.Close()
 	}
 	switch {
+	case slices.Contains(args, "merge-reports"):
+		return fakeMerge(args[len(args)-1])
 	case slices.Contains(args, "--version"):
 		fmt.Println("Version 1.56.1")
 		return 0
@@ -73,8 +75,14 @@ func fakeNpx(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
+		if err := fakeFocus(raw, args); err != nil {
+			return 2
+		}
 		os.Stdout.Write(raw)
 		return 0
+	}
+	if path := os.Getenv("FAKE_MENDS"); path != "" && os.WriteFile(path, []byte("export const h = 1\n"), 0o644) != nil {
+		return 2
 	}
 	raw, err := os.ReadFile(os.Getenv("FAKE_LIST"))
 	if err != nil {
@@ -112,6 +120,9 @@ func fakeNpx(args []string) int {
 		}
 	} else {
 		picked = listing.Tests
+	}
+	if slices.ContainsFunc(picked, fakeMarked) {
+		picked = slices.DeleteFunc(slices.Clone(picked), func(t playwright.Test) bool { return !fakeMarked(t) })
 	}
 	if drop := os.Getenv("FAKE_DROP"); drop != "" {
 		picked = slices.DeleteFunc(slices.Clone(picked), func(t playwright.Test) bool { return strings.Contains(t.ID, drop) })
@@ -172,6 +183,13 @@ func fakeNpx(args []string) int {
 	if err := os.WriteFile(os.Getenv("PLAYWRIGHT_JSON_OUTPUT_FILE"), out, 0o644); err != nil {
 		return 2
 	}
+	if blob := os.Getenv("PLAYWRIGHT_BLOB_OUTPUT_FILE"); blob != "" && strings.Contains(strings.Join(args, " "), ",blob") {
+		if lost := os.Getenv("FAKE_LOST_BLOB"); lost == "" || !strings.Contains(blob, lost) {
+			if err := os.WriteFile(blob, []byte("a blob"), 0o644); err != nil {
+				return 2
+			}
+		}
+	}
 	if path := os.Getenv("PLAYWRIGHT_JUNIT_OUTPUT_FILE"); path != "" {
 		var b strings.Builder
 		b.WriteString(`<testsuites id="" name="" tests="` + strconv.Itoa(len(picked)) + `" failures="0" skipped="0" errors="0" time="1">`)
@@ -185,6 +203,67 @@ func fakeNpx(args []string) int {
 		}
 	}
 	return exit
+}
+
+func fakeMerge(folder string) int {
+	blobs, err := filepath.Glob(filepath.Join(folder, "*.zip"))
+	if err != nil || os.Getenv("FAKE_MERGE_FAILS") != "" {
+		return 1
+	}
+	var reports []struct{ Path string }
+	if json.Unmarshal([]byte(os.Getenv("FAKE_REPORTS")), &reports) != nil {
+		return 2
+	}
+	for _, r := range reports {
+		if os.MkdirAll(filepath.Dir(r.Path), 0o755) != nil || os.WriteFile(r.Path, fmt.Appendf(nil, "whole, of %d blobs", len(blobs)), 0o644) != nil {
+			return 2
+		}
+	}
+	return 0
+}
+
+func fakeMarked(t playwright.Test) bool {
+	only := os.Getenv("FAKE_ONLY")
+	return only != "" && strings.Contains(t.ID, only)
+}
+
+func fakeFocus(raw []byte, args []string) error {
+	at := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "--reporter=json,") })
+	reports := os.Getenv("FAKE_REPORTS")
+	if at < 0 || os.Getenv("FAKE_ONLY")+reports == "" {
+		return nil
+	}
+	pw, err := playwright.New(staticList(raw))
+	if err != nil {
+		return err
+	}
+	listing, err := pw.List(context.Background(), "/x", nil)
+	if err != nil {
+		return err
+	}
+	focus := map[string][]map[string]string{}
+	for k, t := range listing.Tests {
+		only := ""
+		if fakeMarked(t) {
+			only = fmt.Sprintf("%s:%d", t.File, t.Line)
+		}
+		focus[t.ID] = []map[string]string{{"node": "/0"}, {"node": fmt.Sprintf("/0/%d", k), "only": only}}
+	}
+	told := map[string]any{}
+	if os.Getenv("FAKE_ONLY") != "" {
+		told["focus"] = focus
+	}
+	if names := os.Getenv("FAKE_REPORTERS"); names != "" {
+		told["reporters"] = strings.Split(names, ",")
+	}
+	if reports != "" {
+		told["reports"] = json.RawMessage(reports)
+	}
+	doc, err := json.Marshal(told)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(filepath.Dir(strings.TrimPrefix(args[at], "--reporter=json,")), "facts.json"), doc, 0o600)
 }
 
 const playwrightProject = `version: 1
@@ -294,6 +373,50 @@ func TestASplitPlaywrightRunComparesSameWithTheSerialRunTestByTest(t *testing.T)
 	lost := []string{"DIFF  e2e: only in " + par.Name + ": ", "alpha › serial.spec.ts:5 › checkout flow › pays [card]", "beta › serial.spec.ts:5 › checkout flow › pays [card]"}
 	if diff.code != app.ExitFail || slices.ContainsFunc(lost, func(s string) bool { return !strings.Contains(diff.stdout, s) }) {
 		t.Fatalf("compare with a lost test: %d\n%s%s", diff.code, diff.stdout, diff.stderr)
+	}
+}
+
+func TestShardsOfOneCheckoutDoNotClearTheOutputOfEachOther(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "npx.log")
+	env := playwrightEnv(t, "FAKE_NPX_LOG="+log)
+	raw, err := os.ReadFile(filepath.Join("..", "internal", "split", "playwright", "testdata", "list-serial.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := json.Marshal(filepath.Join(env.Dir, "test-results"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := filepath.Join(t.TempDir(), "list.json")
+	old := filepath.Join(env.Dir, "test-results", "old", "trace.zip")
+	for path, body := range map[string]string{list: strings.ReplaceAll(string(raw), `"/repo/test-results"`, string(output)), old: "of an earlier run"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := cli(t, withEnv(env, "FAKE_LIST="+list), "plan"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Fatalf("a plan that runs nothing cleared the output folder: %v", err)
+	}
+	if r := cli(t, withEnv(env, "FAKE_LIST="+list), "run"); r.code != app.ExitOK {
+		t.Fatalf("run: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("what an earlier run left is still there: %v", err)
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 3; i++ {
+		if want := fmt.Sprintf("--output=test-results/shard-%d", i); strings.Count(string(calls), want) != 1 {
+			t.Errorf("%s is not in one command:\n%s", want, calls)
+		}
 	}
 }
 

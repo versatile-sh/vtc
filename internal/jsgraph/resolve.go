@@ -26,6 +26,8 @@ type resolver struct {
 	root    string
 	s       settings
 	dirs    map[string]map[string]uint8
+	links   map[string]bool
+	reals   map[string]string
 	pkgs    map[string]*jsonValue
 	tsc     []*tsconfig
 	configs map[string]bool
@@ -36,6 +38,8 @@ func newResolver(root string, s settings) *resolver {
 	return &resolver{
 		root: root, s: s,
 		dirs:    map[string]map[string]uint8{},
+		links:   map[string]bool{},
+		reals:   map[string]string{},
 		pkgs:    map[string]*jsonValue{},
 		configs: map[string]bool{},
 		memo:    map[memoKey]resolution{},
@@ -56,6 +60,7 @@ func (r *resolver) entries(dir string) map[string]uint8 {
 				continue
 			}
 			kind = fi.Mode().Type()
+			r.links[filepath.Join(dir, d.Name())] = true
 		}
 		switch {
 		case kind.IsDir():
@@ -66,6 +71,27 @@ func (r *resolver) entries(dir string) map[string]uint8 {
 	}
 	r.dirs[dir] = e
 	return e
+}
+
+func (r *resolver) real(p string) string {
+	if r.kind(p) != 0 && r.links[p] {
+		if target, err := filepath.EvalSymlinks(p); err == nil {
+			return target
+		}
+	}
+	return filepath.Join(r.realDir(filepath.Dir(p)), filepath.Base(p))
+}
+
+func (r *resolver) realDir(dir string) string {
+	real, ok := r.reals[dir]
+	if !ok {
+		var err error
+		if real, err = filepath.EvalSymlinks(dir); err != nil {
+			real = dir
+		}
+		r.reals[dir] = real
+	}
+	return real
 }
 
 func (r *resolver) kind(p string) uint8 {
