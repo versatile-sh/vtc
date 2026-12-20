@@ -246,10 +246,6 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: versatile-sh/mitoshi/action@e8136046c3ef62236de1595d06c4c3f3cf40c0d8
-        with:
-          setup-go: "true"
-          artifact-suffix: ${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -258,6 +254,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: versatile-sh/mitoshi/action@e8136046c3ef62236de1595d06c4c3f3cf40c0d8
+        with:
+          artifact-suffix: ${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
       - uses: ./action/deps-cache
         with:
           modules: "false"
