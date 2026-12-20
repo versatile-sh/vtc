@@ -74,7 +74,13 @@ jobs:
     timeout-minutes: 20
     env:
       MISE_DISABLE_TOOLS: go
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - uses: versatile-sh/mitoshi/action@e8136046c3ef62236de1595d06c4c3f3cf40c0d8
+        with:
+          setup-go: "true"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -123,6 +129,10 @@ jobs:
       - run: mise run bench:test
       - run: pipx install semgrep
       - run: mise run semgrep
+      - uses: versatile-sh/mitoshi/action@e8136046c3ef62236de1595d06c4c3f3cf40c0d8
+        if: always()
+        with:
+          command: stop
 
   deps:
     runs-on: ubuntu-latest
@@ -232,7 +242,14 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.test-plan.outputs.shards) }}
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - uses: versatile-sh/mitoshi/action@e8136046c3ef62236de1595d06c4c3f3cf40c0d8
+        with:
+          setup-go: "true"
+          artifact-suffix: ${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -290,6 +307,11 @@ jobs:
           include-hidden-files: true
           overwrite: true
           retention-days: 3
+      - uses: versatile-sh/mitoshi/action@e8136046c3ef62236de1595d06c4c3f3cf40c0d8
+        if: always()
+        with:
+          command: stop
+          artifact-suffix: ${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
 
   test:
     needs: [test-plan, test-shard]
