@@ -34,6 +34,24 @@ prove() {
   if [ "$got" != "$want" ]; then wrong=1; tail -n 40 "$d"/shard-*.txt; fi
 }
 
+same() {
+  local d=$out/$1 got
+  mkdir -p "$d"
+  sed -i "s/shards: 2/shards: $2/" vtc.yml
+  printf '%s\n' .vtc/ .gradle/ build/ target/ bin/ obj/ v/ node_modules/ __pycache__/ .pytest_cache/ Cargo.lock > .gitignore
+  git init -q . && git add -A && git -c user.name=record -c user.email=record@example.com commit -qm project
+  {
+    "$vtc" run --serial --label reference
+    "$vtc" run
+    "$vtc" compare
+  } > "$d/compare.txt" 2>&1
+  got=$?
+  /bin/rm -rf .vtc
+  echo "== $1: compare exits $got, want 0"
+  tail -n 2 "$d/compare.txt"
+  if [ "$got" != 0 ]; then wrong=1; cat "$d/compare.txt"; fi
+}
+
 project() { mkdir -p "$work/$1" && cd "$work/$1" || exit 1; }
 
 also() {
@@ -119,6 +137,7 @@ gates:
           each: --tests {}
           command: gradle test --rerun {specs}; s=$?; cp build/test-results/test/*.xml {results}; exit $s
 Y
+same gradle 1
 also loose 's|each: .*|each: --tests {}*|'
 prove gradle strict 2 0
 prove gradle-loose loose 4 1
@@ -167,11 +186,11 @@ gates:
           unit: name
           shards: 2
           list: find src/test/java -name '*Test*.java' | sed 's|^src/test/java/||; s|\.java$||; s|/|.|g'
-          each: "{}"
           join: comma
           command: mvn -B clean test -Dtest={specs}; s=$?; cp target/surefire-reports/TEST-*.xml {results}; exit $s
 Y
-also loose 's|each: .*|each: "{}*"|'
+same maven 1
+also loose 's|join: comma|each: "{}*"\n          join: comma|'
 prove maven strict 2 0
 prove maven-loose loose 4 1
 BREAK=1 prove maven-failing strict 2 1
@@ -179,7 +198,9 @@ BREAK=1 prove maven-failing strict 2 1
 project dotnet
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 echo '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > global.json
-cat > shop.csproj <<'X'
+mkdir -p Shop Api
+printf '<Solution>\n  <Project Path="Shop/Shop.csproj" />\n  <Project Path="Api/Api.csproj" />\n</Solution>\n' > shop.slnx
+cat > Shop/Shop.csproj <<'X'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -194,7 +215,17 @@ cat > shop.csproj <<'X'
   </ItemGroup>
 </Project>
 X
-cat > Tests.cs <<'C'
+cp Shop/Shop.csproj Api/Api.csproj
+cat > Api/Tests.cs <<'C'
+using Xunit;
+
+namespace Api;
+
+public class PingTest {
+  [Fact] public void Answers() { }
+}
+C
+cat > Shop/Tests.cs <<'C'
 using Xunit;
 
 namespace Shop;
@@ -235,12 +266,13 @@ gates:
           list: out=$(dotnet test --list-tests) && printf '%s\n' "$out" | sed -n 's/(.*//; s/^    \(.*\)\.[^.]*$/\1/p' | sort -u
           each: FullyQualifiedName~{}.
           join: "|"
-          command: dotnet test --filter {specs} --logger junit --results-directory {results}
+          command: dotnet test --filter {specs} --logger "junit;LogFileName={assembly}.{framework}.xml" --results-directory {results}
 Y
+same dotnet 1
 also loose 's|each: .*|each: FullyQualifiedName~{}|'
 dotnet --version
 prove dotnet strict 2 0
-prove dotnet-loose loose 5 1
+prove dotnet-loose loose 6 1
 BREAK=1 prove dotnet-failing strict 2 1
 
 project nextest
@@ -312,6 +344,7 @@ gates:
           join: " | "
           command: cargo nextest run --profile ci --no-fail-fast -E {specs}; s=$?; cp target/nextest/ci/junit.xml {results}; exit $s
 Y
+same nextest 1
 strict=$(cat vtc.yml)
 also loose 's|each: .*|each: binary_id(~{})|'
 prove nextest strict 2 0
@@ -335,7 +368,7 @@ class TestCart:
             assert 1 + 1 == 2
 
     def test_breaks(self):
-        assert "BREAK" not in os.environ
+        assert os.environ.get("BREAK") is None
 
 
 @pytest.mark.parametrize("n", [1, 2])
@@ -363,6 +396,7 @@ gates:
           files: ["tests/**/test_*.py"]
           command: pytest {specs} --junitxml={results}/junit.xml
 Y
+same pytest 2
 prove pytest strict 2 0
 BREAK=1 prove pytest-failing strict 2 1
 
@@ -400,7 +434,7 @@ gates:
           list: git ls-files 'spec/*_spec.rb'
           command: rspec {specs} --format RspecJunitFormatter --out {results}/rspec.xml
 Y
-git init -q . && git add .
+same rspec 2
 prove rspec strict 2 0
 BREAK=1 prove rspec-failing strict 2 1
 
@@ -412,7 +446,7 @@ cat > wdio.conf.js <<'J'
 export const config = {
   runner: 'local', specs: ['./test/**/*.js'], maxInstances: 2, logLevel: 'error', framework: 'mocha', mochaOpts: { retries: 1 },
   capabilities: [{ browserName: 'chrome', 'goog:chromeOptions': { args: ['--headless=new', '--no-sandbox'] } }],
-  reporters: [['junit', { outputDir: process.env.JUNIT_DIR }]],
+  reporters: [['junit', { outputDir: process.env.JUNIT_DIR, outputFileFormat: (o) => `wdio-${o.cid}.xml` }]],
 }
 J
 cat > test/cart.js <<'J'
@@ -443,6 +477,7 @@ gates:
           each: --spec {}
           command: JUNIT_DIR={results} npx wdio run wdio.conf.js {specs}
 Y
+same wdio 2
 prove wdio strict 2 0
 BREAK=1 prove wdio-failing strict 2 1
 
@@ -456,17 +491,28 @@ echo "it('mounts', () => {})" | tee src/a.cy.js > other/o.cy.js
 printf '<!DOCTYPE html><html><body><div data-cy-root></div></body></html>' > index.html
 cp "$here/cypress/record.js" .
 cat > component.config.js <<'J'
-const net = require('net')
-module.exports = {
+const { defineConfig } = require('cypress')
+const http = require('http')
+const page = `<!DOCTYPE html><html><head></head><body><div data-cy-root></div><script>
+const C = (window.Cypress = parent.Cypress)
+C.onSpecWindow(window, [{ load: () => import('/__cypress/src/spec.js'), absolute: 'x', relative: 'x', relativeUrl: '/__cypress/src/spec.js' }])
+C.action('app:window:before:load', window)
+</script></body></html>`
+module.exports = defineConfig({
   component: {
     supportFile: false, indexHtmlFile: 'index.html', specPattern: '**/*.cy.js',
-    devServer: () => new Promise((ready) => {
-      const server = net.createServer((socket) => socket.end())
-      server.listen(0, '127.0.0.1', () => ready({ port: server.address().port, close: (done) => server.close(done) }))
-    }),
+    devServer: async () => {
+      const server = http.createServer((req, res) => {
+        const js = req.url.includes('spec.js')
+        res.setHeader('content-type', js ? 'text/javascript' : 'text/html')
+        res.end(js ? "it('mounts', () => { expect(1).to.equal(1) })" : page)
+      })
+      await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+      return { port: server.address().port, close: (done) => server.close(done) }
+    },
   },
   e2e: { supportFile: false, specPattern: 'other/**/*.cy.js' },
-}
+})
 J
 timeout 90 node record.js "$out/component/results.json" --component --config-file component.config.js > "$out/component/log.txt" 2>&1
 grep -n 'Specs:' -A3 "$out/component/log.txt"
