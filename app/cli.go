@@ -137,6 +137,7 @@ var commands = []command{
 	playwrightCommand,
 	jestCommand,
 	vitestCommand,
+	specCommand,
 }
 
 func findCommand(name string) (command, bool) {

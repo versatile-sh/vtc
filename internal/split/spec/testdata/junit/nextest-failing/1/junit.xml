@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="2" skipped="0" failures="0" errors="0" uuid="1ce236de-79a1-471f-857b-b0b9b14882f7" timestamp="2026-12-21T21:20:19.427+00:00" time="0.003">
+    <testsuite name="shop::flaky" tests="1" skipped="0" errors="0" failures="0">
+        <testcase name="passes_on_retry" classname="shop::flaky" timestamp="2026-12-21T21:20:19.427+00:00" time="0.003"/>
+    </testsuite>
+    <testsuite name="shop::cart" tests="1" skipped="0" errors="0" failures="0">
+        <testcase name="adds" classname="shop::cart" timestamp="2026-12-21T21:20:19.427+00:00" time="0.003"/>
+    </testsuite>
+</testsuites>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="shop.LoginTest" time="0.079" tests="3" errors="0" skipped="1" failures="0" flakes="0">
+  <properties>
+  </properties>
+  <testcase name="signsOut" classname="shop.LoginTest" time="0.0">
+    <skipped message="later"/>
+  </testcase>
+  <testcase name="signsIn(String)[1]" classname="shop.LoginTest" time="0.011"/>
+  <testcase name="signsIn(String)[2]" classname="shop.LoginTest" time="0.002"/>
+</testsuite>

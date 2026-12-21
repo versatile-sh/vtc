@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="shop.LoginTest" tests="3" skipped="1" failures="0" errors="0" timestamp="2026-12-21T21:19:08.071Z" hostname="runnervmdxvd2" time="0.054">
+  <properties/>
+  <testcase name="signsOut()" classname="shop.LoginTest" time="0.001">
+    <skipped/>
+  </testcase>
+  <testcase name="[1] &quot;ann&quot;" classname="shop.LoginTest" time="0.011"/>
+  <testcase name="[2] &quot;bob&quot;" classname="shop.LoginTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

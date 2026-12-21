@@ -1,0 +1,14 @@
+<testsuites>
+  <testsuite name="Api.dll" tests="1" skipped="0" failures="0" errors="0" time="0.0021928" timestamp="2026-12-21T21:57:34" hostname="runnervmdxvd2" id="0" package="Api.dll">
+    <properties />
+    <testcase classname="Api.PingTest" name="Answers" time="0.0021928" />
+    <system-out>
+Test Framework Informational Messages:
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.15)
+[xUnit.net 00:00:00.07]   Discovering: Api
+[xUnit.net 00:00:00.10]   Discovered:  Api
+[xUnit.net 00:00:00.13]   Starting:    Api
+[xUnit.net 00:00:00.16]   Finished:    Api
+</system-out>
+  </testsuite>
+</testsuites>

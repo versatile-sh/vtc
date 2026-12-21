@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "splitter": "spec",
+  "gate": "check",
+  "task": "strict",
+  "dir": "",
+  "run": "5DVEH6A5GKITBMFRJMOY4H6NMO",
+  "vtc": "v0.0.0-20261221211409-b8d4958566e8",
+  "options": {
+    "command": [
+      "cargo nextest run --profile ci --no-fail-fast -E {specs}; s=$?; cp target/nextest/ci/junit.xml {results}; exit $s"
+    ],
+    "each": [
+      "binary_id(={})"
+    ],
+    "join": [
+      " | "
+    ],
+    "list": [
+      "out=$(cargo nextest list --message-format json) && printf '%s' \"$out\" | jq -r '.\"rust-suites\" | to_entries[] | select(.value.testcases != {}) | .key'"
+    ],
+    "unit": [
+      "name"
+    ]
+  },
+  "listing_digest": "38232ef379f93c08edfc91c13222b3e482a659edd33fc7a1f55dd24691c4bb92",
+  "specs": [
+    {
+      "path": "shop",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "shop::cart",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "shop::cart_extra",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "shop::flaky",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "shop::price",
+      "estimate_ms": 1000,
+      "known": false
+    }
+  ],
+  "overhead_ms": 0,
+  "method": "ckk",
+  "balanced": false,
+  "notes": [
+    "no recorded time: every name weighs the same, so the estimates are guesses until a run records times"
+  ],
+  "shards": [
+    {
+      "index": 0,
+      "specs": [
+        "shop",
+        "shop::cart_extra",
+        "shop::price"
+      ],
+      "estimate_ms": 3000
+    },
+    {
+      "index": 1,
+      "specs": [
+        "shop::cart",
+        "shop::flaky"
+      ],
+      "estimate_ms": 2000
+    }
+  ]
+}

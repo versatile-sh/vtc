@@ -27,6 +27,8 @@ updates:
     directories:
       - "/internal/split/jest/testdata/project"
       - "/internal/split/playwright/testdata/project"
+      - "/internal/split/spec/testdata/project"
+      - "/examples/cypress"
       - "/examples/jest"
       - "/examples/playwright"
       - "/examples/monorepo/packages/shared"

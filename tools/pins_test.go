@@ -85,22 +85,30 @@ func read(t *testing.T, path string) string {
 }
 
 func TestTheExampleWorkflowsBuildOneVtcCommitThatHasTheCommand(t *testing.T) {
-	refs := map[string]bool{}
-	for _, name := range []string{"go", "jest", "playwright"} {
-		for _, m := range regexp.MustCompile(`(?:VTC_REF: |deps-cache@)(\S+)`).FindAllStringSubmatch(read(t, "../examples/workflows/"+name+"-matrix.yml"), -1) {
-			refs[m[1]] = true
+	for _, c := range []struct {
+		workflows []string
+		file      string
+	}{
+		{[]string{"go", "jest", "playwright"}, "cmd/vtc/main.go"},
+		{[]string{"cypress", "spec"}, "app/spec.go"},
+	} {
+		refs := map[string]bool{}
+		for _, name := range c.workflows {
+			for _, m := range regexp.MustCompile(`(?:VTC_REF: |deps-cache@)(\S+)`).FindAllStringSubmatch(read(t, "../examples/workflows/"+name+"-matrix.yml"), -1) {
+				refs[m[1]] = true
+			}
 		}
-	}
-	if len(refs) != 1 {
-		t.Fatalf("the example workflows name the vtc commits %v, want one", refs)
-	}
-	for ref := range refs {
-		if exec.CommandContext(t.Context(), "git", "cat-file", "-e", ref+"^{commit}").Run() != nil {
-			t.Logf("this checkout does not hold %s (a shallow clone or a source archive)", ref)
-			return
+		if len(refs) != 1 {
+			t.Fatalf("the example workflows %v name the vtc commits %v, want one", c.workflows, refs)
 		}
-		if err := exec.CommandContext(t.Context(), "git", "cat-file", "-e", ref+":cmd/vtc/main.go").Run(); err != nil {
-			t.Fatalf("the example workflows build ./cmd/vtc of %s, which does not have it", ref)
+		for ref := range refs {
+			if exec.CommandContext(t.Context(), "git", "cat-file", "-e", ref+"^{commit}").Run() != nil {
+				t.Logf("this checkout does not hold %s (a shallow clone or a source archive)", ref)
+				continue
+			}
+			if err := exec.CommandContext(t.Context(), "git", "cat-file", "-e", ref+":"+c.file).Run(); err != nil {
+				t.Fatalf("the example workflows %v need %s, which the vtc commit %s does not have", c.workflows, c.file, ref)
+			}
 		}
 	}
 }

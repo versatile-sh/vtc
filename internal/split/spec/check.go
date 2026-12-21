@@ -1,0 +1,195 @@
+package spec
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ShardInput is one record folder given to the check: its Name as the user wrote it, the record and the results file, or Err when
+// they cannot be read.
+type ShardInput struct {
+	Name    string
+	Record  Record
+	Results []byte
+	Err     error
+}
+
+// ShardVerdict is one shard as the check saw it; Failed counts its failed tests and the specs that failed outside a test.
+type ShardVerdict struct {
+	Index    int
+	Specs    int
+	Tests    int
+	Failed   int
+	Wall     time.Duration
+	ExitCode int
+}
+
+func (s ShardVerdict) failure(explained bool) string {
+	switch {
+	case s.ExitCode != 0 && s.Failed == 0 && !explained:
+		return fmt.Sprintf("shard %d exited %d and names no failed test (fix: read its log)", s.Index, s.ExitCode)
+	case s.ExitCode != 0:
+		return fmt.Sprintf("shard %d exited %d", s.Index, s.ExitCode)
+	case s.Failed > 0:
+		return fmt.Sprintf("shard %d exited 0 with failed tests (fix: run the shard again with vtc)", s.Index)
+	}
+	return ""
+}
+
+// Verdict is the check of a split: Incomplete says why it is not proven that every spec ran exactly once, Failures which shards
+// failed; both are empty for a split that ran whole and passed.
+type Verdict struct {
+	Task       string
+	Planned    int
+	Incomplete []string
+	Failures   []string
+	Shards     []ShardVerdict
+	Specs      []SpecResult
+	Passed     int
+	Failed     int
+	Skipped    int
+	Flaky      int
+}
+
+// OK reports whether every spec ran exactly once and nothing failed.
+func (v Verdict) OK() bool { return len(v.Incomplete) == 0 && len(v.Failures) == 0 }
+
+func (v *Verdict) incomplete(format string, args ...any) {
+	v.Incomplete = append(v.Incomplete, fmt.Sprintf(format, args...))
+}
+
+// Check proves, from the records and results of its shards, that every spec of the plan with this id ran exactly once.
+func (p Plan) Check(id string, shards []ShardInput) Verdict {
+	v := Verdict{Task: p.Task, Planned: len(p.Specs)}
+	ran := make([][]string, len(p.Shards))
+	seen := make([]bool, len(p.Shards))
+	version := ""
+	for _, in := range shards {
+		if why := p.refuses(id, in, seen); why != "" {
+			v.incomplete("%s", why)
+			continue
+		}
+		rec := in.Record
+		seen[rec.Shard] = true
+		if rec.RunnerVersion != "" && version != "" && rec.RunnerVersion != version {
+			v.incomplete("shard %d ran version %s of the runner and another shard %s (fix: install from one lockfile on every job)", rec.Shard, rec.RunnerVersion, version)
+		}
+		if version == "" {
+			version = rec.RunnerVersion
+		}
+		one := ShardVerdict{Index: rec.Shard, Wall: time.Duration(rec.WallMS) * time.Millisecond, ExitCode: rec.ExitCode}
+		told := len(v.Incomplete)
+		if !rec.Empty {
+			ran[rec.Shard] = v.read(in, &one)
+		}
+		if why := one.failure(len(v.Incomplete) > told); why != "" {
+			v.Failures = append(v.Failures, why)
+		}
+		v.Shards = append(v.Shards, one)
+	}
+	for i, ok := range seen {
+		if !ok {
+			v.incomplete("shard %d has no record (fix: run vtc spec test --shard %d and give its folder to the check)", i, i)
+		}
+	}
+	for i, s := range p.Shards {
+		foreign := without(ran[i], s.Specs)
+		what := fmt.Sprintf("shard %d: %s", i, foreignTo(foreign))
+		if len(foreign) > 0 && !slices.ContainsFunc(v.Incomplete, func(told string) bool { return strings.HasPrefix(told, what) }) {
+			v.incomplete("%s (fix: make command run only the specs it is given)", what)
+		}
+	}
+	if err := CheckRan(p.Listed(), ran); err != nil {
+		v.incomplete("%v (fix: read the log of each shard; make command run the specs it is given and no other, and leave a spec with no test out of files or list)", err)
+	}
+	slices.SortFunc(v.Shards, func(a, b ShardVerdict) int { return a.Index - b.Index })
+	v.Specs = sortedSpecs(v.Specs)
+	return v
+}
+
+func (p Plan) refuses(id string, in ShardInput, seen []bool) string {
+	rec := in.Record
+	switch {
+	case in.Err != nil:
+		return fmt.Sprintf("%s holds no readable record: %v", in.Name, in.Err)
+	case rec.Plan != id || rec.Run != p.Run || rec.Task != p.Task || rec.Splitter != p.Splitter || rec.Of != len(p.Shards):
+		return fmt.Sprintf("%s ran another plan, %s and not %s (fix: give the check the plan its shards ran)", in.Name, rec.Plan, id)
+	case rec.Shard < 0 || rec.Shard >= len(p.Shards):
+		return fmt.Sprintf("%s is shard %d of a plan with %d (fix: run the shard again)", in.Name, rec.Shard, len(p.Shards))
+	case seen[rec.Shard]:
+		return fmt.Sprintf("%s is a second record of shard %d (fix: give one folder per shard)", in.Name, rec.Shard)
+	case rec.ListingDigest != p.ListingDigest:
+		return fmt.Sprintf("shard %d saw other specs than the plan (fix: check out the planned commit on every job)", rec.Shard)
+	case rec.Empty != (len(p.Shards[rec.Shard].Specs) == 0):
+		return fmt.Sprintf("the record of shard %d and the plan disagree on whether it has specs (fix: run the shard again)", rec.Shard)
+	}
+	return ""
+}
+
+func (v *Verdict) read(in ShardInput, one *ShardVerdict) []string {
+	shard := in.Record.Shard
+	if len(in.Results) == 0 {
+		v.incomplete("shard %d wrote no results (fix: read its log)", shard)
+		return nil
+	}
+	if SHA256(in.Results) != in.Record.ResultsSHA256 {
+		v.incomplete("the results of shard %d are not the ones its record names (fix: give the check the folder as the shard wrote it)", shard)
+		return nil
+	}
+	got, err := ReadResults(in.Results)
+	if err != nil {
+		v.incomplete("shard %d: %v", shard, err)
+		return nil
+	}
+	for _, p := range got.Problems {
+		v.incomplete("shard %d: %s", shard, p)
+	}
+	failed := v.Failed
+	for _, s := range got.Specs {
+		v.count(s)
+		one.Tests += len(s.Tests)
+	}
+	one.Specs, one.Failed = len(got.Specs), v.Failed-failed
+	return got.Paths()
+}
+
+func (v *Verdict) count(s SpecResult) {
+	v.Specs = append(v.Specs, s)
+	if s.Error != "" {
+		v.Failed++
+	}
+	for _, t := range s.Tests {
+		switch {
+		case t.Result == Fail:
+			v.Failed++
+		case t.Result == Skip:
+			v.Skipped++
+		default:
+			v.Passed++
+		}
+		if t.Flaky() {
+			v.Flaky++
+		}
+	}
+}
+
+// Lines returns one line per failed test, failed spec and flaky test.
+func (v Verdict) Lines() (failed, flaky []string) {
+	for _, s := range v.Specs {
+		if s.Error != "" {
+			failed = append(failed, s.Path+": "+firstLine(s.Error))
+		}
+		for _, t := range s.Tests {
+			name := TestName(s.Path, t)
+			if t.Result == Fail {
+				failed = append(failed, strings.TrimSuffix(name+": "+firstLine(t.Message), ": "))
+			}
+			if t.Flaky() {
+				flaky = append(flaky, name)
+			}
+		}
+	}
+	return failed, flaky
+}

@@ -55,14 +55,14 @@ jobs:
             while IFS= read -r f; do
               case "$f" in
                 go.mod|go.sum|mise.toml|vtc.yml|.github/workflows/ci.yml) e2e=true ;;
-                internal/split/playwright/*|internal/split/jest/*|internal/split/partition/*|internal/balance/*|internal/timing/*) e2e=true ;;
+                internal/split/playwright/*|internal/split/jest/*|internal/split/spec/*|internal/splitter/spec/*|app/spec*|internal/split/partition/*|internal/balance/*|internal/timing/*) e2e=true ;;
               esac
               case "$EVENT:$f" in
                 pull_request:go.mod|pull_request:.github/workflows/ci.yml) portability=true ;;
                 pull_request:*_unix.go|pull_request:*_unix_test.go|pull_request:*_windows.go|pull_request:*_windows_test.go) portability=true ;;
                 pull_request:*_darwin.go|pull_request:*_darwin_test.go|pull_request:*_other.go|pull_request:*_other_test.go) portability=true ;;
                 pull_request:app/*.go|pull_request:internal/prebuilt/*.go|pull_request:internal/resultcache/*.go|pull_request:internal/exec/*.go|pull_request:internal/tmpslot/*.go) portability=true ;;
-                pull_request:internal/split/gotest/*.go|pull_request:internal/splitter/gotest/*.go|pull_request:internal/gitrepo/*.go|pull_request:internal/fingerprint/*.go) portability=true ;;
+                pull_request:internal/split/spec/*.go|pull_request:internal/split/gotest/*.go|pull_request:internal/splitter/gotest/*.go|pull_request:internal/gitrepo/*.go|pull_request:internal/fingerprint/*.go) portability=true ;;
               esac
             done <<< "$files"
           fi
@@ -704,9 +704,14 @@ jobs:
       - name: Jest fixture
         working-directory: internal/split/jest/testdata/project
         run: npm ci --no-fund --no-audit --ignore-scripts
+      - name: Cypress fixture
+        working-directory: internal/split/spec/testdata/project
+        run: |
+          npm ci --no-fund --no-audit
+          npx cypress verify
       - name: Build vtc from this commit
         run: go build -o "$RUNNER_TEMP/bin/vtc" ./cmd/vtc
-      - name: Playwright and Jest end-to-end, by vtc
+      - name: Playwright, Jest and Cypress end-to-end, by vtc
         run: '"$RUNNER_TEMP/bin/vtc" run --gate e2e --all --ui stream'
       - name: Failed tests and panics from the vtc step logs
         if: failure()

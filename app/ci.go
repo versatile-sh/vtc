@@ -27,6 +27,7 @@ import (
 	"github.com/versatile-sh/vtc/internal/report/junit"
 	"github.com/versatile-sh/vtc/internal/split/ci"
 	"github.com/versatile-sh/vtc/internal/split/gotest"
+	"github.com/versatile-sh/vtc/internal/split/spec"
 	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 	"github.com/versatile-sh/vtc/internal/timing"
 	"github.com/versatile-sh/vtc/internal/trace"
@@ -578,6 +579,9 @@ func ciTaskBase(ctx context.Context, env Env, gateName, id string) (ciTarget, er
 		return ciTarget{}, codedUsage(codeUnknownTarget, fmt.Sprintf("no task %q in gate %s", id, g.Name))
 	}
 	s := g.Steps[i]
+	if s.Split != nil && (s.Split.By == spec.Name || s.Split.By == spec.Cypress) {
+		return ciTarget{}, badUsage(fmt.Sprintf("task %q is split by %s, not go test (fix: vtc spec plan %s --shards n, then vtc spec test and vtc spec check)", id, s.Split.By, id))
+	}
 	if s.Split == nil || s.Split.By != gotestsplit.Name {
 		return ciTarget{}, badUsage(fmt.Sprintf("task %q is not a split go test step (fix: give it split: with by: gotest)", id))
 	}

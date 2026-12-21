@@ -1,0 +1,171 @@
+{
+  "browserName": "electron",
+  "browserPath": "",
+  "browserVersion": "150.0.7871.250",
+  "config": {
+    "keys": 74,
+    "specPattern": "cypress/e2e/**/*.cy.{js,jsx,ts,tsx}",
+    "excludeSpecPattern": "*.hot-update.js"
+  },
+  "cypressVersion": "16.6.0",
+  "endedTestsAt": "2026-12-21T20:43:52.030Z",
+  "osName": "linux",
+  "osVersion": "Ubuntu - 24.04.5 LTS",
+  "runs": [
+    {
+      "error": null,
+      "reporter": "spec",
+      "reporterStats": {
+        "suites": 2,
+        "tests": 2,
+        "passes": 2,
+        "pending": 1,
+        "failures": 0,
+        "start": "2026-12-21T20:43:50.978Z",
+        "end": "2026-12-21T20:43:51.280Z",
+        "duration": 302
+      },
+      "screenshots": [
+        {
+          "height": 660,
+          "name": "total",
+          "path": "/home/runner/work/_temp/cy/cypress/screenshots/pass.cy.js/total.png",
+          "takenAt": "2026-12-21T20:43:51.044Z",
+          "width": 1000
+        }
+      ],
+      "spec": {
+        "absolute": "/home/runner/work/_temp/cy/cypress/e2e/pass.cy.js",
+        "fileExtension": ".js",
+        "fileName": "pass",
+        "name": "pass.cy.js",
+        "relative": "cypress/e2e/pass.cy.js"
+      },
+      "stats": {
+        "duration": 304,
+        "endedAt": "2026-12-21T20:43:51.278Z",
+        "failures": 0,
+        "passes": 2,
+        "pending": 1,
+        "skipped": 0,
+        "startedAt": "2026-12-21T20:43:50.974Z",
+        "suites": 2,
+        "tests": 3
+      },
+      "tests": [
+        {
+          "attempts": [
+            {
+              "state": "passed"
+            }
+          ],
+          "displayError": null,
+          "duration": 36,
+          "state": "passed",
+          "title": [
+            "sums",
+            "adds"
+          ]
+        },
+        {
+          "attempts": [
+            {
+              "state": "pending"
+            }
+          ],
+          "displayError": null,
+          "duration": 0,
+          "state": "pending",
+          "title": [
+            "sums",
+            "divides"
+          ]
+        },
+        {
+          "attempts": [
+            {
+              "state": "passed"
+            }
+          ],
+          "displayError": null,
+          "duration": 259,
+          "state": "passed",
+          "title": [
+            "sums",
+            "of big numbers",
+            "adds"
+          ]
+        }
+      ],
+      "video": "/home/runner/work/_temp/cy/cypress/videos/pass.cy.js.mp4"
+    },
+    {
+      "error": null,
+      "reporter": "spec",
+      "reporterStats": {
+        "suites": 0,
+        "tests": 1,
+        "passes": 1,
+        "pending": 0,
+        "failures": 0,
+        "start": "2026-12-21T20:43:51.867Z",
+        "end": "2026-12-21T20:43:52.033Z",
+        "duration": 166
+      },
+      "screenshots": [
+        {
+          "height": 720,
+          "name": null,
+          "path": "/home/runner/work/_temp/cy/cypress/screenshots/retry.cy.js/passes on the second attempt (failed).png",
+          "takenAt": "2026-12-21T20:43:51.906Z",
+          "width": 1280
+        }
+      ],
+      "spec": {
+        "absolute": "/home/runner/work/_temp/cy/cypress/e2e/retry.cy.js",
+        "fileExtension": ".js",
+        "fileName": "retry",
+        "name": "retry.cy.js",
+        "relative": "cypress/e2e/retry.cy.js"
+      },
+      "stats": {
+        "duration": 168,
+        "endedAt": "2026-12-21T20:43:52.030Z",
+        "failures": 0,
+        "passes": 1,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-21T20:43:51.862Z",
+        "suites": 0,
+        "tests": 1
+      },
+      "tests": [
+        {
+          "attempts": [
+            {
+              "state": "failed"
+            },
+            {
+              "state": "passed"
+            }
+          ],
+          "displayError": null,
+          "duration": 145,
+          "state": "passed",
+          "title": [
+            "passes on the second attempt"
+          ]
+        }
+      ],
+      "video": "/home/runner/work/_temp/cy/cypress/videos/retry.cy.js.mp4"
+    }
+  ],
+  "startedTestsAt": "2026-12-21T20:43:50.974Z",
+  "totalDuration": 472,
+  "totalFailed": 0,
+  "totalPassed": 3,
+  "totalPending": 1,
+  "totalSkipped": 0,
+  "totalSuites": 2,
+  "totalTests": 4
+}

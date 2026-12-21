@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="1" skipped="0" failures="0" errors="0" uuid="6c6d47bf-6761-4ddb-a98f-620a11a9abce" timestamp="2026-12-21T21:20:18.794+00:00" time="0.003">
+    <testsuite name="shop::cart_extra" tests="1" skipped="0" errors="0" failures="0">
+        <testcase name="adds" classname="shop::cart_extra" timestamp="2026-12-21T21:20:18.794+00:00" time="0.003"/>
+    </testsuite>
+</testsuites>

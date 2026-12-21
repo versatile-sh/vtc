@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "splitter": "spec",
+  "gate": "check",
+  "task": "strict",
+  "dir": "",
+  "run": "MTFOXAARSPPLG676KX6QNNA5QA",
+  "vtc": "v0.0.0-20261221215516-e7e8313401d7",
+  "options": {
+    "command": [
+      "dotnet test --filter {specs} --logger \"junit;LogFileName={assembly}.{framework}.xml\" --results-directory {results}"
+    ],
+    "each": [
+      "FullyQualifiedName~{}."
+    ],
+    "join": [
+      "|"
+    ],
+    "list": [
+      "out=$(dotnet test --list-tests) && printf '%s\\n' \"$out\" | sed -n 's/(.*//; s/^    \\(.*\\)\\.[^.]*$/\\1/p' | sort -u"
+    ],
+    "unit": [
+      "name"
+    ]
+  },
+  "listing_digest": "55608eadaefe39c776cdf36e92aab863d89ba4f2d03bd6c13e3f13254dbc8814",
+  "specs": [
+    {
+      "path": "Api.PingTest",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "Shop.CartTest",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "Shop.CartTest+Inner",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "Shop.CartTestExtra",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "Shop.LoginTest",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "Shop.PriceTest",
+      "estimate_ms": 1000,
+      "known": false
+    }
+  ],
+  "overhead_ms": 0,
+  "method": "ckk",
+  "balanced": false,
+  "notes": [
+    "no recorded time: every name weighs the same, so the estimates are guesses until a run records times"
+  ],
+  "shards": [
+    {
+      "index": 0,
+      "specs": [
+        "Api.PingTest",
+        "Shop.CartTest+Inner",
+        "Shop.LoginTest"
+      ],
+      "estimate_ms": 3000
+    },
+    {
+      "index": 1,
+      "specs": [
+        "Shop.CartTest",
+        "Shop.CartTestExtra",
+        "Shop.PriceTest"
+      ],
+      "estimate_ms": 3000
+    }
+  ]
+}

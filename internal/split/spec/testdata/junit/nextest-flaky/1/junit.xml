@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="2" skipped="0" failures="0" errors="0" uuid="712afc3b-8b2e-4ec0-8568-236eb9c6bd63" timestamp="2026-12-21T21:20:19.786+00:00" time="0.007">
+    <testsuite name="shop::cart" tests="1" skipped="0" errors="0" failures="0">
+        <testcase name="adds" classname="shop::cart" timestamp="2026-12-21T21:20:19.786+00:00" time="0.003"/>
+    </testsuite>
+    <testsuite name="shop::flaky" tests="1" skipped="0" errors="0" failures="0">
+        <testcase name="passes_on_retry" classname="shop::flaky" timestamp="2026-12-21T21:20:19.791+00:00" time="0.003">
+            <flakyFailure timestamp="2026-12-21T21:20:19.786+00:00" time="0.003" message="thread &apos;passes_on_retry&apos; (7762) panicked at tests/flaky.rs:5:5" type="test failure with exit code 101">thread &apos;passes_on_retry&apos; (7762) panicked at tests/flaky.rs:5:5:
+first attempt
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+test passes_on_retry ... FAILED
+
+failures:
+
+failures:
+    passes_on_retry
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+</system-out>
+                <system-err>
+thread &apos;passes_on_retry&apos; (7762) panicked at tests/flaky.rs:5:5:
+first attempt
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+            </flakyFailure>
+        </testcase>
+    </testsuite>
+</testsuites>

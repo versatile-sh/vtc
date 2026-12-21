@@ -12,6 +12,7 @@ import (
 	jsonreport "github.com/versatile-sh/vtc/internal/report/json"
 	"github.com/versatile-sh/vtc/internal/runrec"
 	"github.com/versatile-sh/vtc/internal/split/ci"
+	"github.com/versatile-sh/vtc/internal/split/spec"
 	"github.com/versatile-sh/vtc/schema"
 )
 
@@ -75,6 +76,9 @@ func documents() []document {
 		{"vtc.shardplan", 1, "plan <task> --shards n --json", shardPlanDoc{}},
 		{"vtc.ci.plan", ci.Schema, "the plan file plan <task> --shards n writes (default " + defaultPlanFile + ")", ci.Plan{}},
 		{"vtc.ci.record", ci.Schema, "the " + ci.RecordFile + " test --shard i writes in its record folder", ci.Record{}},
+		{"vtc.spec.plan", spec.PlanSchema, "the plan file spec plan <task> --shards n writes (default " + specPlanFile + "), and spec plan --json", spec.Plan{}},
+		{"vtc.spec.record", spec.RecordSchema, "the " + specRecordFile + " spec test --shard i writes in its record folder", spec.Record{}},
+		{"vtc.spec.results", spec.ResultsSchema, "the " + specResultsFile + " spec test --shard i writes in its record folder, and the results of a shard of a spec or cypress split", spec.Results{}},
 		{runrec.Name, runrec.Version, "the " + runrec.File + " every run and test --shard writes under .vtc/runs/<run>/", runrec.Record{}},
 		{"vtc.explain", 1, "explain <package|package.TestName> --json", explained{}},
 		{"vtc.explain.task", 1, "explain <task> --json", explainedTask{}},

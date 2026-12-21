@@ -20,8 +20,10 @@ import (
 	"github.com/versatile-sh/vtc/internal/source/mise"
 	"github.com/versatile-sh/vtc/internal/split/gotest"
 	"github.com/versatile-sh/vtc/internal/split/playwright"
+	"github.com/versatile-sh/vtc/internal/split/spec"
 	gotestsplit "github.com/versatile-sh/vtc/internal/splitter/gotest"
 	playwrightsplit "github.com/versatile-sh/vtc/internal/splitter/playwright"
+	specsplit "github.com/versatile-sh/vtc/internal/splitter/spec"
 	"github.com/versatile-sh/vtc/internal/store/fs"
 	"github.com/versatile-sh/vtc/internal/vxengine"
 	"github.com/versatile-sh/vtc/port"
@@ -49,6 +51,8 @@ func DefaultRegistry(environ []string) Registry {
 		Splitters: map[string]port.Splitter{
 			gotestsplit.Name:     gotestsplit.Splitter{Runner: gotestsplit.CLI{Environ: environ}, Self: self(), Vxtest: func() bool { return vxengine.Selected(environ) }},
 			playwrightsplit.Name: playwrightsplit.Splitter{Runner: playwright.ExecEnv(environ)},
+			spec.Name:            specsplit.Splitter{By: spec.Name, Self: self(), Shell: shellOutput(environ)},
+			spec.Cypress:         specsplit.Splitter{By: spec.Cypress, Self: self(), Shell: shellOutput(environ)},
 		},
 		Selectors: map[string]port.Selector{
 			gotestselect.Name:     gotestselect.Selector{Runner: gotestsplit.CLI{Environ: environ}},

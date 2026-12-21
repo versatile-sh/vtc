@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "splitter": "spec",
+  "gate": "check",
+  "task": "loose",
+  "dir": "",
+  "run": "467K5WWG5YVUYXVJW4X4NLIEJF",
+  "vtc": "v0.0.0-20261221211409-b8d4958566e8",
+  "options": {
+    "command": [
+      "mvn -B clean test -Dtest={specs}; s=$?; cp target/surefire-reports/TEST-*.xml {results}; exit $s"
+    ],
+    "each": [
+      "{}*"
+    ],
+    "join": [
+      "comma"
+    ],
+    "list": [
+      "find src/test/java -name '*Test*.java' | sed 's|^src/test/java/||; s|\\.java$||; s|/|.|g'"
+    ],
+    "unit": [
+      "name"
+    ]
+  },
+  "listing_digest": "96152f5fdc7c88a4487df57a7e9283802656b0d7b392cf3f7e2fc28dd94c61b7",
+  "specs": [
+    {
+      "path": "shop.CartTest",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "shop.CartTestExtra",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "shop.LoginTest",
+      "estimate_ms": 1000,
+      "known": false
+    },
+    {
+      "path": "shop.PriceTest",
+      "estimate_ms": 1000,
+      "known": false
+    }
+  ],
+  "overhead_ms": 0,
+  "method": "ckk",
+  "balanced": false,
+  "notes": [
+    "no recorded time: every name weighs the same, so the estimates are guesses until a run records times"
+  ],
+  "shards": [
+    {
+      "index": 0,
+      "specs": [
+        "shop.CartTest"
+      ],
+      "estimate_ms": 1000
+    },
+    {
+      "index": 1,
+      "specs": [
+        "shop.CartTestExtra"
+      ],
+      "estimate_ms": 1000
+    },
+    {
+      "index": 2,
+      "specs": [
+        "shop.LoginTest"
+      ],
+      "estimate_ms": 1000
+    },
+    {
+      "index": 3,
+      "specs": [
+        "shop.PriceTest"
+      ],
+      "estimate_ms": 1000
+    }
+  ]
+}

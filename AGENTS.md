@@ -38,6 +38,7 @@ Every command reads `vtc.yml` from the current folder, or from `--cwd <dir>`. `v
 | `inputs <task> --json [--hash]` | The files and variables a task reads, and with `--hash` their digest |
 | `plan <task> --shards n --json` | The CI plan written: its file, the shards with their unit counts and estimates; `--select-from <file\|->` plans only the units of a `vtc.selection/1` document (README, "The selection contract"), refusing a mismatch with exit 2 and `VTC-E031` |
 | `check <plan> <record...> --json` | The CI verdict: complete, passed, each shard's state, missing units, problems |
+| `spec plan <task> --shards n --json` | `vtc.spec.plan`: the specs with their estimates and the shards of a step split by `spec` or `cypress` |
 | `runs --json`, `runs <run> --json`, `runs trends --json` | The run records, newest first (`vtc.runs`); one record (`vtc.run`); the slowest tests over the last records and the tests flaky on one tree or commit (`vtc.runs.trends`) |
 | `history --json`, `times --json`, `flaky --json`, `doctor --json`, `version --json` | Past runs, slowest units, flaky tests, environment checks, the build |
 | `schema [name] --json` | The shape of every document above |
@@ -53,9 +54,11 @@ Every command reads `vtc.yml` from the current folder, or from `--cwd <dir>`. `v
 | `.vtc/runs/<run>/report.json` | `vtc.report`, the same as `run --json` without `dir` |
 | `.vtc/plan.json` | `vtc.ci.plan`, written by `plan <task> --shards n`; with `--select-from` it carries a `selection` block (selector, proof, counts, digest of the unselected units) |
 | `<record dir>/record.json` | `vtc.ci.record`, written by `test --shard i` |
+| `.vtc/spec-plan.json` | `vtc.spec.plan`, written by `spec plan <task> --shards n` |
+| `.vtc/spec/<i>/record.json`, `results.json` | `vtc.spec.record` and `vtc.spec.results`, written by `spec test --shard i`: each spec with its tests, attempts and, for Cypress, media paths relative to the folder |
 | `.vtc/runs/<run>/run.json` | `vtc.run`, one per `run` and per `test --shard i`: outcomes, times, CPU, memory, cache, flaky labels and hints, with no command or environment value; `VTC_RUN_RECORDS=<n>` caps how many are kept (default 200, `0` writes none). With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the same record is also sent to an OpenTelemetry collector (README, "OpenTelemetry") |
 
-`test --shard`, `times merge`, `init`, `jest` and `playwright` print progress, not a document: read the files they write.
+`test --shard`, `times merge`, `init`, `jest`, `playwright` and `spec test`, `spec check` and `spec times merge` print progress, not a document: read the files they write.
 
 ## Asking why
 

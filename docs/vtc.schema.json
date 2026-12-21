@@ -225,7 +225,7 @@
                   ],
                   "properties": {
                     "args": {
-                      "description": "playwright: the words after npx playwright test in run.",
+                      "description": "playwright: the words after npx playwright test in run; cypress: the words after npx cypress run in run.",
                       "items": {
                         "type": [
                           "string",
@@ -259,13 +259,15 @@
                     "by": {
                       "description": "The splitter.",
                       "enum": [
+                        "cypress",
                         "gotest",
-                        "playwright"
+                        "playwright",
+                        "spec"
                       ],
                       "type": "string"
                     },
                     "command": {
-                      "description": "gotest: the command template, with {flags} and {packages}.",
+                      "description": "gotest: the command template, with {flags} and {packages}. spec: the command of one shard, with {specs} where its specs go, quoted by vtc, and {results} for the empty folder it writes its JUnit files to.",
                       "items": {
                         "type": [
                           "string",
@@ -296,8 +298,88 @@
                         "array"
                       ]
                     },
+                    "default": {
+                      "description": "spec and cypress: the time of a spec with no recorded time and no size, as every name has none; playwright: the time of an unknown test.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "each": {
+                      "description": "spec: how one spec is written in the command, with {} once where it goes, such as --tests {}; default {}.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "files": {
+                      "description": "spec and cypress: globs of the spec files, relative to the step's directory, with *, ?, **, [ab], {a,b} and @(a|b); a leading ! excludes and the last match wins. cypress defaults to cypress/e2e/**/*.cy.{js,jsx,ts,tsx}.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "flags": {
                       "description": "gotest: the go test flags every shard runs with.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "join": {
+                      "description": "spec: space, the default, gives the command separate words for each spec; comma, or any other text such as \" | \", gives it one word with every spec and that text between them.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "list": {
+                      "description": "spec: instead of files, a command that prints one spec per line: the path of a file or, with unit: name, a name.",
                       "items": {
                         "type": [
                           "string",
@@ -377,7 +459,7 @@
                       ]
                     },
                     "overhead": {
-                      "description": "gotest: a duration charged to every package in a shard for its test binary.",
+                      "description": "gotest: a duration charged to every package in a shard for its test binary. spec and cypress: what one shard costs to start; default: learned from recorded runs.",
                       "items": {
                         "type": [
                           "string",
@@ -500,6 +582,22 @@
                     },
                     "timeout-scope": {
                       "description": "gotest: process says -timeout bounds each process of a package cut by test, as a lane that cuts by test and gives each process the same -timeout does; needs tests: true.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "unit": {
+                      "description": "spec: what one spec is: file, the default, or name for a runner that selects by class, package or test binary, with the names from list.",
                       "items": {
                         "type": [
                           "string",

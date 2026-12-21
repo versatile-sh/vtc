@@ -1,0 +1,130 @@
+{
+  "browserName": "electron",
+  "browserPath": "",
+  "browserVersion": "150.0.7871.250",
+  "config": {
+    "keys": 74,
+    "specPattern": "cypress/e2e/**/*.cy.{js,jsx,ts,tsx}",
+    "excludeSpecPattern": "*.hot-update.js"
+  },
+  "cypressVersion": "16.6.0",
+  "endedTestsAt": "2026-12-21T20:44:10.446Z",
+  "osName": "linux",
+  "osVersion": "Ubuntu - 24.04.5 LTS",
+  "runs": [
+    {
+      "error": "We detected that the Electron Renderer process just crashed.\n\nWe have failed the current spec but will continue running the next spec.\n\nThis can happen for a number of different reasons.\n\nIf you're running lots of tests on a memory intense application.\n  - Try increasing the CPU/memory on the machine you're running on.\n  - Try lowering numTestsKeptInMemory in your config file during 'cypress open'.\n\nYou can learn more here:\n\nhttps://on.cypress.io/renderer-process-crashed",
+      "reporter": "spec",
+      "reporterStats": {
+        "suites": 0,
+        "tests": 1,
+        "passes": 0,
+        "pending": 0,
+        "failures": 1,
+        "start": "2026-12-21T20:44:09.712Z",
+        "end": "2026-12-21T20:44:09.791Z",
+        "duration": 82
+      },
+      "screenshots": [],
+      "spec": {
+        "absolute": "/home/runner/work/_temp/cy/cypress/e2e/zcrash.cy.js",
+        "fileExtension": ".js",
+        "fileName": "zcrash",
+        "name": "zcrash.cy.js",
+        "relative": "cypress/e2e/zcrash.cy.js"
+      },
+      "stats": {
+        "duration": 82,
+        "endedAt": "2026-12-21T20:44:09.791Z",
+        "failures": 1,
+        "passes": 0,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-21T20:44:09.709Z",
+        "suites": 0,
+        "tests": 1
+      },
+      "tests": [
+        {
+          "attempts": [
+            {
+              "state": "failed"
+            }
+          ],
+          "displayError": "Error\n    at BrowserWindow.onCrashed (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/packages/server/start-cypress.bundle.js:7375:29401)\n    at WebContents.<anonymous> (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/packages/server/start-cypress.bundle.js:6192:190407)\n    at WebContents.emit (node:events:526:24)",
+          "duration": 0,
+          "state": "failed",
+          "title": [
+            "kills the browser"
+          ]
+        }
+      ],
+      "video": null
+    },
+    {
+      "error": null,
+      "reporter": "spec",
+      "reporterStats": {
+        "suites": 0,
+        "tests": 1,
+        "passes": 0,
+        "pending": 0,
+        "failures": 1,
+        "start": "2026-12-21T20:44:10.326Z",
+        "end": "2026-12-21T20:44:10.449Z",
+        "duration": 123
+      },
+      "screenshots": [
+        {
+          "height": 720,
+          "name": null,
+          "path": "/home/runner/work/_temp/cy/cypress/screenshots/retry.cy.js/passes on the second attempt (failed).png",
+          "takenAt": "2026-12-21T20:44:10.344Z",
+          "width": 1280
+        }
+      ],
+      "spec": {
+        "absolute": "/home/runner/work/_temp/cy/cypress/e2e/retry.cy.js",
+        "fileExtension": ".js",
+        "fileName": "retry",
+        "name": "retry.cy.js",
+        "relative": "cypress/e2e/retry.cy.js"
+      },
+      "stats": {
+        "duration": 124,
+        "endedAt": "2026-12-21T20:44:10.446Z",
+        "failures": 1,
+        "passes": 0,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-21T20:44:10.322Z",
+        "suites": 0,
+        "tests": 1
+      },
+      "tests": [
+        {
+          "attempts": [
+            {
+              "state": "failed"
+            }
+          ],
+          "displayError": "AssertionError: expected 0 to equal 1\n    at Context.eval (webpack:///./cypress/e2e/retry.cy.js:2:34)",
+          "duration": 106,
+          "state": "failed",
+          "title": [
+            "passes on the second attempt"
+          ]
+        }
+      ],
+      "video": null
+    }
+  ],
+  "startedTestsAt": "2026-12-21T20:44:09.709Z",
+  "totalDuration": 206,
+  "totalFailed": 2,
+  "totalPassed": 0,
+  "totalPending": 0,
+  "totalSkipped": 0,
+  "totalSuites": 0,
+  "totalTests": 2
+}

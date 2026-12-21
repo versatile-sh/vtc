@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "splitter": "spec",
+  "gate": "check",
+  "task": "strict",
+  "dir": "",
+  "run": "GYQMWSEVTNTCQ3TVUKHNZLWWYE",
+  "vtc": "v0.0.0-20261221215516-e7e8313401d7",
+  "options": {
+    "command": [
+      "JUNIT_DIR={results} npx wdio run wdio.conf.js {specs}"
+    ],
+    "each": [
+      "--spec {}"
+    ],
+    "files": [
+      "test/**/*.js"
+    ]
+  },
+  "listing_digest": "1a25b520f890a57b3cbbceedea1ec35269d430ba873f3c936284f7e988942347",
+  "specs": [
+    {
+      "path": "test/cart.js",
+      "size": 251,
+      "estimate_ms": 2,
+      "known": false
+    },
+    {
+      "path": "test/login.js",
+      "size": 114,
+      "estimate_ms": 1,
+      "known": false
+    }
+  ],
+  "overhead_ms": 0,
+  "method": "ckk",
+  "balanced": false,
+  "notes": [
+    "no recorded time: balanced by file size, so the estimates are guesses until a run records times",
+    "test/cart.js takes 2ms, over an even share of 1ms; a spec is never cut, so the run takes at least that long"
+  ],
+  "shards": [
+    {
+      "index": 0,
+      "specs": [
+        "test/cart.js"
+      ],
+      "estimate_ms": 2
+    },
+    {
+      "index": 1,
+      "specs": [
+        "test/login.js"
+      ],
+      "estimate_ms": 0
+    }
+  ]
+}

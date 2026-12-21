@@ -20,15 +20,37 @@ type load struct {
 	alone   map[string]bool
 	running int
 	maxRun  int
+	overlap int
+	reached chan struct{}
 	order   []string
 	costs   map[string]resource.Estimate
+}
+
+const overlapLimit = 30 * time.Second
+
+func overlapping(n int, costs map[string]resource.Estimate) *load {
+	return &load{costs: costs, overlap: n, reached: make(chan struct{})}
+}
+
+func (l *load) awaitOverlap() {
+	if l.overlap == 0 {
+		return
+	}
+	select {
+	case <-l.reached:
+	case <-time.After(overlapLimit):
+	}
 }
 
 func (l *load) run(ctx context.Context, s port.Step) port.Outcome {
 	l.mu.Lock()
 	c := l.costs[s.ID]
 	l.running++
-	l.maxRun = max(l.maxRun, l.running)
+	if l.running > l.maxRun {
+		if l.maxRun = l.running; l.maxRun == l.overlap {
+			close(l.reached)
+		}
+	}
 	l.cur.CPUs += c.CPUs
 	l.cur.MemKiB += c.MemKiB
 	l.peak.CPUs = max(l.peak.CPUs, l.cur.CPUs)
@@ -38,6 +60,7 @@ func (l *load) run(ctx context.Context, s port.Step) port.Outcome {
 	}
 	l.order = append(l.order, s.ID)
 	l.mu.Unlock()
+	l.awaitOverlap()
 	time.Sleep(15 * time.Millisecond)
 	l.mu.Lock()
 	l.running--
@@ -55,10 +78,10 @@ func (l *load) budget(cpus float64, mem int64) sched.Budget {
 }
 
 func TestBudgetKeepsPeakMemoryUnderLimit(t *testing.T) {
-	l := &load{costs: map[string]resource.Estimate{
+	l := overlapping(4, map[string]resource.Estimate{
 		"heavy1": {CPUs: 1, MemKiB: 600}, "heavy2": {CPUs: 1, MemKiB: 600},
 		"l1": {CPUs: 1, MemKiB: 50}, "l2": {CPUs: 1, MemKiB: 50}, "l3": {CPUs: 1, MemKiB: 50},
-	}}
+	})
 	g := port.Gate{Name: "check", Steps: []port.Step{step("heavy1"), step("heavy2"), step("l1"), step("l2"), step("l3")}}
 	s := sched.Scheduler{Now: clock(), Run: l.run}
 	res := s.Execute(t.Context(), g, sched.Options{Jobs: 5, Budget: l.budget(0, 1000)})
@@ -71,7 +94,7 @@ func TestBudgetKeepsPeakMemoryUnderLimit(t *testing.T) {
 }
 
 func TestNoBudgetOverlapsEverything(t *testing.T) {
-	l := &load{costs: map[string]resource.Estimate{"a": {MemKiB: 600}, "b": {MemKiB: 600}}}
+	l := overlapping(2, map[string]resource.Estimate{"a": {MemKiB: 600}, "b": {MemKiB: 600}})
 	g := port.Gate{Name: "check", Steps: []port.Step{step("a"), step("b")}}
 	sched.Scheduler{Now: clock(), Run: l.run}.Execute(t.Context(), g, sched.Options{Jobs: 2})
 	if l.peak.MemKiB != 1200 {
@@ -80,7 +103,7 @@ func TestNoBudgetOverlapsEverything(t *testing.T) {
 }
 
 func TestBudgetCapsCPUs(t *testing.T) {
-	l := &load{costs: map[string]resource.Estimate{"a": {CPUs: 2}, "b": {CPUs: 2}, "c": {CPUs: 2}}}
+	l := overlapping(2, map[string]resource.Estimate{"a": {CPUs: 2}, "b": {CPUs: 2}, "c": {CPUs: 2}})
 	g := port.Gate{Name: "check", Steps: []port.Step{step("a"), step("b"), step("c")}}
 	sched.Scheduler{Now: clock(), Run: l.run}.Execute(t.Context(), g, sched.Options{Jobs: 3, Budget: l.budget(4, 0)})
 	if l.peak.CPUs != 4 {
@@ -89,10 +112,8 @@ func TestBudgetCapsCPUs(t *testing.T) {
 }
 
 func TestOversizedStepRunsAloneAndUnknownCountsAsOneCore(t *testing.T) {
-	l := &load{
-		alone: map[string]bool{"big": true},
-		costs: map[string]resource.Estimate{"big": {CPUs: 1, MemKiB: 5000}, "x": {MemKiB: 10}, "y": {MemKiB: 10}},
-	}
+	l := overlapping(2, map[string]resource.Estimate{"big": {CPUs: 1, MemKiB: 5000}, "x": {MemKiB: 10}, "y": {MemKiB: 10}})
+	l.alone = map[string]bool{"big": true}
 	g := port.Gate{Name: "check", Steps: []port.Step{step("x"), step("unknown1"), step("unknown2"), step("big"), step("y")}}
 	res := sched.Scheduler{Now: clock(), Run: l.run}.Execute(t.Context(), g, sched.Options{Jobs: 5, Budget: l.budget(2, 1000)})
 	if res.Status != schema.StatusPassed {
@@ -140,24 +161,11 @@ func TestDefaultOptionsStartEverythingInGateOrder(t *testing.T) {
 }
 
 func TestBudgetHonoursJobsLimit(t *testing.T) {
-	l := &load{costs: map[string]resource.Estimate{"a": {}, "b": {}, "c": {}, "d": {}}}
+	l := overlapping(2, map[string]resource.Estimate{"a": {}, "b": {}, "c": {}, "d": {}})
 	g := port.Gate{Name: "check", Steps: []port.Step{step("a"), step("b"), step("c"), step("d")}}
-	var mu sync.Mutex
-	var cur, peak int
-	run := func(ctx context.Context, s port.Step) port.Outcome {
-		mu.Lock()
-		cur++
-		peak = max(peak, cur)
-		mu.Unlock()
-		time.Sleep(10 * time.Millisecond)
-		mu.Lock()
-		cur--
-		mu.Unlock()
-		return port.Outcome{Status: schema.StatusPassed}
-	}
-	sched.Scheduler{Now: clock(), Run: run}.Execute(t.Context(), g, sched.Options{Jobs: 2, Budget: l.budget(100, 1<<20)})
-	if peak != 2 {
-		t.Fatalf("peak %d running, want the jobs limit 2", peak)
+	sched.Scheduler{Now: clock(), Run: l.run}.Execute(t.Context(), g, sched.Options{Jobs: 2, Budget: l.budget(100, 1<<20)})
+	if l.maxRun != 2 {
+		t.Fatalf("peak %d running, want the jobs limit 2", l.maxRun)
 	}
 }
 

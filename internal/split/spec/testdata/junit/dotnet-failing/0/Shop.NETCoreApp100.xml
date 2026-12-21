@@ -1,0 +1,22 @@
+<testsuites>
+  <testsuite name="Shop.dll" tests="4" skipped="1" failures="0" errors="0" time="0.0086129" timestamp="2026-12-21T21:57:34" hostname="runnervmdxvd2" id="0" package="Shop.dll">
+    <properties />
+    <testcase classname="Shop.CartTest+Inner" name="Adds" time="0.0045573" />
+    <testcase classname="Shop.LoginTest" name="SignsIn(name: &quot;bob&quot;)" time="0.0028773" />
+    <testcase classname="Shop.LoginTest" name="SignsIn(name: &quot;ann.lee&quot;)" time="0.0001783" />
+    <testcase classname="Shop.LoginTest" name="SignsOut" time="0.0010000">
+      <skipped />
+    </testcase>
+    <system-out>
+Test Framework Informational Messages:
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.15)
+[xUnit.net 00:00:00.05]   Discovering: Shop
+[xUnit.net 00:00:00.09]   Discovered:  Shop
+[xUnit.net 00:00:00.11]   Starting:    Shop
+[xUnit.net 00:00:00.15]       later
+[xUnit.net 00:00:00.16]   Finished:    Shop
+</system-out>
+    <system-err>Warning - [xUnit.net 00:00:00.15]     Shop.LoginTest.SignsOut [SKIP]
+</system-err>
+  </testsuite>
+</testsuites>

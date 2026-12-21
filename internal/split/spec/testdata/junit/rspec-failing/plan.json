@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "splitter": "spec",
+  "gate": "check",
+  "task": "strict",
+  "dir": "",
+  "run": "RMH5WTHU6RKQO63HOCHOI5ILWL",
+  "vtc": "v0.0.0-20261221211409-b8d4958566e8",
+  "options": {
+    "command": [
+      "rspec {specs} --format RspecJunitFormatter --out {results}/rspec.xml"
+    ],
+    "list": [
+      "git ls-files 'spec/*_spec.rb'"
+    ]
+  },
+  "listing_digest": "7fa8591288eb92d6c268b0f1b20a337709172127acd0539aea17b5a7f853f84d",
+  "specs": [
+    {
+      "path": "spec/cart_spec.rb",
+      "size": 196,
+      "estimate_ms": 2,
+      "known": false
+    },
+    {
+      "path": "spec/unit/login_spec.rb",
+      "size": 106,
+      "estimate_ms": 1,
+      "known": false
+    }
+  ],
+  "overhead_ms": 0,
+  "method": "ckk",
+  "balanced": false,
+  "notes": [
+    "no recorded time: balanced by file size, so the estimates are guesses until a run records times",
+    "spec/cart_spec.rb takes 2ms, over an even share of 1ms; a spec is never cut, so the run takes at least that long"
+  ],
+  "shards": [
+    {
+      "index": 0,
+      "specs": [
+        "spec/cart_spec.rb"
+      ],
+      "estimate_ms": 1
+    },
+    {
+      "index": 1,
+      "specs": [
+        "spec/unit/login_spec.rb"
+      ],
+      "estimate_ms": 0
+    }
+  ]
+}

@@ -42,3 +42,7 @@ gates:
           VTC_PLAYWRIGHT_E2E: "1"
       - id: jest
         run: go test -count=1 -v ./internal/split/jest/
+      - id: cypress
+        run: go test -count=1 -v -run TestCypress ./app/
+        env:
+          VTC_CYPRESS_E2E: "1"

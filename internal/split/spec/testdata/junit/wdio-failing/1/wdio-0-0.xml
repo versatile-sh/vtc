@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="2" failures="0" errors="0" skipped="1">
+  <testsuite name="Login" timestamp="2026-12-21T21:58:15" time="0.013" tests="2" failures="0" errors="0" skipped="1">
+    <properties>
+      <property name="specId" value="0"/>
+      <property name="suiteName" value="Login"/>
+      <property name="capabilities" value="chrome.158_0_8127_88.linux"/>
+      <property name="file" value="file://./test/login.js"/>
+    </properties>
+    <testcase classname="chrome.158_0_8127_88.linux.Login" name="retries" time="0.011">
+      <skipped/>
+      <system-err><![CDATA[
+AssertionError [ERR_ASSERTION]: 1 == 2
+    at Context.<anonymous> (file:///home/runner/work/_temp/work/wdio/test/login.js:3:54)
+]]></system-err>
+    </testcase>
+    <testcase classname="chrome.158_0_8127_88.linux.Login" name="retries" time="0.001">
+      <system-out><![CDATA[
+COMMAND: DELETE /session/912e27a169fffe4f1f9d7a56bd732ccc - {}
+RESULT: {}
+]]></system-out>
+    </testcase>
+  </testsuite>
+</testsuites>

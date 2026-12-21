@@ -378,6 +378,91 @@ vtc.ci.record/1  the record.json test --shard i writes in its record folder
   .results_sha256? string
   .gone? array
   .gone[] string
+vtc.spec.plan/1  the plan file spec plan <task> --shards n writes (default .vtc/spec-plan.json), and spec plan --json
+  .schema int
+  .splitter string
+  .gate string
+  .task string
+  .dir string
+  .run string
+  .vtc string
+  .options object
+  .options.* array
+  .options.*[] string
+  .listing_digest string
+  .specs array
+  .specs[] object
+  .specs[].path string
+  .specs[].size? int
+  .specs[].estimate_ms int
+  .specs[].known bool
+  .overhead_ms int
+  .method string
+  .balanced bool
+  .notes array
+  .notes[] string
+  .shards array
+  .shards[] object
+  .shards[].index int
+  .shards[].specs array
+  .shards[].specs[] string
+  .shards[].estimate_ms int
+vtc.spec.record/1  the record.json spec test --shard i writes in its record folder
+  .schema int
+  .plan string
+  .run string
+  .task string
+  .splitter string
+  .runner_version string
+  .shard int
+  .of int
+  .listing_digest string
+  .exit_code int
+  .wall_ms int
+  .empty bool
+  .results_sha256 string
+vtc.spec.results/1  the results.json spec test --shard i writes in its record folder, and the results of a shard of a spec or cypress split
+  .schema int
+  .runner string
+  .runner_version? string
+  .browser? object
+  .browser.name string
+  .browser.version? string
+  .shard? int
+  .of? int
+  .pattern? object
+  .pattern.include array
+  .pattern.include[] string
+  .pattern.exclude array
+  .pattern.exclude[] string
+  .specs array
+  .specs[] object
+  .specs[].path string
+  .specs[].ms? int
+  .specs[].started_at? time
+  .specs[].ended_at? time
+  .specs[].error? string
+  .specs[].video? string
+  .specs[].screenshots? array
+  .specs[].screenshots[] object
+  .specs[].screenshots[].path string
+  .specs[].screenshots[].name? string
+  .specs[].screenshots[].taken_at? time
+  .specs[].screenshots[].width? int
+  .specs[].screenshots[].height? int
+  .specs[].tests array
+  .specs[].tests[] object
+  .specs[].tests[].name string
+  .specs[].tests[].title? array
+  .specs[].tests[].title[] string
+  .specs[].tests[].result string
+  .specs[].tests[].state? string
+  .specs[].tests[].ms? int
+  .specs[].tests[].attempts? array
+  .specs[].tests[].attempts[] string
+  .specs[].tests[].message? string
+  .problems? array
+  .problems[] string
 vtc.run/1  the run.json every run and test --shard writes under .vtc/runs/<run>/
   .schema string
   .id string
