@@ -4,11 +4,11 @@
   "gate": "check",
   "task": "strict",
   "dir": "",
-  "run": "N4DAEV5OHMMQ6WCLKEI7WGDRCK",
-  "vtc": "v0.0.0-20261221211409-b8d4958566e8",
+  "run": "MTFOXAARSPPLG676KX6QNNA5QA",
+  "vtc": "v0.0.0-20261221215516-e7e8313401d7",
   "options": {
     "command": [
-      "dotnet test --filter {specs} --logger junit --results-directory {results}"
+      "dotnet test --filter {specs} --logger \"junit;LogFileName={assembly}.{framework}.xml\" --results-directory {results}"
     ],
     "each": [
       "FullyQualifiedName~{}."
@@ -23,8 +23,13 @@
       "name"
     ]
   },
-  "listing_digest": "fe735a77fe8cf3686dc78e8ce51ff11af3e7ba633e9513361a63022d91cdfbc1",
+  "listing_digest": "55608eadaefe39c776cdf36e92aab863d89ba4f2d03bd6c13e3f13254dbc8814",
   "specs": [
+    {
+      "path": "Api.PingTest",
+      "estimate_ms": 1000,
+      "known": false
+    },
     {
       "path": "Shop.CartTest",
       "estimate_ms": 1000,
@@ -61,19 +66,20 @@
     {
       "index": 0,
       "specs": [
-        "Shop.CartTest",
-        "Shop.CartTestExtra",
-        "Shop.PriceTest"
+        "Api.PingTest",
+        "Shop.CartTest+Inner",
+        "Shop.LoginTest"
       ],
       "estimate_ms": 3000
     },
     {
       "index": 1,
       "specs": [
-        "Shop.CartTest+Inner",
-        "Shop.LoginTest"
+        "Shop.CartTest",
+        "Shop.CartTestExtra",
+        "Shop.PriceTest"
       ],
-      "estimate_ms": 2000
+      "estimate_ms": 3000
     }
   ]
 }

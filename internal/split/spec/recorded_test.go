@@ -42,7 +42,7 @@ func TestReportsOfRealRunnersAreReadAsTheyRan(t *testing.T) {
 		`shop.LoginTest › [1] "ann"=pass`, `shop.LoginTest › [2] "bob"=pass`, "shop.LoginTest › signsOut()=skip"}
 	maven := []string{"shop.CartTest › Inner › adds=pass", "shop.CartTest › adds=pass", "shop.CartTestExtra › adds=pass",
 		"shop.LoginTest › signsIn(String)[1]=pass", "shop.LoginTest › signsIn(String)[2]=pass", "shop.LoginTest › signsOut=skip"}
-	dotnet := []string{"Shop.CartTest › Adds=pass", "Shop.CartTest+Inner › Adds=pass", "Shop.CartTestExtra › Adds=pass",
+	dotnet := []string{"Api.PingTest › Answers=pass", "Shop.CartTest › Adds=pass", "Shop.CartTest+Inner › Adds=pass", "Shop.CartTestExtra › Adds=pass",
 		`Shop.LoginTest › SignsIn(name: "ann.lee")=pass`, `Shop.LoginTest › SignsIn(name: "bob")=pass`, "Shop.LoginTest › SignsOut=skip"}
 	nextest := []string{"shop › tests::adds=pass", "shop › tests::inner::adds=pass", "shop::cart › adds=pass", "shop::cart_extra › adds=pass",
 		"shop::flaky › passes_on_retry=pass"}
@@ -63,7 +63,7 @@ func TestReportsOfRealRunnersAreReadAsTheyRan(t *testing.T) {
 			incomplete: []string{"shard 0: ran shop.CartTestExtra, which it was not given", "incomplete split: doubled shop.CartTestExtra"}},
 		"dotnet-failing": {tests: sorted(dotnet, []string{"Shop.PriceTest › Breaks=fail"}), failed: []string{"Shop.PriceTest › Breaks: Assert.Null() Failure: Value is not null"}},
 		"dotnet-loose": {tests: sorted(dotnet, []string{"Shop.CartTest+Inner › Adds=pass", "Shop.CartTestExtra › Adds=pass", "Shop.PriceTest › Breaks=pass"}),
-			incomplete: []string{"shard 0: ran Shop.CartTest+Inner, Shop.CartTestExtra, which it was not given", "incomplete split: doubled Shop.CartTest+Inner, Shop.CartTestExtra"}},
+			incomplete: []string{"shard 1: ran Shop.CartTest+Inner, Shop.CartTestExtra, which it was not given", "incomplete split: doubled Shop.CartTest+Inner, Shop.CartTestExtra"}},
 		"nextest-failing": {tests: sorted(nextest, []string{"shop::price › breaks=fail"}), failed: []string{"shop::price › breaks: thread 'breaks' (7348) panicked at tests/price.rs:3:5:"}},
 		"nextest-flaky":   {tests: sorted(nextest, []string{"shop::price › breaks=pass"}), flaky: []string{"shop::flaky › passes_on_retry"}},
 		"nextest-loose": {tests: sorted(nextest, nextest[2:], nextest[3:4], []string{"shop::price › breaks=pass", "shop::price › breaks=pass"}),

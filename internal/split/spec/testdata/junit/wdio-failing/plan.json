@@ -4,8 +4,8 @@
   "gate": "check",
   "task": "strict",
   "dir": "",
-  "run": "F24XIAQ4BM3D3GR576MYODNWI7",
-  "vtc": "v0.0.0-20261221211409-b8d4958566e8",
+  "run": "GYQMWSEVTNTCQ3TVUKHNZLWWYE",
+  "vtc": "v0.0.0-20261221215516-e7e8313401d7",
   "options": {
     "command": [
       "JUNIT_DIR={results} npx wdio run wdio.conf.js {specs}"
