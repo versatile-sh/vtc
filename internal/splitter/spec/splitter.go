@@ -162,7 +162,7 @@ func (Splitter) Check(_ context.Context, req port.SplitRequest, ran []port.Shard
 func (Splitter) Read(results io.Reader, log io.Writer) (port.ShardResults, error) {
 	data, err := io.ReadAll(results)
 	if err != nil {
-		return port.ShardResults{}, fmt.Errorf("read the results: %w", err)
+		return port.ShardResults{}, fmt.Errorf("read the results: %w (fix: run the step again)", err)
 	}
 	got, err := lib.ReadResults(data)
 	if err != nil {

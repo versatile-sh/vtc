@@ -157,11 +157,11 @@ func (o Options) checkPath(p string) error {
 func walk(dir string, want func(string) bool, modules bool) ([]File, error) {
 	w := walker{root: dir, want: want, modules: modules}
 	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return nil, fmt.Errorf("list the spec files: %w", err)
+	if err == nil {
+		err = w.folder("", []string{real})
 	}
-	if err := w.folder("", []string{real}); err != nil {
-		return nil, fmt.Errorf("list the spec files: %w", err)
+	if err != nil {
+		return nil, fmt.Errorf("read the files under %s: %w (fix: check that the folder exists and that vtc may read all of it)", dir, err)
 	}
 	slices.SortFunc(w.out, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	return w.out, nil

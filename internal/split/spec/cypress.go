@@ -197,7 +197,7 @@ func (r cypressSpec) result(at, kept bases) (SpecResult, error) {
 		s.Tests = append(s.Tests, one)
 	}
 	if r.Failures > 0 && !s.Failed() {
-		s.Error = fmt.Sprintf("Cypress counts %d failures and names no failed test", r.Failures)
+		s.Error = fmt.Sprintf("Cypress counts %d failures and names no failed test (fix: read the log of the shard)", r.Failures)
 	}
 	s.Tests = numbered(s.Tests)
 	return s, nil

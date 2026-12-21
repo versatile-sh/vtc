@@ -255,12 +255,18 @@ func TestCheckFailsAFailedShardAndAFailedTest(t *testing.T) {
 	r.Specs[1].Tests[0].Attempts = []string{"failed", "passed"}
 	in[1] = with(t, in[1], r)
 	v := p.Check(id, in)
-	if v.OK() || len(v.Incomplete) != 0 || !slices.Equal(v.Failures, []string{"shard 0 exited 3", "shard 1 exited 0 with failed tests"}) || v.Failed != 1 || v.Flaky != 1 {
+	if v.OK() || len(v.Incomplete) != 0 || !slices.Equal(v.Failures, []string{"shard 0 exited 3 and names no failed test (fix: read its log)", "shard 1 exited 0 with failed tests (fix: run the shard again with vtc)"}) || v.Failed != 1 || v.Flaky != 1 {
 		t.Fatalf("got %+v", v)
 	}
 	md := v.Markdown()
 	if !strings.Contains(md, `a\|b: boom &lt;b&gt;`) || !strings.Contains(md, "Flaky (failed, then passed on retry):") {
 		t.Errorf("summary:\n%s", md)
+	}
+	told := resultsOf(t, in[0])
+	told.Problems = []string{"ran c, which it was not given (fix: loosen nothing)"}
+	in[0] = with(t, in[0], told)
+	if v := p.Check(id, in); len(v.Incomplete) != 1 || v.Failures[0] != "shard 0 exited 3" {
+		t.Errorf("a shard that tells its problem sends nobody to its log: %+v", v)
 	}
 }
 

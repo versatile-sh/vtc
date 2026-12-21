@@ -126,6 +126,13 @@ func shellOutput(environ []string) func(map[string]string) spec.Shell {
 	}
 }
 
+func onDisk(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w (fix: check the permissions of that path and the free space of its disk)", err)
+}
+
 func specSplitter(env Env, step port.Step) (specsplit.Splitter, error) {
 	sp, err := env.Registry.splitter(step.Split.By)
 	if err != nil {
@@ -230,7 +237,7 @@ func specPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 		return err
 	}
 	path := env.pwPath(*out)
-	if err := pwWrite(path, data); err != nil {
+	if err := onDisk(pwWrite(path, data)); err != nil {
 		return err
 	}
 	if *asJSON {
@@ -399,11 +406,11 @@ func refuseSpecPlan(ctx context.Context, env Env, t specTarget, plan spec.Plan) 
 }
 
 func cleanSpecRecord(dir string) error {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := onDisk(os.MkdirAll(dir, 0o750)); err != nil {
 		return err
 	}
 	for _, f := range []string{specRecordFile, specResultsFile, specMediaDir, specJUnitFile, specLogFile, specTimesRecord, specScriptFile} {
-		if err := os.RemoveAll(filepath.Join(dir, f)); err != nil {
+		if err := onDisk(os.RemoveAll(filepath.Join(dir, f))); err != nil {
 			return err
 		}
 	}
@@ -416,7 +423,7 @@ func runSpecShard(ctx context.Context, env Env, t specTarget, plan spec.Plan, di
 		if err != nil {
 			return err
 		}
-		return pwWrite(filepath.Join(dir, specResultsFile), data)
+		return onDisk(pwWrite(filepath.Join(dir, specResultsFile), data))
 	}
 	ex, ok := env.Registry.Executors["local"]
 	if !ok {
@@ -432,7 +439,7 @@ func runSpecShard(ctx context.Context, env Env, t specTarget, plan spec.Plan, di
 	}
 	if len(run) > scriptLimit {
 		script := filepath.Join(dir, specScriptFile)
-		if err := pwWrite(script, []byte(run+"\n")); err != nil {
+		if err := onDisk(pwWrite(script, []byte(run+"\n"))); err != nil {
 			return err
 		}
 		run = "sh " + spec.Quote(script)
@@ -455,7 +462,7 @@ func recordSpecShard(env Env, dir, unit string, rec *spec.Record) (string, error
 	path := filepath.Join(dir, specResultsFile)
 	raw, err := os.ReadFile(filepath.Clean(path))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", err
+		return "", onDisk(err)
 	}
 	got, err := spec.ReadResults(raw)
 	if err != nil {
@@ -467,7 +474,7 @@ func recordSpecShard(env Env, dir, unit string, rec *spec.Record) (string, error
 		return "", err
 	}
 	rec.ResultsSHA256 = spec.SHA256(data)
-	if err := pwWrite(path, data); err != nil {
+	if err := onDisk(pwWrite(path, data)); err != nil {
 		return "", err
 	}
 	if err := writeSpecReports(env, dir, unit, got, *rec); err != nil {
@@ -479,7 +486,7 @@ func recordSpecShard(env Env, dir, unit string, rec *spec.Record) (string, error
 	if data, err = rec.Bytes(); err != nil {
 		return "", err
 	}
-	return strings.Join(got.Problems, "; "), pwWrite(filepath.Join(dir, specRecordFile), data)
+	return strings.Join(got.Problems, "; "), onDisk(pwWrite(filepath.Join(dir, specRecordFile), data))
 }
 
 func writeSpecReports(env Env, dir, unit string, got spec.Results, rec spec.Record) error {
@@ -487,7 +494,7 @@ func writeSpecReports(env Env, dir, unit string, got spec.Results, rec spec.Reco
 	if err != nil {
 		return err
 	}
-	if err := pwWrite(filepath.Join(dir, specJUnitFile), junit); err != nil {
+	if err := onDisk(pwWrite(filepath.Join(dir, specJUnitFile), junit)); err != nil {
 		return err
 	}
 	at := env.Now().UTC()
@@ -499,7 +506,7 @@ func writeSpecReports(env Env, dir, unit string, got spec.Results, rec spec.Reco
 	if start := rec.WallMS - got.Took().Milliseconds(); rec.ExitCode == 0 && len(got.Specs) > 0 && len(run.Units) == len(got.Specs) && start >= 0 {
 		times.Startup = []timing.Sample{{Milliseconds: start, At: at, Pass: true}}
 	}
-	return timing.Write(filepath.Join(dir, specTimesRecord), times)
+	return onDisk(timing.Write(filepath.Join(dir, specTimesRecord), times))
 }
 
 func specCheckCmd(env Env, args []string, stdout io.Writer) error {
@@ -532,12 +539,12 @@ func specCheckCmd(env Env, args []string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := pwWrite(env.pwPath(*junitOut), merged); err != nil {
+		if err := onDisk(pwWrite(env.pwPath(*junitOut), merged)); err != nil {
 			return err
 		}
 	}
 	if *summaryOut != "" {
-		if err := pwWrite(env.pwPath(*summaryOut), []byte(v.Markdown())); err != nil {
+		if err := onDisk(pwWrite(env.pwPath(*summaryOut), []byte(v.Markdown()))); err != nil {
 			return err
 		}
 	}
@@ -580,7 +587,7 @@ func readSpecRecord(env Env, arg string) spec.ShardInput {
 	}
 	in.Results, err = os.ReadFile(filepath.Clean(filepath.Join(dir, specResultsFile)))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		in.Err = err
+		in.Err = onDisk(err)
 	}
 	return in
 }
@@ -612,7 +619,7 @@ func specTimesCmd(env Env, args []string, stdout io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("merge timings: %w (fix: merge only the files of one task and one splitter; remove an old file to start again)", err)
 	}
-	if err := timing.Write(env.pwPath(*out), merged); err != nil {
+	if err := onDisk(timing.Write(env.pwPath(*out), merged)); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "times    %s merged into %s\n", plural(len(merged.Units), "spec"), env.pwPath(*out))

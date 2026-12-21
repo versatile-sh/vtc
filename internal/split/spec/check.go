@@ -26,6 +26,18 @@ type ShardVerdict struct {
 	ExitCode int
 }
 
+func (s ShardVerdict) failure(explained bool) string {
+	switch {
+	case s.ExitCode != 0 && s.Failed == 0 && !explained:
+		return fmt.Sprintf("shard %d exited %d and names no failed test (fix: read its log)", s.Index, s.ExitCode)
+	case s.ExitCode != 0:
+		return fmt.Sprintf("shard %d exited %d", s.Index, s.ExitCode)
+	case s.Failed > 0:
+		return fmt.Sprintf("shard %d exited 0 with failed tests (fix: run the shard again with vtc)", s.Index)
+	}
+	return ""
+}
+
 // Verdict is the check of a split: Incomplete says why it is not proven that every spec ran exactly once, Failures which shards
 // failed; both are empty for a split that ran whole and passed.
 type Verdict struct {
@@ -61,9 +73,6 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 		}
 		rec := in.Record
 		seen[rec.Shard] = true
-		if rec.ExitCode != 0 {
-			v.Failures = append(v.Failures, fmt.Sprintf("shard %d exited %d", rec.Shard, rec.ExitCode))
-		}
 		if rec.RunnerVersion != "" && version != "" && rec.RunnerVersion != version {
 			v.incomplete("shard %d ran version %s of the runner and another shard %s (fix: install from one lockfile on every job)", rec.Shard, rec.RunnerVersion, version)
 		}
@@ -71,8 +80,12 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 			version = rec.RunnerVersion
 		}
 		one := ShardVerdict{Index: rec.Shard, Wall: time.Duration(rec.WallMS) * time.Millisecond, ExitCode: rec.ExitCode}
+		told := len(v.Incomplete)
 		if !rec.Empty {
 			ran[rec.Shard] = v.read(in, &one)
+		}
+		if why := one.failure(len(v.Incomplete) > told); why != "" {
+			v.Failures = append(v.Failures, why)
 		}
 		v.Shards = append(v.Shards, one)
 	}
@@ -139,9 +152,6 @@ func (v *Verdict) read(in ShardInput, one *ShardVerdict) []string {
 		one.Tests += len(s.Tests)
 	}
 	one.Specs, one.Failed = len(got.Specs), v.Failed-failed
-	if one.Failed > 0 && in.Record.ExitCode == 0 {
-		v.Failures = append(v.Failures, fmt.Sprintf("shard %d exited 0 with failed tests", shard))
-	}
 	return got.Paths()
 }
 
