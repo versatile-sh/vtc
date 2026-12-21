@@ -1,0 +1,14 @@
+<testsuites>
+  <testsuite name="shop.dll" tests="1" skipped="0" failures="0" errors="0" time="0.0020086" timestamp="2026-12-21T21:20:09" hostname="runnervmdxvd2" id="0" package="shop.dll">
+    <properties />
+    <testcase classname="Shop.PriceTest" name="Breaks" time="0.0020086" />
+    <system-out>
+Test Framework Informational Messages:
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.15)
+[xUnit.net 00:00:00.05]   Discovering: shop
+[xUnit.net 00:00:00.09]   Discovered:  shop
+[xUnit.net 00:00:00.10]   Starting:    shop
+[xUnit.net 00:00:00.14]   Finished:    shop
+</system-out>
+  </testsuite>
+</testsuites>

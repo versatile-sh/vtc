@@ -1,0 +1,236 @@
+{
+  "browserName": "electron",
+  "browserPath": "",
+  "browserVersion": "150.0.7871.250",
+  "config": {
+    "keys": 74,
+    "specPattern": "broken/*.cy.js",
+    "excludeSpecPattern": "*.hot-update.js"
+  },
+  "cypressVersion": "16.6.0",
+  "endedTestsAt": "2026-12-21T20:44:04.867Z",
+  "osName": "linux",
+  "osVersion": "Ubuntu - 24.04.5 LTS",
+  "runs": [
+    {
+      "error": "Oops...we found an error preparing this test file:\n\n  > broken/compile.cy.js\n\nThe error was:\n\nError: Webpack Compilation Error\nModule build failed (from ../../../.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/babel-loader/lib/index.js):\nSyntaxError: /home/runner/work/_temp/cy/broken/compile.cy.js: Unexpected token (2:0)\n\n  1 | it('never compiles', () => {\n> 2 |\n    | ^\n    at handle (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/@packages/server/node_modules/@cypress/webpack-preprocessor/dist/index.js:302:23)\n    at finalCallback (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/Compiler.js:500:32)\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/Compiler.js:578:17\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/HookWebpackError.js:67:2\n    at Hook.eval [as callAsync] (eval at create (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/tapable/lib/HookCodeFactory.js:33:10), <anonymous>:6:1)\n    at Hook.CALL_ASYNC_DELEGATE [as _callAsync] (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/tapable/lib/Hook.js:18:14)\n    at Cache.storeBuildDependencies (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/Cache.js:126:37)\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/Compiler.js:574:19\n    at Hook.eval [as callAsync] (eval at create (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/tapable/lib/HookCodeFactory.js:33:10), <anonymous>:6:1)\n    at Hook.CALL_ASYNC_DELEGATE [as _callAsync] (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/tapable/lib/Hook.js:18:14)\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/Compiler.js:570:23\n    at Compiler.emitRecords (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/Compiler.js:1046:4)\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/Compiler.js:560:11\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/Compiler.js:1009:14\n    at Hook.eval [as callAsync] (eval at create (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/tapable/lib/HookCodeFactory.js:33:10), <anonymous>:6:1)\n    at Hook.CALL_ASYNC_DELEGATE [as _callAsync] (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/tapable/lib/Hook.js:18:14)\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/Compiler.js:1006:27\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/neo-async/async.js:2818:7\n    at done (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/neo-async/async.js:3522:9)\n    at Hook.eval [as callAsync] (eval at create (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/tapable/lib/HookCodeFactory.js:33:10), <anonymous>:6:1)\n    at Hook.CALL_ASYNC_DELEGATE [as _callAsync] (/home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/tapable/lib/Hook.js:18:14)\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/webpack/lib/Compiler.js:835:33\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/graceful-fs/graceful-fs.js:143:16\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/@packages/server/node_modules/graceful-fs/graceful-fs.js:143:16\n    at /home/runner/.cache/Cypress/16.6.0/Cypress/resources/app/node_modules/@packages/server/node_modules/graceful-fs/graceful-fs.js:61:14\n    at FSReqCallback.oncomplete (node:fs:186:23)\n\nThis occurred while Cypress was compiling and bundling your test code. This is usually caused by:\n\n- A missing file or dependency\n- A syntax error in the file or one of its dependencies\n\nFix the error in your code and re-run your tests.",
+      "reporterStats": null,
+      "screenshots": [],
+      "spec": {
+        "absolute": "/home/runner/work/_temp/cy/broken/compile.cy.js",
+        "fileExtension": ".js",
+        "fileName": "compile",
+        "name": "compile.cy.js",
+        "relative": "broken/compile.cy.js"
+      },
+      "stats": {
+        "duration": 0,
+        "endedAt": "2026-12-21T20:43:54.456Z",
+        "failures": 1,
+        "passes": 0,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-21T20:43:54.456Z",
+        "suites": 0,
+        "tests": 0
+      },
+      "tests": [],
+      "video": "/home/runner/work/_temp/cy/cypress/videos/compile.cy.js.mp4"
+    },
+    {
+      "error": null,
+      "reporter": "spec",
+      "reporterStats": {
+        "suites": 0,
+        "tests": 0,
+        "passes": 0,
+        "pending": 0,
+        "failures": 0,
+        "start": "2026-12-21T20:43:55.024Z",
+        "end": "2026-12-21T20:43:55.025Z",
+        "duration": 1
+      },
+      "screenshots": [],
+      "spec": {
+        "absolute": "/home/runner/work/_temp/cy/broken/empty.cy.js",
+        "fileExtension": ".js",
+        "fileName": "empty",
+        "name": "empty.cy.js",
+        "relative": "broken/empty.cy.js"
+      },
+      "stats": {
+        "duration": 0,
+        "endedAt": "2026-12-21T20:43:55.023Z",
+        "failures": 0,
+        "passes": 0,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-21T20:43:55.023Z",
+        "suites": 1,
+        "tests": 0
+      },
+      "tests": [],
+      "video": "/home/runner/work/_temp/cy/cypress/videos/empty.cy.js.mp4"
+    },
+    {
+      "error": null,
+      "reporter": "spec",
+      "reporterStats": {
+        "suites": 0,
+        "tests": 2,
+        "passes": 1,
+        "pending": 0,
+        "failures": 1,
+        "start": "2026-12-21T20:43:55.641Z",
+        "end": "2026-12-21T20:44:03.882Z",
+        "duration": 8241
+      },
+      "screenshots": [
+        {
+          "height": 720,
+          "name": null,
+          "path": "/home/runner/work/_temp/cy/cypress/screenshots/fail.cy.js/fails on every attempt (failed).png",
+          "takenAt": "2026-12-21T20:43:59.654Z",
+          "width": 1280
+        },
+        {
+          "height": 720,
+          "name": null,
+          "path": "/home/runner/work/_temp/cy/cypress/screenshots/fail.cy.js/fails on every attempt (failed) (attempt 2).png",
+          "takenAt": "2026-12-21T20:44:03.765Z",
+          "width": 1280
+        }
+      ],
+      "spec": {
+        "absolute": "/home/runner/work/_temp/cy/broken/fail.cy.js",
+        "fileExtension": ".js",
+        "fileName": "fail",
+        "name": "fail.cy.js",
+        "relative": "broken/fail.cy.js"
+      },
+      "stats": {
+        "duration": 8242,
+        "endedAt": "2026-12-21T20:44:03.880Z",
+        "failures": 1,
+        "passes": 1,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-21T20:43:55.638Z",
+        "suites": 0,
+        "tests": 2
+      },
+      "tests": [
+        {
+          "attempts": [
+            {
+              "state": "failed"
+            },
+            {
+              "state": "failed"
+            }
+          ],
+          "displayError": "AssertionError: Timed out retrying after 4000ms: [object Object]: expected 'left' to equal 'right'\n    at Context.eval (webpack:///./broken/fail.cy.js:2:18)",
+          "duration": 8195,
+          "state": "failed",
+          "title": [
+            "fails on every attempt"
+          ]
+        },
+        {
+          "attempts": [
+            {
+              "state": "passed"
+            }
+          ],
+          "displayError": null,
+          "duration": 18,
+          "state": "passed",
+          "title": [
+            "passes after it"
+          ]
+        }
+      ],
+      "video": "/home/runner/work/_temp/cy/cypress/videos/fail.cy.js.mp4"
+    },
+    {
+      "error": null,
+      "reporter": "spec",
+      "reporterStats": {
+        "suites": 1,
+        "tests": 1,
+        "passes": 0,
+        "pending": 0,
+        "failures": 1,
+        "start": "2026-12-21T20:44:04.746Z",
+        "end": "2026-12-21T20:44:04.869Z",
+        "duration": 123
+      },
+      "screenshots": [
+        {
+          "height": 720,
+          "name": null,
+          "path": "/home/runner/work/_temp/cy/cypress/screenshots/hook.cy.js/a broken hook -- never starts -- before all hook (failed).png",
+          "takenAt": "2026-12-21T20:44:04.776Z",
+          "width": 1280
+        }
+      ],
+      "spec": {
+        "absolute": "/home/runner/work/_temp/cy/broken/hook.cy.js",
+        "fileExtension": ".js",
+        "fileName": "hook",
+        "name": "hook.cy.js",
+        "relative": "broken/hook.cy.js"
+      },
+      "stats": {
+        "duration": 126,
+        "endedAt": "2026-12-21T20:44:04.867Z",
+        "failures": 1,
+        "passes": 0,
+        "pending": 0,
+        "skipped": 1,
+        "startedAt": "2026-12-21T20:44:04.741Z",
+        "suites": 1,
+        "tests": 2
+      },
+      "tests": [
+        {
+          "attempts": [
+            {
+              "state": "failed"
+            }
+          ],
+          "displayError": "Error: no fixture\n\nBecause this error occurred during a `before all` hook we are skipping the remaining tests in the current suite: `a broken hook`\n\nAlthough you have test retries enabled, we do not retry tests when `before all` or `after all` hooks fail\n    at Context.eval (webpack:///./broken/hook.cy.js:3:10)\n    at runnable.fn (http://localhost:38189/__cypress/runner/cypress_runner.js:134514:19)\n    at callFn (http://localhost:38189/__cypress/runner/cypress_runner.js:154152:21)\n    at Runnable.run (http://localhost:38189/__cypress/runner/cypress_runner.js:154139:7)\n    at Hook.runFreshAttempt (http://localhost:38189/__cypress/runner/cypress_runner.js:143902:22)\n    at <unknown> (http://localhost:38189/__cypress/runner/cypress_runner.js:160260:30)\n    at PassThroughHandlerContext.finallyHandler (http://localhost:38189/__cypress/runner/cypress_runner.js:3629:23)\n    at PassThroughHandlerContext.tryCatcher (http://localhost:38189/__cypress/runner/cypress_runner.js:1364:23)\n    at Promise._settlePromiseFromHandler (http://localhost:38189/__cypress/runner/cypress_runner.js:1076:31)",
+          "duration": 104,
+          "state": "failed",
+          "title": [
+            "a broken hook",
+            "never starts"
+          ]
+        },
+        {
+          "attempts": [
+            {
+              "state": "skipped"
+            }
+          ],
+          "displayError": null,
+          "duration": 0,
+          "state": "skipped",
+          "title": [
+            "a broken hook",
+            "never starts either"
+          ]
+        }
+      ],
+      "video": "/home/runner/work/_temp/cy/cypress/videos/hook.cy.js.mp4"
+    }
+  ],
+  "startedTestsAt": "2026-12-21T20:43:54.456Z",
+  "totalDuration": 8368,
+  "totalFailed": 3,
+  "totalPassed": 1,
+  "totalPending": 0,
+  "totalSkipped": 1,
+  "totalSuites": 2,
+  "totalTests": 4
+}

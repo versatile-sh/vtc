@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="5" failures="1" errors="0" skipped="2">
+  <testsuite name="Cart" timestamp="2026-12-21T21:20:52" time="0.015" tests="4" failures="1" errors="0" skipped="2">
+    <properties>
+      <property name="specId" value="0"/>
+      <property name="suiteName" value="Cart"/>
+      <property name="capabilities" value="chrome.158_0_8127_88.linux"/>
+      <property name="file" value="file://./test/cart.js"/>
+    </properties>
+    <testcase classname="chrome.158_0_8127_88.linux.Cart" name="adds" time="0.002"/>
+    <testcase classname="chrome.158_0_8127_88.linux.Cart" name="breaks" time="0.01">
+      <skipped/>
+      <system-err><![CDATA[
+AssertionError [ERR_ASSERTION]: '1' == undefined
+    at Context.<anonymous> (file:///home/runner/work/_temp/work/wdio/test/cart.js:4:29)
+]]></system-err>
+    </testcase>
+    <testcase classname="chrome.158_0_8127_88.linux.Cart" name="breaks" time="0.001">
+      <failure message="'1' == undefined      &#xA;      actual expected&#xA;      &#xA;      '1'undefined&#xA;      "/>
+      <system-err><![CDATA[
+AssertionError [ERR_ASSERTION]: '1' == undefined
+    at Context.<anonymous> (file:///home/runner/work/_temp/work/wdio/test/cart.js:4:29)
+]]></system-err>
+    </testcase>
+    <testcase classname="chrome.158_0_8127_88.linux.Cart" name="later" time="0">
+      <skipped/>
+    </testcase>
+  </testsuite>
+  <testsuite name="nested" timestamp="2026-12-21T21:20:52" time="0" tests="1" failures="0" errors="0" skipped="0">
+    <properties>
+      <property name="specId" value="0"/>
+      <property name="suiteName" value="nested"/>
+      <property name="capabilities" value="chrome.158_0_8127_88.linux"/>
+      <property name="file" value="file://./test/cart.js"/>
+    </properties>
+    <testcase classname="chrome.158_0_8127_88.linux.Cart.nested" name="adds" time="0">
+      <system-out><![CDATA[
+COMMAND: DELETE /session/17532c2cd0b258004e6c9843da72a3ee - {}
+RESULT: {}
+]]></system-out>
+    </testcase>
+  </testsuite>
+</testsuites>

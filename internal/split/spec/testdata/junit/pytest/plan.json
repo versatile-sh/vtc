@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "splitter": "spec",
+  "gate": "check",
+  "task": "strict",
+  "dir": "",
+  "run": "BDPANO7GINSXRLY7OXB3PHCMN7",
+  "vtc": "v0.0.0-20261221211409-b8d4958566e8",
+  "options": {
+    "command": [
+      "pytest {specs} --junitxml={results}/junit.xml"
+    ],
+    "files": [
+      "tests/**/test_*.py"
+    ]
+  },
+  "listing_digest": "04c975c3149948578a18da47eacf3104fe6cfe9501c9c8e4bf388ae73799344a",
+  "specs": [
+    {
+      "path": "tests/test_cart.py",
+      "size": 330,
+      "estimate_ms": 3,
+      "known": false
+    },
+    {
+      "path": "tests/test_cart_extra.py",
+      "size": 39,
+      "estimate_ms": 0,
+      "known": false
+    },
+    {
+      "path": "tests/unit/test_login.py",
+      "size": 39,
+      "estimate_ms": 0,
+      "known": false
+    }
+  ],
+  "overhead_ms": 0,
+  "method": "ckk",
+  "balanced": false,
+  "notes": [
+    "no recorded time: balanced by file size, so the estimates are guesses until a run records times",
+    "tests/test_cart.py takes 3ms, over an even share of 2ms; a spec is never cut, so the run takes at least that long"
+  ],
+  "shards": [
+    {
+      "index": 0,
+      "specs": [
+        "tests/test_cart.py"
+      ],
+      "estimate_ms": 2
+    },
+    {
+      "index": 1,
+      "specs": [
+        "tests/test_cart_extra.py",
+        "tests/unit/test_login.py"
+      ],
+      "estimate_ms": 0
+    }
+  ]
+}

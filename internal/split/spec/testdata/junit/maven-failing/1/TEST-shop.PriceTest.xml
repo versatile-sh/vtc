@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="shop.PriceTest" time="0.048" tests="1" errors="0" skipped="0" failures="1" flakes="0">
+  <properties>
+  </properties>
+  <testcase name="breaks" classname="shop.PriceTest" time="0.025">
+    <failure message="expected: &lt;null&gt; but was: &lt;1&gt;" type="org.opentest4j.AssertionFailedError"><![CDATA[org.opentest4j.AssertionFailedError: expected: <null> but was: <1>
+	at org.junit.jupiter.api.Assertions.assertNull(Assertions.java:308)
+	at shop.PriceTest.breaks(PriceTest.java:8)
+]]></failure>
+  </testcase>
+</testsuite>
