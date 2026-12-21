@@ -4,8 +4,8 @@
   "gate": "check",
   "task": "strict",
   "dir": "",
-  "run": "BDPANO7GINSXRLY7OXB3PHCMN7",
-  "vtc": "v0.0.0-20261221211409-b8d4958566e8",
+  "run": "3ZDJPMXJCHMJ2ETPSPVLSFVWN6",
+  "vtc": "v0.0.0-20261221220740-f14c1c7e8a5b",
   "options": {
     "command": [
       "pytest {specs} --junitxml={results}/junit.xml"
@@ -18,7 +18,7 @@
   "specs": [
     {
       "path": "tests/test_cart.py",
-      "size": 330,
+      "size": 360,
       "estimate_ms": 3,
       "known": false
     },
@@ -39,8 +39,7 @@
   "method": "ckk",
   "balanced": false,
   "notes": [
-    "no recorded time: balanced by file size, so the estimates are guesses until a run records times",
-    "tests/test_cart.py takes 3ms, over an even share of 2ms; a spec is never cut, so the run takes at least that long"
+    "no recorded time: balanced by file size, so the estimates are guesses until a run records times"
   ],
   "shards": [
     {
@@ -56,7 +55,7 @@
         "tests/test_cart_extra.py",
         "tests/unit/test_login.py"
       ],
-      "estimate_ms": 0
+      "estimate_ms": 2
     }
   ]
 }

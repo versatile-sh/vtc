@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="1" tests="5" time="0.029" timestamp="2026-12-21T22:12:11.777795+00:00" hostname="runnervmdxvd2"><testcase classname="tests.test_cart.TestCart.TestNested" name="test_total" time="0.000" /><testcase classname="tests.test_cart.TestCart" name="test_breaks" time="0.000"><failure message="AssertionError: assert '1' is None">self = &lt;tests.test_cart.TestCart object at 0x7fac33f36f90&gt;
+
+    def test_breaks(self):
+        broken = os.environ.get("BREAK")
+&gt;       assert broken is None
+E       AssertionError: assert '1' is None
+
+tests/test_cart.py:12: AssertionError</failure></testcase><testcase classname="tests.test_cart" name="test_param[1]" time="0.000" /><testcase classname="tests.test_cart" name="test_param[2]" time="0.000" /><testcase classname="tests.test_cart" name="test_skipped" time="0.000"><skipped type="pytest.skip" message="later">/home/runner/work/_temp/work/pytest/tests/test_cart.py:20: later</skipped></testcase></testsuite></testsuites>
