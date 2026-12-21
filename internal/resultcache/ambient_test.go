@@ -92,7 +92,8 @@ func TestAmbientTrustsTheInstallRecordForWhatTheManagerStored(t *testing.T) {
 	put(t, filepath.Join(root, ".git", "HEAD"), "ref\n")
 	stored := filepath.Join(root, "node_modules", ".pnpm", "x@1", "node_modules", "x", "index.js")
 	put(t, stored, "1\n")
-	put(t, filepath.Join(root, "node_modules", ".modules.yaml"), "a: 1\n")
+	record := filepath.Join(root, "node_modules", ".modules.yaml")
+	put(t, record, "a: 1\n")
 	if err := os.Symlink(filepath.Dir(stored), filepath.Join(root, "node_modules", "x")); err != nil {
 		if runtime.GOOS == "windows" {
 			t.Skip("symlinks need privileges on windows")
@@ -109,6 +110,10 @@ func TestAmbientTrustsTheInstallRecordForWhatTheManagerStored(t *testing.T) {
 		}
 	}
 	settle()
+	recorded := old.Add(30 * time.Minute)
+	if err := os.Chtimes(record, recorded, recorded); err != nil {
+		t.Fatal(err)
+	}
 	last := ambientOf(t, root)
 	put(t, stored, "2\n")
 	if ambientOf(t, root) == last {
