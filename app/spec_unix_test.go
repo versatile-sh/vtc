@@ -142,7 +142,7 @@ func shards(t *testing.T, env app.Env, n int, wantCode int) []string {
 
 func TestSpecShardsAcrossMachinesRunEverySpecOnce(t *testing.T) {
 	dir, env := specProject(t, nil)
-	if r := cli(t, env, "spec", "plan", "api", "--shards", "8"); r.code != app.ExitOK || !strings.Contains(r.stdout, "balanced by file size") || !strings.Contains(r.stdout, "no spec: there are more shards than specs") {
+	if r := cli(t, env, "spec", "plan", "api", "--shards", "8"); r.code != app.ExitOK || !strings.Contains(r.stdout, "balanced by file size") || !strings.Contains(r.stdout, "no spec: the other shards hold them all") {
 		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	dirs := shards(t, env, 8, app.ExitOK)

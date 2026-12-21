@@ -269,6 +269,9 @@ func Collector(by, encoded string) (Options, error) {
 // ShardCommand is the shell line of one shard over specs of the packed listing: it runs the command, keeps its exit status and has
 // self, the path of vtc, turn what the runner wrote into the results file $VTC_RESULTS.
 func (o Options) ShardCommand(self string, specs, packed []string) (string, error) {
+	if len(specs) == 0 {
+		return "", refuse("a shard with no spec, which would run every one", "plan fewer shards")
+	}
 	words := o.words(specs)
 	longest, size := 0, 0
 	for _, w := range slices.Concat(words, packed) {

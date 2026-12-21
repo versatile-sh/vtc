@@ -87,6 +87,17 @@ func TestOnlyNarrowsThePlan(t *testing.T) {
 	}
 }
 
+func TestARunHasNoShardWithoutASpec(t *testing.T) {
+	s := spec.Splitter{By: lib.Name, Self: "vtc", Shell: printing(listing, nil)}
+	for asked, want := range map[int]int{2: 2, 8: 3} {
+		req := port.SplitRequest{Step: step(asked, nil), Root: project(t), Times: map[string]time.Duration{"a_spec.rb": 0, "b_spec.rb": 0, "c_spec.rb": 0}}
+		p, err := s.Verify(t.Context(), req)
+		if err != nil || len(p.Shards) != want || slices.ContainsFunc(p.Shards, func(s port.Shard) bool { return len(s.Units) == 0 }) {
+			t.Errorf("%d shards asked: got %+v, %v", asked, p.Shards, err)
+		}
+	}
+}
+
 func TestConfigurationErrorsAbortAndListingErrorsFallBack(t *testing.T) {
 	s := spec.Splitter{By: lib.Name, Self: "vtc", Shell: printing("", errors.New("exit 3"))}
 	_, err := s.Plan(t.Context(), port.SplitRequest{Step: step(2, nil), Root: t.TempDir()})

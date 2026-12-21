@@ -202,6 +202,8 @@ func TestOneShardNeverPassesTheLimitOfACommandLine(t *testing.T) {
 	} {
 		_, err := o.ShardCommand("vtc", many, nil)
 		refused(t, err, "plan more shards")
+		_, err = o.ShardCommand("vtc", nil, nil)
+		refused(t, err, "a shard with no spec")
 	}
 }
 

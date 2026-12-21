@@ -67,6 +67,24 @@ func TestAnUnknownSpecCostsItsSizeAtTheMedianRate(t *testing.T) {
 	}
 }
 
+func TestSpecsThatTookNoTimeAreSpreadOut(t *testing.T) {
+	times := map[string]time.Duration{}
+	for _, f := range files(4) {
+		times[f.Path] = 0
+	}
+	l := build(t, spec.Input{Specs: files(4), Count: 2, Times: times})
+	if len(l.Shards[0].Specs) != 2 || len(l.Shards[1].Specs) != 2 {
+		t.Errorf("four specs of no time are two shards of two, got %+v", l.Shards)
+	}
+}
+
+func TestAnEstimateIsNeverCalledATime(t *testing.T) {
+	l := build(t, spec.Input{Specs: []spec.File{{Path: "a.py", Size: 10}, {Path: "b.py", Size: 1 << 20}}, Count: 2})
+	if notes := strings.Join(l.Notes, " "); strings.Contains(notes, "takes") {
+		t.Errorf("no time is recorded, and the plan says one: %v", notes)
+	}
+}
+
 func TestNamesWeighTheSameUntilTheyHaveATime(t *testing.T) {
 	in := spec.Input{Unit: spec.UnitName, Specs: []spec.File{{Path: "a"}, {Path: "b"}, {Path: "c"}, {Path: "d"}}, Count: 2, Default: 7 * time.Second}
 	first := build(t, in)

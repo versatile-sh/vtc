@@ -94,7 +94,6 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) ([]lib.File, 
 	if in.Count == 0 && in.Target == 0 {
 		in.Count = max(1, req.Fallback)
 	}
-	in.Count = min(in.Count, len(files))
 	layout, err := lib.Build(in)
 	if err != nil {
 		return fail(err)
@@ -105,6 +104,9 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) ([]lib.File, 
 	}
 	out := port.SplitPlan{Balanced: layout.Balanced, Note: strings.Join(notes, "; "), Units: port.Units{All: lib.Paths(files)}}
 	for _, sh := range layout.Shards {
+		if len(sh.Specs) == 0 {
+			continue
+		}
 		run, err := o.ShardCommand(s.Self, sh.Specs, packed)
 		if err != nil {
 			return fail(err)

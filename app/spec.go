@@ -215,6 +215,9 @@ func specPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 		return err
 	}
 	for _, s := range layout.Shards {
+		if len(s.Specs) == 0 {
+			continue
+		}
 		if _, err := t.opts.ShardCommand(t.splitter.Self, s.Specs, packed); err != nil {
 			return fmt.Errorf("task %q: %w", t.step.ID, err)
 		}
@@ -240,7 +243,7 @@ func specPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	}
 	for _, s := range plan.Shards {
 		if len(s.Specs) == 0 {
-			fmt.Fprintf(stdout, "shard %d  no spec: there are more shards than specs\n", s.Index)
+			fmt.Fprintf(stdout, "shard %d  no spec: the other shards hold them all\n", s.Index)
 			continue
 		}
 		fmt.Fprintf(stdout, "shard %d  %s, estimate %s\n", s.Index, plural(len(s.Specs), "spec"), time.Duration(s.EstimateMS)*time.Millisecond)

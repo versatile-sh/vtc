@@ -53,20 +53,20 @@ type Layout struct {
 }
 
 // Build packs every spec into exactly one shard so the heaviest shard is as light as possible; the same input gives the same shards.
+// A spec weighs at least a millisecond, so specs that took no time are spread out too; a shard may still be left with none.
 func Build(in Input) (Layout, error) {
 	if len(in.Specs) == 0 {
 		return Layout{}, fmt.Errorf("%w to plan (fix: check files or list)", ErrNoSpecs)
 	}
 	specs, costs, blank := estimate(in)
 	out := Layout{Specs: specs}
-	var total, heaviest time.Duration
+	var total time.Duration
 	items := make([]partition.Item, len(out.Specs))
 	guessed := 0
 	for i, s := range out.Specs {
-		cost := costs[i] + in.PerSpec
+		cost := max(costs[i]+in.PerSpec, time.Millisecond)
 		items[i] = partition.Item{ID: s.Path, Weight: cost}
 		total += cost
-		heaviest = max(heaviest, cost)
 		if !s.Known {
 			guessed++
 		}
@@ -99,9 +99,9 @@ func Build(in Input) (Layout, error) {
 	case guessed > 0:
 		out.Notes = append(out.Notes, fmt.Sprintf("%d of %d specs have no recorded time and are estimated from their size", guessed, len(items)))
 	}
-	if share := total / time.Duration(count); count > 1 && heaviest > share {
-		for _, it := range items {
-			if it.Weight > share {
+	if share := total / time.Duration(min(count, len(items))); count > 1 {
+		for i, it := range items {
+			if out.Specs[i].Known && it.Weight > share {
 				out.Notes = append(out.Notes, fmt.Sprintf("%s takes %s, over an even share of %s; a spec is never cut, so the run takes at least that long",
 					it.ID, it.Weight.Round(time.Millisecond), share.Round(time.Millisecond)))
 			}
