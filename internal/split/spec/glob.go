@@ -3,17 +3,13 @@ package spec
 import (
 	"errors"
 	"fmt"
-	"path"
 	"regexp"
 	"strings"
 )
 
 type glob struct {
-	raw    string
-	neg    bool
-	hidden bool
-	base   bool
-	re     []*regexp.Regexp
+	neg bool
+	re  []*regexp.Regexp
 }
 
 func compileAll(patterns []string) ([]glob, error) {
@@ -24,7 +20,7 @@ func compileAll(patterns []string) ([]glob, error) {
 		if err != nil {
 			return nil, err
 		}
-		g.neg, g.hidden = neg, true
+		g.neg = neg
 		out = append(out, g)
 	}
 	if len(out) > 0 && out[0].neg {
@@ -45,7 +41,7 @@ func compile(pattern string) (glob, error) {
 	if err != nil {
 		return glob{}, err
 	}
-	g := glob{raw: pattern, base: !strings.Contains(body, "/")}
+	var g glob
 	for _, one := range all {
 		text, err := translate(one)
 		if err != nil {
@@ -210,26 +206,12 @@ func class(body string) string {
 }
 
 func (g glob) match(file string) bool {
-	if !g.hidden && hiddenPart(file) && !hiddenPart(g.raw) {
-		return false
-	}
 	for _, re := range g.re {
 		if re.MatchString(file) {
 			return true
 		}
 	}
 	return false
-}
-
-func (g glob) excludes(file string) bool {
-	if g.base {
-		file = path.Base(file)
-	}
-	return g.match(file)
-}
-
-func hiddenPart(p string) bool {
-	return strings.HasPrefix(p, ".") || strings.Contains(p, "/.")
 }
 
 func selects(globs []glob, file string) bool {

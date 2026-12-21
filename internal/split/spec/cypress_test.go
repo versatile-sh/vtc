@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -160,5 +161,86 @@ func TestASpecThatOnlyCypressSelectsIsAProblem(t *testing.T) {
 	if len(component.got.Problems) != 1 || !strings.HasPrefix(component.got.Problems[0], "the specPattern of Cypress selects src/deep/b.cy.js, and no glob of files does (fix: ") ||
 		!strings.Contains(component.got.Problems[0], "Cypress leaves the end-to-end specs out of a component run without telling") {
 		t.Errorf("got %q", component.got.Problems)
+	}
+}
+
+func patternProblems(t *testing.T, dir string, include, exclude []string, ran ...string) string {
+	t.Helper()
+	runs := []map[string]string{}
+	for _, p := range ran {
+		runs = append(runs, map[string]string{"spec": p})
+	}
+	raw, err := json.Marshal(map[string]any{"include": include, "exclude": exclude, "runs": runs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := t.TempDir()
+	write(t, results, map[string]string{"cypress.json": string(raw)})
+	got, err := parse(t, spec.Cypress, map[string][]string{"files": {"none"}}).Collect(dir, results, t.TempDir(), ran, ran)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(got.Problems, "\n")
+}
+
+func TestThePatternsOfCypressAreReadAsGlobbyReadsThemOrRefused(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "cypress", "globby.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Files []string
+		Cases []struct {
+			Include, Exclude, Selects, Alarm []string
+			Refused                          bool
+		}
+	}
+	if err := json.Unmarshal(raw, &table); err != nil || len(table.Cases) == 0 {
+		t.Fatalf("%d cases, %v", len(table.Cases), err)
+	}
+	dir := t.TempDir()
+	for _, f := range table.Files {
+		write(t, dir, map[string]string{f: ""})
+	}
+	in := func(patterns []string) []string {
+		return strings.Split(strings.ReplaceAll(strings.Join(patterns, "\n"), "ROOT", filepath.ToSlash(dir)), "\n")
+	}
+	for _, c := range table.Cases {
+		if runtime.GOOS == "windows" && strings.Contains(strings.Join(c.Include, ""), `\`) {
+			continue
+		}
+		selected := slices.Sorted(slices.Values(slices.Concat(c.Selects, c.Alarm)))
+		want := "the specPattern of Cypress selects " + strings.Join(selected, ", ") + ", and no glob of files does (fix: "
+		if c.Refused {
+			want = ", which vtc cannot read as Cypress does (fix: write it "
+		}
+		var exclude []string
+		if len(c.Exclude) > 0 {
+			exclude = in(c.Exclude)
+		}
+		got := patternProblems(t, dir, in(c.Include), exclude)
+		if (len(selected) == 0 && !c.Refused && got != "") || ((len(selected) > 0 || c.Refused) && !strings.Contains(got, want)) {
+			t.Errorf("%q without %q: got %q, want %q", c.Include, c.Exclude, got, want)
+		}
+	}
+}
+
+func TestASpecThatRanOutsideThePatternAsVtcReadsItIsAProblem(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"cypress/e2e/a.cy.ts": ""})
+	if got := patternProblems(t, dir, []string{"cypress/e2e/*.cy.js"}, nil, "cypress/e2e/a.cy.ts"); !strings.Contains(got, "Cypress ran cypress/e2e/a.cy.ts, and vtc reads its specPattern as one that leaves it out (fix: ") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestAFolderWrittenInAnotherCaseIsFoundWhereTheDiskFindsIt(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"cypress/e2e/a.cy.ts": "", "cypress/e2e/b.CY.ts": ""})
+	want := ""
+	if _, err := os.Stat(filepath.Join(dir, "Cypress")); err == nil {
+		want = "the specPattern of Cypress selects cypress/e2e/a.cy.ts, and no glob of files does"
+	}
+	if got := patternProblems(t, dir, []string{"Cypress/e2e/*.cy.ts"}, nil); (got == "") != (want == "") || !strings.Contains(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
