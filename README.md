@@ -970,7 +970,7 @@ jobs:
       - run: vtc playwright test --shard ${{ matrix.shard }}
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: "shard-${{ matrix.shard }}", path: ".vtc/playwright/${{ matrix.shard }}"}
+        with: {name: "playwright-shard-${{ matrix.shard }}", path: ".vtc/playwright/${{ matrix.shard }}"}
   check:
     needs: shard
     if: always()
@@ -980,9 +980,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {name: plan, path: .vtc}
       - uses: actions/download-artifact@v4
-        with: {pattern: "shard-*", path: .vtc/playwright}
-      - run: vtc playwright check .vtc/playwright-plan.json .vtc/playwright/shard-* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY"
-      - run: vtc playwright times merge .vtc/playwright/shard-* --out .vtc/playwright-times.json
+        with: {pattern: "playwright-shard-*", path: .vtc/playwright}
+      - run: vtc playwright check .vtc/playwright-plan.json .vtc/playwright/playwright-shard-* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY"
+      - run: vtc playwright times merge .vtc/playwright/playwright-shard-* --out .vtc/playwright-times.json
 ```
 
 <a id="spec-files"></a>
