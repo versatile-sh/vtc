@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/url"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -55,22 +55,43 @@ func (n junitNote) text() string {
 }
 
 type matcher struct {
-	at      bases
-	planned map[string]bool
-	dotted  map[string][]string
-	specs   map[string]*SpecResult
-	order   []string
-	odd     []string
+	o      Options
+	at     bases
+	listed map[string]bool
+	dotted map[string][]string
+	specs  map[string]*SpecResult
+	order  []string
+	odd    []*stray
 }
 
-func newMatcher(dir string, planned []string) *matcher {
-	m := &matcher{at: folders(dir), planned: map[string]bool{}, dotted: map[string][]string{}, specs: map[string]*SpecResult{}}
-	for _, p := range planned {
-		m.planned[p] = true
-		name := strings.ReplaceAll(strings.TrimSuffix(p, path.Ext(p)), "/", ".")
-		m.dotted[name] = append(m.dotted[name], p)
+type stray struct {
+	test string
+	why  string
+	more int
+}
+
+func (m *matcher) problem(test, why string) {
+	if i := slices.IndexFunc(m.odd, func(s *stray) bool { return why != "" && s.why == why }); i >= 0 {
+		m.odd[i].more++
+		return
+	}
+	m.odd = append(m.odd, &stray{test: test, why: why})
+}
+
+func newMatcher(o Options, dir string, listed []string) *matcher {
+	m := &matcher{o: o, at: folders(dir), listed: map[string]bool{}, dotted: map[string][]string{}, specs: map[string]*SpecResult{}}
+	for _, p := range listed {
+		m.listed[p] = true
+		m.dotted[o.reading(p)] = append(m.dotted[o.reading(p)], p)
 	}
 	return m
+}
+
+func (m *matcher) under(name string) []string {
+	for name != "" && len(m.dotted[name]) == 0 {
+		name = name[:max(0, strings.LastIndexByte(name, '.'))]
+	}
+	return m.dotted[name]
 }
 
 func (m *matcher) read(name string, raw []byte) error {
@@ -92,12 +113,21 @@ func (m *matcher) read(name string, raw []byte) error {
 }
 
 type owner struct {
-	file string
-	name string
+	file  string
+	name  string
+	suite string
+}
+
+func (m *matcher) names(suite string) bool {
+	if m.o.Unit == UnitName {
+		return len(m.under(m.o.reading(suite))) > 0
+	}
+	return m.listed[m.at.relative(filePath(suite))]
 }
 
 func (m *matcher) suite(name string, s junitSuite, above owner) error {
 	hints := above
+	hints.suite = s.Name
 	if s.File != "" {
 		hints.file = s.File
 	}
@@ -106,7 +136,7 @@ func (m *matcher) suite(name string, s junitSuite, above owner) error {
 			hints.file = p.Value
 		}
 	}
-	if m.planned[m.at.relative(filePath(s.Name))] {
+	if m.names(s.Name) {
 		hints.name = s.Name
 	}
 	for _, c := range s.Cases {
@@ -115,7 +145,7 @@ func (m *matcher) suite(name string, s junitSuite, above owner) error {
 		}
 	}
 	for _, e := range s.Errors {
-		m.odd = append(m.odd, fmt.Sprintf("%s reports an error outside a test: %s (fix: read the log of the shard)", name, firstLine(e.text())))
+		m.problem(fmt.Sprintf("%s reports an error outside a test: %s (fix: read the log of the shard)", name, firstLine(e.text())), "")
 	}
 	for _, inner := range s.Suites {
 		if err := m.suite(name, inner, hints); err != nil {
@@ -128,12 +158,15 @@ func (m *matcher) suite(name string, s junitSuite, above owner) error {
 func (m *matcher) test(name string, c junitCase, hints owner) error {
 	found := m.owners(c, hints)
 	if len(found) != 1 {
-		why := "names no spec of this shard"
-		if len(found) > 1 {
-			why = "names " + strings.Join(found, " and ")
+		why, fix := "names no listed spec", "make the reporter write the spec path in the file attribute, relative to the folder of the step"
+		if m.o.Unit == UnitName {
+			fix = "make command run only the specs it is given, and list print each name as the runner writes it in classname"
 		}
-		m.odd = append(m.odd, fmt.Sprintf("%s: the test %q (file %q, classname %q) %s, so vtc cannot tell which spec ran it (fix: make the reporter write the spec path in the file attribute, relative to the folder of the step)",
-			name, c.Name, c.File, c.Class, why))
+		if len(found) > 1 {
+			why, fix = "names "+strings.Join(found, " and "), "make the file, the classname and the suite of each case point at one spec"
+		}
+		m.problem(fmt.Sprintf("%s: the test %q", name, c.Name), fmt.Sprintf(" (file %q, classname %q, suite %q) %s, so vtc cannot tell which spec ran it (fix: %s)",
+			cmp.Or(c.File, hints.file), c.Class, hints.suite, why, fix))
 		return nil
 	}
 	ms, timed, err := milliseconds(c.Time)
@@ -146,7 +179,8 @@ func (m *matcher) test(name string, c junitCase, hints owner) error {
 		m.specs[found[0]] = spec
 		m.order = append(m.order, found[0])
 	}
-	t := testOf(c, found[0])
+	t := testOf(c)
+	t.Name = m.caseName(c, found[0])
 	if timed {
 		sum := value(spec.MS) + ms
 		t.MS, spec.MS = &ms, &sum
@@ -157,43 +191,39 @@ func (m *matcher) test(name string, c junitCase, hints owner) error {
 
 func (m *matcher) owners(c junitCase, hints owner) []string {
 	found := map[string]bool{}
+	if m.o.Unit == UnitName {
+		for _, spec := range slices.Concat(m.under(m.o.reading(c.Class)), m.under(m.o.reading(hints.name))) {
+			found[spec] = true
+		}
+		return slices.Sorted(maps.Keys(found))
+	}
 	for _, h := range []string{cmp.Or(c.File, hints.file), c.Class, hints.name} {
-		if p := m.at.relative(filePath(h)); h != "" && m.planned[p] {
+		if p := m.at.relative(filePath(h)); h != "" && m.listed[p] {
 			found[p] = true
 		}
 	}
-	class := c.Class
-	if class == "" {
-		class = c.Name
-	}
-	for prefix := class; prefix != ""; {
-		if specs := m.dotted[prefix]; len(specs) > 0 {
-			if !slices.ContainsFunc(specs, func(p string) bool { return found[p] }) {
-				for _, p := range specs {
-					found[p] = true
-				}
-			}
-			break
+	specs := m.under(cmp.Or(c.Class, c.Name))
+	if !slices.ContainsFunc(specs, func(p string) bool { return found[p] }) {
+		for _, p := range specs {
+			found[p] = true
 		}
-		cut := strings.LastIndexByte(prefix, '.')
-		if cut < 0 {
-			break
-		}
-		prefix = prefix[:cut]
 	}
-	out := make([]string, 0, len(found))
-	for p := range found {
-		out = append(out, p)
-	}
-	slices.Sort(out)
-	return out
+	return slices.Sorted(maps.Keys(found))
 }
 
+var drive = regexp.MustCompile(`^/[A-Za-z]:/`)
+
 func filePath(s string) string {
-	if u, err := url.Parse(s); err == nil && u.Scheme == "file" {
-		return filepath.FromSlash(u.Path)
+	u, err := url.Parse(s)
+	switch {
+	case err != nil || u.Scheme != "file":
+		return s
+	case u.Host == ".":
+		return filepath.FromSlash(u.Host + u.Path)
+	case drive.MatchString(u.Path):
+		return filepath.FromSlash(u.Path[1:])
 	}
-	return s
+	return filepath.FromSlash(u.Path)
 }
 
 var grouped = regexp.MustCompile(`^[0-9]{1,3}(,[0-9]{3})+\.[0-9]+$`)
@@ -213,8 +243,8 @@ func milliseconds(given *string) (ms int64, timed bool, err error) {
 	return int64(math.Round(f * 1000)), true, nil
 }
 
-func testOf(c junitCase, spec string) TestResult {
-	t := TestResult{Name: caseName(c, spec), Result: Pass}
+func testOf(c junitCase) TestResult {
+	t := TestResult{Result: Pass}
 	bad := slices.Concat(c.Failures, c.Errors)
 	flaky := slices.Concat(c.FlakyFailures, c.FlakyErrors)
 	switch {
@@ -237,20 +267,32 @@ func testOf(c junitCase, spec string) TestResult {
 
 const nameSep = " › "
 
-func caseName(c junitCase, spec string) string {
+func (m *matcher) caseName(c junitCase, spec string) string {
 	class := strings.TrimPrefix(c.Class, "./")
-	dotted := strings.ReplaceAll(strings.TrimSuffix(spec, path.Ext(spec)), "/", ".")
-	if rest, ok := strings.CutPrefix(class, dotted); ok && (rest == "" || rest[0] == '.') {
+	if class == spec {
+		return c.Name
+	}
+	read := class
+	if m.o.Unit == UnitName {
+		read = m.o.reading(class)
+	}
+	if rest, ok := strings.CutPrefix(read, m.o.reading(spec)); ok && (rest == "" || rest[0] == '.') {
 		class = strings.TrimPrefix(rest, ".")
 	}
-	if class == "" || class == spec || strings.HasPrefix(c.Name, class) {
+	if class == "" || strings.HasPrefix(c.Name, class) {
 		return c.Name
 	}
 	return class + nameSep + c.Name
 }
 
 func (m *matcher) results() Results {
-	out := Results{Runner: Name, Specs: []SpecResult{}, Problems: m.odd}
+	out := Results{Runner: Name, Specs: []SpecResult{}}
+	for _, s := range m.odd {
+		if s.more > 0 {
+			s.test += fmt.Sprintf(" and %d like it", s.more)
+		}
+		out.Problems = append(out.Problems, s.test+s.why)
+	}
 	for _, p := range m.order {
 		s := *m.specs[p]
 		s.Tests = numbered(s.Tests)
@@ -277,7 +319,7 @@ type mergedSuites struct {
 
 type mergedSuite struct {
 	Name     string       `xml:"name,attr"`
-	File     string       `xml:"file,attr"`
+	File     string       `xml:"file,attr,omitempty"`
 	Tests    int          `xml:"tests,attr"`
 	Failures int          `xml:"failures,attr"`
 	Errors   int          `xml:"errors,attr"`
@@ -289,7 +331,7 @@ type mergedSuite struct {
 type mergedCase struct {
 	Name    string       `xml:"name,attr"`
 	Class   string       `xml:"classname,attr"`
-	File    string       `xml:"file,attr"`
+	File    string       `xml:"file,attr,omitempty"`
 	Time    string       `xml:"time,attr"`
 	Failure *mergedNote  `xml:"failure"`
 	Error   *mergedNote  `xml:"error"`
@@ -306,18 +348,23 @@ func note(text string) *mergedNote {
 	return &mergedNote{Message: firstLine(text), Text: text}
 }
 
-// JUnit writes specs as one JUnit document, a suite per spec in path order; a spec that failed outside a test holds one error case.
-func JUnit(name string, specs []SpecResult) ([]byte, error) {
+// JUnit writes specs, each one a unit, as one JUnit document, a suite per spec in path order; a spec that failed outside a test holds
+// one error case, and only a spec that is a file has a file attribute.
+func JUnit(name, unit string, specs []SpecResult) ([]byte, error) {
 	root := mergedSuites{Name: name}
 	var ms int64
 	for _, s := range sortedSpecs(specs) {
-		suite := mergedSuite{Name: s.Path, File: s.Path, Time: seconds(value(s.MS))}
+		file := s.Path
+		if unit == UnitName {
+			file = ""
+		}
+		suite := mergedSuite{Name: s.Path, File: file, Time: seconds(value(s.MS))}
 		if s.Error != "" {
-			suite.Cases = append(suite.Cases, mergedCase{Name: s.Path, Class: s.Path, File: s.Path, Time: seconds(0), Error: note(s.Error)})
+			suite.Cases = append(suite.Cases, mergedCase{Name: s.Path, Class: s.Path, File: file, Time: seconds(0), Error: note(s.Error)})
 			suite.Errors++
 		}
 		for _, t := range s.Tests {
-			c := mergedCase{Name: t.Name, Class: s.Path, File: s.Path, Time: seconds(value(t.MS))}
+			c := mergedCase{Name: t.Name, Class: s.Path, File: file, Time: seconds(value(t.MS))}
 			switch {
 			case t.Result == Fail:
 				c.Failure = note(t.Message)

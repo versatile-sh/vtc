@@ -15,9 +15,10 @@ const (
 	defaultCost = time.Second
 )
 
-// Input is the specs to pack into Count shards, or shards of Target each: Times are recorded times by path, Start is what a shard
-// takes to start, PerSpec what a spec costs beside its time, and Default the time of a spec with no time and no size.
+// Input is the specs to pack into Count shards, or shards of Target each: Unit says what they are, Times are recorded times by path,
+// Start is what a shard takes to start, PerSpec what a spec costs beside its time, and Default the time of one with no time and no size.
 type Input struct {
+	Unit    string
 	Specs   []File
 	Times   map[string]time.Duration
 	Count   int
@@ -27,10 +28,10 @@ type Input struct {
 	Default time.Duration
 }
 
-// PlannedSpec is one spec of a plan with its estimate; Known is false when the estimate is a guess from its size.
+// PlannedSpec is one spec of a plan with its estimate; Known is false when the estimate is a guess, from its size when it has one.
 type PlannedSpec struct {
 	Path       string `json:"path"`
-	Size       int64  `json:"size"`
+	Size       int64  `json:"size,omitempty"`
 	EstimateMS int64  `json:"estimate_ms"`
 	Known      bool   `json:"known"`
 }
@@ -42,7 +43,7 @@ type PlannedShard struct {
 	EstimateMS int64    `json:"estimate_ms"`
 }
 
-// Layout is the shards of one split; Balanced is false when no recorded time guided it and only file sizes did.
+// Layout is the shards of one split; Balanced is false when no recorded time guided it.
 type Layout struct {
 	Specs    []PlannedSpec
 	Shards   []PlannedShard
@@ -56,7 +57,7 @@ func Build(in Input) (Layout, error) {
 	if len(in.Specs) == 0 {
 		return Layout{}, fmt.Errorf("%w to plan (fix: check files or list)", ErrNoSpecs)
 	}
-	specs, costs := estimate(in)
+	specs, costs, blank := estimate(in)
 	out := Layout{Specs: specs}
 	var total, heaviest time.Duration
 	items := make([]partition.Item, len(out.Specs))
@@ -89,8 +90,12 @@ func Build(in Input) (Layout, error) {
 		out.Shards = append(out.Shards, shard)
 	}
 	switch {
+	case !out.Balanced && in.Unit == UnitName:
+		out.Notes = append(out.Notes, "no recorded time: every name weighs the same, so the estimates are guesses until a run records times")
 	case !out.Balanced:
 		out.Notes = append(out.Notes, "no recorded time: balanced by file size, so the estimates are guesses until a run records times")
+	case guessed > 0 && in.Unit == UnitName:
+		out.Notes = append(out.Notes, fmt.Sprintf("%d of %d names have no recorded time and are estimated at %s each", guessed, len(items), blank.Round(time.Millisecond)))
 	case guessed > 0:
 		out.Notes = append(out.Notes, fmt.Sprintf("%d of %d specs have no recorded time and are estimated from their size", guessed, len(items)))
 	}
@@ -112,10 +117,10 @@ func countFor(total, room time.Duration, most int) int {
 	return min(most, max(1, int((total+room-1)/room)))
 }
 
-func estimate(in Input) ([]PlannedSpec, []time.Duration) {
+func estimate(in Input) (specs []PlannedSpec, costs []time.Duration, blank time.Duration) {
 	files := slices.Clone(in.Specs)
 	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	specs, costs := make([]PlannedSpec, len(files)), make([]time.Duration, len(files))
+	specs, costs = make([]PlannedSpec, len(files)), make([]time.Duration, len(files))
 	var rates []float64
 	var known []time.Duration
 	for i, f := range files {
@@ -135,7 +140,7 @@ func estimate(in Input) ([]PlannedSpec, []time.Duration) {
 		slices.Sort(rates)
 		rate = rates[len(rates)/2]
 	}
-	blank := cmp.Or(in.Default, defaultCost)
+	blank = cmp.Or(in.Default, defaultCost)
 	if in.Default == 0 && len(known) > 0 {
 		slices.Sort(known)
 		blank = known[len(known)/2]
@@ -150,5 +155,5 @@ func estimate(in Input) ([]PlannedSpec, []time.Duration) {
 		}
 		specs[i].EstimateMS = costs[i].Round(time.Millisecond).Milliseconds()
 	}
-	return specs, costs
+	return specs, costs, blank
 }

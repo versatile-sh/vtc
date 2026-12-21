@@ -36,6 +36,25 @@ gates:
           shards: 2
           list: "find tests -name '*.spec'"
           command: "sh runner.sh {results} {specs}"
+      - id: classes
+        run: sh classes.sh .
+        split:
+          by: spec
+          unit: name
+          shards: 2
+          list: cat classes.txt
+          each: --tests {}
+          command: sh classes.sh {results} {specs}
+      - id: filter
+        run: sh filter.sh .
+        split:
+          by: spec
+          unit: name
+          shards: 2
+          list: cat classes.txt
+          each: Name~{}.
+          join: "|"
+          command: sh filter.sh {results} {specs}
 `
 
 const specRunner = `out=$1; shift
@@ -57,12 +76,40 @@ code=0
 exit $code
 `
 
+const classRunner = `out=$1; shift
+{
+  echo '<testsuites>'
+  while [ $# -gt 0 ]; do
+    [ "$1" = --tests ] || { echo "no selector: $1" >&2; exit 3; }
+    printf '<testsuite name="%s"><testcase classname="%s" name="works" time="0.5"/></testsuite>' "$2" "$2"
+    shift 2
+  done
+  [ -n "$EXTRA" ] && printf '<testsuite name="x"><testcase classname="%s" name="works"/></testsuite>' "$EXTRA"
+  echo '</testsuites>'
+} > "$out/junit.xml"
+`
+
+const filterRunner = `out=$1
+[ $# -eq 2 ] || { echo "not one filter" >&2; exit 3; }
+{
+  echo '<testsuites><testsuite name="all">'
+  printf '%s\n' "$2" | tr '|' '\n' | while IFS= read -r one; do
+    one=${one#Name~}
+    printf '<testcase classname="%s" name="works" time="0.5"/>' "${one%.}"
+  done
+  echo '</testsuite></testsuites>'
+} > "$out/junit.xml"
+`
+
 const oddSpec = "tests/it's $(touch pwned) `touch pwned2`;.spec"
+
+const classList = "shop.CartTest\nshop.CartTest$Inner\nshop.CartTestExtra\nshop.It's $(touch pwned) `touch pwned2`;\n"
 
 func specProject(t *testing.T, more map[string]string) (string, app.Env) {
 	t.Helper()
 	dir := t.TempDir()
-	files := map[string]string{"vtc.yml": specYML, "runner.sh": specRunner, oddSpec: `<testcase name="odd" time="0.01"/>`}
+	files := map[string]string{"vtc.yml": specYML, "runner.sh": specRunner, "classes.sh": classRunner, "filter.sh": filterRunner, "classes.txt": classList,
+		oddSpec: `<testcase name="odd" time="0.01"/>`}
 	for i := range 5 {
 		files["tests/s"+strconv.Itoa(i)+".spec"] = `<testcase name="t1" time="` + strconv.Itoa(i+1) + `"/><testcase name="t2" time="0.5"/>`
 	}
@@ -134,6 +181,42 @@ func TestSpecShardsAcrossMachinesRunEverySpecOnce(t *testing.T) {
 	}
 }
 
+func TestNamesReachTheRunnerAsListed(t *testing.T) {
+	for _, task := range []string{"classes", "filter"} {
+		t.Run(task, func(t *testing.T) {
+			dir, env := specProject(t, nil)
+			if r := cli(t, env, "spec", "plan", task, "--shards", "2"); r.code != app.ExitOK || !strings.Contains(r.stdout, "every name weighs the same") {
+				t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+			}
+			junit := filepath.Join(dir, "all.xml")
+			r := cli(t, env, append([]string{"spec", "check", "--junit", junit, ".vtc/spec-plan.json"}, shards(t, env, 2, app.ExitOK)...)...)
+			if r.code != app.ExitOK || !strings.Contains(r.stdout, "every one of the 4 specs ran exactly once") {
+				t.Errorf("check: %d\n%s%s", r.code, r.stdout, r.stderr)
+			}
+			if data, err := os.ReadFile(junit); err != nil || !strings.Contains(string(data), `classname="shop.CartTest$Inner"`) || strings.Contains(string(data), "file=") {
+				t.Errorf("a name is no file: %v\n%s", err, data)
+			}
+			for _, name := range []string{"pwned", "pwned2"} {
+				if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+					t.Errorf("a name ran as a command and made %s", name)
+				}
+			}
+		})
+	}
+}
+
+func TestSpecCheckFailsWhenARunnerRunsAnotherName(t *testing.T) {
+	_, env := specProject(t, nil)
+	env = withEnv(env, "EXTRA=shop.CartTestExtra")
+	if r := cli(t, env, "spec", "plan", "classes", "--shards", "4"); r.code != app.ExitOK {
+		t.Fatalf("%s%s", r.stdout, r.stderr)
+	}
+	r := cli(t, env, append([]string{"spec", "check", ".vtc/spec-plan.json"}, shards(t, env, 4, -1)...)...)
+	if r.code != app.ExitFail || !strings.Contains(r.stdout, "shop.CartTestExtra ran and is not in this shard") {
+		t.Errorf("a class that also runs in the shards of the others must fail the check, got %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
 func TestSpecCheckFailsWhenAShardHidesOrDropsWork(t *testing.T) {
 	for name, c := range map[string]struct {
 		env  string
@@ -141,7 +224,7 @@ func TestSpecCheckFailsWhenAShardHidesOrDropsWork(t *testing.T) {
 		want string
 	}{
 		"a spec that did not run":     {"SKIPS=tests/s3.spec", nil, "missing tests/s3.spec"},
-		"a spec nobody planned":       {"EXTRA=tests/other.spec", nil, "names no spec of this shard"},
+		"a spec nobody planned":       {"EXTRA=tests/other.spec", nil, "names no listed spec"},
 		"a failure with exit 0":       {"HIDES=1", map[string]string{"tests/s1.spec": `<testcase name="t"><failure message="boom"/></testcase>`}, "tests/s1.spec › t: boom"},
 		"a spec with no test":         {"HIDES=1", map[string]string{"tests/none.spec": ""}, "missing tests/none.spec"},
 		"a file the runner cut short": {"HIDES=1", map[string]string{"tests/s1.spec": "<testcase"}, "wrote no results"},
@@ -183,9 +266,10 @@ func TestASpecShardRefusesATreeThePlanDidNotSee(t *testing.T) {
 }
 
 func TestVtcRunSplitsSpecsAndAgreesWithTheUnsplitRun(t *testing.T) {
-	for _, task := range []string{"api", "named"} {
+	for _, task := range []string{"api", "named", "classes", "filter"} {
 		t.Run(task, func(t *testing.T) {
-			_, env := specProject(t, nil)
+			dir, env := specProject(t, nil)
+			commitAll(t, dir, ".vtc/\n")
 			if r := cli(t, env, "verify"); !strings.Contains(r.stdout, "ok    "+task+": ") {
 				t.Fatalf("verify: %s%s", r.stdout, r.stderr)
 			}
@@ -216,7 +300,7 @@ func TestVtcPlanOfASpecTaskNamesTheRightCommand(t *testing.T) {
 	if r := cli(t, env, "plan", "api", "--shards", "2"); r.code != app.ExitUsage || !strings.Contains(r.stderr, "vtc spec plan api --shards n") {
 		t.Errorf("got %d %s", r.code, r.stderr)
 	}
-	if r := cli(t, env, "spec", "plan", "unit", "--shards", "2"); r.code != app.ExitUsage || !strings.Contains(r.stderr, "not split by spec files") {
+	if r := cli(t, env, "spec", "plan", "unit", "--shards", "2"); r.code != app.ExitUsage || !strings.Contains(r.stderr, "not split by specs") {
 		t.Errorf("got %d %s", r.code, r.stderr)
 	}
 }

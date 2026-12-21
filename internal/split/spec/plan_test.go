@@ -67,6 +67,18 @@ func TestAnUnknownSpecCostsItsSizeAtTheMedianRate(t *testing.T) {
 	}
 }
 
+func TestNamesWeighTheSameUntilTheyHaveATime(t *testing.T) {
+	in := spec.Input{Unit: spec.UnitName, Specs: []spec.File{{Path: "a"}, {Path: "b"}, {Path: "c"}, {Path: "d"}}, Count: 2, Default: 7 * time.Second}
+	first := build(t, in)
+	if notes := strings.Join(first.Notes, " "); first.Balanced || !strings.Contains(notes, "every name weighs the same") || strings.Contains(notes, "size") || first.Shards[0].EstimateMS != 14000 {
+		t.Errorf("a first plan of names knows no size and must say so: %+v", first)
+	}
+	in.Times = map[string]time.Duration{"a": time.Second}
+	if notes := strings.Join(build(t, in).Notes, " "); !strings.Contains(notes, "3 of 4 names have no recorded time and are estimated at 7s each") {
+		t.Errorf("notes: %v", notes)
+	}
+}
+
 func TestBuildIsTheSameWhateverTheOrder(t *testing.T) {
 	in := spec.Input{Specs: files(23), Count: 5}
 	want := build(t, in)

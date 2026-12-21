@@ -88,12 +88,8 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 			}
 		}
 	}
-	planned := make([]string, len(p.Specs))
-	for i, s := range p.Specs {
-		planned[i] = s.Path
-	}
-	if err := CheckRan(planned, ran); err != nil {
-		v.incomplete("%v (fix: read the log of the shard that was given the spec; a spec with no test leaves nothing in JUnit, so exclude it with ! in files)", err)
+	if err := CheckRan(p.Listed(), ran); err != nil {
+		v.incomplete("%v (fix: read the log of the shard that was given the spec, and leave a spec with no test out of files or list)", err)
 	}
 	slices.SortFunc(v.Shards, func(a, b ShardVerdict) int { return a.Index - b.Index })
 	v.Specs = sortedSpecs(v.Specs)

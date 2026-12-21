@@ -3,6 +3,7 @@ package spec_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -30,10 +31,21 @@ func step(shards int, options map[string][]string) port.Step {
 	return port.Step{ID: "api", Run: []string{"rspec"}, Split: &port.Split{By: lib.Name, Shards: shards, Options: given}}
 }
 
+func project(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name := range strings.Lines(listing) {
+		if err := os.WriteFile(filepath.Join(dir, strings.TrimSpace(name)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
 func TestPlanGivesEachSpecToOneShard(t *testing.T) {
 	s := spec.Splitter{By: lib.Name, Self: "/opt/vtc", Shell: printing(listing, nil)}
 	req := port.SplitRequest{Step: step(2, nil), Times: map[string]time.Duration{"a_spec.rb": 9 * time.Second, "b_spec.rb": time.Second, "c_spec.rb": time.Second}}
-	req.Root = t.TempDir()
+	req.Root = project(t)
 	p, err := s.Verify(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -64,9 +76,14 @@ func TestPlanGivesEachSpecToOneShard(t *testing.T) {
 
 func TestOnlyNarrowsThePlan(t *testing.T) {
 	s := spec.Splitter{By: lib.Name, Self: "vtc", Shell: printing(listing, nil)}
-	p, err := s.Plan(t.Context(), port.SplitRequest{Step: step(3, nil), Root: t.TempDir(), Only: []string{"b_spec.rb"}})
+	p, err := s.Plan(t.Context(), port.SplitRequest{Step: step(3, nil), Root: project(t), Only: []string{"b_spec.rb"}})
 	if err != nil || len(p.Shards) != 1 || !slices.Equal(p.Units.All, []string{"b_spec.rb"}) {
-		t.Errorf("got %+v, %v", p, err)
+		t.Fatalf("got %+v, %v", p, err)
+	}
+	_, packed, _ := strings.Cut(p.Shards[0].Run[0], ` "$@" -- `)
+	packed, _, _ = strings.Cut(packed, " ")
+	if got, err := lib.Unpack([]string{packed}); err != nil || len(got) != 3 {
+		t.Errorf("a narrowed shard must still know every listed spec, got %v, %v", got, err)
 	}
 }
 
@@ -97,7 +114,7 @@ func TestReadNamesTheTestsOfEachSpec(t *testing.T) {
 }
 
 func TestWholeQuotesItsOptions(t *testing.T) {
-	s := spec.Splitter{By: lib.Name, Self: filepath.Join("/opt", "my tools", "vtc")}
+	s := spec.Splitter{By: lib.Name, Self: "/opt/my tools/vtc"}
 	got, err := s.Whole(step(2, map[string][]string{"list": {"echo \"it's\""}}))
 	if err != nil || !strings.Contains(strings.Join(got, "\n"), `'/opt/my tools/vtc' spec whole`) {
 		t.Errorf("got %+v, %v", got, err)

@@ -393,7 +393,7 @@ vtc.spec.plan/1  the plan file spec plan <task> --shards n writes (default .vtc/
   .specs array
   .specs[] object
   .specs[].path string
-  .specs[].size int
+  .specs[].size? int
   .specs[].estimate_ms int
   .specs[].known bool
   .overhead_ms int

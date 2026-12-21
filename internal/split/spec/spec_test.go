@@ -3,6 +3,7 @@ package spec_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,7 +65,12 @@ func TestOptionsThatCannotShardAreRefusedWithAFix(t *testing.T) {
 		"needs one of files":           func(m map[string][]string) { delete(m, "files") },
 		`unknown spec option "shared"`: set("shared", "x"),
 		"overhead is not a duration":   set("overhead", "ten"),
-		`the join "colon"`:             set("join", "colon"),
+		"the option join is not one":   set("join", ""),
+		`the unit "class"`:             set("unit", "class"),
+		"specs from list, not from":    set("unit", "name"),
+		"holds {} 0 times":             set("each", "--tests"),
+		"holds {} 2 times":             set("each", "{}={}"),
+		"quotes in each":               set("each", `--tests "{}"`),
 		"open brace":                   set("files", "tests/*.{js,ts"),
 		"holds a range":                set("files", "tests/{1..3}.py"),
 		"cannot be evaluated":          set("files", "tests/!(a).py"),
@@ -160,7 +166,7 @@ func TestAListCommandMustPrintEachSpecOnce(t *testing.T) {
 		"Loading...\nspec/a_spec.rb\n":       `printed "Loading..."`,
 		"../out_spec.rb\n":                   "leaves the folder",
 		"-x_spec.rb\n":                       "read as an option",
-		"\n":                                 "no spec file",
+		"\n":                                 "printed nothing",
 	} {
 		if _, err := o.List(t.Context(), dir, prints(out, nil)); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "(fix: ") {
 			t.Errorf("%q: want an error with a fix that says %q, got %v", out, want, err)
@@ -176,7 +182,7 @@ func TestPathsTheRunnerWouldMisreadAreRefused(t *testing.T) {
 	write(t, dir, map[string]string{"tests/a,b.py": "", "cypress/e2e/[id].cy.js": ""})
 	comma := parse(t, spec.Name, generic(func(m map[string][]string) { m["files"], m["join"] = []string{"tests/*"}, []string{"comma"} }))
 	_, err := comma.List(t.Context(), dir, nil)
-	refused(t, err, "a comma")
+	refused(t, err, `",", which join puts between specs`)
 	_, err = parse(t, spec.Cypress, nil).List(t.Context(), dir, nil)
 	refused(t, err, "reads as a pattern")
 }
@@ -186,11 +192,90 @@ func TestOneShardNeverPassesTheLimitOfACommandLine(t *testing.T) {
 	for i := range many {
 		many[i] = strings.Repeat("d", 50) + "/x.py"
 	}
-	if _, err := parse(t, spec.Name, generic(nil)).ShardCommand("vtc", many); err != nil {
+	if _, err := parse(t, spec.Name, generic(nil)).ShardCommand("vtc", many, nil); err != nil {
 		t.Errorf("one word per spec holds 170 KB: %v", err)
 	}
-	_, err := parse(t, spec.Name, generic(func(m map[string][]string) { m["join"] = []string{"comma"} })).ShardCommand("vtc", many)
-	refused(t, err, "plan more shards")
-	_, err = parse(t, spec.Cypress, nil).ShardCommand("vtc", many)
-	refused(t, err, "plan more shards")
+	for _, o := range []spec.Options{
+		parse(t, spec.Name, generic(func(m map[string][]string) { m["join"] = []string{"comma"} })),
+		parse(t, spec.Name, generic(func(m map[string][]string) { m["each"] = []string{"--only=" + strings.Repeat("x", 200) + "/{}"} })),
+		parse(t, spec.Cypress, nil),
+	} {
+		_, err := o.ShardCommand("vtc", many, nil)
+		refused(t, err, "plan more shards")
+	}
+}
+
+func named(t *testing.T, change func(map[string][]string)) spec.Options {
+	t.Helper()
+	given := map[string][]string{"unit": {"name"}, "list": {"print"}, "command": {"run {specs} {results}"}}
+	if change != nil {
+		change(given)
+	}
+	return parse(t, spec.Name, given)
+}
+
+func TestEachAndJoinWriteTheSpecsOfAShard(t *testing.T) {
+	for _, c := range []struct{ each, join, want string }{
+		{"{}", "space", `shop.CartTest 'shop.Cart$Inner'`},
+		{"--tests {}", "space", `--tests shop.CartTest --tests 'shop.Cart$Inner'`},
+		{" -t={}  -v ", "space", `-t=shop.CartTest -v '-t=shop.Cart$Inner' -v`},
+		{"{}", "comma", `'shop.CartTest,shop.Cart$Inner'`},
+		{"Name~{}.", "|", `'Name~shop.CartTest.|Name~shop.Cart$Inner.'`},
+		{"binary_id(={})", " | ", `'binary_id(=shop.CartTest) | binary_id(=shop.Cart$Inner)'`},
+		{`"{}"`, " ", `'"shop.CartTest" "shop.Cart$Inner"'`},
+	} {
+		o := named(t, func(m map[string][]string) { m["each"], m["join"] = []string{c.each}, []string{c.join} })
+		got, err := o.ShardCommand("vtc", []string{"shop.CartTest", "shop.Cart$Inner"}, nil)
+		if want := "; (run " + c.want + ` "$vtc_d"` + "\n); "; err != nil || !strings.Contains(got, want) {
+			t.Errorf("each %q join %q: want %s in\n%s, %v", c.each, c.join, want, got, err)
+		}
+	}
+}
+
+func TestAListOfNamesIsTakenAsPrinted(t *testing.T) {
+	list := func(o spec.Options, out string) ([]spec.File, error) {
+		return o.List(t.Context(), t.TempDir(), func(context.Context, string, string) ([]byte, error) { return []byte(out), nil })
+	}
+	files, err := list(named(t, nil), "shop.Cart$Inner\r\n../shop::cart\nshop/Cart Test\n")
+	if err != nil || !slices.Equal(files, []spec.File{{Path: "../shop::cart"}, {Path: "shop.Cart$Inner"}, {Path: "shop/Cart Test"}}) {
+		t.Errorf("got %v, %v", files, err)
+	}
+	for _, c := range []struct{ join, out, want string }{
+		{"space", "", "printed nothing"},
+		{"space", "a\n\nb\n", "printed an empty name"},
+		{"space", "a\na\n", "names a twice"},
+		{"space", "a.B$C\na/B::C\n", "the names a.B$C and a/B::C, which JUnit classes cannot tell apart"},
+		{"space", "-a\n", "read as an option"},
+		{"space", "    a\n", "a blank at its start or end"},
+		{"space", "a\tb\n", "a control character"},
+		{"space", "a\xff\n", "not UTF-8"},
+		{"comma", "a,b\n", `",", which join puts between specs`},
+		{" | ", "a | b\n", `" | ", which join puts between specs`},
+		{"::", "a:\n", `"::", which join puts between specs`},
+	} {
+		_, err := list(named(t, func(m map[string][]string) { m["join"] = []string{c.join} }), c.out)
+		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "(fix: ") {
+			t.Errorf("join %q, %q: want an error with a fix that says %q, got %v", c.join, c.out, c.want, err)
+		}
+	}
+}
+
+func TestAPackedListingReadsBackTheSame(t *testing.T) {
+	many := []string{"it's $HOME", "é"}
+	for i := range 30000 {
+		many = append(many, fmt.Sprintf("com.example.shop.p%d.Test%x", i%97, i*7919))
+	}
+	packed, err := spec.Pack(many)
+	if err != nil || len(packed) < 2 {
+		t.Fatalf("a listing over one word must take more than one, got %d, %v", len(packed), err)
+	}
+	if got, err := spec.Unpack(packed); err != nil || !slices.Equal(got, many) {
+		t.Errorf("got %d of %d specs, %v", len(got), len(many), err)
+	}
+	for _, bad := range [][]string{{"?"}, {packed[0]}, nil} {
+		_, err := spec.Unpack(bad)
+		refused(t, err, "a listing that cannot be read")
+	}
+	_, err = spec.Collector("gotest", "{}")
+	refused(t, err, "vtc did not write")
 }

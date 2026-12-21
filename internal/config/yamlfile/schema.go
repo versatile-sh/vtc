@@ -68,7 +68,7 @@ var descriptions = map[string]string{
 	"split.shards":        "A fixed number of shards.",
 	"split.packages":      "gotest: the package patterns to list, default ./...",
 	"split.flags":         "gotest: the go test flags every shard runs with.",
-	"split.command":       "gotest: the command template, with {flags} and {packages}. spec: the command of one shard, with {specs} where the spec paths go and {results} for the empty folder it writes its JUnit files to.",
+	"split.command":       "gotest: the command template, with {flags} and {packages}. spec: the command of one shard, with {specs} where its specs go, quoted by vtc, and {results} for the empty folder it writes its JUnit files to.",
 	"split.tests":         "gotest: true lets a package over the target be cut by top-level test.",
 	"split.subtests":      "gotest: false keeps a test whole although its subtests are known; with tests: true a dominant test is cut by its first-level subtests.",
 	"split.nocut":         "gotest: patterns of tests never cut by subtest, each a test name or \"<package> <Test>\" with path.Match wildcards; use it for a test that asserts over all its subtests after they ran.",
@@ -84,9 +84,11 @@ var descriptions = map[string]string{
 	"split.package-env":   "gotest, plan --shards: entries of the form import-path=NAME=value, or import-path/...=NAME=value, set for the matching packages, which run in a go test command of their own.",
 	"split.args":          "playwright: the words after npx playwright test in run; cypress: the words after npx cypress run in run.",
 	"split.files":         "spec and cypress: globs of the spec files, relative to the step's directory, with *, ?, **, [ab], {a,b} and @(a|b); a leading ! excludes and the last match wins. cypress defaults to cypress/e2e/**/*.cy.{js,jsx,ts,tsx}.",
-	"split.list":          "spec: instead of files, a command that prints one spec path per line.",
-	"split.join":          "spec: space gives the command one word per spec, comma one word with every spec; default space.",
-	"split.default":       "spec and cypress: the time of a spec with no recorded time and no size; playwright: the time of an unknown test.",
+	"split.unit":          "spec: what one spec is: file, the default, or name for a runner that selects by class, package or test binary, with the names from list.",
+	"split.list":          "spec: instead of files, a command that prints one spec per line: the path of a file or, with unit: name, a name.",
+	"split.each":          "spec: how one spec is written in the command, with {} once where it goes, such as --tests {}; default {}.",
+	"split.join":          "spec: space, the default, gives the command separate words for each spec; comma, or any other text such as \" | \", gives it one word with every spec and that text between them.",
+	"split.default":       "spec and cypress: the time of a spec with no recorded time and no size, as every name has none; playwright: the time of an unknown test.",
 }
 
 var overrides = map[string]map[string]any{
@@ -98,7 +100,7 @@ var overrides = map[string]map[string]any{
 	"stepDef.dir":     {"not": map[string]any{"anyOf": []any{map[string]any{"pattern": `^/`}, map[string]any{"pattern": `(^|/)\.\.(/|$)`}}}},
 }
 
-var splitOptions = []string{"packages", "flags", "command", "tests", "subtests", "nocut", "binaries", "min", "overhead", "timeout-scope", "local", "overlap", "debug", "modules", "package-flags", "package-env", "args", "files", "list", "join", "default"}
+var splitOptions = []string{"packages", "flags", "command", "tests", "subtests", "nocut", "binaries", "min", "overhead", "timeout-scope", "local", "overlap", "debug", "modules", "package-flags", "package-env", "args", "unit", "files", "list", "each", "join", "default"}
 
 type builder struct{ names Names }
 

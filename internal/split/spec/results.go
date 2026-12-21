@@ -173,15 +173,15 @@ func (r Results) Took() time.Duration {
 	return time.Duration(ms) * time.Millisecond
 }
 
-// Collect reads what the runner left in the results folder of one shard, run in dir over the planned specs; record is the folder of
-// the results file. What matches no single planned spec, and a planned spec with no result, become problems and never a pass.
-func (o Options) Collect(dir, results, record string, planned []string) (Results, error) {
+// Collect reads what one shard, run in dir over the planned specs of the listed ones, left in the results folder; record is the folder
+// of the results file. What names no single listed spec, a spec of another shard and a planned spec with no result become problems.
+func (o Options) Collect(dir, results, record string, planned, listed []string) (Results, error) {
 	var out Results
 	var err error
 	if o.By == Cypress {
 		out, err = o.collectCypress(dir, results, record)
 	} else {
-		out, err = collectJUnit(dir, results, planned)
+		out, err = o.collectJUnit(dir, results, listed)
 	}
 	if err != nil {
 		return Results{}, err
@@ -190,7 +190,7 @@ func (o Options) Collect(dir, results, record string, planned []string) (Results
 	for _, s := range out.Specs {
 		ran[s.Path] = true
 		if !slices.Contains(planned, s.Path) {
-			out.Problems = append(out.Problems, fmt.Sprintf("%s ran and is not in this shard (fix: make the command run only the specs it is given)", s.Path))
+			out.Problems = append(out.Problems, fmt.Sprintf("%s ran and is not in this shard (fix: %s)", s.Path, o.foreignFix()))
 		}
 	}
 	for _, p := range planned {
@@ -202,14 +202,24 @@ func (o Options) Collect(dir, results, record string, planned []string) (Results
 	return out, nil
 }
 
+func (o Options) foreignFix() string {
+	if o.Unit == UnitName {
+		return "make command select exactly the names it is given, and leave out of list a name that runs with another, such as a nested class"
+	}
+	return "make command run only the specs it is given"
+}
+
 func (o Options) missingFix() string {
 	if o.By == Cypress {
 		return "read the log of the shard; if Cypress left the spec out, make files match the specPattern of its configuration"
 	}
-	return "read the log of the shard; a spec with no test leaves nothing in JUnit, so exclude it with ! in files when it has none"
+	if o.Unit == UnitName {
+		return "read the log of the shard; make list print the name as the runner writes it in classname, and leave out a name that holds no test"
+	}
+	return "read the log of the shard; a spec with no test leaves nothing in JUnit, so leave it out of files or list when it has none"
 }
 
-func collectJUnit(dir, results string, planned []string) (Results, error) {
+func (o Options) collectJUnit(dir, results string, listed []string) (Results, error) {
 	var names []string
 	files, err := walk(results, func(p string) bool { return strings.EqualFold(filepath.Ext(p), ".xml") }, true)
 	if err != nil {
@@ -221,7 +231,7 @@ func collectJUnit(dir, results string, planned []string) (Results, error) {
 	if len(names) == 0 {
 		return Results{}, refuse("the command wrote no JUnit file", "make command write its .xml files into {results}, and read the log if the runner stopped before")
 	}
-	m := newMatcher(dir, planned)
+	m := newMatcher(o, dir, listed)
 	for _, name := range names {
 		raw, err := os.ReadFile(filepath.Clean(filepath.Join(results, filepath.FromSlash(name))))
 		if err != nil {

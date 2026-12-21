@@ -41,8 +41,8 @@ const (
 var specCommand = command{
 	name: "spec", args: "plan|test|check|times ...", example: "vtc spec plan e2e --shards 4",
 	summary: "Shard a split: spec or cypress task across CI machines: plan, run one shard, check, merge timings.",
-	about: "vtc spec plan <task> --shards n   lists the spec files, packs them into n shards by recorded time, else by size,\n" +
-		"and writes the plan.\n" +
+	about: "vtc spec plan <task> --shards n   lists the specs, files or names, packs them into n shards by recorded time, and\n" +
+		"writes the plan.\n" +
 		"vtc spec test --plan <file> --shard <i>   runs the specs of shard i, from 0; writes its record.\n" +
 		"vtc spec check <plan> <record...>   proves every spec ran exactly once and passed, and writes one JUnit file and\n" +
 		"the Markdown summary.\n" +
@@ -133,7 +133,7 @@ func specSplitter(env Env, step port.Step) (specsplit.Splitter, error) {
 	}
 	s, ok := sp.(specsplit.Splitter)
 	if !ok {
-		return specsplit.Splitter{}, badUsage(fmt.Sprintf("the splitter %q of this build is not one of spec files (fix: use split: by: spec)", step.Split.By))
+		return specsplit.Splitter{}, badUsage(fmt.Sprintf("the splitter %q of this build is not one of specs (fix: use split: by: spec)", step.Split.By))
 	}
 	return s, nil
 }
@@ -161,7 +161,7 @@ func specTask(env Env, gateName, id string) (specTarget, error) {
 	}
 	s := g.Steps[i]
 	if s.Split == nil || (s.Split.By != spec.Name && s.Split.By != spec.Cypress) {
-		return specTarget{}, badUsage(fmt.Sprintf("task %q is not split by spec files (fix: give it split: with by: spec or by: cypress)", id))
+		return specTarget{}, badUsage(fmt.Sprintf("task %q is not split by specs (fix: give it split: with by: spec or by: cypress)", id))
 	}
 	t := specTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir)}
 	if t.opts, err = specsplit.Options(s); err != nil {
@@ -201,7 +201,7 @@ func specPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	if err != nil {
 		return err
 	}
-	in := spec.Input{Specs: files, Count: *shards, Start: t.opts.Start, Default: t.opts.Default}
+	in := spec.Input{Unit: t.opts.Unit, Specs: files, Count: *shards, Start: t.opts.Start, Default: t.opts.Default}
 	source, err := specTimes(env, t, *timesPath, &in)
 	if err != nil {
 		return err
@@ -210,8 +210,12 @@ func specPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.step.ID, err)
 	}
+	packed, err := spec.Pack(spec.Paths(files))
+	if err != nil {
+		return err
+	}
 	for _, s := range layout.Shards {
-		if _, err := t.opts.ShardCommand(t.splitter.Self, s.Specs); err != nil {
+		if _, err := t.opts.ShardCommand(t.splitter.Self, s.Specs, packed); err != nil {
 			return fmt.Errorf("task %q: %w", t.step.ID, err)
 		}
 	}
@@ -323,10 +327,10 @@ func specTestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	}
 	rec := spec.Record{Schema: spec.RecordSchema, Plan: id, Run: plan.Run, Task: plan.Task, Splitter: plan.Splitter, Shard: shard, Of: len(plan.Shards),
 		ListingDigest: plan.ListingDigest, Empty: len(plan.Shards[shard].Specs) == 0}
-	if err := runSpecShard(ctx, env, t, plan.Shards[shard].Specs, dir, &rec); err != nil {
+	if err := runSpecShard(ctx, env, t, plan, dir, &rec); err != nil {
 		return err
 	}
-	verdict, err := recordSpecShard(env, dir, &rec)
+	verdict, err := recordSpecShard(env, dir, t.opts.Unit, &rec)
 	if err != nil {
 		return err
 	}
@@ -403,7 +407,7 @@ func cleanSpecRecord(dir string) error {
 	return nil
 }
 
-func runSpecShard(ctx context.Context, env Env, t specTarget, specs []string, dir string, rec *spec.Record) error {
+func runSpecShard(ctx context.Context, env Env, t specTarget, plan spec.Plan, dir string, rec *spec.Record) error {
 	if rec.Empty {
 		data, err := spec.Results{Runner: rec.Splitter, Specs: []spec.SpecResult{}}.Bytes()
 		if err != nil {
@@ -415,7 +419,11 @@ func runSpecShard(ctx context.Context, env Env, t specTarget, specs []string, di
 	if !ok {
 		return errors.New("no local executor in this build (fix: use a released vtc)")
 	}
-	run, err := t.opts.ShardCommand(t.splitter.Self, specs)
+	packed, err := spec.Pack(plan.Listed())
+	if err != nil {
+		return err
+	}
+	run, err := t.opts.ShardCommand(t.splitter.Self, plan.Shards[rec.Shard].Specs, packed)
 	if err != nil {
 		return err
 	}
@@ -440,7 +448,7 @@ func runSpecShard(ctx context.Context, env Env, t specTarget, specs []string, di
 	return nil
 }
 
-func recordSpecShard(env Env, dir string, rec *spec.Record) (string, error) {
+func recordSpecShard(env Env, dir, unit string, rec *spec.Record) (string, error) {
 	verdict := ""
 	path := filepath.Join(dir, specResultsFile)
 	raw, err := os.ReadFile(filepath.Clean(path))
@@ -465,7 +473,7 @@ func recordSpecShard(env Env, dir string, rec *spec.Record) (string, error) {
 		if err := pwWrite(path, data); err != nil {
 			return "", err
 		}
-		if err := writeSpecReports(env, dir, got, *rec); err != nil {
+		if err := writeSpecReports(env, dir, unit, got, *rec); err != nil {
 			return "", err
 		}
 	}
@@ -479,8 +487,8 @@ func recordSpecShard(env Env, dir string, rec *spec.Record) (string, error) {
 	return verdict, pwWrite(filepath.Join(dir, specRecordFile), data)
 }
 
-func writeSpecReports(env Env, dir string, got spec.Results, rec spec.Record) error {
-	junit, err := spec.JUnit(rec.Task, got.Specs)
+func writeSpecReports(env Env, dir, unit string, got spec.Results, rec spec.Record) error {
+	junit, err := spec.JUnit(rec.Task, unit, got.Specs)
 	if err != nil {
 		return err
 	}
@@ -525,7 +533,7 @@ func specCheckCmd(env Env, args []string, stdout io.Writer) error {
 	}
 	v := plan.Check(id, inputs)
 	if *junitOut != "" {
-		merged, err := spec.JUnit(plan.Task, v.Specs)
+		merged, err := spec.JUnit(plan.Task, plan.Unit(), v.Specs)
 		if err != nil {
 			return err
 		}
@@ -616,24 +624,13 @@ func specTimesCmd(env Env, args []string, stdout io.Writer) error {
 	return nil
 }
 
-func specArgs(by, encoded string) (spec.Options, port.Step, error) {
-	var given map[string][]string
-	if err := json.Unmarshal([]byte(encoded), &given); err != nil {
-		return spec.Options{}, port.Step{}, badUsage("the options of an internal spec command are not JSON (fix: let vtc run call it)")
-	}
-	step := port.Step{ID: by, Split: &port.Split{By: by, Options: given}}
-	if by == spec.Name && len(given) == 0 {
-		return spec.Options{By: by}, step, nil
-	}
-	o, err := specsplit.Options(step)
-	return o, step, err
-}
-
 func specWholeCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
-	if len(args) != 2 {
+	var given map[string][]string
+	if len(args) != 2 || json.Unmarshal([]byte(args[1]), &given) != nil {
 		return badUsage("spec whole is called by vtc run --serial (fix: call that)")
 	}
-	o, step, err := specArgs(args[0], args[1])
+	step := port.Step{ID: args[0], Split: &port.Split{By: args[0], Options: given}}
+	o, err := specsplit.Options(step)
 	if err != nil {
 		return err
 	}
@@ -645,7 +642,7 @@ func specWholeCmd(ctx context.Context, env Env, args []string, stdout io.Writer)
 	if err != nil {
 		return err
 	}
-	run, err := o.ShardCommand(sp.Self, spec.Paths(files))
+	run, err := o.ShardCommand(sp.Self, spec.Paths(files), nil)
 	if err != nil {
 		return err
 	}
@@ -658,11 +655,19 @@ func specCollectCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	if len(args) < 4 || path == "" {
 		return badUsage("spec collect is called by the shards of a spec split (fix: run them with vtc run or vtc spec test)")
 	}
-	o, _, err := specArgs(args[0], args[1])
+	o, err := spec.Collector(args[0], args[1])
 	if err != nil {
 		return err
 	}
-	got, err := o.Collect(env.Dir, args[2], filepath.Dir(path), args[3:])
+	planned := args[3:]
+	listed := planned
+	if i := slices.Index(planned, spec.ListingMark); i >= 0 {
+		if listed, err = spec.Unpack(planned[i+1:]); err != nil {
+			return err
+		}
+		planned = planned[:i]
+	}
+	got, err := o.Collect(env.Dir, args[2], filepath.Dir(path), planned, listed)
 	if err != nil {
 		return err
 	}

@@ -1,5 +1,5 @@
-// Package spec is the port.Splitter for suites of spec files: whole specs packed into shards by recorded time, for any command that
-// writes JUnit and for Cypress.
+// Package spec is the port.Splitter for suites of specs, files or names: whole specs packed into shards by recorded time, for any
+// command that writes JUnit and for Cypress.
 package spec
 
 import (
@@ -80,10 +80,14 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) ([]lib.File, 
 	if err != nil {
 		return nil, lib.Layout{}, port.SplitPlan{}, err
 	}
+	packed, err := lib.Pack(lib.Paths(files))
+	if err != nil {
+		return fail(err)
+	}
 	if len(req.Only) > 0 {
 		files = slices.DeleteFunc(files, func(f lib.File) bool { return !slices.Contains(req.Only, f.Path) })
 	}
-	in := lib.Input{Specs: files, Times: req.Times, Count: req.Step.Split.Shards, Target: req.Step.Split.Target, Start: o.Start, Default: o.Default}
+	in := lib.Input{Unit: o.Unit, Specs: files, Times: req.Times, Count: req.Step.Split.Shards, Target: req.Step.Split.Target, Start: o.Start, Default: o.Default}
 	if !o.Timed {
 		in.PerSpec = req.Overhead
 	}
@@ -101,7 +105,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) ([]lib.File, 
 	}
 	out := port.SplitPlan{Balanced: layout.Balanced, Note: strings.Join(notes, "; "), Units: port.Units{All: lib.Paths(files)}}
 	for _, sh := range layout.Shards {
-		run, err := o.ShardCommand(s.Self, sh.Specs)
+		run, err := o.ShardCommand(s.Self, sh.Specs, packed)
 		if err != nil {
 			return fail(err)
 		}
@@ -110,7 +114,7 @@ func (s Splitter) plan(ctx context.Context, req port.SplitRequest) ([]lib.File, 
 	return files, layout, out, nil
 }
 
-// Plan lists the specs, or only those of req.Only, and packs them by recorded time, else by size; a shard is never empty.
+// Plan lists the specs, or only those of req.Only, and packs them by recorded time, else by the size of files; a shard is never empty.
 func (s Splitter) Plan(ctx context.Context, req port.SplitRequest) (port.SplitPlan, error) {
 	_, _, out, err := s.plan(ctx, req)
 	return out, err

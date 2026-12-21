@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/versatile-sh/vtc/internal/balance"
 )
@@ -34,6 +35,23 @@ type Plan struct {
 }
 
 const planAgain = "plan again with vtc spec plan, and pass the file to every shard unchanged"
+
+// Listed returns every spec of the plan, in path order.
+func (p Plan) Listed() []string {
+	out := make([]string, len(p.Specs))
+	for i, s := range p.Specs {
+		out[i] = s.Path
+	}
+	return out
+}
+
+// Unit is what the specs of the plan are, UnitFile or UnitName.
+func (p Plan) Unit() string {
+	if slices.Equal(p.Options["unit"], []string{UnitName}) {
+		return UnitName
+	}
+	return UnitFile
+}
 
 // Bytes encodes the plan as indented JSON ending in a newline.
 func (p Plan) Bytes() ([]byte, error) {
