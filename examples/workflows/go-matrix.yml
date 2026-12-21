@@ -58,7 +58,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: versatile-sh/vtc/action/deps-cache@f74e7509387fd5c129f3db8526fc0abc6ac4c00e
+      - uses: versatile-sh/vtc/action/deps-cache@28100d31d038eaedb7380a8f37379be87032df4d
         with:
           save: "true"
           vtc: ${{ runner.temp }}/bin/vtc
@@ -88,7 +88,7 @@ jobs:
           go-version-file: go.mod
           cache: ${{ vars.VTC_DEPS_CACHE == 'off' }}
       - if: ${{ vars.VTC_DEPS_CACHE != 'off' }}
-        uses: versatile-sh/vtc/action/deps-cache@f74e7509387fd5c129f3db8526fc0abc6ac4c00e
+        uses: versatile-sh/vtc/action/deps-cache@28100d31d038eaedb7380a8f37379be87032df4d
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vtc
