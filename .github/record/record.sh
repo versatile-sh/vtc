@@ -135,7 +135,7 @@ gates:
           shards: 2
           list: find src/test/java -name '*Test*.java' | sed 's|^src/test/java/||; s|\.java$||; s|/|.|g'
           each: --tests {}
-          command: gradle test --rerun {specs}; s=$?; cp build/test-results/test/*.xml {results}; exit $s
+          command: rm -rf build/test-results/test; gradle test --rerun {specs}; s=$?; cp build/test-results/test/*.xml {results}; exit $s
 Y
 same gradle 1
 also loose 's|each: .*|each: --tests {}*|'
@@ -342,7 +342,7 @@ gates:
           list: out=$(cargo nextest list --message-format json) && printf '%s' "$out" | jq -r '."rust-suites" | to_entries[] | select(.value.testcases != {}) | .key'
           each: binary_id(={})
           join: " | "
-          command: cargo nextest run --profile ci --no-fail-fast -E {specs}; s=$?; cp target/nextest/ci/junit.xml {results}; exit $s
+          command: rm -f target/nextest/ci/junit.xml; cargo nextest run --profile ci --no-fail-fast -E {specs}; s=$?; cp target/nextest/ci/junit.xml {results}; exit $s
 Y
 same nextest 1
 strict=$(cat vtc.yml)

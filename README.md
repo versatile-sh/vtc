@@ -1005,7 +1005,7 @@ jobs:
     shards: 1
     list: find src/test/java -name '*Test*.java' | sed 's|^src/test/java/||; s|\.java$||; s|/|.|g'
     each: --tests {}
-    command: gradle test --rerun {specs}; s=$?; cp build/test-results/test/*.xml {results}; exit $s
+    command: rm -rf build/test-results/test; gradle test --rerun {specs}; s=$?; cp build/test-results/test/*.xml {results}; exit $s
 ```
 
 | Option | What it does |

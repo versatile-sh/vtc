@@ -85,6 +85,8 @@ reporters: [['junit', { outputDir: process.env.JUNIT_DIR, outputFileFormat: (o) 
 
 Gradle, Maven, `dotnet` and cargo build into folders of the checkout, so two shards on one machine would write over each other. Give each shard a machine: keep `shards: 1` in `vtc.yml` and set the number where CI plans, with `vtc spec plan unit-tests --shards 4`.
 
+Gradle, Maven and nextest also keep the reports of an earlier run there. Their steps remove them first, so a build that fails leaves no report instead of an old one.
+
 A filter must match the one name it is given and no longer one. The recipes below keep `CartTest` from running `CartTestExtra` too; a looser filter, such as `--tests {}*`, ran it, and the shard failed because it ran a class it was not given.
 
 ### Gradle
@@ -102,10 +104,10 @@ gates:
           shards: 1
           list: find src/test/java -name '*Test*.java' | sed 's|^src/test/java/||; s|\.java$||; s|/|.|g'
           each: --tests {}
-          command: gradle test --rerun {specs}; s=$?; cp build/test-results/test/*.xml {results}; exit $s
+          command: rm -rf build/test-results/test; gradle test --rerun {specs}; s=$?; cp build/test-results/test/*.xml {results}; exit $s
 ```
 
-A class is listed by its file, so nested classes run and count with the class that holds them. `--rerun` keeps Gradle from answering with the reports of an earlier run. This step ran on one module; a build of many needs a `list`, a filter and report paths that cover all of them.
+A class is listed by its file, so nested classes run and count with the class that holds them. `--rerun` makes Gradle run the tests again when nothing changed. This step ran on one module; a build of many needs a `list`, a filter and report paths that cover all of them.
 
 ### Maven
 
@@ -125,7 +127,7 @@ gates:
           command: mvn -B clean test -Dtest={specs}; s=$?; cp target/surefire-reports/TEST-*.xml {results}; exit $s
 ```
 
-`clean` removes the reports of an earlier run. This step ran on one module, as the Gradle one did.
+This step ran on one module, as the Gradle one did.
 
 ### .NET
 
@@ -164,7 +166,7 @@ gates:
           list: out=$(cargo nextest list --message-format json) && printf '%s' "$out" | jq -r '."rust-suites" | to_entries[] | select(.value.testcases != {}) | .key'
           each: binary_id(={})
           join: " | "
-          command: cargo nextest run --profile ci --no-fail-fast -E {specs}; s=$?; cp target/nextest/ci/junit.xml {results}; exit $s
+          command: rm -f target/nextest/ci/junit.xml; cargo nextest run --profile ci --no-fail-fast -E {specs}; s=$?; cp target/nextest/ci/junit.xml {results}; exit $s
 ```
 
 The unit is a test binary, and its `=` keeps `shop::cart` from matching `shop::cart_extra`. The report comes from a profile in `.config/nextest.toml`:
