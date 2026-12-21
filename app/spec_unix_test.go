@@ -314,6 +314,22 @@ func TestVtcRunFailsASplitThatLosesASpec(t *testing.T) {
 	}
 }
 
+func TestAFileThatCannotBeWrittenNamesAFix(t *testing.T) {
+	_, env := specProject(t, nil)
+	if r := cli(t, env, "spec", "plan", "api", "--shards", "2"); r.code != app.ExitOK {
+		t.Fatalf("%s%s", r.stdout, r.stderr)
+	}
+	for _, args := range [][]string{
+		{"spec", "plan", "api", "--shards", "2", "--out", "tests"},
+		{"spec", "check", "--junit", "tests", ".vtc/spec-plan.json", ".vtc/spec/0"},
+		{"spec", "check", "--summary", "tests", ".vtc/spec-plan.json", ".vtc/spec/0"},
+	} {
+		if r := cli(t, env, args...); r.code == app.ExitOK || !strings.Contains(r.stderr, "/tests: is a directory (fix: check the permissions of that path") {
+			t.Errorf("%v: got %d %s", args, r.code, r.stderr)
+		}
+	}
+}
+
 func TestVtcPlanOfASpecTaskNamesTheRightCommand(t *testing.T) {
 	_, env := specProject(t, nil)
 	if r := cli(t, env, "plan", "api", "--shards", "2"); r.code != app.ExitUsage || !strings.Contains(r.stderr, "vtc spec plan api --shards n") {
