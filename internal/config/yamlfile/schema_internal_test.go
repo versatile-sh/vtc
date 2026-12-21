@@ -12,7 +12,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-var testNames = Names{Splitters: []string{"gotest", "playwright"}, Selectors: []string{"gotest", "playwright"}}
+var testNames = Names{Splitters: []string{"cypress", "gotest", "playwright", "spec"}, Selectors: []string{"gotest", "playwright"}}
 
 func schemaDoc(t *testing.T) map[string]any {
 	t.Helper()
