@@ -738,19 +738,35 @@ jobs:
 
   record:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - run: npm ci --no-fund --no-audit
         working-directory: internal/split/spec/testdata/project
+      - run: go build -o "$RUNNER_TEMP/bin/vtc" ./cmd/vtc
       - run: bash .github/record/record.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload-record
+        continue-on-error: true
         with:
           name: record
           path: ${{ runner.temp }}/record
-          retention-days: 7
+          overwrite: true
+          retention-days: 14
+      - if: ${{ !cancelled() && steps.upload-record.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: record
+          path: ${{ runner.temp }}/record
+          overwrite: true
+          retention-days: 14
