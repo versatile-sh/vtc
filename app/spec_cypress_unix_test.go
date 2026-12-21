@@ -148,7 +148,7 @@ func TestCypressFailuresAreNamed(t *testing.T) {
 func TestCypressSpecsThatFilesMissesFailTheShard(t *testing.T) {
 	_, env := cypressProject(t)
 	_, check := cypressShards(t, env, "narrow", "1", ".vtc/spec/0")
-	if check.code != app.ExitFail || !strings.Contains(check.stdout, oddCypressSpec+" is selected by the specPattern of Cypress and by no glob of files") {
+	if check.code != app.ExitFail || !strings.Contains(check.stdout, "the specPattern of Cypress selects "+oddCypressSpec+", and no glob of files does") {
 		t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
 	}
 }

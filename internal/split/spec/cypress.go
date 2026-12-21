@@ -162,10 +162,15 @@ func (o Options) collectCypress(dir, results, record string) (Results, error) {
 		out.Specs = append(out.Specs, s)
 	}
 	odd, err := o.unplanned(dir, at, rep)
+	if errors.Is(err, ErrInvalidInput) {
+		odd, err = problemOf(err), nil
+	}
 	if err != nil {
 		return Results{}, err
 	}
-	out.Problems = append(out.Problems, odd...)
+	if odd != "" {
+		out.Problems = append(out.Problems, odd)
+	}
 	return out, nil
 }
 
@@ -198,34 +203,34 @@ func (r cypressSpec) result(at, kept bases) (SpecResult, error) {
 	return s, nil
 }
 
-func (o Options) unplanned(dir string, at bases, rep cypressReport) ([]string, error) {
+func (o Options) unplanned(dir string, at bases, rep cypressReport) (string, error) {
 	if len(rep.Include) == 0 {
-		return []string{"Cypress did not tell its specPattern, so a spec that files leaves out cannot be found (fix: use a version of Cypress whose Module API returns config)"}, nil
+		return "Cypress did not tell its specPattern, so a spec that files leaves out cannot be found (fix: use a version of Cypress whose Module API returns config)", nil
 	}
 	include, err := cypressGlobs(at, rep.Include)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	exclude, err := cypressGlobs(at, rep.Exclude)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	mine, err := compileAll(o.Files)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	picked := func(p string) bool {
 		return slices.ContainsFunc(include, func(g glob) bool { return g.match(p) }) && !slices.ContainsFunc(exclude, func(g glob) bool { return g.excludes(p) })
 	}
 	files, err := walk(dir, func(p string) bool { return picked(p) && !selects(mine, p) }, mentions(rep.Include, "node_modules"))
-	if err != nil {
-		return nil, err
+	if err != nil || len(files) == 0 {
+		return "", err
 	}
-	out := make([]string, len(files))
-	for i, f := range files {
-		out[i] = f.Path + " is selected by the specPattern of Cypress and by no glob of files, so no shard runs it (fix: make files match specPattern, or add it to excludeSpecPattern)"
+	fix := "make files match specPattern, or add to excludeSpecPattern what should not run"
+	if o.Component {
+		fix += "; Cypress leaves the end-to-end specs out of a component run without telling, so add them to excludeSpecPattern of component"
 	}
-	return out, nil
+	return fmt.Sprintf("the specPattern of Cypress selects %s, and no glob of files does (fix: %s)", several(Paths(files)), fix), nil
 }
 
 func cypressGlobs(at bases, patterns []string) ([]glob, error) {

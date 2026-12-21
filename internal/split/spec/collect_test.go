@@ -2,6 +2,7 @@ package spec_test
 
 import (
 	"encoding/xml"
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -75,7 +76,7 @@ func TestACaseWithNoSingleSpecIsAProblemNeverAGuess(t *testing.T) {
 		"names no listed spec":                {[]string{"a.py"}, `<testsuite><testcase classname="b.TestX" name="t"/><testcase classname="a" name="t"/></testsuite>`},
 		"names tests/a.js and tests/a.ts":     {[]string{"tests/a.js", "tests/a.ts"}, `<testsuite><testcase classname="tests.a" name="t"/></testsuite>`},
 		"names base.py and derived.py":        {[]string{"base.py", "derived.py"}, `<testsuite><testcase classname="derived.TestX" file="base.py" name="t"/></testsuite>`},
-		"tests/b.py has no result":            {[]string{"tests/a.py", "tests/b.py"}, `<testsuite><testcase classname="tests.a" name="t"/></testsuite>`},
+		"no result of tests/b.py":             {[]string{"tests/a.py", "tests/b.py"}, `<testsuite><testcase classname="tests.a" name="t"/></testsuite>`},
 		"reports an error outside a test: no": {[]string{"a.py"}, `<testsuite><testcase classname="a" name="t"/><error message="no"/></testsuite>`},
 	} {
 		got, err := collect(t, c.planned, c.doc)
@@ -126,12 +127,12 @@ func TestATestOfAnotherShardIsAProblem(t *testing.T) {
 		listed []string
 		doc    string
 	}{
-		"CartTestExtra ran and is not in this shard":  {named(t, nil), []string{"CartTest", "CartTestExtra"}, `<testsuite><testcase classname="CartTest" name="t"/><testcase classname="CartTestExtra" name="t"/></testsuite>`},
-		"CartTest$Inner ran and is not in this shard": {named(t, nil), []string{"CartTest", "CartTest$Inner"}, `<testsuite><testcase classname="CartTest" name="t"/><testcase classname="CartTest$Inner" name="t"/></testsuite>`},
-		"names AllTests and CartTest":                 {named(t, nil), []string{"AllTests", "CartTest"}, `<testsuite name="AllTests"><testcase classname="CartTest" name="t"/></testsuite>`},
-		`(file "", classname "Other", suite "All")`:   {named(t, nil), []string{"CartTest"}, `<testsuite name="All"><testcase classname="CartTest" name="t"/><testcase classname="Other" name="t"/></testsuite>`},
-		"names base.py and derived.py":                {parse(t, spec.Name, generic(nil)), []string{"base.py", "derived.py"}, `<testsuite><testcase classname="derived.TestX" file="base.py" name="t"/></testsuite>`},
-		"a/b.py ran and is not in this shard":         {parse(t, spec.Name, generic(nil)), []string{"a.py", "a/b.py"}, `<testsuite><testcase classname="a.TestX" name="t"/><testcase classname="a.b.TestX" name="t"/></testsuite>`},
+		"ran CartTestExtra, which it was not given":  {named(t, nil), []string{"CartTest", "CartTestExtra"}, `<testsuite><testcase classname="CartTest" name="t"/><testcase classname="CartTestExtra" name="t"/></testsuite>`},
+		"ran CartTest$Inner, which it was not given": {named(t, nil), []string{"CartTest", "CartTest$Inner"}, `<testsuite><testcase classname="CartTest" name="t"/><testcase classname="CartTest$Inner" name="t"/></testsuite>`},
+		"names AllTests and CartTest":                {named(t, nil), []string{"AllTests", "CartTest"}, `<testsuite name="AllTests"><testcase classname="CartTest" name="t"/></testsuite>`},
+		`(file "", classname "Other", suite "All")`:  {named(t, nil), []string{"CartTest"}, `<testsuite name="All"><testcase classname="CartTest" name="t"/><testcase classname="Other" name="t"/></testsuite>`},
+		"names base.py and derived.py":               {parse(t, spec.Name, generic(nil)), []string{"base.py", "derived.py"}, `<testsuite><testcase classname="derived.TestX" file="base.py" name="t"/></testsuite>`},
+		"ran a/b.py, which it was not given":         {parse(t, spec.Name, generic(nil)), []string{"a.py", "a/b.py"}, `<testsuite><testcase classname="a.TestX" name="t"/><testcase classname="a.b.TestX" name="t"/></testsuite>`},
 	} {
 		got, err := collectOf(t, c.o, c.listed, c.listed[:1], c.doc)
 		if all := strings.Join(got.Problems, "\n"); err != nil || !got.Failed() || !strings.Contains(all, want) || !strings.Contains(all, "(fix: ") {
@@ -140,17 +141,41 @@ func TestATestOfAnotherShardIsAProblem(t *testing.T) {
 	}
 }
 
-func TestFilesThatAreNoJUnitAreRefused(t *testing.T) {
-	_, err := collect(t, []string{"a.py"})
-	refused(t, err, "wrote no JUnit file")
+func TestFilesThatAreNoJUnitProveNothing(t *testing.T) {
+	if got, err := collect(t, []string{"a.py"}); err != nil || len(got.Problems) != 1 || !strings.HasPrefix(got.Problems[0], "the command wrote no JUnit file (fix: ") || !got.Failed() {
+		t.Errorf("got %+v, %v", got, err)
+	}
 	for doc, want := range map[string]string{
 		"":                           "the file is empty",
 		"<html></html>":              "its root is <html>",
 		"<testsuite><testcase name=": "which is no JUnit file",
 		`<testsuite><testcase classname="a" name="t" time="0,5"/></testsuite>`: `the time "0,5"`,
 	} {
-		_, err := collect(t, []string{"a.py"}, doc)
-		refused(t, err, want)
+		got, err := collect(t, []string{"a.py", "b.py"}, doc, `<testsuite><testcase classname="b" name="t"/></testsuite>`)
+		all := strings.Join(got.Problems, "\n")
+		if err != nil || !strings.Contains(all, want) || !strings.Contains(all, "(fix: ") || !strings.Contains(all, "no result of a.py") || !slices.Equal(names(got), []string{"b.py › t=pass"}) {
+			t.Errorf("want a problem that says %q beside the result of b.py, got %q %q, %v", want, all, names(got), err)
+		}
+	}
+}
+
+func TestAReportWithAnotherEndingIsNamed(t *testing.T) {
+	dir, results := t.TempDir(), t.TempDir()
+	write(t, results, map[string]string{"wdio-0-0-junit-reporter.log": "<testsuites/>"})
+	got, err := parse(t, spec.Name, generic(nil)).Collect(dir, results, dir, []string{"a.py"}, []string{"a.py"})
+	if err != nil || len(got.Problems) != 1 || !strings.HasPrefix(got.Problems[0], "the command wrote no JUnit file, only wdio-0-0-junit-reporter.log (fix: ") {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
+func TestManySpecsOfOneProblemAreToldOnce(t *testing.T) {
+	planned := []string{"a.py"}
+	for i := range 40 {
+		planned = append(planned, fmt.Sprintf("s%02d.py", i))
+	}
+	got, err := collect(t, planned, `<testsuite><testcase classname="a" name="t"/></testsuite>`)
+	if err != nil || len(got.Problems) != 1 || !strings.HasPrefix(got.Problems[0], "no result of s00.py, s01.py, ") || !strings.Contains(got.Problems[0], ", s09.py and 30 more (fix: ") {
+		t.Errorf("got %q, %v", got.Problems, err)
 	}
 }
 
@@ -166,7 +191,7 @@ func TestOutcomesTimesAndNamesComeFromTheCases(t *testing.T) {
 		t.Fatalf("got %v, %v", names(got), err)
 	}
 	one := got.Specs[0]
-	if *one.MS != 1235750 || one.Tests[2].Message != "long" || one.Tests[3].Message != "broke" || one.Tests[3].MS != nil || !one.Tests[5].Flaky() || len(one.Tests[5].Attempts) != 3 {
+	if *one.MS != 1235750 || one.Tests[2].Message != "short\nlong" || one.Tests[3].Message != "broke" || one.Tests[3].MS != nil || !one.Tests[5].Flaky() || len(one.Tests[5].Attempts) != 3 {
 		t.Errorf("got %+v", one)
 	}
 	if units := got.TimingRun(time.Now()).Units; len(units) != 0 {

@@ -48,10 +48,11 @@ type junitNote struct {
 }
 
 func (n junitNote) text() string {
-	if t := plain(n.Text); t != "" {
-		return t
+	body := plain(n.Text)
+	if strings.Contains(firstLine(body), firstLine(plain(n.Message))) {
+		return body
 	}
-	return plain(n.Message)
+	return plain(n.Message + "\n" + n.Text)
 }
 
 type matcher struct {

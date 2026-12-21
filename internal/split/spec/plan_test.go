@@ -198,7 +198,7 @@ func TestCheckNeverCallsABrokenRunComplete(t *testing.T) {
 		"second record of shard 0": func(_ *testing.T, in []spec.ShardInput) []spec.ShardInput { return append(in, in[0]) },
 		"missing":                  edit(0, func(r *spec.Results) { r.Specs = r.Specs[1:] }),
 		"doubled":                  edit(0, func(r *spec.Results) { r.Specs = append(r.Specs, spec.SpecResult{Path: "s01.py"}) }),
-		"which was not given it":   edit(0, func(r *spec.Results) { r.Specs[0].Path = "s01.py" }),
+		"which it was not given":   edit(0, func(r *spec.Results) { r.Specs[0].Path = "s01.py" }),
 		"unexpected new.py":        edit(1, func(r *spec.Results) { r.Specs = append(r.Specs, spec.SpecResult{Path: "new.py"}) }),
 		"cannot tell":              edit(1, func(r *spec.Results) { r.Problems = []string{"cannot tell which spec"} }),
 		"twice":                    edit(1, func(r *spec.Results) { r.Specs = append(r.Specs, r.Specs[0]) }),

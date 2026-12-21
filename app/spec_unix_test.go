@@ -212,7 +212,7 @@ func TestSpecCheckFailsWhenARunnerRunsAnotherName(t *testing.T) {
 		t.Fatalf("%s%s", r.stdout, r.stderr)
 	}
 	r := cli(t, env, append([]string{"spec", "check", ".vtc/spec-plan.json"}, shards(t, env, 4, -1)...)...)
-	if r.code != app.ExitFail || !strings.Contains(r.stdout, "shop.CartTestExtra ran and is not in this shard") {
+	if r.code != app.ExitFail || !strings.Contains(r.stdout, "ran shop.CartTestExtra, which it was not given") {
 		t.Errorf("a class that also runs in the shards of the others must fail the check, got %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 }
@@ -227,7 +227,7 @@ func TestSpecCheckFailsWhenAShardHidesOrDropsWork(t *testing.T) {
 		"a spec nobody planned":       {"EXTRA=tests/other.spec", nil, "names no listed spec"},
 		"a failure with exit 0":       {"HIDES=1", map[string]string{"tests/s1.spec": `<testcase name="t"><failure message="boom"/></testcase>`}, "tests/s1.spec › t: boom"},
 		"a spec with no test":         {"HIDES=1", map[string]string{"tests/none.spec": ""}, "missing tests/none.spec"},
-		"a file the runner cut short": {"HIDES=1", map[string]string{"tests/s1.spec": "<testcase"}, "wrote no results"},
+		"a file the runner cut short": {"HIDES=1", map[string]string{"tests/s1.spec": "<testcase"}, "which is no JUnit file"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, env := specProject(t, c.more)

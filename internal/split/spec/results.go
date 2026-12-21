@@ -3,6 +3,7 @@ package spec
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -116,7 +117,11 @@ func (r Results) Bytes() ([]byte, error) {
 // ReadResults decodes a results file and refuses one that is cut short, of another version or that names a spec twice.
 func ReadResults(data []byte) (Results, error) {
 	var r Results
-	if err := json.Unmarshal(bytes.TrimSpace(data), &r); err != nil {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 {
+		return Results{}, refuse("an empty results file", "read the log of the shard: it stopped before vtc read what the runner wrote")
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
 		return Results{}, refuse("a results file that is not JSON: "+err.Error(), "read the log of the shard: vtc did not write its results")
 	}
 	if r.Schema != ResultsSchema {
@@ -174,7 +179,7 @@ func (r Results) Took() time.Duration {
 }
 
 // Collect reads what one shard, run in dir over the planned specs of the listed ones, left in the results folder; record is the folder
-// of the results file. What names no single listed spec, a spec of another shard and a planned spec with no result become problems.
+// of the results file. Whatever keeps them from proving that each planned spec ran, once, and that no other did becomes a problem.
 func (o Options) Collect(dir, results, record string, planned, listed []string) (Results, error) {
 	var out Results
 	var err error
@@ -183,23 +188,40 @@ func (o Options) Collect(dir, results, record string, planned, listed []string) 
 	} else {
 		out, err = o.collectJUnit(dir, results, listed)
 	}
+	if errors.Is(err, ErrInvalidInput) {
+		return Results{Runner: o.By, Specs: []SpecResult{}, Problems: []string{problemOf(err)}}, nil
+	}
 	if err != nil {
 		return Results{}, err
 	}
-	ran := map[string]bool{}
-	for _, s := range out.Specs {
-		ran[s.Path] = true
-		if !slices.Contains(planned, s.Path) {
-			out.Problems = append(out.Problems, fmt.Sprintf("%s ran and is not in this shard (fix: %s)", s.Path, o.foreignFix()))
-		}
+	out.Specs = sortedSpecs(out.Specs)
+	ran := out.Paths()
+	if foreign := without(ran, planned); len(foreign) > 0 {
+		out.Problems = append(out.Problems, fmt.Sprintf("%s (fix: %s)", foreignTo(foreign), o.foreignFix()))
 	}
-	for _, p := range planned {
-		if !ran[p] {
-			out.Problems = append(out.Problems, fmt.Sprintf("%s has no result (fix: %s)", p, o.missingFix()))
-		}
+	if missing := without(planned, ran); len(missing) > 0 {
+		out.Problems = append(out.Problems, fmt.Sprintf("no result of %s (fix: %s)", several(missing), o.missingFix()))
 	}
-	slices.SortFunc(out.Specs, func(a, b SpecResult) int { return strings.Compare(a.Path, b.Path) })
 	return out, nil
+}
+
+func problemOf(err error) string {
+	return strings.Replace(err.Error(), ErrInvalidInput.Error()+": ", "", 1)
+}
+
+func without(specs, known []string) []string {
+	return slices.DeleteFunc(slices.Clone(specs), func(p string) bool { return slices.Contains(known, p) })
+}
+
+func foreignTo(specs []string) string { return "ran " + several(specs) + ", which it was not given" }
+
+const named = 10
+
+func several(names []string) string {
+	if more := len(names) - named; more > 0 {
+		return fmt.Sprintf("%s and %d more", strings.Join(names[:named], ", "), more)
+	}
+	return strings.Join(names, ", ")
 }
 
 func (o Options) foreignFix() string {
@@ -220,25 +242,33 @@ func (o Options) missingFix() string {
 }
 
 func (o Options) collectJUnit(dir, results string, listed []string) (Results, error) {
-	var names []string
-	files, err := walk(results, func(p string) bool { return strings.EqualFold(filepath.Ext(p), ".xml") }, true)
+	files, err := walk(results, func(string) bool { return true }, true)
 	if err != nil {
 		return Results{}, err
 	}
+	var docs, others []string
 	for _, f := range files {
-		names = append(names, f.Path)
+		if strings.EqualFold(filepath.Ext(f.Path), ".xml") {
+			docs = append(docs, f.Path)
+		} else {
+			others = append(others, f.Path)
+		}
 	}
-	if len(names) == 0 {
-		return Results{}, refuse("the command wrote no JUnit file", "make command write its .xml files into {results}, and read the log if the runner stopped before")
+	if len(docs) == 0 {
+		what := "the command wrote no JUnit file"
+		if len(others) > 0 {
+			what += ", only " + several(others)
+		}
+		return Results{}, refuse(what, "make command write its .xml files into {results}, and read the log if the runner stopped before")
 	}
 	m := newMatcher(o, dir, listed)
-	for _, name := range names {
+	for _, name := range docs {
 		raw, err := os.ReadFile(filepath.Clean(filepath.Join(results, filepath.FromSlash(name))))
 		if err != nil {
 			return Results{}, err
 		}
 		if err := m.read(name, raw); err != nil {
-			return Results{}, err
+			m.problem(problemOf(err), "")
 		}
 	}
 	return m.results(), nil

@@ -49,17 +49,18 @@ var cypressDefaultFiles = []string{"cypress/e2e/**/*.cy.{js,jsx,ts,tsx}"}
 // Options is what a split step asks for: By names the splitter, Unit what a spec is, Files or ListCmd the specs, Command or Args what
 // one shard runs, Each and Join how it is given its specs, Start and Default what a shard and an unknown spec cost.
 type Options struct {
-	By      string
-	Unit    string
-	Files   []string
-	ListCmd string
-	Command string
-	Each    string
-	Join    string
-	Args    []string
-	Start   time.Duration
-	Timed   bool
-	Default time.Duration
+	By        string
+	Unit      string
+	Files     []string
+	ListCmd   string
+	Command   string
+	Each      string
+	Join      string
+	Args      []string
+	Component bool
+	Start     time.Duration
+	Timed     bool
+	Default   time.Duration
 }
 
 // ParseOptions reads the split options of a step split by by; a cypress step must have the run its args describe.
@@ -150,8 +151,8 @@ func (o *Options) generic() error {
 }
 
 func (o *Options) cypress(run []string) (Options, error) {
-	component, err := checkCypressArgs(o.Args)
-	if err != nil {
+	var err error
+	if o.Component, err = checkCypressArgs(o.Args); err != nil {
 		return Options{}, err
 	}
 	want := strings.Join(slices.Concat([]string{cypressRun}, quoteAll(o.Args)), " ")
@@ -159,7 +160,7 @@ func (o *Options) cypress(run []string) (Options, error) {
 		return Options{}, refuse("a run that does not match its split options", "set run: "+want+", so the plain run and the shards run Cypress with the same arguments")
 	}
 	if len(o.Files) == 0 {
-		if component {
+		if o.Component {
 			return Options{}, refuse("--component without files", "set files: to the globs of the component specs, as in the specPattern of the Cypress configuration")
 		}
 		o.Files = slices.Clone(cypressDefaultFiles)
@@ -251,8 +252,9 @@ func Unpack(words []string) ([]string, error) {
 }
 
 type collector struct {
-	Unit  string   `json:"unit,omitempty"`
-	Files []string `json:"files,omitempty"`
+	Unit      string   `json:"unit,omitempty"`
+	Files     []string `json:"files,omitempty"`
+	Component bool     `json:"component,omitempty"`
 }
 
 // Collector returns the options that Collect needs, from the JSON that ShardCommand wrote for the splitter by.
@@ -261,7 +263,7 @@ func Collector(by, encoded string) (Options, error) {
 	if err := json.Unmarshal([]byte(encoded), &c); err != nil || (by != Name && by != Cypress) {
 		return Options{}, refuse("options of a shard that vtc did not write", "let vtc write the command of the shard")
 	}
-	return Options{By: by, Unit: c.Unit, Files: c.Files}, nil
+	return Options{By: by, Unit: c.Unit, Files: c.Files, Component: c.Component}, nil
 }
 
 // ShardCommand is the shell line of one shard over specs of the packed listing: it runs the command, keeps its exit status and has
@@ -277,7 +279,7 @@ func (o Options) ShardCommand(self string, specs, packed []string) (string, erro
 	}
 	keep := collector{Unit: o.Unit}
 	if o.By == Cypress {
-		keep, packed = collector{Files: o.Files}, nil
+		keep, packed = collector{Files: o.Files, Component: o.Component}, nil
 	}
 	encoded, err := json.Marshal(keep)
 	if err != nil {

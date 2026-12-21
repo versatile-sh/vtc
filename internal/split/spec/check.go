@@ -82,14 +82,14 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 		}
 	}
 	for i, s := range p.Shards {
-		for _, path := range ran[i] {
-			if !slices.Contains(s.Specs, path) {
-				v.incomplete("%s ran on shard %d, which was not given it (fix: make the command run only the specs it is given)", path, i)
-			}
+		foreign := without(ran[i], s.Specs)
+		what := fmt.Sprintf("shard %d: %s", i, foreignTo(foreign))
+		if len(foreign) > 0 && !slices.ContainsFunc(v.Incomplete, func(told string) bool { return strings.HasPrefix(told, what) }) {
+			v.incomplete("%s (fix: make command run only the specs it is given)", what)
 		}
 	}
 	if err := CheckRan(p.Listed(), ran); err != nil {
-		v.incomplete("%v (fix: read the log of the shard that was given the spec, and leave a spec with no test out of files or list)", err)
+		v.incomplete("%v (fix: read the log of each shard; make command run the specs it is given and no other, and leave a spec with no test out of files or list)", err)
 	}
 	slices.SortFunc(v.Shards, func(a, b ShardVerdict) int { return a.Index - b.Index })
 	v.Specs = sortedSpecs(v.Specs)
