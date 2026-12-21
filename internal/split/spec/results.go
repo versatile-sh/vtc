@@ -119,7 +119,7 @@ func ReadResults(data []byte) (Results, error) {
 	var r Results
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 {
-		return Results{}, refuse("an empty results file", "read the log of the shard: it stopped before vtc read what the runner wrote")
+		return Results{}, refuse("no results: the shard stopped before vtc read what the runner wrote", "read the log of the shard")
 	}
 	if err := json.Unmarshal(data, &r); err != nil {
 		return Results{}, refuse("a results file that is not JSON: "+err.Error(), "read the log of the shard: vtc did not write its results")
@@ -189,7 +189,7 @@ func (o Options) Collect(dir, results, record string, planned, listed []string) 
 		out, err = o.collectJUnit(dir, results, listed)
 	}
 	if errors.Is(err, ErrInvalidInput) {
-		return Results{Runner: o.By, Specs: []SpecResult{}, Problems: []string{problemOf(err)}}, nil
+		return Broken(o.By, err), nil
 	}
 	if err != nil {
 		return Results{}, err
@@ -203,6 +203,11 @@ func (o Options) Collect(dir, results, record string, planned, listed []string) 
 		out.Problems = append(out.Problems, fmt.Sprintf("no result of %s (fix: %s)", several(missing), o.missingFix()))
 	}
 	return out, nil
+}
+
+// Broken is the results of a shard of the splitter by that left none to read, with the reason as their problem.
+func Broken(by string, why error) Results {
+	return Results{Runner: by, Specs: []SpecResult{}, Problems: []string{problemOf(why)}}
 }
 
 func problemOf(err error) string {

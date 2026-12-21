@@ -449,42 +449,34 @@ func runSpecShard(ctx context.Context, env Env, t specTarget, plan spec.Plan, di
 }
 
 func recordSpecShard(env Env, dir, unit string, rec *spec.Record) (string, error) {
-	verdict := ""
 	path := filepath.Join(dir, specResultsFile)
 	raw, err := os.ReadFile(filepath.Clean(path))
-	var got spec.Results
-	if err == nil {
-		got, err = spec.ReadResults(raw)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
 	}
-	switch {
-	case err != nil:
-		verdict = "no results: " + err.Error()
-		rec.ResultsSHA256 = spec.SHA256(raw)
-	default:
-		if len(got.Problems) > 0 {
-			verdict = strings.Join(got.Problems, "; ")
-		}
-		got.Shard, got.Of, rec.RunnerVersion = &rec.Shard, &rec.Of, got.RunnerVersion
-		data, err := got.Bytes()
-		if err != nil {
-			return "", err
-		}
-		rec.ResultsSHA256 = spec.SHA256(data)
-		if err := pwWrite(path, data); err != nil {
-			return "", err
-		}
-		if err := writeSpecReports(env, dir, unit, got, *rec); err != nil {
-			return "", err
-		}
+	got, err := spec.ReadResults(raw)
+	if err != nil {
+		got = spec.Broken(rec.Splitter, err)
 	}
-	if verdict != "" && rec.ExitCode == 0 {
-		rec.ExitCode = ExitFail
-	}
-	data, err := rec.Bytes()
+	got.Shard, got.Of, rec.RunnerVersion = &rec.Shard, &rec.Of, got.RunnerVersion
+	data, err := got.Bytes()
 	if err != nil {
 		return "", err
 	}
-	return verdict, pwWrite(filepath.Join(dir, specRecordFile), data)
+	rec.ResultsSHA256 = spec.SHA256(data)
+	if err := pwWrite(path, data); err != nil {
+		return "", err
+	}
+	if err := writeSpecReports(env, dir, unit, got, *rec); err != nil {
+		return "", err
+	}
+	if len(got.Problems) > 0 && rec.ExitCode == 0 {
+		rec.ExitCode = ExitFail
+	}
+	if data, err = rec.Bytes(); err != nil {
+		return "", err
+	}
+	return strings.Join(got.Problems, "; "), pwWrite(filepath.Join(dir, specRecordFile), data)
 }
 
 func writeSpecReports(env Env, dir, unit string, got spec.Results, rec spec.Record) error {

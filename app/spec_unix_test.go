@@ -243,6 +243,25 @@ func TestSpecCheckFailsWhenAShardHidesOrDropsWork(t *testing.T) {
 	}
 }
 
+func TestAShardThatIsKilledLeavesResultsThatSaySo(t *testing.T) {
+	killed := strings.Replace(specYML, "command: sh runner.sh {results} {specs}", "command: \"rmdir {results}; kill -9 $$; exit; : {specs}\"", 1)
+	dir, env := specProject(t, map[string]string{"vtc.yml": killed})
+	if r := cli(t, env, "spec", "plan", "api", "--shards", "1"); r.code != app.ExitOK {
+		t.Fatalf("%s%s", r.stdout, r.stderr)
+	}
+	r := cli(t, env, append([]string{"spec", "check", ".vtc/spec-plan.json"}, shards(t, env, 1, app.ExitFail)...)...)
+	if want := "shard 0: no results: the shard stopped before vtc read what the runner wrote (fix: "; r.code != app.ExitFail || !strings.Contains(r.stdout, want) {
+		t.Errorf("want exit 1 and %q, got %d\n%s%s", want, r.code, r.stdout, r.stderr)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".vtc", "spec", "0", "results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := spec.ReadResults(data); err != nil || got.Runner != spec.Name || *got.Shard != 0 || *got.Of != 1 || len(got.Specs) != 0 || len(got.Problems) != 1 {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
 func TestASpecShardRefusesATreeThePlanDidNotSee(t *testing.T) {
 	dir, env := specProject(t, nil)
 	if r := cli(t, env, "spec", "plan", "api", "--shards", "2"); r.code != app.ExitOK {
