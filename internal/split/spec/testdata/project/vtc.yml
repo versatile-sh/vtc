@@ -6,7 +6,7 @@ gates:
         run: npx cypress run
         split: {by: cypress, shards: 2}
       - id: broken
-        run: npx cypress run --config specPattern=broken/*.cy.js
+        run: npx cypress run --config 'specPattern=broken/*.cy.js'
         split:
           by: cypress
           shards: 2

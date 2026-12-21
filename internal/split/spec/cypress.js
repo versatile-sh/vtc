@@ -10,6 +10,16 @@ process.env.CYPRESS_SCREENSHOTS_FOLDER = path.join(own, 'screenshots')
 process.env.CYPRESS_VIDEOS_FOLDER = path.join(own, 'videos')
 process.env.CYPRESS_DOWNLOADS_FOLDER = path.join(own, 'downloads')
 
+const freeDisplay = () => {
+  let number = 100 + (process.pid % 50000)
+  while (fs.existsSync(`/tmp/.X${number}-lock`)) number++
+  return String(number)
+}
+
+if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.XVFB_DISPLAY_NUM) {
+  process.env.XVFB_DISPLAY_NUM = freeDisplay()
+}
+
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : [])
 
 const testOf = (test) => ({

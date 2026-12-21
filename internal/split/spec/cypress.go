@@ -144,7 +144,7 @@ func (o Options) collectCypress(dir, results, record string) (Results, error) {
 		out.Pattern = &Pattern{Include: rep.Include, Exclude: append([]string{}, rep.Exclude...)}
 	}
 	if rep.Error != "" {
-		out.Problems = append(out.Problems, "Cypress could not run: "+plain(rep.Error)+" (fix: run npx cypress run in the folder of the step until it starts)")
+		out.Problems = append(out.Problems, "Cypress could not run: "+plain(rep.Error)+" (fix: read the log of the shard, which holds what Cypress printed, such as a browser that is not installed, a configuration that does not load or a spec outside specPattern)")
 		return out, nil
 	}
 	at, kept := folders(dir), folders(record)

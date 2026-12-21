@@ -107,7 +107,7 @@ func TestCypressEndToEnd(t *testing.T) {
 	if s := bySpec(t, all, "cypress/e2e/retry.cy.js"); !slices.Equal(s.Tests[0].Attempts, []string{"failed", "passed"}) || !s.Tests[0].Flaky() || s.Video == "" || s.StartedAt == nil || s.EndedAt == nil || s.MS == nil {
 		t.Errorf("a pass on the second attempt: %+v", s)
 	}
-	if s := bySpec(t, all, "cypress/e2e/pass.cy.js"); len(s.Tests) != 3 || s.Tests[1].Name != "sums › of big numbers › adds" || len(s.Screenshots) != 1 || s.Screenshots[0].Width == 0 {
+	if s := bySpec(t, all, "cypress/e2e/pass.cy.js"); len(s.Tests) != 3 || s.Tests[2].Name != "sums › of big numbers › adds" || len(s.Screenshots) != 1 || s.Screenshots[0].Width == 0 {
 		t.Errorf("titles and screenshots: %+v", s)
 	}
 	bySpec(t, all, oddCypressSpec)
@@ -117,7 +117,8 @@ func TestCypressEndToEnd(t *testing.T) {
 }
 
 func TestCypressRunByVtcAgreesWithTheUnsplitRun(t *testing.T) {
-	_, env := cypressProject(t)
+	dir, env := cypressProject(t)
+	commitAll(t, dir, ".vtc/\nnode_modules\n")
 	for _, args := range [][]string{{"run", "e2e", "--serial", "--label", "reference"}, {"run", "e2e", "--concurrency", "2"}, {"compare"}} {
 		if r := cli(t, env, args...); r.code != app.ExitOK {
 			t.Fatalf("%v: exit %d\n%s%s", args, r.code, r.stdout, r.stderr)
