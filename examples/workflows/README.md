@@ -7,15 +7,17 @@ GitHub Actions workflows that run a test suite across three jobs with vtc: one j
 | [`go-matrix.yml`](go-matrix.yml) | `go test`, a split step named `test` | `plan test --shards 3` | `test --shard i`, from 0 | `check`, then `times merge` |
 | [`jest-matrix.yml`](jest-matrix.yml) | Jest | every job plans from the same times file | `jest run --shard i/3`, from 1 | `jest check`, then `jest times merge` |
 | [`playwright-matrix.yml`](playwright-matrix.yml) | Playwright, a split step named `e2e` | `playwright plan e2e --shards 3` | `playwright test --shard i`, from 0 | `playwright check`, then `playwright times merge` |
+| [`cypress-matrix.yml`](cypress-matrix.yml) | Cypress, a split step named `e2e` | `spec plan e2e --shards 3` | `spec test --shard i`, from 0 | `spec check`, then `spec times merge` |
+| [`spec-matrix.yml`](spec-matrix.yml) | pytest, or any runner split by `spec`, a step named `api-tests` | `spec plan api-tests --shards 3` | `spec test --shard i`, from 0 | `spec check`, then `spec times merge` |
 
 To use one:
 
 1. Copy it into `.github/workflows/` of your repository.
 2. Set `VTC_REF` to a release tag or a commit of vtc. Every job runs the one binary the first job builds: a shard refuses a plan made by another build.
-3. For Go and Playwright, add the split step to your `vtc.yml`, as in [`../go/vtc.yml`](../go/vtc.yml) and [`../playwright/vtc.yml`](../playwright/vtc.yml). Jest needs no configuration.
+3. For every suite but Jest, add the split step to your `vtc.yml`, as in [`../go/vtc.yml`](../go/vtc.yml), [`../playwright/vtc.yml`](../playwright/vtc.yml) and [`../cypress/vtc.yml`](../cypress/vtc.yml). Jest needs no configuration. [`docs/spec-runners.md`](../../docs/spec-runners.md) holds the step of seven runners for `spec-matrix.yml`; set its `TASK` to the name of the step, and install the runner in place of `pip install` on the shard jobs, and on the plan job too when `list` calls it.
 4. Change the shard count in two places: the plan (`--shards 3`, or `--shard i/3` for Jest) and the `matrix.shard` list.
 
-The timing file is kept in the Actions cache between runs, so each plan is balanced by the times of the last run. The first run has none: Go and Jest spread the units by size and Playwright hands the split to its own `--shard`, and from the second run on the shards follow the recorded times.
+The timing file is kept in the Actions cache between runs, so each plan is balanced by the times of the last run. The first run has none: Go, Jest and spec files are spread by size, specs that are names get the same weight each, and Playwright hands the split to its own `--shard`, and from the second run on the shards follow the recorded times.
 
 Building vtc needs the Go version its own `go.mod` names; the workflows set `GOTOOLCHAIN=auto` for that build, so go fetches it (`setup-go` sets `local`). The Playwright workflow installs browsers on every shard job; drop `npx playwright install --with-deps` if your tests open no page.
 

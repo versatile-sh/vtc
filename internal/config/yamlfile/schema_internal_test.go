@@ -270,16 +270,22 @@ var readmeExample = regexp.MustCompile("(?s)```yaml\n(version: 1\n.*?)```")
 
 func TestExamplesConformToTheSchema(t *testing.T) {
 	root := schemaDoc(t)
-	readme, err := os.ReadFile("../../../README.md")
-	if err != nil {
-		t.Fatal(err)
-	}
 	examples := map[string]string{"starter": string(Starter()), "test example": splitExampleForSchema, "selection": selectionExampleForSchema}
-	for i, m := range readmeExample.FindAllStringSubmatch(string(readme), -1) {
-		examples[fmt.Sprintf("README block %d", i+1)] = m[1]
-	}
-	if len(examples) < 6 {
-		t.Fatalf("found %d examples, the README holds at least 3", len(examples))
+	for _, doc := range []struct {
+		name  string
+		holds int
+	}{{"README.md", 3}, {"docs/spec-runners.md", 7}} {
+		text, err := os.ReadFile("../../../" + doc.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		blocks := readmeExample.FindAllStringSubmatch(string(text), -1)
+		if len(blocks) < doc.holds {
+			t.Fatalf("found %d examples, %s holds at least %d", len(blocks), doc.name, doc.holds)
+		}
+		for i, m := range blocks {
+			examples[fmt.Sprintf("%s block %d", doc.name, i+1)] = m[1]
+		}
 	}
 	for name, yml := range examples {
 		if _, err := Parse("vtc.yml", []byte(yml)); err != nil {

@@ -73,6 +73,8 @@ An executor runs one step somewhere: this machine, a container, a remote runner.
 
 ### A splitter
 
+A runner that can run a chosen part of a suite (files, classes, packages, test binaries) and writes JUnit XML needs no code: `split: {by: spec}` shards it from `vtc.yml` ([README](README.md#spec-files)). To add one to [docs/spec-runners.md](docs/spec-runners.md), run its step in CI and add its real JUnit files to `internal/split/spec/testdata/junit`. Write a splitter when the unit must be smaller than that part, or when the runner's own listing or results say more than JUnit does.
+
 A splitter cuts one step into shards that finish together and reads back what each shard ran: pytest by file, jest by test file, cargo nextest by binary. `internal/splitter/gotest` is the reference.
 
 1. Create `internal/splitter/<name>/` with a type that implements `port.Splitter`, and keep the planning logic in a standalone library beside it (as `internal/split/gotest` is) so it can be tested without vtc. Reuse `balance.Split` to pack units by cost and `balance.Verify` or `balance.Problem` to prove completeness.

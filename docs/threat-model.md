@@ -34,6 +34,8 @@ at the commit `go.mod` pins; the engine's own threat model is
 | `mise tasks info` | `vtc init --from mise:<task>` | `internal/source/mise` |
 | `node node_modules/jest/bin/jest.js` or `npx jest` | Jest steps | `internal/split/jest` |
 | `node_modules/.bin/playwright` or `npx playwright` | Playwright steps | `internal/split/playwright` |
+| The `list` and `command` of a `spec` split, with every spec, a path or a name that `list` printed, quoted for the shell | steps split by `spec` | `internal/split/spec` |
+| `node` with the driver vtc embeds, which loads the project's `cypress` | steps split by `cypress` | `internal/split/spec/cypress.js` |
 
 ## Files written
 

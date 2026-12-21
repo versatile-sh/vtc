@@ -39,6 +39,7 @@ A faster path is only worth having if it fails and passes exactly where the full
 | **A team with a Playwright suite in CI** | One plan, one shard per machine, merged times and JUnit, and a check that every test ran exactly once | [Split steps](#split-steps) |
 | **A team that wants to run only what a change reaches** | Selection by Go imports, earned in shadow runs before it narrows anything | [Selection and trust](#selection-and-how-it-earns-trust) |
 | **A team with a Jest suite** | `vtc jest run` shards a Jest suite by recorded time across workers on one machine or as a CI shard, merges JUnit and checks that every test file ran exactly once | [Split steps](#split-steps) |
+| **A team with Cypress, or any runner that writes JUnit: pytest, RSpec, Gradle, Maven, .NET, cargo nextest** | `split: {by: cypress}` or `split: {by: spec}`, from configuration alone: shards by recorded time and a check that every spec ran exactly once | [Any runner that writes JUnit](#spec-files) |
 
 It does not build, lint or test anything itself: a step is a shell command run with `sh -c`, and the splitters and selectors understand test runners. Caching results and scheduling a whole repository are the work of a task runner such as the separate [versatile-sh/shinsoku](https://github.com/versatile-sh/shinsoku); vtc does not depend on it or call it.
 
@@ -64,7 +65,7 @@ Each feature has one state:
 
 | State | Features |
 |---|---|
-| **In `main` today** | Parallel steps with `needs`, `locks` and a per-step `TMPDIR`, stable across runs for `go test`; run records; split `go test` steps with the completeness check and the parity proof (`compare`, `verify`), packed by recorded time or into exactly `shards` shards with a learned per-package overhead; `shadow` and the selectors with their trust ledger; `--affected` and `--filter`; a trusted `go test` step running only what changed since its last pass, with `--all` and `affected: false`; CPU and memory budgets from the machine, `budget:` or `--cpus` and `--mem`; `plan`; `ls`; `init --from mise`; `isolate: worktree`; split Playwright steps and `playwright plan`, `test`, `check` and `times merge` for a CI matrix; [CI sharding](#ci-sharding) of split `go test` steps across machines (`plan --shards`, `test --shard`, `times merge`, `check` with merged JUnit, summary and coverage, `--flaky`); `inputs` for a result-caching task runner, with `--plan` and `--shard` for one CI shard; `jest run`, `check` and `times merge` for a Jest suite on one machine or a CI matrix; the flaky recheck, timing, JUnit, coverage and partition libraries |
+| **In `main` today** | Parallel steps with `needs`, `locks` and a per-step `TMPDIR`, stable across runs for `go test`; run records; split `go test` steps with the completeness check and the parity proof (`compare`, `verify`), packed by recorded time or into exactly `shards` shards with a learned per-package overhead; `shadow` and the selectors with their trust ledger; `--affected` and `--filter`; a trusted `go test` step running only what changed since its last pass, with `--all` and `affected: false`; CPU and memory budgets from the machine, `budget:` or `--cpus` and `--mem`; `plan`; `ls`; `init --from mise`; `isolate: worktree`; split Playwright steps and `playwright plan`, `test`, `check` and `times merge` for a CI matrix; steps split by `spec` or `cypress` and `spec plan`, `test`, `check` and `times merge`; [CI sharding](#ci-sharding) of split `go test` steps across machines (`plan --shards`, `test --shard`, `times merge`, `check` with merged JUnit, summary and coverage, `--flaky`); `inputs` for a result-caching task runner, with `--plan` and `--shard` for one CI shard; `jest run`, `check` and `times merge` for a Jest suite on one machine or a CI matrix; the flaky recheck, timing, JUnit, coverage and partition libraries |
 | **Not wired** | Jest as a `split` option |
 
 "Not wired" is not available in `main`: [Being wired](#being-wired) describes it, and its names may change.
@@ -140,7 +141,7 @@ SAME: 3 steps agree between 20261207T233428Z-b547e63-serial-reference and 202612
 
 <a id="examples"></a>
 
-**Examples.** [`examples/`](examples/) holds small projects whose tests only wait a known time, each with a table of its durations, the distribution to expect over 3 shards and the commands to copy: [Go](examples/go/) (5 packages, a slow `TestMain`), [Jest](examples/jest/) (test names with special characters), [Playwright](examples/playwright/) (a serial group, no browser), a [monorepo](examples/monorepo/) of two apps and a shared package (only the apps a change reaches), and [workflows](examples/workflows/) to copy for a GitHub Actions matrix. The `examples` workflow runs each one serially, on one machine and as a matrix, and fails unless the split run matches the serial one.
+**Examples.** [`examples/`](examples/) holds small projects whose tests only wait a known time, each with a table of its durations, the distribution to expect over 3 shards and the commands to copy: [Go](examples/go/) (5 packages, a slow `TestMain`), [Jest](examples/jest/) (test names with special characters), [Playwright](examples/playwright/) (a serial group, no browser), [Cypress](examples/cypress/) (five specs that only wait), a [monorepo](examples/monorepo/) of two apps and a shared package (only the apps a change reaches), and [workflows](examples/workflows/) to copy for a GitHub Actions matrix. The `examples` workflow runs each one serially, on one machine and as a matrix, and fails unless the split run matches the serial one.
 
 <a id="changed-by-default"></a>
 
@@ -238,6 +239,7 @@ up/down select  enter log  tab failures  / filter  e failed  c cancel  ? keys  q
 | `vtc compare [runA] [runB]` | `SAME` or `DIFF` per step; a split step is one row, compared package by package and test by test. With no run named, it compares the newest serial run with the newest parallel run that selected nothing; with one, that run with the newest other run. `--allow-different-tree` accepts runs of different trees and says so in the output ([Proving a parallel gate](#proving-a-parallel-gate)) |
 | `vtc inputs <step> [--format list\|turbo\|vtc] [--hash] [--plan <file> --shard <i>]` | Prints what a step reads, repo-relative and sorted ([Under a task runner](#usage)): for a `go test` step, every file of the project packages its tests build (the Go files of every dependency, embeds, `testdata`, every file in a package folder and in its subfolders that hold no other package, except files git ignores), `go.mod`, `go.sum`, the configuration and the files its `inputs` select, then the variables that change the result as `$NAME`; for another step, the files its `inputs` select. `--format turbo` prints the `inputs` and `env` of a `turbo.json` task, `--format vtc` the `go` and `inputs` keys of a task runner step. `--hash` prints one digest of the files, the values of those variables, the Go version and the vtc version. With `--plan` and `--shard`, it prints what that shard of a [CI sharding](#ci-sharding) plan reads |
 | `vtc playwright plan\|test\|check\|times` | The CI flow of a split Playwright step ([Split steps](#split-steps)) |
+| `vtc spec plan\|test\|check\|times` | The CI flow of a step split by `spec` or `cypress` ([Split steps](#spec-files)) |
 | `vtc jest run\|check\|times` | Shards a Jest suite by recorded time, on one machine (`--workers k`) or as one CI shard (`--shard i/n`), checks and merges ([Split steps](#split-steps)) |
 | `vtc explain <task\|package\|package.TestName\|code> [--affected] [--base <rev>] [--codes]` | Why a package or test runs, or is left out, in the next run: the step, the decision and its rule (the same selection `run` takes), the last pass of the step and the last result recorded. A task of the gate prints what it runs, its needs, inputs, split and selector, whether it runs whole, narrowed or not at all and why, and its last pass; `./name` always names a package. An error code such as `VTC-E010` prints its exit status, cause and fix; `--codes` lists them all |
 | `vtc flaky [--top <n>]` | Tests that failed and then passed on one tree across runs, and the tests a shard rerun labelled flaky or passes-alone |
@@ -982,6 +984,92 @@ jobs:
       - run: vtc playwright check .vtc/playwright-plan.json .vtc/playwright/shard-* --junit junit.xml --summary "$GITHUB_STEP_SUMMARY"
       - run: vtc playwright times merge .vtc/playwright/shard-* --out .vtc/playwright-times.json
 ```
+
+<a id="spec-files"></a>
+
+**Any runner that writes JUnit.** `split: {by: spec}` shards a suite from configuration alone. The runner needs two things: it can run a chosen part of the suite, and it writes JUnit XML. The part is a spec file, or a name the runner selects by, such as a class, a package or a test binary.
+
+```yaml
+- id: api-tests
+  run: pytest tests
+  split:
+    by: spec
+    shards: 4
+    files: ["tests/**/test_*.py", "!tests/manual/**"]
+    command: pytest {specs} --junitxml={results}/junit.xml
+- id: unit-tests
+  run: gradle test
+  split:
+    by: spec
+    unit: name
+    shards: 1
+    list: find src/test/java -name '*Test*.java' | sed 's|^src/test/java/||; s|\.java$||; s|/|.|g'
+    each: --tests {}
+    command: gradle test --rerun {specs}; s=$?; cp build/test-results/test/*.xml {results}; exit $s
+```
+
+| Option | What it does |
+|---|---|
+| `unit` | `file` (default): each spec is a file. `name`: each spec is a name from `list`, taken as printed |
+| `files` | Globs of the spec files, relative to `dir`: `*`, `?`, `**`, `[ab]`, `{a,b}`, `@(a\|b)`. A leading `!` excludes, and the last glob that matches a file wins. `node_modules`, `.git` and `.vtc` are skipped unless a glob names them |
+| `list` | Instead of `files`, a command that prints one spec per line; with `unit: file`, each line must be a file |
+| `command` | The command of one shard. `{specs}` is replaced by the specs, quoted for the shell whatever they hold, and `{results}` by an empty folder for the JUnit files, which must end in `.xml` and are read recursively. Write both outside quotes |
+| `each` | How one spec is written, with `{}` where it goes; default `{}`. `--tests {}` puts the flag before every spec |
+| `join` | `space` (default): separate words for each spec. `comma`, or any other text such as `" \| "`: one word with every spec and that text between them |
+| `overhead` | What one shard costs to start. Without it, vtc learns it from recorded runs |
+| `default` | The time of a spec with no recorded time and no size |
+
+These ran in CI on small projects. [docs/spec-runners.md](docs/spec-runners.md) holds the whole step of each, with its `list` and `command`:
+
+| Stack | `unit` | `each` | `join` | JUnit from |
+|---|---|---|---|---|
+| pytest | `file` | | | `--junitxml` |
+| RSpec | `file` | | | the gem `rspec_junit_formatter` |
+| WebdriverIO | `file` | `--spec {}` | | `@wdio/junit-reporter` |
+| Gradle | `name` | `--tests {}` | | built in |
+| Maven | `name` | | `comma` | Surefire, built in |
+| .NET | `name` | `FullyQualifiedName~{}.` | `"\|"` | the package `JunitXml.TestLogger` |
+| cargo nextest | `name` | `binary_id(={})` | `" \| "` | a `junit` path in its profile |
+
+`vtc run`, `verify`, `compare` and `--serial` work as for the other splitters, and `--serial` runs every listed spec in one command.
+
+**The limits.**
+
+- A spec is never cut, so the slowest one sets the shortest time a run can take.
+- Specs are packed by recorded time, and the first plan has none: it balances files by size, gives every name the same weight (`default`, or one second), and says so.
+- A test that needs another spec to have run before it breaks under any split. `vtc compare` between a serial and a split run shows it.
+- Shards on one machine share its ports, its databases and the checkout. Gradle, Maven, `dotnet` and cargo build into the checkout, so run one shard per CI machine: `shards: 1` here, and the number in `vtc spec plan --shards`.
+- vtc knows only what `files` or `list` names. When the runner can list its own specs, use that in `list`.
+
+**What the proof needs.** Every JUnit case must point at one listed spec; vtc never guesses.
+
+- With `unit: file`, by a `file` attribute or property of the case or its nearest suite, by a class or suite name that is a path, or by a dotted class name that starts with the module path of a spec (pytest).
+- With `unit: name`, by a class or suite name that is the name of a spec or starts with it, ending at a `.`, `/`, `::`, `#` or `$`: `shop.CartTest$Inner` counts for `shop.CartTest`, and `shop.CartTestExtra` does not. The longest listed name wins, and a plan refuses two names that read the same.
+
+The shard fails, and names the case or the spec, when a case points at no spec or at two, when a spec ran that the shard was not given, or when one it was given left no case. So keep `each` from matching more than its own name, and leave a spec that holds no test out of `files` or `list`.
+
+<a id="cypress"></a>
+
+**Cypress.** `split: {by: cypress}` is the same splitter with the parts filled in. `run` must be `npx cypress run` followed by the `args` option, exactly.
+
+```yaml
+- id: e2e
+  run: npx cypress run --browser chrome
+  split: {by: cypress, shards: 4, args: ["--browser", "chrome"]}
+```
+
+Each shard is one Cypress process, started through Cypress's Module API, so vtc records every attempt of a test, the tests that passed on a retry (reported as flaky), the browser, the error of each failure, and the screenshots and videos in folders of the shard's own. `files` defaults to `cypress/e2e/**/*.cy.{js,jsx,ts,tsx}`; set it when your `specPattern` is another one or for `--component`. After the run each shard compares `files` with the `specPattern` and `excludeSpecPattern` Cypress resolved, and fails when Cypress would have run a spec no shard was given. A component run leaves out what the `specPattern` of `e2e` selects without telling, so when the two patterns overlap, name the end-to-end specs in the `excludeSpecPattern` of `component` too. `args` refuses the flags a shard sets itself or cannot honour (`--spec`, `--parallel`, `--record`, `--project`, `--auto-cancel-after-failures` and others), each with a `fix:`.
+
+**Across CI machines.** Both splitters share one command family:
+
+```sh
+vtc spec plan e2e --shards 4                                              # one job: writes .vtc/spec-plan.json
+vtc spec test --shard 0                                                   # one job per shard, from 0: writes .vtc/spec/0
+vtc spec check .vtc/spec-plan.json .vtc/spec/* --junit junit.xml --summary summary.md   # one job: the proof
+vtc spec times merge .vtc/spec/* --out .vtc/spec-times.json               # cache this file for the next plan
+```
+
+A shard refuses a plan of another vtc build, of other options or of a tree with other specs. `check` passes only when every shard left one record of this plan, every planned spec ran exactly once, and nothing failed. A record folder holds `record.json`, `results.json` (`vtc.spec.results/1`: each spec with its tests, attempts, times and, for Cypress, media paths relative to the folder), `junit.xml`, `times.json`, `log.txt` and, for Cypress, `results-files/`. Matrix workflows to copy: [`spec-matrix.yml`](examples/workflows/spec-matrix.yml) and [`cypress-matrix.yml`](examples/workflows/cypress-matrix.yml).
 
 **Jest.** `vtc jest` shards a Jest suite by recorded time, on one machine or across CI jobs:
 

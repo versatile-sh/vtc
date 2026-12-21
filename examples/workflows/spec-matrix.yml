@@ -1,0 +1,119 @@
+name: spec tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  VTC_REF: 88cb32067cd1c2cfe6af4e32727c04705e399cb8
+  TASK: api-tests
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Build vtc
+        run: |
+          git clone -q https://github.com/versatile-sh/vtc.git "$RUNNER_TEMP/vtc"
+          git -C "$RUNNER_TEMP/vtc" checkout -q "$VTC_REF"
+          (cd "$RUNNER_TEMP/vtc" && GOTOOLCHAIN=auto go build -o "$RUNNER_TEMP/bin/vtc" ./cmd/vtc)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin/vtc
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vtc/spec-times.json
+          key: vtc-${{ env.TASK }}-times-${{ github.run_id }}
+          restore-keys: vtc-${{ env.TASK }}-times-
+      - run: '"$RUNNER_TEMP/bin/vtc" spec plan "$TASK" --shards 3'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan
+          path: .vtc/spec-plan.json
+          include-hidden-files: true
+
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: .vtc
+      - run: chmod +x "$RUNNER_TEMP/bin/vtc"
+      - run: pip install -r requirements.txt
+      - run: '"$RUNNER_TEMP/bin/vtc" spec test --shard "$SHARD"'
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-${{ matrix.shard }}
+          path: .vtc/spec/${{ matrix.shard }}
+          include-hidden-files: true
+
+  check:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: .vtc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: shard-*
+          path: .vtc/spec
+      - run: chmod +x "$RUNNER_TEMP/bin/vtc"
+      - name: Check every planned spec ran exactly once
+        run: '"$RUNNER_TEMP/bin/vtc" spec check .vtc/spec-plan.json .vtc/spec/shard-* --junit "$RUNNER_TEMP/junit.xml" --summary "$GITHUB_STEP_SUMMARY"'
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vtc/spec-times.json
+          key: vtc-${{ env.TASK }}-times-${{ github.run_id }}
+          restore-keys: vtc-${{ env.TASK }}-times-
+      - if: ${{ !cancelled() }}
+        name: Merge the times for the next plan
+        run: |
+          inputs=(.vtc/spec/shard-*)
+          if [ -f .vtc/spec-times.json ]; then inputs=(.vtc/spec-times.json "${inputs[@]}"); fi
+          "$RUNNER_TEMP/bin/vtc" spec times merge "${inputs[@]}" --out .vtc/spec-times.json
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vtc/spec-times.json
+          key: vtc-${{ env.TASK }}-times-${{ github.run_id }}
