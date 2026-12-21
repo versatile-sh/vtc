@@ -368,7 +368,8 @@ class TestCart:
             assert 1 + 1 == 2
 
     def test_breaks(self):
-        assert os.environ.get("BREAK") is None
+        broken = os.environ.get("BREAK")
+        assert broken is None
 
 
 @pytest.mark.parametrize("n", [1, 2])
