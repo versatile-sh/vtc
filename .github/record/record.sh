@@ -448,7 +448,9 @@ BREAK=1 prove wdio-failing strict 2 1
 
 cp -r "$GITHUB_WORKSPACE/internal/split/spec/testdata/project" "$work/cypress"
 cd "$work/cypress" || exit 1
-/bin/rm -r broken
+prove cypress e2e 2 0
+prove cypress-broken broken 2 1
+/bin/rm -r broken .vtc
 mkdir -p src other "$out/component"
 echo "it('mounts', () => {})" | tee src/a.cy.js > other/o.cy.js
 printf '<!DOCTYPE html><html><body><div data-cy-root></div></body></html>' > index.html
