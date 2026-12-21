@@ -1,0 +1,9 @@
+version: 1
+gates:
+  check:
+    steps:
+      - id: e2e
+        run: npx cypress run
+        split:
+          by: cypress
+          shards: 3

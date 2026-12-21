@@ -1,0 +1,20 @@
+version: 1
+gates:
+  check:
+    steps:
+      - id: e2e
+        run: npx cypress run
+        split: {by: cypress, shards: 2}
+      - id: broken
+        run: npx cypress run --config specPattern=broken/*.cy.js
+        split:
+          by: cypress
+          shards: 2
+          files: ["broken/*.cy.js"]
+          args: ["--config", "specPattern=broken/*.cy.js"]
+      - id: narrow
+        run: npx cypress run
+        split:
+          by: cypress
+          shards: 1
+          files: ["cypress/e2e/*.cy.js"]
