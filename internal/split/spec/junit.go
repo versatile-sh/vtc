@@ -9,6 +9,8 @@ import (
 	"maps"
 	"math"
 	"net/url"
+	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -90,10 +92,28 @@ func newMatcher(o Options, dir string, listed []string) *matcher {
 }
 
 func (m *matcher) under(name string) []string {
-	for name != "" && len(m.dotted[name]) == 0 {
-		name = name[:max(0, strings.LastIndexByte(name, '.'))]
+	for ; name != ""; name = outer(name) {
+		if specs := m.dotted[name]; len(specs) > 0 {
+			return specs
+		}
 	}
-	return m.dotted[name]
+	return nil
+}
+
+func outer(name string) string { return name[:max(0, strings.LastIndexByte(name, '.'))] }
+
+func (m *matcher) files(class string) []string {
+	specs := m.under(class)
+	if len(specs) == 0 {
+		return nil
+	}
+	for name := class; len(name) > len(m.o.reading(specs[0])); name = outer(name) {
+		p := strings.ReplaceAll(name, ".", "/") + path.Ext(specs[0])
+		if info, err := os.Stat(filepath.Join(m.at[0], filepath.FromSlash(p))); err == nil && info.Mode().IsRegular() {
+			return []string{p}
+		}
+	}
+	return specs
 }
 
 func (m *matcher) read(name string, raw []byte) error {
@@ -204,7 +224,7 @@ func (m *matcher) owners(c junitCase, hints owner) []string {
 			found[p] = true
 		}
 	}
-	specs := m.under(cmp.Or(c.Class, c.Name))
+	specs := m.files(cmp.Or(c.Class, c.Name))
 	if !slices.ContainsFunc(specs, func(p string) bool { return found[p] }) {
 		for _, p := range specs {
 			found[p] = true

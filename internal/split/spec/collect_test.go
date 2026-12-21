@@ -73,7 +73,7 @@ func TestACaseWithNoSingleSpecIsAProblemNeverAGuess(t *testing.T) {
 		planned []string
 		doc     string
 	}{
-		"names no listed spec":                {[]string{"a.py"}, `<testsuite><testcase classname="b.TestX" name="t"/><testcase classname="a" name="t"/></testsuite>`},
+		"names no listed spec":                {[]string{".py", "a.py"}, `<testsuite><testcase classname="b.TestX" name="t"/><testcase classname="a" name="t"/></testsuite>`},
 		"names tests/a.js and tests/a.ts":     {[]string{"tests/a.js", "tests/a.ts"}, `<testsuite><testcase classname="tests.a" name="t"/></testsuite>`},
 		"names base.py and derived.py":        {[]string{"base.py", "derived.py"}, `<testsuite><testcase classname="derived.TestX" file="base.py" name="t"/></testsuite>`},
 		"no result of tests/b.py":             {[]string{"tests/a.py", "tests/b.py"}, `<testsuite><testcase classname="tests.a" name="t"/></testsuite>`},
@@ -87,6 +87,21 @@ func TestACaseWithNoSingleSpecIsAProblemNeverAGuess(t *testing.T) {
 	got, err := collect(t, []string{"tests/a.js", "tests/a.ts"}, `<testsuite><testcase classname="tests.a" file="tests/a.ts" name="t"/><testcase classname="tests.a" file="tests/a.js" name="t"/></testsuite>`)
 	if err != nil || len(got.Problems) > 0 || len(got.Specs) != 2 {
 		t.Errorf("the file attribute settles two specs of one dotted name, got %+v, %v", got, err)
+	}
+}
+
+func TestAClassOfAFileNobodyListedIsNotTakenForAShorterSpec(t *testing.T) {
+	for doc, want := range map[string]string{
+		`<testcase classname="a.b.TestX" name="t"/>`:             "ran a/b.py, which it was not given (fix: ",
+		`<testcase classname="a.b.TestX" name="t" file="a.py"/>`: "names a.py and a/b.py, so vtc cannot tell which spec ran it (fix: ",
+	} {
+		dir, results := t.TempDir(), t.TempDir()
+		write(t, dir, map[string]string{"a.py": "", "a/b.py": ""})
+		write(t, results, map[string]string{"r.xml": `<testsuite><testcase classname="a.TestX.TestNested" name="t"/>` + doc + `</testsuite>`})
+		got, err := parse(t, spec.Name, generic(nil)).Collect(dir, results, dir, []string{"a.py"}, []string{"a.py"})
+		if err != nil || len(got.Problems) != 1 || !strings.Contains(got.Problems[0], want) || !slices.Contains(names(got), "a.py › TestX.TestNested › t=pass") {
+			t.Errorf("want one problem that says %q, got %q %q, %v", want, got.Problems, names(got), err)
+		}
 	}
 }
 
