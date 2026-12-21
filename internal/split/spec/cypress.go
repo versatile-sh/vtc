@@ -1,0 +1,244 @@
+package spec
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// CypressDriver is the Node script that runs the specs of one shard through the Module API of Cypress.
+//
+//go:embed cypress.js
+var CypressDriver string
+
+const cypressFile = "cypress.json"
+
+var cypressRefused = map[string]string{
+	"--spec": "vtc chooses the specs of each shard", "-s": "vtc chooses the specs of each shard",
+	"--shard": "vtc chooses the shard", "--workers": "each shard is one Cypress process",
+	"--parallel": "vtc balances the shards", "--record": "vtc shards do not record", "--key": "vtc shards do not record", "-k": "vtc shards do not record",
+	"--group": "vtc shards do not record", "--ci-build-id": "vtc shards do not record", "--tag": "vtc shards do not record", "-t": "vtc shards do not record",
+	"--no-exit":                    "a shard must end",
+	"--auto-cancel-after-failures": "a shard runs every spec it was given",
+	"--project":                    "set dir: of the step to the project", "-P": "set dir: of the step to the project",
+}
+
+var cypressFolders = []string{"screenshotsFolder", "videosFolder", "downloadsFolder"}
+
+func checkCypressArgs(args []string) (component bool, err error) {
+	for _, a := range args {
+		name, _, _ := strings.Cut(a, "=")
+		if len(a) > 2 && a[0] == '-' && a[1] != '-' {
+			name = a[:2]
+		}
+		if why, ok := cypressRefused[name]; ok {
+			return false, refuse(fmt.Sprintf("the Cypress argument %s", a), "remove it from args and run: "+why)
+		}
+		for _, f := range cypressFolders {
+			if strings.Contains(a, f) {
+				return false, refuse(fmt.Sprintf("the Cypress argument %s sets %s", a, f), "remove it: vtc gives each shard folders of its own, so no shard empties those of another")
+			}
+		}
+		if name == "--component" {
+			component = true
+		}
+	}
+	return component, nil
+}
+
+type cypressReport struct {
+	Version string `json:"version"`
+	Browser struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	} `json:"browser"`
+	Error   string        `json:"error"`
+	Include []string      `json:"include"`
+	Exclude []string      `json:"exclude"`
+	Runs    []cypressSpec `json:"runs"`
+}
+
+type cypressSpec struct {
+	Spec        string        `json:"spec"`
+	StartedAt   string        `json:"started_at"`
+	EndedAt     string        `json:"ended_at"`
+	Duration    *float64      `json:"duration"`
+	Failures    int           `json:"failures"`
+	Error       string        `json:"error"`
+	Video       string        `json:"video"`
+	Screenshots []cypressShot `json:"screenshots"`
+	Tests       []cypressTest `json:"tests"`
+}
+
+type cypressShot struct {
+	Path    string `json:"path"`
+	Name    string `json:"name"`
+	TakenAt string `json:"taken_at"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+}
+
+type cypressTest struct {
+	Title    []string `json:"title"`
+	State    string   `json:"state"`
+	Duration *float64 `json:"duration"`
+	Message  string   `json:"message"`
+	Attempts []string `json:"attempts"`
+}
+
+func rounded(ms *float64) *int64 {
+	if ms == nil || *ms < 0 {
+		return nil
+	}
+	out := int64(math.Round(*ms))
+	return &out
+}
+
+func instant(s string) *time.Time {
+	at, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return nil
+	}
+	at = at.UTC()
+	return &at
+}
+
+func (b bases) media(p string) string {
+	if p == "" {
+		return ""
+	}
+	rel := b.relative(p)
+	if !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return ""
+	}
+	if info, err := os.Stat(p); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return rel
+}
+
+func (o Options) collectCypress(dir, results, record string) (Results, error) {
+	raw, err := os.ReadFile(filepath.Clean(filepath.Join(results, cypressFile)))
+	if errors.Is(err, os.ErrNotExist) {
+		return Results{}, refuse("Cypress left no results", "read the log of the shard; install the project and its binary with npm ci and npx cypress install")
+	}
+	if err != nil {
+		return Results{}, err
+	}
+	var rep cypressReport
+	if err := json.Unmarshal(raw, &rep); err != nil {
+		return Results{}, refuse("the results of Cypress are not JSON: "+err.Error(), "read the log of the shard and run it again")
+	}
+	out := Results{Runner: Cypress, RunnerVersion: rep.Version, Specs: []SpecResult{}}
+	if rep.Browser.Name != "" {
+		out.Browser = &Browser{Name: rep.Browser.Name, Version: rep.Browser.Version}
+	}
+	if len(rep.Include) > 0 {
+		out.Pattern = &Pattern{Include: rep.Include, Exclude: append([]string{}, rep.Exclude...)}
+	}
+	if rep.Error != "" {
+		out.Problems = append(out.Problems, "Cypress could not run: "+plain(rep.Error)+" (fix: run npx cypress run in the folder of the step until it starts)")
+		return out, nil
+	}
+	at, kept := folders(dir), folders(record)
+	seen := map[string]bool{}
+	for _, r := range rep.Runs {
+		s, err := r.result(at, kept)
+		if err != nil {
+			return Results{}, err
+		}
+		if seen[s.Path] {
+			out.Problems = append(out.Problems, s.Path+" ran twice in one shard (fix: run the shard again, and report it if it stays)")
+			continue
+		}
+		seen[s.Path] = true
+		out.Specs = append(out.Specs, s)
+	}
+	odd, err := o.unplanned(dir, at, rep)
+	if err != nil {
+		return Results{}, err
+	}
+	out.Problems = append(out.Problems, odd...)
+	return out, nil
+}
+
+func (r cypressSpec) result(at, kept bases) (SpecResult, error) {
+	s := SpecResult{Path: at.relative(filepath.ToSlash(r.Spec)), MS: rounded(r.Duration), StartedAt: instant(r.StartedAt), EndedAt: instant(r.EndedAt),
+		Error: plain(r.Error), Video: kept.media(r.Video), Tests: []TestResult{}}
+	for _, shot := range r.Screenshots {
+		if p := kept.media(shot.Path); p != "" {
+			s.Screenshots = append(s.Screenshots, Screenshot{Path: p, Name: shot.Name, TakenAt: instant(shot.TakenAt), Width: shot.Width, Height: shot.Height})
+		}
+	}
+	for _, t := range r.Tests {
+		one := TestResult{Name: strings.Join(t.Title, nameSep), Title: t.Title, State: t.State, MS: rounded(t.Duration), Attempts: t.Attempts, Message: plain(t.Message)}
+		switch t.State {
+		case "passed":
+			one.Result = Pass
+		case "failed":
+			one.Result = Fail
+		case "pending", "skipped":
+			one.Result = Skip
+		default:
+			return SpecResult{}, refuse(fmt.Sprintf("%s: the test %q ended in the unknown state %q", s.Path, one.Name, t.State), "report it with the version of Cypress")
+		}
+		s.Tests = append(s.Tests, one)
+	}
+	if r.Failures > 0 && !s.Failed() {
+		s.Error = fmt.Sprintf("Cypress counts %d failures and names no failed test", r.Failures)
+	}
+	s.Tests = numbered(s.Tests)
+	return s, nil
+}
+
+func (o Options) unplanned(dir string, at bases, rep cypressReport) ([]string, error) {
+	if len(rep.Include) == 0 {
+		return []string{"Cypress did not tell its specPattern, so a spec that files leaves out cannot be found (fix: use a version of Cypress whose Module API returns config)"}, nil
+	}
+	include, err := cypressGlobs(at, rep.Include)
+	if err != nil {
+		return nil, err
+	}
+	exclude, err := cypressGlobs(at, rep.Exclude)
+	if err != nil {
+		return nil, err
+	}
+	mine, err := compileAll(o.Files)
+	if err != nil {
+		return nil, err
+	}
+	picked := func(p string) bool {
+		return slices.ContainsFunc(include, func(g glob) bool { return g.match(p) }) && !slices.ContainsFunc(exclude, func(g glob) bool { return g.excludes(p) })
+	}
+	files, err := walk(dir, func(p string) bool { return picked(p) && !selects(mine, p) }, mentions(rep.Include, "node_modules"))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(files))
+	for i, f := range files {
+		out[i] = f.Path + " is selected by the specPattern of Cypress and by no glob of files, so no shard runs it (fix: make files match specPattern, or add it to excludeSpecPattern)"
+	}
+	return out, nil
+}
+
+func cypressGlobs(at bases, patterns []string) ([]glob, error) {
+	out := make([]glob, 0, len(patterns))
+	for _, p := range patterns {
+		if filepath.IsAbs(p) {
+			p = at.relative(p)
+		}
+		g, err := compile(p)
+		if err != nil {
+			return nil, fmt.Errorf("the specPattern of Cypress: %w", err)
+		}
+		out = append(out, g)
+	}
+	return out, nil
+}
