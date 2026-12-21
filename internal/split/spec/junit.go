@@ -35,6 +35,7 @@ type junitCase struct {
 	Class         string      `xml:"classname,attr"`
 	File          string      `xml:"file,attr"`
 	Time          *string     `xml:"time,attr"`
+	Status        string      `xml:"status,attr"`
 	Failures      []junitNote `xml:"failure"`
 	Errors        []junitNote `xml:"error"`
 	Skipped       []junitNote `xml:"skipped"`
@@ -256,6 +257,8 @@ func testOf(c junitCase) TestResult {
 		}
 	case len(c.Skipped) > 0:
 		t.Result, t.Message = Skip, plain(c.Skipped[0].Message)
+	case c.Status == "notrun" || c.Status == "disabled":
+		t.Result = Skip
 	case len(flaky) > 0:
 		t.Message = flaky[0].text()
 		for range flaky {

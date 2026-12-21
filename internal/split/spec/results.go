@@ -215,7 +215,11 @@ func problemOf(err error) string {
 }
 
 func without(specs, known []string) []string {
-	return slices.DeleteFunc(slices.Clone(specs), func(p string) bool { return slices.Contains(known, p) })
+	in := make(map[string]bool, len(known))
+	for _, p := range known {
+		in[p] = true
+	}
+	return slices.DeleteFunc(slices.Clone(specs), func(p string) bool { return in[p] })
 }
 
 func foreignTo(specs []string) string { return "ran " + several(specs) + ", which it was not given" }

@@ -1046,7 +1046,7 @@ These ran in CI on small projects. [docs/spec-runners.md](docs/spec-runners.md) 
 - With `unit: file`, by a `file` attribute or property of the case or its nearest suite, by a class or suite name that is a path, or by a dotted class name that starts with the module path of a spec (pytest).
 - With `unit: name`, by a class or suite name that is the name of a spec or starts with it, ending at a `.`, `/`, `::`, `#` or `$`: `shop.CartTest$Inner` counts for `shop.CartTest`, and `shop.CartTestExtra` does not. The longest listed name wins, and a plan refuses two names that read the same.
 
-The shard fails, and names the case or the spec, when a case points at no spec or at two, when a spec ran that the shard was not given, or when one it was given left no case. So keep `each` from matching more than its own name, and leave a spec that holds no test out of `files` or `list`. A runner that runs one spec several times by its own configuration, say once per browser, does the same in every shard as in the plain run: the spec counts once, and a repeated test name gets ` #2`.
+The shard fails, and names the case or the spec, when a case points at no spec or at two, when a spec ran that the shard was not given, or when one it was given left no case. So keep `each` from matching more than its own name, and leave a spec that holds no test out of `files` or `list`. A runner that runs one spec several times by its own configuration, say once per browser, does the same in every shard as in the plain run: the spec counts once, and a repeated test name gets ` #2`. A case that is `<skipped>`, or whose `status` is `notrun` or `disabled`, counts as skipped, never as passed.
 
 <a id="cypress"></a>
 

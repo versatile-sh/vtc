@@ -180,13 +180,14 @@ func TestManySpecsOfOneProblemAreToldOnce(t *testing.T) {
 }
 
 func TestOutcomesTimesAndNamesComeFromTheCases(t *testing.T) {
-	want := []string{"a.py › ok=pass", "a.py › ok #2=pass", "a.py › bad=fail", "a.py › err=fail", "a.py › later=skip", "a.py › shaky=pass"}
+	want := []string{"a.py › ok=pass", "a.py › ok #2=pass", "a.py › bad=fail", "a.py › err=fail", "a.py › later=skip", "a.py › shaky=pass", "a.py › off=skip", "a.py › gone=skip"}
 	got, err := collect(t, []string{"a.py"}, `<testsuite>
 		<testcase classname="a" name="ok" time="1,234.5"/><testcase classname="a" name="ok" time="0.25"/>
 		<testcase classname="a" name="bad" time="0"><failure message="short">long</failure></testcase>
 		<testcase classname="a" name="err"><error message="broke"/></testcase>
 		<testcase classname="a" name="later"><skipped message="why"/></testcase>
-		<testcase classname="a" name="shaky" time="1"><flakyFailure message="once"/><flakyError message="twice"/></testcase></testsuite>`)
+		<testcase classname="a" name="shaky" time="1"><flakyFailure message="once"/><flakyError message="twice"/></testcase>
+		<testcase classname="a" name="off" status="notrun" result="suppressed"/><testcase classname="a" name="gone" status="disabled"/></testsuite>`)
 	if err != nil || !slices.Equal(names(got), want) || !got.Failed() {
 		t.Fatalf("got %v, %v", names(got), err)
 	}
