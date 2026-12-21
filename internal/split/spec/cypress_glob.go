@@ -43,12 +43,12 @@ func cypressGlobs(dir string, at bases, rep cypressReport) ([]glob, error) {
 func cypressGlob(dir string, at bases, p string, neg bool) (glob, error) {
 	if !neg {
 		p = at.within(filepath.ToSlash(p))
-		if filepath.IsAbs(p) {
-			return glob{}, errOutside
-		}
-		if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err == nil && info.IsDir() {
-			p = path.Join(p, "**")
-		}
+	}
+	if filepath.IsAbs(p) {
+		return glob{}, errOutside
+	}
+	if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); !neg && err == nil && info.IsDir() {
+		p = path.Join(p, "**")
 	}
 	all, err := expandBraces(p)
 	if err != nil || !plainBraces(p) {
