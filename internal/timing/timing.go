@@ -35,12 +35,26 @@ type File struct {
 	Machines []Machine       `json:"machines,omitempty"`
 }
 
-// Unit is the sample history of one test unit, Seen, the last plan generation that listed it, and NoCut, set once a
-// shard found the test fails when only some of its subtests run, so no plan cuts it again.
+// Unit is the sample history of one test unit, Seen, the last plan generation that listed it, NoCut, set once a shard found the test
+// fails when only some of its subtests run, so no plan cuts it again, and Last, how its newest run ended when no sample tells it.
 type Unit struct {
 	Samples []Sample `json:"samples"`
 	Seen    int      `json:"seen,omitempty"`
 	NoCut   bool     `json:"nocut,omitempty"`
+	Last    *Outcome `json:"last,omitempty"`
+}
+
+// Failed, Flaky and Passed are the results of an Outcome; a flaky unit failed and then passed.
+const (
+	Failed = "failed"
+	Flaky  = "flaky"
+	Passed = "passed"
+)
+
+// Outcome is how a run of a unit ended, and when.
+type Outcome struct {
+	At     time.Time `json:"at"`
+	Result string    `json:"result"`
 }
 
 // Sample is one measured run of a unit: duration in milliseconds, when it ran, whether it passed, and the plan
@@ -66,12 +80,14 @@ type Store struct {
 	Noise float64
 }
 
-// Run is one execution's unit results and optional per-package build costs; Gen is its plan generation, if any.
+// Run is one execution's unit results and optional per-package build costs; Gen is its plan generation, if any, and Ended the
+// result of each unit that a passing sample does not tell: Failed, Flaky, or Passed for one with no time.
 type Run struct {
 	Gen   int
 	At    time.Time
 	Units []Result
 	Build map[string]Cost
+	Ended map[string]string
 }
 
 // Result is the duration and verdict of one unit in a Run.
@@ -89,6 +105,33 @@ func (f File) Estimate(unit string) (time.Duration, bool) {
 		return 0, false
 	}
 	return time.Duration(nearest(ms, 3, 4)) * time.Millisecond, true
+}
+
+// Ended returns how the newest recorded run of the unit ended when it did not simply pass: Failed or Flaky, else "".
+func (f File) Ended(unit string) string {
+	if last := f.Units[unit].last(); last != nil && last.Result != Passed {
+		return last.Result
+	}
+	return ""
+}
+
+func (u Unit) last() *Outcome {
+	if u.Last == nil || slices.ContainsFunc(u.Samples, func(s Sample) bool { return s.Pass && s.At.After(u.Last.At) }) {
+		return nil
+	}
+	return u.Last
+}
+
+func newest(a, b *Outcome) *Outcome {
+	switch {
+	case a == nil:
+		return b
+	case b == nil || a.At.After(b.At):
+		return a
+	case b.At.After(a.At) || a.Result == Passed || b.Result == Failed:
+		return b
+	}
+	return a
 }
 
 // Spread returns (max-min)/p50 for the same samples Estimate uses; p50 is the nearest rank ceil(0.5*n).
@@ -150,6 +193,11 @@ func (f *File) Record(run Run) error {
 		})
 		unit.Samples = trimSamples(unit.Samples, f.Keep)
 		f.Units[result.Unit] = unit
+	}
+	for name, result := range run.Ended {
+		unit := f.Units[name]
+		unit.Last = newest(unit.Last, &Outcome{At: at, Result: result})
+		f.Units[name] = unit
 	}
 	if len(run.Build) > 0 && f.Build == nil {
 		f.Build = map[string]Cost{}
@@ -290,6 +338,9 @@ func validateRun(run Run) error {
 		if result.Unit == "" {
 			return errors.New("timing: empty unit")
 		}
+	}
+	if _, ok := run.Ended[""]; ok {
+		return errors.New("timing: empty unit")
 	}
 	for pkg, cost := range run.Build {
 		if pkg == "" {

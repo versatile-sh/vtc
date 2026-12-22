@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func cypressProject(t *testing.T) (string, app.Env) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	for _, name := range []string{"cypress", "broken"} {
+	for _, name := range []string{"cypress", "broken", "once"} {
 		if err := os.CopyFS(filepath.Join(dir, name), os.DirFS(filepath.Join(from, name))); err != nil {
 			t.Fatal(err)
 		}
@@ -114,6 +115,71 @@ func TestCypressEndToEnd(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
 		t.Error("the name of a spec ran as a command")
 	}
+	for i := range 2 {
+		lines, short := progressOf(t, filepath.Join(dir, ".vtc", "spec", strconv.Itoa(i)))
+		if len(lines) != 2**lines[0].Specs+2 || short[len(short)-1] != "end passed" {
+			t.Fatalf("shard %d: want a start and an end of each spec, got\n%s", i, strings.Join(short, "\n"))
+		}
+		for at := 1; at < len(lines)-1; at += 2 {
+			began, ended := lines[at], lines[at+1]
+			if began.Status != "running" || ended.Status != "passed" || began.Spec != ended.Spec || ended.At.Before(*bySpec(t, all, began.Spec).EndedAt) || !began.At.Before(ended.At) || len(ended.Tests) == 0 {
+				t.Errorf("shard %d: got %+v then %+v", i, began, ended)
+			}
+		}
+	}
+}
+
+const watchingConfig = `{
+  video: false,
+  e2e: {
+    supportFile: false,
+    setupNodeEvents (on, config) {
+      const note = (line) => fs.appendFileSync('handled', line + '\n')
+      note('setup ' + config.configFile)
+      on('before:run', () => note('before run'))
+      on('before:spec', (spec) => note('before ' + spec.relative))
+      on('after:spec', (spec, results) => note('after ' + spec.relative + ' ' + results.stats.passes))
+      on('after:run', (results) => note('after run ' + results.totalPassed))
+      return { ...config, viewportWidth: 321 }
+    },
+  },
+}`
+
+func TestCypressKeepsTheConfigurationOfTheProject(t *testing.T) {
+	const path = "cypress/e2e/wide.cy.js"
+	for name, body := range map[string]string{
+		"cypress.config.cjs": "const fs = require('fs')\nmodule.exports = " + watchingConfig,
+		"cypress.config.mjs": "import fs from 'node:fs'\nexport default " + watchingConfig,
+		"cypress.config.ts":  "import fs from 'node:fs'\nimport { defineConfig } from 'cypress'\nconst own: string[] = []\nexport default defineConfig(" + watchingConfig + ")",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, env := cypressProject(t)
+			for _, old := range []string{"cypress.config.js", "cypress"} {
+				if err := os.RemoveAll(filepath.Join(dir, old)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.MkdirAll(filepath.Join(dir, "cypress", "e2e"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for file, text := range map[string]string{name: body + "\n", path: "it('is as wide as setupNodeEvents says', () => { expect(Cypress.config('viewportWidth')).to.equal(321) })\n"} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, check := cypressShards(t, env, "e2e", "1", ".vtc/spec/0")
+			if check.code != app.ExitOK || !strings.Contains(check.stdout, "1 passed, 0 failed") {
+				t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+			}
+			handled, err := os.ReadFile(filepath.Join(dir, "handled"))
+			if want := "setup " + name + "\nbefore run\nbefore " + path + "\nafter " + path + " 1\nafter run 1\n"; err != nil || string(handled) != want {
+				t.Errorf("the handlers of the project: %v, got\n%s\nwant\n%s", err, handled, want)
+			}
+			if _, short := progressOf(t, filepath.Join(dir, ".vtc", "spec", "0")); !slices.Equal(short, []string{"start", "spec running " + path, "spec passed " + path, "end passed"}) {
+				t.Errorf("got %q", short)
+			}
+		})
+	}
 }
 
 func TestCypressRunByVtcAgreesWithTheUnsplitRun(t *testing.T) {
@@ -143,6 +209,100 @@ func TestCypressFailuresAreNamed(t *testing.T) {
 	if s := bySpec(t, all, "broken/empty.cy.js"); len(s.Tests) != 0 {
 		t.Errorf("a spec with no tests: %+v", s)
 	}
+	if r := cli(t, env, "spec", "times", "merge", ".vtc/spec/0", ".vtc/spec/1"); r.code != app.ExitOK {
+		t.Fatalf("times: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	again, _ := cypressShards(t, env, "broken", "1", ".vtc/spec/0")
+	if order := inStartOrder(t, again); !slices.Equal(order, []string{"broken/compile.cy.js", "broken/fail.cy.js", "broken/hook.cy.js", "broken/empty.cy.js"}) {
+		t.Errorf("Cypress must run the specs that failed last time first, got %v", order)
+	}
+}
+
+func TestCypressStartsNoOtherSpecAfterAFailedOne(t *testing.T) {
+	dir, env := cypressProject(t)
+	if r := cli(t, env, "spec", "plan", "broken", "--shards", "1"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	r := cli(t, env, "spec", "test", "--shard", "0", "--max-failures", "1")
+	t.Logf("exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	record := filepath.Join(dir, ".vtc", "spec", "0")
+	got := shardResults(t, record)
+	if r.code != app.ExitFail || len(got.Problems) != 0 || !slices.Equal(got.Paths(), []string{"broken/compile.cy.js"}) || got.NotRun == nil || !slices.Equal(got.NotRun.Specs, []string{"broken/empty.cy.js", "broken/fail.cy.js", "broken/hook.cy.js"}) {
+		t.Errorf("got %+v", got)
+	}
+	if s := bySpec(t, got.Specs, "broken/compile.cy.js"); !s.Failed() || got.RunnerVersion == "" || got.Browser == nil || got.Browser.Version == "" || got.Pattern == nil {
+		t.Errorf("what ran must be told as in a whole run: %+v", got)
+	}
+	log, err := os.ReadFile(filepath.Join(record, "log.txt"))
+	if err != nil || !strings.Contains(string(log), "vtc starts no other spec: 1 failed, as many as max-failures allows") {
+		t.Errorf("the log must say why Cypress stopped: %v\n%s", err, log)
+	}
+	if _, told := progressOf(t, record); !slices.Equal(told, []string{"start", "spec running broken/compile.cy.js", "spec failed broken/compile.cy.js", "spec not_run broken/empty.cy.js", "spec not_run broken/fail.cy.js", "spec not_run broken/hook.cy.js", "end failed"}) {
+		t.Errorf("got %q", told)
+	}
+	if check := cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/spec/0"); check.code != app.ExitFail || !strings.Contains(check.stdout, "shard 0 stopped after 1 failed spec, as max-failures says, and did not run broken/empty.cy.js, ") || strings.Contains(check.stdout, "missing") {
+		t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+}
+
+func TestCypressRunsAgainOnlyWhatDidNotPass(t *testing.T) {
+	const failed, passed = "once/once.cy.js", "once/steady.cy.js"
+	dir, env := cypressProject(t)
+	commitAll(t, dir, ".vtc/\nnode_modules\n")
+	r := cli(t, env, "spec", "plan", "once", "--shards", "2", "--json")
+	plan, err := spec.ParsePlan([]byte(r.stdout))
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, r.stdout, r.stderr)
+	}
+	again := slices.IndexFunc(plan.Shards, func(s spec.PlannedShard) bool { return slices.Contains(s.Specs, failed) })
+	if !slices.Contains(plan.Shards[again].Specs, passed) {
+		t.Fatalf("the shard that runs again must hold a spec that passed: %+v", plan.Shards)
+	}
+	attempt := func(n string, shard, want int) result {
+		t.Helper()
+		r := cli(t, withEnv(env, "GITHUB_RUN_ATTEMPT="+n), "spec", "test", "--shard", strconv.Itoa(shard), "--earlier", ".vtc/earlier")
+		t.Logf("attempt %s of shard %d: exit %d\n%s%s", n, shard, r.code, r.stdout, r.stderr)
+		if r.code != want {
+			t.Fatalf("attempt %s of shard %d: want exit %d, got %d", n, shard, want, r.code)
+		}
+		return r
+	}
+	attempt("1", 1-again, app.ExitOK)
+	attempt("1", again, app.ExitFail)
+	record := filepath.Join(dir, ".vtc", "spec", strconv.Itoa(again))
+	if err := os.Rename(record, filepath.Join(dir, ".vtc", "earlier")); err != nil {
+		t.Fatal(err)
+	}
+	if r := attempt("2", again, app.ExitOK); !strings.Contains(r.stdout, "earlier  1 of 2 specs passed in an earlier attempt and will not run again\n") {
+		t.Errorf("got\n%s", r.stdout)
+	}
+	got := shardResults(t, record)
+	was, now := bySpec(t, got.Specs, passed), bySpec(t, got.Specs, failed)
+	if was.FromAttempt != 1 || !strings.HasPrefix(was.Video, "results-files/attempt-1/") || len(was.Screenshots) != 1 || now.FromAttempt != 0 || now.Failed() || now.Video == "" || got.Browser == nil || len(got.Problems) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+	for _, name := range []string{was.Video, was.Screenshots[0].Path, now.Video} {
+		if _, err := os.Stat(filepath.Join(record, filepath.FromSlash(name))); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, told := progressOf(t, record); !slices.Equal(told, []string{"start", "spec passed " + passed, "spec running " + failed, "spec passed " + failed, "end passed"}) {
+		t.Errorf("Cypress must run the spec that failed and no other, got %q", told)
+	}
+	check := cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/spec/0", ".vtc/spec/1")
+	if check.code != app.ExitOK || !strings.Contains(check.stdout, "every one of the 3 specs ran exactly once") || !strings.Contains(check.stdout, "1 spec passed in an earlier attempt at its shard and did not run again") {
+		t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+}
+
+func inStartOrder(t *testing.T, all []spec.SpecResult) []string {
+	t.Helper()
+	for _, s := range all {
+		if s.StartedAt == nil {
+			t.Fatalf("Cypress did not tell when it started %s", s.Path)
+		}
+	}
+	return spec.Results{Specs: slices.SortedFunc(slices.Values(all), func(a, b spec.SpecResult) int { return a.StartedAt.Compare(*b.StartedAt) })}.Paths()
 }
 
 func TestCypressSpecsThatFilesMissesFailTheShard(t *testing.T) {

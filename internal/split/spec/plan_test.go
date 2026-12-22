@@ -12,6 +12,7 @@ import (
 
 	"github.com/versatile-sh/vtc/internal/balance"
 	"github.com/versatile-sh/vtc/internal/split/spec"
+	"github.com/versatile-sh/vtc/internal/timing"
 )
 
 func files(n int) []spec.File {
@@ -103,6 +104,46 @@ func TestBuildIsTheSameWhateverTheOrder(t *testing.T) {
 	slices.Reverse(in.Specs)
 	if got := build(t, in); !reflect.DeepEqual(got, want) {
 		t.Errorf("another order gave another plan:\n%+v\n%+v", got, want)
+	}
+}
+
+func TestSpecsThatFailedGoFirstAndNoSpecChangesShard(t *testing.T) {
+	in := spec.Input{Specs: files(23), Count: 4, Times: map[string]time.Duration{}}
+	for i, f := range in.Specs {
+		in.Times[f.Path] = time.Duration(1+i*7%11) * time.Second
+	}
+	plain := build(t, in)
+	in.Ended = map[string]string{"s05.py": timing.Flaky, "s07.py": timing.Failed, "s12.py": timing.Failed, "s18.py": timing.Failed, "s21.py": timing.Flaky, "gone.py": timing.Failed}
+	first := build(t, in)
+	moved := false
+	for i, shard := range first.Shards {
+		was := plain.Shards[i]
+		if !slices.Equal(slices.Sorted(slices.Values(shard.Specs)), was.Specs) || shard.EstimateMS != was.EstimateMS {
+			t.Errorf("shard %d holds %v, and %v without the order", i, shard.Specs, was.Specs)
+		}
+		var want []string
+		for _, ended := range []string{timing.Failed, timing.Flaky, ""} {
+			for _, p := range was.Specs {
+				if in.Ended[p] == ended {
+					want = append(want, p)
+				}
+			}
+		}
+		if !slices.Equal(shard.Specs, want) {
+			t.Errorf("shard %d runs %v, want %v", i, shard.Specs, want)
+		}
+		moved = moved || !slices.Equal(want, was.Specs)
+	}
+	if !moved {
+		t.Error("no shard changed its order, so this proves nothing")
+	}
+	if first.Method != plain.Method || !strings.Contains(strings.Join(first.Notes, " "), "5 of 23 specs failed or were flaky in their last recorded run") {
+		t.Errorf("got %s, %v", first.Method, first.Notes)
+	}
+	for _, s := range first.Specs {
+		if s.Last != in.Ended[s.Path] {
+			t.Errorf("%s: last %q, want %q", s.Path, s.Last, in.Ended[s.Path])
+		}
 	}
 }
 
@@ -267,6 +308,114 @@ func TestCheckFailsAFailedShardAndAFailedTest(t *testing.T) {
 	in[0] = with(t, in[0], told)
 	if v := p.Check(id, in); len(v.Incomplete) != 1 || v.Failures[0] != "shard 0 exited 3" {
 		t.Errorf("a shard that tells its problem sends nobody to its log: %+v", v)
+	}
+}
+
+func TestAShardThatStoppedIsIncompleteAndMissesNothing(t *testing.T) {
+	p, id := planOf(t, 1)
+	p.Options = map[string][]string{"max-failed": {"9"}}
+	in := inputs(t, p, id)
+	r := resultsOf(t, in[0])
+	order := r.Paths()
+	r.Specs[0].Tests = append(r.Specs[0].Tests, spec.TestResult{Name: "bad", Result: spec.Fail})
+	stopped := func(ran int, idle ...string) spec.Verdict {
+		one := r
+		one.Specs, one.NotRun = r.Specs[:ran], spec.StoppedAfter(1, idle)
+		in[0] = with(t, in[0], one)
+		in[0].Record.ExitCode = 1
+		return p.Check(id, in)
+	}
+	v := stopped(2, order[2:]...)
+	want := []string{"shard 0 stopped after 1 failed spec, as max-failures says, and did not run " + order[2] + ", " + order[3] + " (fix: make the failed specs pass, or run them all with vtc spec test --max-failures 0)"}
+	if v.OK() || !slices.Equal(v.Incomplete, want) || len(v.Failures) != 0 || len(v.Within) != 1 {
+		t.Errorf("want only %q, got %q, %q, %q", want, v.Incomplete, v.Failures, v.Within)
+	}
+	if md := v.Markdown(); !strings.Contains(md, "INCOMPLETE") || strings.Contains(md, "exactly once") || strings.Contains(md, "missing") {
+		t.Errorf("summary:\n%s", md)
+	}
+	if v := stopped(1, order[2:]...); !strings.Contains(strings.Join(v.Incomplete, "\n"), "missing "+order[1]) {
+		t.Errorf("a spec that neither ran nor waited is missing: %q", v.Incomplete)
+	}
+	if v := stopped(2, append([]string{"other.py"}, order[2:]...)...); !strings.Contains(strings.Join(v.Incomplete, "\n"), "shard 0 says it did not run other.py, which it was not given (fix: ") {
+		t.Errorf("a spec of nobody cannot wait: %q", v.Incomplete)
+	}
+	if v := stopped(2, order[1:]...); !strings.Contains(strings.Join(v.Incomplete, "\n"), "names the spec \""+order[1]+"\" twice") {
+		t.Errorf("a spec that ran cannot wait: %q", v.Incomplete)
+	}
+	if !(spec.Results{NotRun: spec.StoppedAfter(1, order)}).Failed() {
+		t.Error("a shard that did not run a spec did not pass")
+	}
+}
+
+func TestTheTimeSavedIsTheRecordedOne(t *testing.T) {
+	listing := files(4)
+	l := build(t, spec.Input{Specs: listing, Count: 1, Times: map[string]time.Duration{"s01.py": 80 * time.Second, "s02.py": 5 * time.Second}})
+	p := spec.Plan{Specs: l.Specs}
+	idle := spec.StoppedAfter(2, []string{"s01.py", "s02.py", "s03.py"})
+	if idle.SavedMS = p.Recorded(idle.Specs); idle.String() != "stopped after 2 failed specs, as max-failures says, and did not run s01.py, s02.py, s03.py: 1m25s of recorded time not spent" {
+		t.Errorf("got %s", idle)
+	}
+	if got := p.Recorded([]string{"s00.py", "s03.py"}); got != nil {
+		t.Errorf("a guess is no recorded time, got %d", *got)
+	}
+}
+
+func TestLimitsAllowFailedAndFlakyTestsAndNothingElse(t *testing.T) {
+	fail := func(r *spec.Results, spc, tests int) {
+		for i := range tests {
+			r.Specs[spc].Tests = append(r.Specs[spc].Tests, spec.TestResult{Name: fmt.Sprintf("bad %d", i), Result: spec.Fail})
+		}
+	}
+	retry := func(r *spec.Results, spc int) { r.Specs[spc].Tests[0].Attempts = []string{"failed", "passed"} }
+	for name, c := range map[string]struct {
+		failed, flaky string
+		exit          int
+		change        func(*spec.Results)
+		ok            bool
+		over, within  string
+		failures      []string
+	}{
+		"no limit":                     {exit: 1, change: func(r *spec.Results) { fail(r, 0, 1) }, failures: []string{"shard 1 exited 1"}},
+		"flaky without a limit":        {change: func(r *spec.Results) { retry(r, 0); retry(r, 1) }, ok: true},
+		"failed at the limit":          {failed: "2", exit: 1, change: func(r *spec.Results) { fail(r, 0, 1); fail(r, 1, 1) }, ok: true, within: "2 failed tests, within the limit of 2 that max-failed sets"},
+		"failed over the limit":        {failed: "2", exit: 1, change: func(r *spec.Results) { fail(r, 0, 3) }, over: "3 failed tests, over the limit of 2 that max-failed sets (fix: ", failures: []string{"shard 1 exited 1"}},
+		"no failed test is allowed":    {failed: "0", exit: 1, change: func(r *spec.Results) { fail(r, 0, 1) }, over: "1 failed test, over the limit of 0 that max-failed sets (fix: ", failures: []string{"shard 1 exited 1"}},
+		"a limit with nothing to say":  {failed: "0", flaky: "0", change: func(*spec.Results) {}, ok: true},
+		"flaky at the limit":           {flaky: "2", change: func(r *spec.Results) { retry(r, 0); retry(r, 1) }, ok: true, within: "2 flaky tests, within the limit of 2 that max-flaky sets"},
+		"flaky over the limit":         {flaky: "1", change: func(r *spec.Results) { retry(r, 0); retry(r, 1) }, over: "2 flaky tests, over the limit of 1 that max-flaky sets (fix: "},
+		"flaky over, failed within":    {failed: "1", flaky: "0", exit: 1, change: func(r *spec.Results) { fail(r, 0, 1); retry(r, 1) }, over: "1 flaky test, over the limit of 0", within: "1 failed test, within the limit of 1"},
+		"a spec that broke":            {failed: "9", exit: 1, change: func(r *spec.Results) { r.Specs[0].Error = "does not compile" }, failures: []string{"shard 1 exited 1"}},
+		"a spec that broke and a test": {failed: "9", exit: 1, change: func(r *spec.Results) { fail(r, 1, 1); r.Specs[0].Error = "does not compile" }, within: "1 failed test, within the limit of 9", failures: []string{"shard 1 exited 1"}},
+		"an exit nobody explains":      {failed: "9", exit: 3, change: func(*spec.Results) {}, failures: []string{"shard 1 exited 3 and names no failed test (fix: read its log)"}},
+		"an exit that hides a failure": {failed: "9", change: func(r *spec.Results) { fail(r, 0, 1) }, within: "1 failed test, within the limit of 9", failures: []string{"shard 1 exited 0 with failed tests (fix: run the shard again with vtc)"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, id := planOf(t, 2)
+			p.Options = map[string][]string{}
+			for key, most := range map[string]string{"max-failed": c.failed, "max-flaky": c.flaky} {
+				if most != "" {
+					p.Options[key] = []string{most}
+				}
+			}
+			in := inputs(t, p, id)
+			r := resultsOf(t, in[1])
+			c.change(&r)
+			in[1] = with(t, in[1], r)
+			in[1].Record.ExitCode = c.exit
+			v := p.Check(id, in)
+			if v.OK() != c.ok || len(v.Incomplete) != 0 || !slices.Equal(v.Failures, c.failures) || !strings.Contains(strings.Join(v.Over, "\n"), c.over) || (c.over == "") != (len(v.Over) == 0) ||
+				!strings.Contains(strings.Join(v.Within, "\n"), c.within) || (c.within == "") != (len(v.Within) == 0) {
+				t.Errorf("got ok %t, failures %q, over %q, within %q", v.OK(), v.Failures, v.Over, v.Within)
+			}
+			if md := v.Markdown(); strings.Contains(strings.SplitN(md, "\n", 2)[0], "passed") != c.ok {
+				t.Errorf("summary:\n%s", md)
+			}
+		})
+	}
+	p, id := planOf(t, 2)
+	p.Options = map[string][]string{"max-failed": {"9"}, "max-flaky": {"9"}}
+	if v := p.Check(id, inputs(t, p, id)[:1]); v.OK() {
+		t.Errorf("no limit allows a shard with no record: %+v", v)
 	}
 }
 

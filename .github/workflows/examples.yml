@@ -2,6 +2,11 @@ name: examples
 
 on:
   workflow_dispatch:
+    inputs:
+      rerun:
+        description: Also run a suite that fails in the first attempt, to try "Re-run failed jobs" on it
+        type: boolean
+        default: false
   pull_request:
     paths:
       - "examples/**"
@@ -40,6 +45,7 @@ jobs:
         with:
           name: vtc
           path: ${{ runner.temp }}/bin/vtc
+          overwrite: true
 
   go-one:
     needs: build
@@ -78,10 +84,12 @@ jobs:
           name: go-plan
           path: examples/go/.vtc/plan.json
           include-hidden-files: true
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: go-one
           path: ${{ runner.temp }}/out
+          overwrite: true
 
   go-shard:
     needs: go-one
@@ -123,11 +131,13 @@ jobs:
           name: go-shard-${{ matrix.shard }}
           path: examples/go/.vtc/shards/${{ matrix.shard }}
           include-hidden-files: true
+          overwrite: true
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: go-metrics-${{ matrix.shard }}
           path: ${{ runner.temp }}/out/metrics-shard-${{ matrix.shard }}.json
+          overwrite: true
 
   go-check:
     needs: [go-one, go-shard]
@@ -226,6 +236,7 @@ jobs:
         with:
           name: jest-one
           path: ${{ runner.temp }}/out
+          overwrite: true
 
   jest-shard:
     needs: jest-one
@@ -267,11 +278,13 @@ jobs:
           name: jest-shard-${{ matrix.shard }}
           path: examples/jest/.vtc/jest/${{ matrix.shard }}
           include-hidden-files: true
+          overwrite: true
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jest-metrics-${{ matrix.shard }}
           path: ${{ runner.temp }}/out/metrics-shard-${{ matrix.shard }}.json
+          overwrite: true
 
   jest-check:
     needs: [jest-one, jest-shard]
@@ -368,10 +381,12 @@ jobs:
           name: playwright-plan
           path: examples/playwright/.vtc/playwright-plan.json
           include-hidden-files: true
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-one
           path: ${{ runner.temp }}/out
+          overwrite: true
 
   playwright-shard:
     needs: playwright-one
@@ -413,11 +428,13 @@ jobs:
           name: playwright-shard-${{ matrix.shard }}
           path: examples/playwright/.vtc/playwright/${{ matrix.shard }}
           include-hidden-files: true
+          overwrite: true
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-metrics-${{ matrix.shard }}
           path: ${{ runner.temp }}/out/metrics-shard-${{ matrix.shard }}.json
+          overwrite: true
 
   playwright-check:
     needs: [playwright-one, playwright-shard]
@@ -512,10 +529,12 @@ jobs:
           name: cypress-plan
           path: examples/cypress/.vtc/spec-plan.json
           include-hidden-files: true
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cypress-one
           path: ${{ runner.temp }}/out
+          overwrite: true
 
   cypress-shard:
     needs: cypress-one
@@ -547,12 +566,18 @@ jobs:
           name: cypress-plan
           path: examples/cypress/.vtc
       - run: npm ci --no-fund --no-audit && npx cypress verify
+      - if: ${{ github.run_attempt > 1 }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cypress-shard-${{ matrix.shard }}-attempt-*
+          path: examples/cypress/.vtc/earlier
       - name: One shard
-        run: $RUN measure --label "shard $SHARD" --metrics "$RUNNER_TEMP/out/metrics-shard-$SHARD.json" -- vtc spec test --shard "$SHARD"
+        run: $RUN measure --label "shard $SHARD" --metrics "$RUNNER_TEMP/out/metrics-shard-$SHARD.json" -- vtc spec test --shard "$SHARD" --earlier .vtc/earlier
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cypress-shard-${{ matrix.shard }}
+          name: cypress-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: examples/cypress/.vtc/spec/${{ matrix.shard }}
           include-hidden-files: true
       - if: ${{ !cancelled() }}
@@ -560,6 +585,7 @@ jobs:
         with:
           name: cypress-metrics-${{ matrix.shard }}
           path: ${{ runner.temp }}/out/metrics-shard-${{ matrix.shard }}.json
+          overwrite: true
 
   cypress-check:
     needs: [cypress-one, cypress-shard]
@@ -616,6 +642,108 @@ jobs:
             echo '```'
             cat "$RUNNER_TEMP/check.md" 2>/dev/null || true
           } >> "$GITHUB_STEP_SUMMARY"
+
+  rerun-plan:
+    if: ${{ inputs.rerun }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: internal/split/spec/testdata/project
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/vtc" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: vtc spec plan once --shards 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rerun-plan
+          path: internal/split/spec/testdata/project/.vtc/spec-plan.json
+          include-hidden-files: true
+          overwrite: true
+
+  rerun-shard:
+    needs: rerun-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    defaults:
+      run:
+        working-directory: internal/split/spec/testdata/project
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/vtc" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rerun-plan
+          path: internal/split/spec/testdata/project/.vtc
+      - run: npm ci --no-fund --no-audit && npx cypress verify
+      - if: ${{ github.run_attempt > 1 }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rerun-shard-${{ matrix.shard }}-attempt-*
+          path: internal/split/spec/testdata/project/.vtc/earlier
+      - run: vtc spec test --shard "$SHARD" --earlier .vtc/earlier
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rerun-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: internal/split/spec/testdata/project/.vtc/spec/${{ matrix.shard }}
+          include-hidden-files: true
+
+  rerun-check:
+    needs: rerun-shard
+    if: ${{ inputs.rerun && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: internal/split/spec/testdata/project
+    steps:
+      - name: Every shard succeeded
+        working-directory: .
+        env:
+          SHARDS: ${{ needs.rerun-shard.result }}
+        run: |
+          [ "$SHARDS" = success ] || { echo "::error::rerun-shard is $SHARDS, it must be success"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/vtc" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rerun-plan
+          path: internal/split/spec/testdata/project/.vtc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rerun-shard-*
+          path: internal/split/spec/testdata/project/.vtc/spec
+      - run: vtc spec check .vtc/spec-plan.json .vtc/spec/rerun-shard-* --summary "$GITHUB_STEP_SUMMARY"
 
   monorepo:
     needs: build

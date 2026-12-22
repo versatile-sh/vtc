@@ -78,6 +78,7 @@ func documents() []document {
 		{"vtc.ci.record", ci.Schema, "the " + ci.RecordFile + " test --shard i writes in its record folder", ci.Record{}},
 		{"vtc.spec.plan", spec.PlanSchema, "the plan file spec plan <task> --shards n writes (default " + specPlanFile + "), and spec plan --json", spec.Plan{}},
 		{"vtc.spec.record", spec.RecordSchema, "the " + specRecordFile + " spec test --shard i writes in its record folder", spec.Record{}},
+		{spec.ProgressName, spec.ProgressVersion, "one line of the " + specProgress + " spec test --shard i appends to in its record folder while it runs", spec.ProgressLine{}},
 		{"vtc.spec.results", spec.ResultsSchema, "the " + specResultsFile + " spec test --shard i writes in its record folder, and the results of a shard of a spec or cypress split", spec.Results{}},
 		{runrec.Name, runrec.Version, "the " + runrec.File + " every run and test --shard writes under .vtc/runs/<run>/", runrec.Record{}},
 		{"vtc.explain", 1, "explain <package|package.TestName> --json", explained{}},

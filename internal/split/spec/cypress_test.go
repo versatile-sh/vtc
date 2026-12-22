@@ -2,10 +2,13 @@ package spec_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -15,23 +18,84 @@ import (
 )
 
 const standIn = `const fs = require('fs')
-exports.cli = { parseRunArguments: async (words) => ({ words }) }
+const path = require('path')
+const { spawnSync } = require('child_process')
+
+exports.cli = {
+  parseRunArguments: async (words) => {
+    const at = words.indexOf('--config-file')
+    return at < 0 ? { words } : { words, configFile: words[at + 1] }
+  },
+}
+
 exports.run = async (options) => {
-  fs.writeFileSync('asked.json', JSON.stringify({ ...options, videos: process.env.CYPRESS_VIDEOS_FOLDER }))
-  return JSON.parse(fs.readFileSync('recorded.json', 'utf8'))
+  fs.appendFileSync('asked', JSON.stringify({ ...options, videos: process.env.CYPRESS_VIDEOS_FOLDER }) + '\n')
+  const recorded = JSON.parse(fs.readFileSync('recorded.json', 'utf8'))
+  if (!options.configFile || recorded.status === 'failed') return recorded
+  const configFile = path.resolve(options.configFile)
+  const child = spawnSync(process.execPath, [path.join(__dirname, 'config.js'), configFile, process.cwd()], { cwd: path.dirname(configFile), stdio: 'inherit' })
+  return child.status === 0 ? recorded : { status: 'failed', failures: 1, message: 'Could not find Cypress test run results' }
 }
 `
 
+const standInConfig = `const fs = require('fs')
+const path = require('path')
+const { pathToFileURL } = require('url')
+
+const [configFile, project] = process.argv.slice(2)
+const keepsAll = process.env.STAND_IN_KEEPS === 'all'
+const handlers = {}
+
+const on = (event, handler) => {
+  const before = handlers[event]
+  handlers[event] = before && keepsAll ? async (...args) => { await before(...args); await handler(...args) } : handler
+}
+
+const fire = async (event, ...args) => handlers[event] && handlers[event](...args)
+
+const main = async () => {
+  const loaded = path.extname(configFile) === '.mjs' ? await import(pathToFileURL(configFile).href) : require(configFile)
+  const { setupNodeEvents } = (loaded.default || loaded).e2e
+  const { runs, config, cypressVersion, browserName, browserVersion } = JSON.parse(fs.readFileSync(path.join(project, 'recorded.json'), 'utf8'))
+  const returned = setupNodeEvents && await setupNodeEvents(on, { configFile })
+  fs.writeFileSync(path.join(project, 'returned.json'), JSON.stringify({ ...returned, own: configFile }))
+  await fire('before:run', { config, cypressVersion, browser: { name: browserName, version: browserVersion }, specs: runs.map((run) => run.spec) })
+  for (const run of runs) {
+    await fire('before:spec', run.spec)
+    await fire('after:spec', run.spec, run)
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})
+`
+
 type drivenRun struct {
-	got    spec.Results
-	code   int
-	dir    string
-	record string
+	got      spec.Results
+	code     int
+	dir      string
+	record   string
+	asked    []asked
+	progress []spec.ProgressLine
+	log      string
+}
+
+type asked struct {
+	Words      []string
+	Spec       string
+	Videos     string
+	ConfigFile string
 }
 
 func drive(t *testing.T, recording string, files, planned []string, more map[string]string, args ...string) drivenRun {
 	t.Helper()
-	o := parse(t, spec.Cypress, map[string][]string{"files": files, "args": args})
+	given := map[string][]string{"files": files, "args": args}
+	if most := more["max-failures"]; most != "" {
+		given["max-failures"] = []string{most}
+	}
+	o := parse(t, spec.Cypress, given)
 	node, err := exec.LookPath("node")
 	if err != nil || testing.Short() {
 		t.Skip("node is not on PATH, or short mode: skipping the Cypress driver")
@@ -43,7 +107,9 @@ func drive(t *testing.T, recording string, files, planned []string, more map[str
 	run := drivenRun{dir: t.TempDir(), record: t.TempDir()}
 	results := t.TempDir()
 	media := filepath.ToSlash(filepath.Join(run.record, "results-files")) + "/"
-	write(t, run.dir, map[string]string{"node_modules/cypress/index.js": standIn, "recorded.json": strings.ReplaceAll(string(raw), "/home/runner/work/_temp/cy/cypress/", media)})
+	write(t, run.dir, map[string]string{"node_modules/cypress/index.js": standIn, "node_modules/cypress/config.js": standInConfig,
+		"recorded.json": strings.ReplaceAll(string(raw), "/home/runner/work/_temp/cy/cypress/", media)})
+	write(t, results, map[string]string{"vtc.cjs": spec.CypressDriver})
 	write(t, run.dir, more)
 	for _, p := range planned {
 		write(t, run.dir, map[string]string{p: ""})
@@ -51,23 +117,44 @@ func drive(t *testing.T, recording string, files, planned []string, more map[str
 	for _, p := range []string{"videos/pass.cy.js.mp4", "screenshots/pass.cy.js/total.png", "screenshots/fail.cy.js/fails on every attempt (failed) (attempt 2).png"} {
 		write(t, run.record, map[string]string{"results-files/" + p: ""})
 	}
-	given, err := json.Marshal(append([]string{}, args...))
+	start, err := json.Marshal(map[string]any{"args": append([]string{}, args...), "max": o.MaxFailures})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), node, append([]string{"-e", spec.CypressDriver, "--", results, string(given)}, planned...)...)
+	cmd := exec.CommandContext(t.Context(), node, append([]string{filepath.Join(results, "vtc.cjs"), string(start)}, planned...)...)
 	cmd.Dir = run.dir
-	cmd.Env = append(os.Environ(), "VTC_RESULTS="+filepath.Join(run.record, "results.json"))
+	cmd.Env = append(os.Environ(), "VTC_RESULTS="+filepath.Join(run.record, "results.json"), "STAND_IN_KEEPS="+more["keeps"])
+	if _, watched := more["progress"]; watched {
+		cmd.Env = append(cmd.Env, spec.ProgressEnv+"="+filepath.Join(run.dir, "progress"))
+	}
 	out, err := cmd.CombinedOutput()
 	if cmd.ProcessState == nil {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
-	run.code = cmd.ProcessState.ExitCode()
+	run.code, run.log = cmd.ProcessState.ExitCode(), string(out)
 	run.got, err = o.Collect(run.dir, results, run.record, planned, planned)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
+	run.asked, run.progress = linesOf[asked](t, filepath.Join(run.dir, "asked")), linesOf[spec.ProgressLine](t, filepath.Join(run.dir, "progress"))
 	return run
+}
+
+func linesOf[T any](t *testing.T, path string) []T {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var out []T
+	for line := range strings.Lines(string(raw)) {
+		var one T
+		if err := json.Unmarshal([]byte(line), &one); err != nil {
+			t.Fatalf("%s: %v in %q", path, err, line)
+		}
+		out = append(out, one)
+	}
+	return out
 }
 
 func specOf(t *testing.T, r spec.Results, path string) spec.SpecResult {
@@ -81,19 +168,171 @@ func specOf(t *testing.T, r spec.Results, path string) spec.SpecResult {
 
 func TestTheDriverAsksForItsSpecsInFoldersOfItsOwn(t *testing.T) {
 	planned := []string{"cypress/e2e/pass.cy.js", "cypress/e2e/retry.cy.js"}
-	run := drive(t, "green", []string{"cypress/e2e/*.cy.js"}, planned, nil, "--browser", "chrome")
-	raw, err := os.ReadFile(filepath.Join(run.dir, "asked.json"))
+	run := drive(t, "green", []string{"cypress/e2e/*.cy.js"}, planned, map[string]string{"cypress.config.js": "module.exports = { e2e: {} }"}, "--browser", "chrome")
+	if len(run.asked) != 1 || !slices.Equal(run.asked[0].Words, []string{"cypress", "run", "--browser", "chrome"}) || run.asked[0].Spec != strings.Join(planned, ",") ||
+		run.asked[0].Videos != filepath.Join(run.record, "results-files", "videos") || run.asked[0].ConfigFile != "" {
+		t.Errorf("got %+v", run.asked)
+	}
+}
+
+const watchfulSetup = `(on, config) => {
+  const note = (line) => fs.appendFileSync('handled', line + '\n')
+  note('setup ' + config.configFile)
+  on('before:spec', (spec) => note('before ' + spec.relative))
+  on('after:spec', (spec) => note('after ' + spec.relative))
+  return { ...config, changed: true }
+}`
+
+func TestCypressTellsEachSpecAsItRunsAndKeepsTheConfiguration(t *testing.T) {
+	planned := []string{"cypress/e2e/pass.cy.js", "cypress/e2e/retry.cy.js"}
+	common, module := "const fs = require('fs')\nmodule.exports = { e2e: { setupNodeEvents: "+watchfulSetup+" } }\n", "const fs = await import('fs')\nexport default { e2e: { setupNodeEvents: "+watchfulSetup+" } }\n"
+	for name, c := range map[string]struct {
+		more map[string]string
+		args []string
+		at   string
+	}{
+		"CommonJS":                  {more: map[string]string{"cypress.config.js": common}},
+		"the last handler wins":     {more: map[string]string{"cypress.config.js": common, "keeps": "last"}},
+		"a module":                  {more: map[string]string{"cypress.config.mjs": module}},
+		"a module by package.json":  {more: map[string]string{"cypress.config.js": module, "package.json": `{"type":"module"}`}},
+		"CommonJS inside a module":  {more: map[string]string{"cypress.config.cjs": common, "package.json": `{"type":"module"}`}},
+		"a module by a folder up":   {more: map[string]string{"ci #1 100%/cypress.config.js": module, "package.json": `{"type":"module"}`}, args: []string{"--config-file", "ci #1 100%/cypress.config.js"}, at: "ci #1 100%"},
+		"another file in a folder":  {more: map[string]string{"cypress.config.js": "throw new Error('not this one')", "ci/it's.config.js": common}, args: []string{"--config-file", "ci/it's.config.js"}, at: "ci"},
+		"no handler of the project": {more: map[string]string{"cypress.config.js": "module.exports = { e2e: {} }"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.more["progress"] = ""
+			if c.more["keeps"] == "" {
+				c.more["keeps"] = "all"
+			}
+			run := drive(t, "green", []string{"cypress/e2e/*.cy.js"}, planned, c.more, c.args...)
+			if run.code != 0 || run.got.Failed() || len(run.asked) != 1 {
+				t.Fatalf("exit %d, %q, asked %+v\n%s", run.code, run.got.Problems, run.asked, run.log)
+			}
+			var told []string
+			for i, l := range run.progress {
+				told = append(told, l.Status+" "+l.Spec)
+				if l.At.IsZero() {
+					t.Errorf("line %d has no time: %+v", i, l)
+				}
+			}
+			if want := []string{"running " + planned[0], "passed " + planned[0], "running " + planned[1], "passed " + planned[1]}; !slices.Equal(told, want) {
+				t.Errorf("got %q, want %q", told, want)
+			}
+			if name == "no handler of the project" {
+				return
+			}
+			shown := "cypress.config" + filepath.Ext(slices.Sorted(maps.Keys(c.more))[0])
+			if len(c.args) > 0 {
+				shown = c.args[1]
+			}
+			handled, err := os.ReadFile(filepath.Join(run.dir, c.at, "handled"))
+			if want := "setup " + shown + "\nbefore " + planned[0] + "\nafter " + planned[0] + "\nbefore " + planned[1] + "\nafter " + planned[1] + "\n"; err != nil || string(handled) != want {
+				t.Errorf("the handlers of the project: %v, got\n%s\nwant\n%s", err, handled, want)
+			}
+			var returned struct {
+				Changed         bool
+				ConfigFile, Own string
+			}
+			if raw, err := os.ReadFile(filepath.Join(run.dir, "returned.json")); err != nil || json.Unmarshal(raw, &returned) != nil || !returned.Changed || returned.ConfigFile != returned.Own {
+				t.Errorf("what the project changes must reach Cypress: %+v, %v", returned, err)
+			}
+		})
+	}
+}
+
+func TestTheProgressOfCypressAgreesWithItsResults(t *testing.T) {
+	for recording, planned := range map[string][]string{
+		"green": {"cypress/e2e/pass.cy.js", "cypress/e2e/retry.cy.js"}, "broken": {"broken/compile.cy.js", "broken/empty.cy.js", "broken/fail.cy.js", "broken/hook.cy.js"},
+		"crash": {"cypress/e2e/retry.cy.js", "cypress/e2e/zcrash.cy.js"},
+	} {
+		run := drive(t, recording, []string{"*/**/*.cy.js"}, planned, map[string]string{"cypress.config.js": "module.exports = { e2e: {} }", "progress": "", "keeps": "all"})
+		ended := 0
+		for _, l := range run.progress {
+			if l.Status == "running" {
+				continue
+			}
+			ended++
+			got, err := json.Marshal(l)
+			want, wantErr := json.Marshal(specOf(t, run.got, l.Spec).Progress(l.At))
+			if err != nil || wantErr != nil || string(got) != string(want) {
+				t.Errorf("%s: the line of Cypress and the one of its results differ:\n%s\n%s", recording, got, want)
+			}
+		}
+		if ended != len(planned) || len(run.progress) != 2*ended {
+			t.Errorf("%s: want a start and an end of each of %d specs, got %+v\n%s", recording, len(planned), run.progress, run.log)
+		}
+	}
+}
+
+func TestCypressStartsNoOtherSpecOnceEnoughFailed(t *testing.T) {
+	planned := []string{"broken/compile.cy.js", "broken/empty.cy.js", "broken/fail.cy.js", "broken/hook.cy.js"}
+	config := "const fs = require('fs')\nmodule.exports = { e2e: { setupNodeEvents: " + watchfulSetup + " } }\n"
+	whole := drive(t, "broken", []string{"broken/*.cy.js"}, planned, nil)
+	for most, ran := range map[string]int{"1": 1, "2": 3, "3": 4} {
+		for _, keeps := range []string{"all", "last"} {
+			run := drive(t, "broken", []string{"broken/*.cy.js"}, planned, map[string]string{"cypress.config.js": config, "keeps": keeps, "max-failures": most})
+			if run.code != 1 || len(run.asked) != 1 || len(run.got.Problems) != 0 || !slices.Equal(run.got.Paths(), planned[:ran]) {
+				t.Fatalf("max-failures %s: exit %d, asked %d times, ran %v, %q\n%s", most, run.code, len(run.asked), run.got.Paths(), run.got.Problems, run.log)
+			}
+			if !reflect.DeepEqual(run.got.Specs, whole.got.Specs[:ran]) || run.got.RunnerVersion != whole.got.RunnerVersion || !reflect.DeepEqual(run.got.Browser, whole.got.Browser) || !reflect.DeepEqual(run.got.Pattern, whole.got.Pattern) {
+				t.Errorf("max-failures %s: what ran must be told as in a whole run:\n%+v\n%+v", most, run.got, whole.got)
+			}
+			if idle := run.got.NotRun; (ran == 4) != (idle == nil) || (idle != nil && (!slices.Equal(idle.Specs, planned[ran:]) || !strings.HasPrefix(idle.Reason, "stopped after "+most+" failed spec"))) {
+				t.Errorf("max-failures %s: got %+v", most, idle)
+			}
+			want := "setup cypress.config.js\n"
+			for _, p := range planned[:ran] {
+				want += "before " + p + "\nafter " + p + "\n"
+			}
+			if handled, err := os.ReadFile(filepath.Join(run.dir, "handled")); err != nil || string(handled) != want {
+				t.Errorf("max-failures %s: the handlers of the project must see only what ran: %v, got\n%s\nwant\n%s", most, err, handled, want)
+			}
+		}
+	}
+	flaky := drive(t, "green", []string{"cypress/e2e/*.cy.js"}, []string{"cypress/e2e/pass.cy.js", "cypress/e2e/retry.cy.js"},
+		map[string]string{"cypress.config.js": "module.exports = { e2e: {} }", "max-failures": "1", "recorded.json": backwards(t, "green")})
+	if len(flaky.got.Specs) != 2 || !flaky.got.Specs[1].Flaky() || flaky.got.NotRun != nil || flaky.code != 0 {
+		t.Errorf("a spec that passed on a retry did not fail: %+v\n%s", flaky.got, flaky.log)
+	}
+}
+
+func backwards(t *testing.T, recording string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "cypress", recording+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var asked struct {
-		Words  []string
-		Spec   string
-		Videos string
+	var recorded map[string]any
+	if err := json.Unmarshal(raw, &recorded); err != nil {
+		t.Fatal(err)
 	}
-	if err := json.Unmarshal(raw, &asked); err != nil || !slices.Equal(asked.Words, []string{"cypress", "run", "--browser", "chrome"}) || asked.Spec != strings.Join(planned, ",") ||
-		asked.Videos != filepath.Join(run.record, "results-files", "videos") {
-		t.Errorf("got %+v, %v", asked, err)
+	runs, _ := recorded["runs"].([]any)
+	slices.Reverse(runs)
+	out, err := json.Marshal(recorded)
+	if err != nil || len(runs) < 2 {
+		t.Fatalf("%d runs, %v", len(runs), err)
+	}
+	return string(out)
+}
+
+func TestAConfigurationThatVtcCannotWrapRunsAsItIs(t *testing.T) {
+	planned := []string{"cypress/e2e/pass.cy.js", "cypress/e2e/retry.cy.js"}
+	for name, c := range map[string]struct {
+		more  map[string]string
+		calls int
+		log   string
+	}{
+		"no configuration": {map[string]string{}, 1, ""},
+		"two of them":      {map[string]string{"cypress.config.js": "", "cypress.config.ts": ""}, 1, ""},
+		"one that throws":  {map[string]string{"cypress.config.js": "throw new Error('needs a variable')"}, 2, "needs a variable"},
+		"not an object":    {map[string]string{"cypress.config.js": "module.exports = () => ({ e2e: {} })"}, 2, "vtc: Cypress did not start with the configuration that vtc puts around the one of the project; starting it with the one of the project, so progress.ndjson tells of its specs only at the end and max-failures does not stop it\n"},
+	} {
+		c.more["progress"], c.more["max-failures"] = "", "1"
+		run := drive(t, "green", []string{"cypress/e2e/*.cy.js"}, planned, c.more)
+		if run.code != 0 || run.got.Failed() || len(run.got.Specs) != 2 || len(run.asked) != c.calls || run.asked[c.calls-1].ConfigFile != "" || !strings.Contains(run.log, c.log) || len(run.progress) != 0 {
+			t.Errorf("%s: exit %d, %q, asked %+v, told %+v\n%s", name, run.code, run.got.Problems, run.asked, run.progress, run.log)
+		}
 	}
 }
 

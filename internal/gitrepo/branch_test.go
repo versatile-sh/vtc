@@ -39,6 +39,9 @@ func TestBranchReadsHEADWithoutGit(t *testing.T) {
 	if got := gitrepo.Detached(t.Context(), t.TempDir()); got != "" {
 		t.Errorf("outside a repository: detached at %q", got)
 	}
+	if got := gitrepo.Commit(t.Context(), t.TempDir()); got != "" {
+		t.Errorf("outside a repository: commit %q", got)
+	}
 }
 
 func TestBranchReadsTheHEADOfALinkedWorktree(t *testing.T) {
@@ -82,6 +85,9 @@ func TestBranchNamesTheCheckedOutBranchOnEverySystem(t *testing.T) {
 		}
 	}
 	run("init", "-q", "-b", "main")
+	if got := gitrepo.Commit(t.Context(), dir); got != "" {
+		t.Errorf("before the first commit: commit %q", got)
+	}
 	run("commit", "-q", "--allow-empty", "-m", "first")
 	if got := gitrepo.Branch(t.Context(), dir); got != "main" {
 		t.Errorf("on main: branch %q", got)
@@ -99,11 +105,12 @@ func TestBranchNamesTheCheckedOutBranchOnEverySystem(t *testing.T) {
 	if got := gitrepo.Detached(t.Context(), dir); got != "" {
 		t.Errorf("on a branch: detached at %q", got)
 	}
+	onBranch := gitrepo.Commit(t.Context(), dir)
 	run("checkout", "-q", "--detach")
 	if got := gitrepo.Branch(t.Context(), dir); got != "" {
 		t.Errorf("detached: branch %q", got)
 	}
-	if got := gitrepo.Detached(t.Context(), dir); len(got) != 40 {
-		t.Errorf("detached: commit %q", got)
+	if got := gitrepo.Detached(t.Context(), dir); len(got) != 40 || got != onBranch {
+		t.Errorf("detached: commit %q, on the branch it was %q", got, onBranch)
 	}
 }

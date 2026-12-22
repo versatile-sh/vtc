@@ -76,6 +76,11 @@ func TestOptionsThatCannotShardAreRefusedWithAFix(t *testing.T) {
 		"cannot be evaluated":          set("files", "tests/!(a).py"),
 		"empty or absolute":            set("files", "/tests/*.py"),
 		"start with the exclusion":     set("files", "!tests/a.py"),
+		"max-failed is not a number":   set("max-failed", "-1"),
+		"max-flaky is not a number":    set("max-flaky", "a few"),
+		`the process "test"`:           set("process", "test"),
+		"max-failures is not a number": set("max-failures", "0"),
+		"max-failures for a command that gets every spec of the shard at once": set("max-failures", "1"),
 	} {
 		_, err := spec.ParseOptions(spec.Name, nil, generic(change))
 		refused(t, err, want)

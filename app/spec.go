@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	specsplit "github.com/versatile-sh/vtc/internal/splitter/spec"
 	"github.com/versatile-sh/vtc/internal/store/fs"
 	"github.com/versatile-sh/vtc/internal/timing"
+	"github.com/versatile-sh/vtc/internal/trace"
 	"github.com/versatile-sh/vtc/port"
 	"github.com/versatile-sh/vtc/schema"
 )
@@ -30,11 +32,11 @@ const (
 	specShardDir    = ".vtc/spec"
 	specRecordFile  = "record.json"
 	specResultsFile = "results.json"
-	specMediaDir    = "results-files"
 	specJUnitFile   = "junit.xml"
 	specLogFile     = "log.txt"
 	specTimesRecord = "times.json"
 	specScriptFile  = "command.sh"
+	specProgress    = "progress.ndjson"
 	specLogTail     = 60
 )
 
@@ -47,7 +49,7 @@ var specCommand = command{
 		"vtc spec check <plan> <record...>   proves every spec ran exactly once and passed, and writes one JUnit file and\n" +
 		"the Markdown summary.\n" +
 		"vtc spec times merge <file|record dir...>   merges the timings of many shards for the next plan.\n" +
-		"Flags: --gate, --cwd, --out, --times, --shards, --json, --plan, --shard, --junit, --summary (see each form above).",
+		"Flags: --gate, --cwd, --out, --times, --shards, --json, --plan, --shard, --max-failures, --earlier, --junit, --summary (see each form above).",
 }
 
 var (
@@ -55,12 +57,15 @@ var (
 		{[]string{"shards"}, "<n>", "the number of shards, one per machine or CI job"},
 		{[]string{"out"}, "<file>", "where to write the plan (default " + specPlanFile + ")"},
 		{[]string{"times"}, "<file>", "the timing file merged from earlier shards (default " + specTimesFile + ")"},
+		{[]string{"failure-first"}, "[=false]", "the specs that failed or were flaky in their last recorded run go first in their shard (default true, or failure-first: false in vtc.yml): only the order changes, never which shard runs a spec"},
 		{[]string{"json"}, "", "print the plan as JSON"},
 		gateOption, cwdOption,
 	}}
 	specTestForm = command{name: "spec test", options: []option{
 		{[]string{"plan"}, "<file>", "the plan file (default " + specPlanFile + ")"},
 		{[]string{"shard"}, "<i>", "the shard to run, from 0"},
+		{[]string{"max-failures"}, "<n>", "start no other spec once n of the shard failed, a flaky one not counted; 0 runs every spec (default max-failures of the split options, or 0)"},
+		{[]string{"earlier"}, "<dir>", "the record of an earlier attempt at this shard: the specs that passed in it do not run again. Without a usable record there, as in a first attempt, the whole shard runs and the output says why"},
 		{[]string{"out"}, "<dir>", "where to write the record (default " + specShardDir + "/<i>)"},
 		cwdOption,
 	}}
@@ -92,6 +97,8 @@ func specCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writ
 		return specWholeCmd(ctx, env, args[1:], stdout)
 	case "collect":
 		return specCollectCmd(env, args[1:], stdout, stderr)
+	case "each":
+		return specEachCmd(ctx, env, args[1:], stdout, stderr)
 	case "cypress-driver":
 		_, err := io.WriteString(stdout, spec.CypressDriver)
 		return err
@@ -146,11 +153,12 @@ func specSplitter(env Env, step port.Step) (specsplit.Splitter, error) {
 }
 
 type specTarget struct {
-	gate     string
-	step     port.Step
-	dir      string
-	opts     spec.Options
-	splitter specsplit.Splitter
+	gate      string
+	step      port.Step
+	dir       string
+	opts      spec.Options
+	splitter  specsplit.Splitter
+	planOrder bool
 }
 
 func specTask(env Env, gateName, id string) (specTarget, error) {
@@ -170,7 +178,7 @@ func specTask(env Env, gateName, id string) (specTarget, error) {
 	if s.Split == nil || (s.Split.By != spec.Name && s.Split.By != spec.Cypress) {
 		return specTarget{}, badUsage(fmt.Sprintf("task %q is not split by specs (fix: give it split: with by: spec or by: cypress)", id))
 	}
-	t := specTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir)}
+	t := specTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), planOrder: cfg.NoFailureFirst}
 	if t.opts, err = specsplit.Options(s); err != nil {
 		return specTarget{}, err
 	}
@@ -184,6 +192,8 @@ func specPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	shards := flags.Int("shards", 0, "")
 	out := flags.String("out", specPlanFile, "")
 	timesPath := flags.String("times", "", "")
+	var failureFirst switchFlag
+	flags.Var(&failureFirst, "failure-first", "")
 	asJSON := flags.Bool("json", false, "")
 	gate := flags.String("gate", "", "")
 	cwd := flags.String("cwd", "", "")
@@ -212,6 +222,9 @@ func specPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	source, err := specTimes(env, t, *timesPath, &in)
 	if err != nil {
 		return err
+	}
+	if !failureFirst.orElse(!t.planOrder) {
+		in.Ended = nil
 	}
 	layout, err := spec.Build(in)
 	if err != nil {
@@ -268,11 +281,12 @@ func specTimes(env Env, t specTarget, path string, in *spec.Input) (string, erro
 	case foreign && explicit:
 		return "", badUsage(fmt.Sprintf("%s holds the times of task %q by %s, not of %q by %s (fix: keep one timing file per task, or remove this one)", path, f.Step, f.Splitter, t.step.ID, t.step.Split.By))
 	case err == nil && !foreign:
-		in.Times = map[string]time.Duration{}
+		in.Times, in.Ended = map[string]time.Duration{}, map[string]string{}
 		for _, s := range in.Specs {
 			if d, ok := f.Estimate(s.Path); ok {
 				in.Times[s.Path] = d
 			}
+			in.Ended[s.Path] = f.Ended(s.Path)
 		}
 		if d, ok := f.StartupCost(); ok && !t.opts.Timed {
 			in.Start = d
@@ -298,6 +312,8 @@ func specTestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	flags := flagSet(c)
 	planPath := flags.String("plan", specPlanFile, "")
 	shardText := flags.String("shard", "", "")
+	maxFailures := flags.String("max-failures", "", "")
+	earlier := flags.String("earlier", "", "")
 	outDir := flags.String("out", "", "")
 	cwd := flags.String("cwd", "", "")
 	positional, err := parseArgs(c, flags, args)
@@ -310,6 +326,10 @@ func specTestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	shard, err := strconv.Atoi(*shardText)
 	if err != nil || shard < 0 {
 		return badUsage("--shard takes the index of a shard, from 0 (fix: --shard 0)")
+	}
+	most, err := strconv.Atoi(cmp.Or(*maxFailures, "0"))
+	if err != nil || most < 0 {
+		return badUsage("--max-failures takes a number of specs (fix: --max-failures 1, or 0 to run every spec)")
 	}
 	if env, err = env.at(*cwd); err != nil {
 		return err
@@ -325,6 +345,11 @@ func specTestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	if err != nil {
 		return err
 	}
+	if *maxFailures != "" {
+		if t.opts, err = t.opts.StopAfter(most); err != nil {
+			return badUsage(fmt.Sprintf("task %q: %v", plan.Task, err))
+		}
+	}
 	if err := refuseSpecPlan(ctx, env, t, plan); err != nil {
 		return coded(codeShardRefused, fmt.Errorf("shard %d refused: %w", shard, err))
 	}
@@ -332,18 +357,57 @@ func specTestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	if err != nil {
 		return err
 	}
+	given := plan.Shards[shard].Specs
+	rec := spec.Record{Schema: spec.RecordSchema, Plan: id, Run: plan.Run, Task: plan.Task, Splitter: plan.Splitter, Shard: shard, Of: len(plan.Shards),
+		ListingDigest: plan.ListingDigest, Empty: len(given) == 0, Attempt: runAttempt(env)}
+	var before earlierAttempt
+	if *earlier != "" {
+		note := ""
+		if before, note, err = readEarlier(ctx, env, *earlier, dir, plan, &rec); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "earlier  %s\n", note)
+	}
 	if err := cleanSpecRecord(dir); err != nil {
 		return err
 	}
-	rec := spec.Record{Schema: spec.RecordSchema, Plan: id, Run: plan.Run, Task: plan.Task, Splitter: plan.Splitter, Shard: shard, Of: len(plan.Shards),
-		ListingDigest: plan.ListingDigest, Empty: len(plan.Shards[shard].Specs) == 0}
-	if err := runSpecShard(ctx, env, t, plan, dir, &rec); err != nil {
-		return err
-	}
-	verdict, err := recordSpecShard(env, dir, t.opts.Unit, &rec)
+	got, err := specShard(ctx, env, t, plan, before, dir, &rec)
 	if err != nil {
 		return err
 	}
+	return tellSpecShard(stdout, dir, got, rec, len(given))
+}
+
+func specShard(ctx context.Context, env Env, t specTarget, plan spec.Plan, before earlierAttempt, dir string, rec *spec.Record) (spec.Results, error) {
+	var err error
+	if before.passed, err = before.passed.CopyMedia(before.dir, dir); err != nil {
+		return spec.Results{}, onDisk(err)
+	}
+	given, progress := plan.Shards[rec.Shard].Specs, filepath.Join(dir, specProgress)
+	lines := []spec.ProgressLine{spec.ProgressStart(env.Now(), plan.Splitter, rec.Shard, rec.Of, len(given))}
+	for _, s := range before.passed.Specs {
+		lines = append(lines, s.Progress(env.Now()))
+	}
+	if err := onDisk(spec.Tell(progress, lines...)); err != nil {
+		return spec.Results{}, err
+	}
+	passed := before.passed.Paths()
+	left := slices.DeleteFunc(slices.Clone(given), func(p string) bool { return slices.Contains(passed, p) })
+	var got spec.Results
+	if err = runSpecShard(ctx, env, t, plan, left, dir, rec); err == nil {
+		got, err = recordSpecShard(env, dir, t.opts.Unit, plan, before, rec)
+	}
+	told, readErr := os.ReadFile(filepath.Clean(progress))
+	end := append(got.Untold(told, env.Now(), given), spec.ProgressEnd(env.Now(), err == nil && rec.ExitCode == 0))
+	return got, errors.Join(err, onDisk(readErr), onDisk(spec.Tell(progress, end...)))
+}
+
+func tellSpecShard(stdout io.Writer, dir string, got spec.Results, rec spec.Record, given int) error {
+	why := slices.Clone(got.Problems)
+	if got.NotRun != nil {
+		why = append(why, got.NotRun.String())
+	}
+	verdict := strings.Join(why, "; ")
 	if verdict != "" || rec.ExitCode != 0 {
 		lines, _ := fs.Tail(filepath.Join(dir, specLogFile), specLogTail)
 		for _, l := range lines {
@@ -357,7 +421,7 @@ func specTestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	case rec.ExitCode != 0:
 		state = "FAIL"
 	}
-	fmt.Fprintf(stdout, "shard %d of %d: %s in %s, %s; record %s\n", shard, rec.Of, state, textDuration(rec.WallMS), plural(len(plan.Shards[shard].Specs), "spec"), dir)
+	fmt.Fprintf(stdout, "shard %d of %d: %s in %s, %s; record %s\n", rec.Shard, rec.Of, state, textDuration(rec.WallMS), plural(given, "spec"), dir)
 	if state != "PASS" {
 		return errFailed
 	}
@@ -409,7 +473,7 @@ func cleanSpecRecord(dir string) error {
 	if err := onDisk(os.MkdirAll(dir, 0o750)); err != nil {
 		return err
 	}
-	for _, f := range []string{specRecordFile, specResultsFile, specMediaDir, specJUnitFile, specLogFile, specTimesRecord, specScriptFile} {
+	for _, f := range []string{specRecordFile, specResultsFile, spec.MediaDir, specJUnitFile, specLogFile, specTimesRecord, specScriptFile, specProgress} {
 		if err := onDisk(os.RemoveAll(filepath.Join(dir, f))); err != nil {
 			return err
 		}
@@ -417,8 +481,8 @@ func cleanSpecRecord(dir string) error {
 	return nil
 }
 
-func runSpecShard(ctx context.Context, env Env, t specTarget, plan spec.Plan, dir string, rec *spec.Record) error {
-	if rec.Empty {
+func runSpecShard(ctx context.Context, env Env, t specTarget, plan spec.Plan, left []string, dir string, rec *spec.Record) error {
+	if len(left) == 0 {
 		data, err := spec.Results{Runner: rec.Splitter, Specs: []spec.SpecResult{}}.Bytes()
 		if err != nil {
 			return err
@@ -433,7 +497,7 @@ func runSpecShard(ctx context.Context, env Env, t specTarget, plan spec.Plan, di
 	if err != nil {
 		return err
 	}
-	run, err := t.opts.ShardCommand(t.splitter.Self, plan.Shards[rec.Shard].Specs, packed)
+	run, err := t.opts.ShardCommand(t.splitter.Self, left, packed)
 	if err != nil {
 		return err
 	}
@@ -445,7 +509,11 @@ func runSpecShard(ctx context.Context, env Env, t specTarget, plan spec.Plan, di
 		run = "sh " + spec.Quote(script)
 	}
 	step := t.step
-	step.Run = []string{run}
+	step.Run, step.Env = []string{run}, maps.Clone(step.Env)
+	if step.Env == nil {
+		step.Env = map[string]string{}
+	}
+	step.Env[spec.ProgressEnv] = filepath.Join(dir, specProgress)
 	start := env.Now()
 	out := ex.Execute(ctx, port.Invocation{Step: step, Dir: t.dir, Log: filepath.Join(dir, specLogFile), Results: filepath.Join(dir, specResultsFile), InheritTmp: true, AsWritten: true, Beside: true})
 	if err := ctx.Err(); err != nil {
@@ -458,53 +526,66 @@ func runSpecShard(ctx context.Context, env Env, t specTarget, plan spec.Plan, di
 	return nil
 }
 
-func recordSpecShard(env Env, dir, unit string, rec *spec.Record) (string, error) {
+func recordSpecShard(env Env, dir, unit string, plan spec.Plan, before earlierAttempt, rec *spec.Record) (spec.Results, error) {
 	path := filepath.Join(dir, specResultsFile)
 	raw, err := os.ReadFile(filepath.Clean(path))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", onDisk(err)
+		return spec.Results{}, onDisk(err)
 	}
-	got, err := spec.ReadResults(raw)
+	ran, err := spec.ReadResults(raw)
 	if err != nil {
-		got = spec.Broken(rec.Splitter, err)
+		ran = spec.Broken(rec.Splitter, err)
 	}
+	got := ran.Join(before.passed)
 	got.Shard, got.Of, rec.RunnerVersion = &rec.Shard, &rec.Of, got.RunnerVersion
+	if got.NotRun != nil {
+		got.NotRun.SavedMS = plan.Recorded(got.NotRun.Specs)
+	}
 	data, err := got.Bytes()
 	if err != nil {
-		return "", err
+		return got, err
 	}
 	rec.ResultsSHA256 = spec.SHA256(data)
 	if err := onDisk(pwWrite(path, data)); err != nil {
-		return "", err
+		return got, err
 	}
-	if err := writeSpecReports(env, dir, unit, got, *rec); err != nil {
-		return "", err
+	junit, err := spec.JUnit(rec.Task, unit, got.Specs)
+	if err != nil {
+		return got, err
+	}
+	if err := onDisk(pwWrite(filepath.Join(dir, specJUnitFile), junit)); err != nil {
+		return got, err
+	}
+	if err := writeSpecTimes(env, dir, ran, before.times, *rec); err != nil {
+		return got, err
 	}
 	if len(got.Problems) > 0 && rec.ExitCode == 0 {
 		rec.ExitCode = ExitFail
 	}
 	if data, err = rec.Bytes(); err != nil {
-		return "", err
+		return got, err
 	}
-	return strings.Join(got.Problems, "; "), onDisk(pwWrite(filepath.Join(dir, specRecordFile), data))
+	return got, onDisk(pwWrite(filepath.Join(dir, specRecordFile), data))
 }
 
-func writeSpecReports(env Env, dir, unit string, got spec.Results, rec spec.Record) error {
-	junit, err := spec.JUnit(rec.Task, unit, got.Specs)
-	if err != nil {
-		return err
-	}
-	if err := onDisk(pwWrite(filepath.Join(dir, specJUnitFile), junit)); err != nil {
-		return err
-	}
+func writeSpecTimes(env Env, dir string, ran spec.Results, before timing.File, rec spec.Record) error {
 	at := env.Now().UTC()
 	times := timing.File{Schema: timing.Schema, Splitter: rec.Splitter, Step: rec.Task}
-	run := got.TimingRun(at)
+	run := ran.TimingRun(at)
+	for _, s := range ran.Specs {
+		if !s.Failed() && before.Ended(s.Path) == timing.Failed {
+			run.Ended[s.Path] = timing.Flaky
+		}
+	}
 	if err := times.Record(run); err != nil {
 		return err
 	}
-	if start := rec.WallMS - got.Took().Milliseconds(); rec.ExitCode == 0 && len(got.Specs) > 0 && len(run.Units) == len(got.Specs) && start >= 0 {
+	if start := rec.WallMS - ran.Took().Milliseconds(); rec.ExitCode == 0 && len(ran.Specs) > 0 && len(run.Units) == len(ran.Specs) && start >= 0 {
 		times.Startup = []timing.Sample{{Milliseconds: start, At: at, Pass: true}}
+	}
+	times, err := timing.MergeFiles(before, times)
+	if err != nil {
+		return err
 	}
 	return onDisk(timing.Write(filepath.Join(dir, specTimesRecord), times))
 }
@@ -555,8 +636,14 @@ func specCheckCmd(env Env, args []string, stdout io.Writer) error {
 	if len(v.Incomplete) == 0 {
 		fmt.Fprintf(stdout, "ok       every one of the %s ran exactly once\n", plural(v.Planned, "spec"))
 	}
-	for _, why := range v.Failures {
+	for _, line := range v.Earlier() {
+		fmt.Fprintf(stdout, "earlier  %s\n", line)
+	}
+	for _, why := range slices.Concat(v.Failures, v.Over) {
 		fmt.Fprintf(stdout, "FAIL     %s\n", why)
+	}
+	for _, why := range v.Within {
+		fmt.Fprintf(stdout, "allowed  %s\n", why)
 	}
 	failed, flaky := v.Lines()
 	for _, l := range failed {
@@ -571,12 +658,16 @@ func specCheckCmd(env Env, args []string, stdout io.Writer) error {
 	return nil
 }
 
-func readSpecRecord(env Env, arg string) spec.ShardInput {
-	in := spec.ShardInput{Name: arg}
+func specRecordDir(env Env, arg string) string {
 	dir := env.pwPath(arg)
 	if filepath.Base(dir) == specRecordFile {
-		dir = filepath.Dir(dir)
+		return filepath.Dir(dir)
 	}
+	return dir
+}
+
+func readSpecRecord(env Env, arg string) spec.ShardInput {
+	in, dir := spec.ShardInput{Name: arg}, specRecordDir(env, arg)
 	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, specRecordFile)))
 	if err != nil {
 		in.Err = fmt.Errorf("%w (fix: read the log of its job; the shard stopped before it wrote its record)", err)
@@ -612,8 +703,15 @@ func specTimesCmd(env Env, args []string, stdout io.Writer) error {
 		p := env.pwPath(arg)
 		if info, err := os.Stat(p); err == nil && info.IsDir() {
 			p = filepath.Join(p, specTimesRecord)
+			if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintf(stdout, "times    %s holds no %s, as when its shard stopped before the end\n", arg, specTimesRecord)
+				continue
+			}
 		}
 		paths = append(paths, p)
+	}
+	if len(paths) == 0 {
+		return fmt.Errorf("merge timings: no folder holds a %s (fix: give the folders that vtc spec test wrote)", specTimesRecord)
 	}
 	merged, err := timing.Merge(paths...)
 	if err != nil {
@@ -657,22 +755,99 @@ func specCollectCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	if len(args) < 4 || path == "" {
 		return badUsage("spec collect is called by the shards of a spec split (fix: run them with vtc run or vtc spec test)")
 	}
-	o, err := spec.Collector(args[0], args[1])
+	o, planned, listed, err := shardSpecs(args[0], args[1], args[3:])
 	if err != nil {
 		return err
-	}
-	planned := args[3:]
-	listed := planned
-	if i := slices.Index(planned, spec.ListingMark); i >= 0 {
-		if listed, err = spec.Unpack(planned[i+1:]); err != nil {
-			return err
-		}
-		planned = planned[:i]
 	}
 	got, err := o.Collect(env.Dir, args[2], filepath.Dir(path), planned, listed)
 	if err != nil {
 		return err
 	}
+	return tellSpecs(got, stdout, stderr)
+}
+
+func shardSpecs(by, encoded string, words []string) (o spec.Options, planned, listed []string, err error) {
+	planned, listed = words, words
+	if i := slices.Index(words, spec.ListingMark); i >= 0 {
+		if listed, err = spec.Unpack(words[i+1:]); err != nil {
+			return o, nil, nil, err
+		}
+		planned = words[:i]
+	}
+	o, err = spec.Collector(by, encoded)
+	return o, planned, listed, err
+}
+
+func specEachCmd(ctx context.Context, env Env, args []string, stdout, stderr io.Writer) error {
+	if len(args) < 3 {
+		return badUsage("spec each is called by the shards of a split with process: spec (fix: run them with vtc run or vtc spec test)")
+	}
+	o, planned, listed, err := shardSpecs(args[0], args[1], args[2:])
+	if err != nil {
+		return err
+	}
+	progress, _ := env.lookup(spec.ProgressEnv)
+	tell := func(line spec.ProgressLine) {
+		if progress == "" {
+			return
+		}
+		if err := spec.Tell(progress, line); err != nil {
+			fmt.Fprintf(stderr, "vtc: %v\n", err)
+		}
+	}
+	all, failed := spec.Results{Runner: args[0], Specs: []spec.SpecResult{}}, 0
+	for i, path := range planned {
+		if o.MaxFailures > 0 && failed >= o.MaxFailures {
+			all.NotRun = spec.StoppedAfter(failed, planned[i:])
+			break
+		}
+		fmt.Fprintf(stderr, "vtc: spec %d of %d: %s\n", i+1, len(planned), path)
+		tell(spec.ProgressRunning(env.Now(), path))
+		got, err := runOneSpec(ctx, env, o, path, listed, stderr)
+		if err != nil {
+			return err
+		}
+		for _, s := range got.Specs {
+			tell(s.Progress(env.Now()))
+		}
+		if got.Failed() {
+			failed++
+		}
+		all.Specs, all.Problems = append(all.Specs, got.Specs...), append(all.Problems, got.Problems...)
+	}
+	return tellSpecs(all, stdout, stderr)
+}
+
+func runOneSpec(ctx context.Context, env Env, o spec.Options, path string, listed []string, log io.Writer) (spec.Results, error) {
+	results, err := os.MkdirTemp(tempOf(env.Environ), "vtc-spec-")
+	if err != nil {
+		return spec.Results{}, onDisk(err)
+	}
+	defer func() { _ = os.RemoveAll(results) }()
+	cmd := exec.CommandContext(ctx, "sh")
+	cmd.Args = append(cmd.Args, "-c", o.SpecCommand(results, path))
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = env.Dir, env.Environ, log, log
+	start := env.Now().UTC()
+	err = trace.Run(ctx, cmd)
+	end := env.Now().UTC()
+	if ctx.Err() != nil {
+		return spec.Results{}, ctx.Err()
+	}
+	failure := ""
+	if exit := new(exec.ExitError); errors.As(err, &exit) {
+		failure = exit.String()
+	} else if err != nil {
+		return spec.Results{}, fmt.Errorf("run the command of %s: %w (fix: install sh)", path, err)
+	}
+	got, err := o.CollectOne(env.Dir, results, path, failure, listed)
+	for i := range got.Specs {
+		took := end.Sub(start).Milliseconds()
+		got.Specs[i].MS, got.Specs[i].StartedAt, got.Specs[i].EndedAt = &took, &start, &end
+	}
+	return got, err
+}
+
+func tellSpecs(got spec.Results, stdout, stderr io.Writer) error {
 	data, err := got.Bytes()
 	if err != nil {
 		return err
@@ -682,6 +857,9 @@ func specCollectCmd(env Env, args []string, stdout, stderr io.Writer) error {
 	}
 	for _, p := range got.Problems {
 		fmt.Fprintf(stderr, "vtc: %s\n", p)
+	}
+	if got.NotRun != nil {
+		fmt.Fprintf(stderr, "vtc: %s\n", got.NotRun)
 	}
 	if got.Failed() {
 		return errFailed

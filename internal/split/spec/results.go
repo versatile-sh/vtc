@@ -37,7 +37,33 @@ type Results struct {
 	Of            *int         `json:"of,omitempty"`
 	Pattern       *Pattern     `json:"pattern,omitempty"`
 	Specs         []SpecResult `json:"specs"`
+	NotRun        *NotRun      `json:"not_run,omitempty"`
 	Problems      []string     `json:"problems,omitempty"`
+}
+
+// NotRun is the specs that a shard was given and did not start, why, and the recorded time it did not spend on those that have one.
+type NotRun struct {
+	Reason  string   `json:"reason"`
+	Specs   []string `json:"specs"`
+	SavedMS *int64   `json:"saved_ms,omitempty"`
+}
+
+// StoppedAfter is the specs that a shard did not start because failed ones reached the max-failures of its options.
+func StoppedAfter(failed int, specs []string) *NotRun {
+	what := "specs"
+	if failed == 1 {
+		what = "spec"
+	}
+	return &NotRun{Reason: fmt.Sprintf("stopped after %d failed %s, as max-failures says", failed, what), Specs: specs}
+}
+
+// String tells why the shard stopped, what it did not run and the recorded time that this saved.
+func (n NotRun) String() string {
+	out := n.Reason + ", and did not run " + several(n.Specs)
+	if n.SavedMS != nil {
+		out += fmt.Sprintf(": %s of recorded time not spent", time.Duration(*n.SavedMS)*time.Millisecond)
+	}
+	return out
 }
 
 // Browser is the browser the specs ran in.
@@ -52,9 +78,11 @@ type Pattern struct {
 	Exclude []string `json:"exclude"`
 }
 
-// SpecResult is one spec that ran, when, the time of its tests, its media, and Error when it failed outside a test.
+// SpecResult is one spec that ran, when, the time of its tests, its media, and Error when it failed outside a test. FromAttempt is the
+// earlier attempt at the shard that it passed in, 0 for a spec that ran in this one.
 type SpecResult struct {
 	Path        string       `json:"path"`
+	FromAttempt int          `json:"from_attempt,omitempty"`
 	MS          *int64       `json:"ms,omitempty"`
 	StartedAt   *time.Time   `json:"started_at,omitempty"`
 	EndedAt     *time.Time   `json:"ended_at,omitempty"`
@@ -103,9 +131,14 @@ func (s SpecResult) Failed() bool {
 	return s.Error != "" || slices.ContainsFunc(s.Tests, func(t TestResult) bool { return t.Result == Fail })
 }
 
-// Failed reports whether a spec failed or the results prove nothing.
+// Flaky reports whether the spec passed and one of its tests only on a retry.
+func (s SpecResult) Flaky() bool {
+	return !s.Failed() && slices.ContainsFunc(s.Tests, TestResult.Flaky)
+}
+
+// Failed reports whether a spec failed or did not run, or the results prove nothing.
 func (r Results) Failed() bool {
-	return len(r.Problems) > 0 || slices.ContainsFunc(r.Specs, SpecResult.Failed)
+	return len(r.Problems) > 0 || r.NotRun != nil || slices.ContainsFunc(r.Specs, SpecResult.Failed)
 }
 
 // Bytes encodes the results as indented JSON ending in a newline.
@@ -114,7 +147,7 @@ func (r Results) Bytes() ([]byte, error) {
 	return encode(r)
 }
 
-// ReadResults decodes a results file and refuses one that is cut short, of another version or that names a spec twice.
+// ReadResults decodes a results file and refuses one that is cut short, of another version or that names a spec twice, as run or not.
 func ReadResults(data []byte) (Results, error) {
 	var r Results
 	data = bytes.TrimSpace(data)
@@ -127,12 +160,18 @@ func ReadResults(data []byte) (Results, error) {
 	if r.Schema != ResultsSchema {
 		return Results{}, refuse(fmt.Sprintf("a results file of schema %d", r.Schema), "use one build of vtc for every shard and the check")
 	}
+	all := r.Paths()
+	if r.NotRun != nil {
+		all = append(all, r.NotRun.Specs...)
+	}
 	seen := map[string]bool{}
-	for _, s := range r.Specs {
-		if s.Path == "" || seen[s.Path] {
-			return Results{}, refuse(fmt.Sprintf("a results file that names the spec %q twice or not at all", s.Path), "run the shard again with vtc")
+	for _, p := range all {
+		if p == "" || seen[p] {
+			return Results{}, refuse(fmt.Sprintf("a results file that names the spec %q twice or not at all", p), "run the shard again with vtc")
 		}
-		seen[s.Path] = true
+		seen[p] = true
+	}
+	for _, s := range r.Specs {
 		for _, t := range s.Tests {
 			if t.Result != Pass && t.Result != Fail && t.Result != Skip {
 				return Results{}, refuse(fmt.Sprintf("a results file with the outcome %q", t.Result), "use one build of vtc for every shard and the check")
@@ -151,11 +190,21 @@ func (r Results) Paths() []string {
 	return out
 }
 
-// TimingRun is the time of each spec that passed and told one; a failed spec tells nothing about how long it takes.
+// TimingRun is the time of each spec that passed and told one, and which specs failed or were flaky; a failed spec tells nothing
+// about how long it takes.
 func (r Results) TimingRun(at time.Time) timing.Run {
-	run := timing.Run{At: at}
+	run := timing.Run{At: at, Ended: map[string]string{}}
 	for _, s := range r.Specs {
-		if !s.Failed() && s.MS != nil {
+		switch {
+		case s.Failed():
+			run.Ended[s.Path] = timing.Failed
+			continue
+		case s.Flaky():
+			run.Ended[s.Path] = timing.Flaky
+		case s.MS == nil:
+			run.Ended[s.Path] = timing.Passed
+		}
+		if s.MS != nil {
 			run.Units = append(run.Units, timing.Result{Unit: s.Path, Milliseconds: *s.MS, Pass: true})
 		}
 	}
@@ -194,16 +243,53 @@ func (o Options) Collect(dir, results, record string, planned, listed []string) 
 	if err != nil {
 		return Results{}, err
 	}
+	return o.judged(out, planned), nil
+}
+
+func (o Options) judged(out Results, planned []string) Results {
 	out.Specs = sortedSpecs(out.Specs)
 	ran := out.Paths()
 	if foreign := without(ran, planned); len(foreign) > 0 {
 		out.Problems = append(out.Problems, fmt.Sprintf("%s (fix: %s)", foreignTo(foreign), o.foreignFix()))
 	}
-	if missing := without(planned, ran); len(missing) > 0 {
+	missing := without(planned, ran)
+	if out.NotRun != nil {
+		rest := without(missing, out.NotRun.Specs)
+		out.NotRun.Specs, missing = without(missing, rest), rest
+		if len(out.NotRun.Specs) == 0 {
+			out.NotRun = nil
+		}
+	}
+	if len(missing) > 0 {
 		out.Problems = append(out.Problems, fmt.Sprintf("no result of %s (fix: %s)", several(missing), o.missingFix()))
+	}
+	return out
+}
+
+// CollectOne is Collect for a command that was given the spec at path alone and ended with failure, "" for exit 0. A failure that no
+// test explains is one of the spec, also when the command left no JUnit file; the results hold that spec and no other.
+func (o Options) CollectOne(dir, results, path, failure string, listed []string) (Results, error) {
+	out, err := o.collectJUnit(dir, results, listed)
+	if failure != "" && len(out.Specs)+len(out.Problems) == 0 && (err == nil || errors.Is(err, errNoJUnit)) {
+		out, err = Results{Runner: o.By, Specs: []SpecResult{{Path: path, Tests: []TestResult{}}}}, nil
+	}
+	if errors.Is(err, ErrInvalidInput) {
+		out, err = Broken(o.By, err), nil
+	}
+	if err != nil {
+		return Results{}, err
+	}
+	out = o.judged(out, []string{path})
+	out.Specs = slices.DeleteFunc(out.Specs, func(s SpecResult) bool { return s.Path != path })
+	for i := range out.Specs {
+		if failure != "" && !out.Specs[i].Failed() {
+			out.Specs[i].Error = fmt.Sprintf("the command ended with %s and names no failed test (fix: read the log of the shard)", failure)
+		}
 	}
 	return out, nil
 }
+
+var errNoJUnit = fmt.Errorf("%w: the command wrote no JUnit file", ErrInvalidInput)
 
 // Broken is the results of a shard of the splitter by that left none to read, with the reason as their problem.
 func Broken(by string, why error) Results {
@@ -264,11 +350,11 @@ func (o Options) collectJUnit(dir, results string, listed []string) (Results, er
 		}
 	}
 	if len(docs) == 0 {
-		what := "the command wrote no JUnit file"
+		only := ""
 		if len(others) > 0 {
-			what += ", only " + several(others)
+			only = ", only " + several(others)
 		}
-		return Results{}, refuse(what, "make command write its .xml files into {results}, and read the log if the runner stopped before")
+		return Results{}, fmt.Errorf("%w%s (fix: make command write its .xml files into {results}, and read the log if the runner stopped before)", errNoJUnit, only)
 	}
 	m := newMatcher(o, dir, listed)
 	for _, name := range docs {

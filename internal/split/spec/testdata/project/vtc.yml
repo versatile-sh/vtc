@@ -12,6 +12,13 @@ gates:
           shards: 2
           files: ["broken/*.cy.js"]
           args: ["--config", "specPattern=broken/*.cy.js"]
+      - id: once
+        run: npx cypress run --config 'specPattern=once/*.cy.js'
+        split:
+          by: cypress
+          shards: 2
+          files: ["once/*.cy.js"]
+          args: ["--config", "specPattern=once/*.cy.js"]
       - id: narrow
         run: npx cypress run
         split:

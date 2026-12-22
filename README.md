@@ -536,7 +536,7 @@ gates:
 | `version` | Always `1` |
 | `gates` | Named gates; each has `steps`, a list run in file order when serial, an optional `env` given to every step under the step's own `env` (the step's value wins), and optionally `always` and `trust` ([Selection](#selection-and-how-it-earns-trust)) |
 | `affected` | Optional, at the top: `false` makes every run take every package of its `go test` steps, as `--all` does ([Selection](#selection-and-how-it-earns-trust)) |
-| `failure-first` | Optional, at the top: `false` starts ready steps and shards in plan order instead of failure-first ([Failure-first order](#failure-first-order)); `--failure-first` on the command line wins |
+| `failure-first` | Optional, at the top: `false` starts ready steps and shards in plan order instead of failure-first ([Failure-first order](#failure-first-order)), and `vtc spec plan` keeps the specs of a shard in path order; `--failure-first` on the command line wins |
 | `budget` | Optional, at the top: `{cpus: 8, mem: 4G}` replaces the machine's CPUs and available memory as the run budget; either key alone, `0` turns that limit off, and `--cpus` or `--mem` win over it ([Flags](#usage)). Checked at load |
 | `id` | Unique in the gate: letters, digits, `.`, `_`, `:` and `-`. Names the log file |
 | `run` | One shell command, or a list run in order that stops at the first failure. Each runs with `sh -c` |
@@ -774,7 +774,7 @@ jobs:
           restore-keys: "vtc-times-${{ env.TASK }}-"
       - run: vtc plan "$TASK" --shards 4
       - uses: actions/upload-artifact@v4
-        with: {name: plan, path: .vtc/plan.json, include-hidden-files: true}
+        with: {name: plan, path: .vtc/plan.json, include-hidden-files: true, overwrite: true}
   deps:
     runs-on: ubuntu-latest
     steps:
@@ -809,7 +809,7 @@ jobs:
       - run: vtc test --shard ${{ matrix.shard }} --cover --flaky 2 --junit "$RUNNER_TEMP/shard.xml" --summary "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
-        with: {name: "shard-${{ matrix.shard }}", path: ".vtc/shards/${{ matrix.shard }}", include-hidden-files: true}
+        with: {name: "shard-${{ matrix.shard }}", path: ".vtc/shards/${{ matrix.shard }}", include-hidden-files: true, overwrite: true}
   check:
     needs: shard
     if: ${{ !cancelled() }}
@@ -955,7 +955,7 @@ jobs:
       - run: npm ci
       - run: vtc playwright plan e2e --shards 4
       - uses: actions/upload-artifact@v4
-        with: {name: plan, path: .vtc/playwright-plan.json}
+        with: {name: plan, path: .vtc/playwright-plan.json, include-hidden-files: true, overwrite: true}
   shard:
     needs: plan
     runs-on: ubuntu-latest
@@ -970,7 +970,7 @@ jobs:
       - run: vtc playwright test --shard ${{ matrix.shard }}
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: "playwright-shard-${{ matrix.shard }}", path: ".vtc/playwright/${{ matrix.shard }}"}
+        with: {name: "playwright-shard-${{ matrix.shard }}", path: ".vtc/playwright/${{ matrix.shard }}", include-hidden-files: true, overwrite: true}
   check:
     needs: shard
     if: always()
@@ -1016,8 +1016,11 @@ jobs:
 | `command` | The command of one shard. `{specs}` is replaced by the specs, quoted for the shell whatever they hold, and `{results}` by an empty folder for the JUnit files, which must end in `.xml` and are read recursively. Write both outside quotes |
 | `each` | How one spec is written, with `{}` where it goes; default `{}`. `--tests {}` puts the flag before every spec |
 | `join` | `space` (default): separate words for each spec. `comma`, or any other text such as `" \| "`: one word with every spec and that text between them |
+| `process` | `shard` (default): `command` runs once with every spec of the shard. `spec`: once for each spec, with a `{results}` folder of its own, so vtc sees each one start and end ([progress file](#spec-progress)) and a spec weighs what its process took. It costs the start of the runner once per spec |
 | `overhead` | What one shard costs to start. Without it, vtc learns it from recorded runs |
 | `default` | The time of a spec with no recorded time and no size |
+| `max-failed`, `max-flaky` | How many failed and how many flaky tests `vtc spec check` lets pass, over all shards ([Limits](#spec-limits)) |
+| `max-failures` | A shard starts no other spec once this many of its specs failed ([Stopping early](#spec-stop)). Needs `process: spec` |
 
 These ran in CI on small projects. [docs/spec-runners.md](docs/spec-runners.md) holds the whole step of each, with its `list` and `command`:
 
@@ -1046,7 +1049,18 @@ These ran in CI on small projects. [docs/spec-runners.md](docs/spec-runners.md) 
 - With `unit: file`, by a `file` attribute or property of the case or its nearest suite, by a class or suite name that is a path, or by a dotted class name that starts with the module path of a spec (pytest). A class that names a deeper file counts for that file, listed or not.
 - With `unit: name`, by a class or suite name that is the name of a spec or starts with it, ending at a `.`, `/`, `::`, `#` or `$`: `shop.CartTest$Inner` counts for `shop.CartTest`, and `shop.CartTestExtra` does not. The longest listed name wins, and a plan refuses two names that read the same.
 
-The shard fails, and names the case or the spec, when a case points at no spec or at two, when a spec ran that the shard was not given, or when one it was given left no case. So keep `each` from matching more than its own name, and leave a spec that holds no test out of `files` or `list`. It also fails when a spec ran more than once, that is when two JUnit files, or two suites with the name of the spec, hold the same test: a suite that runs once per browser, project or framework needs a step for each. A test name that repeats within one run gets ` #2`. A case that is `<skipped>`, or whose `status` is `notrun` or `disabled`, counts as skipped, never as passed.
+The shard fails, and names the case or the spec, when a case points at no spec or at two, when a spec ran that the shard was not given, or when one it was given left no case. So keep `each` from matching more than its own name, and leave a spec that holds no test out of `files` or `list`. It also fails when a spec ran more than once, that is when two JUnit files, or two suites with the name of the spec, hold the same test. A test name that repeats within one run gets ` #2`. A case that is `<skipped>`, or whose `status` is `notrun` or `disabled`, counts as skipped, never as passed.
+
+A suite that runs once per browser, project or target framework needs a step for each, whose `command` names one. Each step then has its own plan, times and check:
+
+```yaml
+- id: ui-chrome
+  run: npx wdio run chrome.conf.js
+  split: {by: spec, shards: 4, files: ["test/**/*.js"], each: "--spec {}", command: "JUNIT_DIR={results} npx wdio run chrome.conf.js {specs}"}
+- id: ui-firefox
+  run: npx wdio run firefox.conf.js
+  split: {by: spec, shards: 4, files: ["test/**/*.js"], each: "--spec {}", command: "JUNIT_DIR={results} npx wdio run firefox.conf.js {specs}"}
+```
 
 <a id="cypress"></a>
 
@@ -1060,16 +1074,67 @@ The shard fails, and names the case or the spec, when a case points at no spec o
 
 Each shard is one Cypress process, started through Cypress's Module API, so vtc records every attempt of a test, the tests that passed on a retry (reported as flaky), the browser, the error of each failure, and the screenshots and videos in folders of the shard's own. `files` defaults to `cypress/e2e/**/*.cy.{js,jsx,ts,tsx}`; set it when your `specPattern` is another one or for `--component`. After the run each shard compares `files` with the `specPattern` and `excludeSpecPattern` Cypress resolved, and fails when Cypress would have run a spec no shard was given. It reads both patterns as Cypress does: `*.skip.cy.js` names files at the top of the project only, and a folder in `excludeSpecPattern`, such as `**/wip`, leaves out every spec below it, except for a `specPattern` that starts in that folder. A pattern it cannot read the same way, such as one with `..` or `!(…)`, fails the shard with a `fix:` that names the unread part. A component run leaves out what the `specPattern` of `e2e` selects without telling, so when the two patterns overlap, name the end-to-end specs in the `excludeSpecPattern` of `component` too. `args` refuses the flags a shard sets itself or cannot honour (`--spec`, `--parallel`, `--record`, `--project`, `--auto-cancel-after-failures` and others), each with a `fix:`.
 
+`vtc spec test` starts Cypress with a configuration file of its own, which loads yours, changes no setting and adds handlers of `before:run`, `before:spec` and `after:spec` next to yours: they write the [progress file](#spec-progress) and [stop early](#spec-stop). If Cypress does not start with that file, vtc says so in the log and starts it again with yours alone.
+
 **Across CI machines.** Both splitters share one command family:
 
 ```sh
 vtc spec plan e2e --shards 4                                              # one job: writes .vtc/spec-plan.json
 vtc spec test --shard 0                                                   # one job per shard, from 0: writes .vtc/spec/0
+vtc spec test --shard 0 --earlier .vtc/earlier                            # that job again: only what did not pass before
 vtc spec check .vtc/spec-plan.json .vtc/spec/* --junit junit.xml --summary summary.md   # one job: the proof
 vtc spec times merge .vtc/spec/* --out .vtc/spec-times.json               # cache this file for the next plan
 ```
 
-A shard refuses a plan of another vtc build, of other options or of a tree with other specs. `check` passes only when every shard left one record of this plan, every planned spec ran exactly once, and nothing failed. A record folder holds `record.json`, `results.json` (`vtc.spec.results/1`: each spec with its tests, attempts, times and, for Cypress, media paths relative to the folder), `junit.xml`, `times.json`, `log.txt` and, for Cypress, `results-files/`. Matrix workflows to copy: [`spec-matrix.yml`](examples/workflows/spec-matrix.yml) and [`cypress-matrix.yml`](examples/workflows/cypress-matrix.yml).
+The specs that failed, or passed only on a retry, in their last recorded run go first in their shard, so a suite that is still broken says so early. The merged times carry the fact, and only the order inside a shard changes: which shard runs a spec, and so the balance, stays the same. `failure-first: false` in `vtc.yml`, or `--failure-first=false` on `vtc spec plan`, keeps path order.
+
+A shard refuses a plan of another vtc build, of other options or of a tree with other specs. `check` passes only when every shard left one record of this plan, every planned spec ran exactly once, and nothing failed. A record folder holds `record.json`, `results.json` (`vtc.spec.results/1`: each spec with its tests, attempts, times and, for Cypress, media paths relative to the folder, the specs that were not run, and which ones [passed in an earlier attempt](#spec-rerun)), `junit.xml`, `times.json`, `log.txt` and, for Cypress, `results-files/`. Matrix workflows to copy: [`spec-matrix.yml`](examples/workflows/spec-matrix.yml) and [`cypress-matrix.yml`](examples/workflows/cypress-matrix.yml).
+
+<a id="spec-limits"></a>
+
+**Limits.** With `max-failed: 2` in the split options, `vtc spec check` passes with up to 2 failed tests over all shards and fails above that; `max-flaky: 5` does the same for tests that passed only on a retry. Either way it names the number and the limit. Without `max-failed` any failed test fails the check, and without `max-flaky` no flaky test does. A limit allows failed tests and nothing else: a spec that failed outside a test, a shard that exited with an error and names no failed test, and a run that is not proven whole always fail. A test that a failed hook kept from running is counted as skipped, not as failed. One shard cannot know the total, so `vtc spec test` still exits 1 on any failed test: make the check the required job, or put `continue-on-error: true` on the step that runs the shard. `vtc run` knows no limit.
+
+<a id="spec-stop"></a>
+
+**Stopping early.** With `max-failures: 2` in the split options, a shard starts no other spec once 2 of its specs failed. `--max-failures 2` on `vtc spec test` does the same and wins over the option, and `--max-failures 0` runs every spec.
+
+- The specs that run finish. A spec that passed on a retry did not fail.
+- `results.json` lists the others in `not_run`, with the reason and the recorded time that the shard did not spend on them. `check` fails whatever `max-failed` allows, and says that they were not run, not that they are missing.
+- Each shard counts its own specs, also in `vtc run`. With the specs that failed last time first, a suite that is still broken stops after its first specs.
+- `by: spec` needs `process: spec`: vtc cannot stop a command that got every spec of the shard at once.
+- Cypress ends before the next spec starts, so your handlers of `after:run` do not run in a shard that stopped.
+
+In a CI matrix this works next to `fail-fast`. With `fail-fast: false`, as in the workflows below, every shard stops on its own and leaves its record, so `check` names each spec that failed and each one that was not run. With `fail-fast: true`, the default of GitHub Actions, the first shard job that fails cancels the other jobs: with `max-failures: 1` the whole suite then ends soon after its first failed spec, but a shard that is cancelled before it ends leaves no record, and `check` says so. All that is left of it is `log.txt` and `progress.ndjson` up to that moment, and only when the step that uploads the folder runs with `if: always()`.
+
+<a id="spec-rerun"></a>
+
+**Rerunning failed jobs.** "Re-run failed jobs" on GitHub starts the job of a shard again, with nothing of what it did before. Give `vtc spec test` the record that the shard left in its earlier attempt, with `--earlier <dir>`, and only the specs that did not pass there run. The new record joins both attempts, so `check`, the JUnit file and the times see the whole shard. The matrix workflows named above do this: from the second attempt on, a shard job first downloads what it left before.
+
+- `results.json` marks a spec that did not run again with `from_attempt`, the attempt that it passed in, and `check` says how many there are. Its screenshots and its video are kept under `results-files/attempt-<n>/`.
+- A spec that did not pass runs again as a whole. When it passes now, it goes first in the next plan, as one that passed on a retry.
+- The earlier record counts only if it is of the same commit, with the same uncommitted changes, of the same plan and of the same shard, and if it proves what it ran. If not, the whole shard runs, and the line that starts with `earlier` says why. A job that writes files into the checkout before the shard starts must write the same ones in each attempt, or write them where git ignores them.
+- "Re-run all jobs" plans again, so every spec runs, and GitHub deletes the artifacts of the earlier attempts. A shard that was cancelled before it ended also runs whole again, because it left no record.
+- Put the attempt in the name of the artifact, as in `cypress-shard-0-attempt-2`. Two artifacts of one run can have one name, and then `actions/download-artifact` takes the one with the higher id, which is not always the newer. The folder of `--earlier` may hold the records of several attempts and of other shards: the last attempt at this shard counts. `check` takes them all too, counts the last attempt at each shard and says how many folders it left out.
+- The runner sees only the specs of this attempt. A check of its own over the whole shard, such as a coverage threshold, does not see the others.
+- Leave `--earlier` out when the suite tests a deployment that can change between two attempts: the specs that passed are not tried on the new one.
+- GitHub reruns the jobs that failed. With `continue-on-error: true` on the step that runs the shard, its job passes, and only the job of `check` runs again, over the same records.
+
+<a id="spec-progress"></a>
+
+**While a shard runs,** `vtc spec test` appends to `progress.ndjson` in the folder of the shard, one JSON object per line, for a tool that follows it:
+
+```json
+{"schema":"vtc.spec.progress/1","type":"start","at":"2026-12-21T12:00:00Z","runner":"cypress","shard":1,"shards":3,"specs":14}
+{"type":"spec","at":"2026-12-21T12:00:01Z","spec":"cypress/e2e/login.cy.ts","status":"running"}
+{"type":"spec","at":"2026-12-21T12:00:31Z","spec":"cypress/e2e/login.cy.ts","status":"failed","duration_ms":30120,"tests":[{"title":["Login","rejects a wrong password"],"status":"failed","duration_ms":812,"retries":2}]}
+{"type":"end","at":"2026-12-21T12:09:00Z","status":"failed"}
+```
+
+- `shard` counts from 1 here, and `specs` is how many the plan gave the shard. A spec is `running`, `passed`, `failed` or `not_run`; a test is `passed`, `failed`, `flaky`, `skipped` or `not_run`, the last one when a hook that failed kept it from starting.
+- Cypress and `process: spec` tell each spec as it starts and as it ends. A `command` that gets every spec of the shard at once tells nothing while it runs, so its specs have no `running` line and their last lines come together at the end.
+- In a [rerun](#spec-rerun), each spec that passed in an earlier attempt has one `passed` line with `from_attempt`, right after `start`.
+- `end` comes after `record.json` is written. A spec that has no result by then is `failed` when it had started and `not_run` when the shard stopped early or nothing shows that it started. A job that is killed leaves a file with no `end`.
+- Ignore a key, a `type` or a `status` you do not know, and a last line with no line break. A line of 1 MiB or more goes without `tests`.
 
 **Jest.** `vtc jest` shards a Jest suite by recorded time, on one machine or across CI jobs:
 
@@ -1303,7 +1368,7 @@ The values of a step's `env` are not copied into `report.json`. Commands are rec
 
 <a id="failure-first-order"></a>
 
-**Failure-first order.** When a run is red, the first failure should arrive early. With more ready steps and shards than jobs, vtc starts first the ones that failed in the newest run records of the gate (the last 10 runs of the gate, the newest weighing most): a step or a shard of a step that failed, and a shard whose command names a Go package that failed. Everything else keeps its plan order, so with no failure on record, with `--serial`, with `--failure-first=false` or with `failure-first: false` in the file a run starts exactly as before. The order is a function of the records alone: the same history starts the same order. It only orders: needs and locks still hold, every step still runs, the report lists the steps in plan order, and `vtc compare` against the serial reference stays `SAME`. It does not reorder the packages inside one `go test` shard, and it adds nothing to a CI shard (`test --shard`).
+**Failure-first order.** When a run is red, the first failure should arrive early. With more ready steps and shards than jobs, vtc starts first the ones that failed in the newest run records of the gate (the last 10 runs of the gate, the newest weighing most): a step or a shard of a step that failed, and a shard whose command names a Go package that failed. Everything else keeps its plan order, so with no failure on record, with `--serial`, with `--failure-first=false` or with `failure-first: false` in the file a run starts exactly as before. The order is a function of the records alone: the same history starts the same order. It only orders: needs and locks still hold, every step still runs, the report lists the steps in plan order, and `vtc compare` against the serial reference stays `SAME`. It does not reorder the packages inside one `go test` shard, and it adds nothing to a CI shard (`test --shard`). `vtc spec plan` takes the same switch for the specs inside a shard, from the merged times ([Split steps](#spec-files)).
 
 The time to first failure is reported with every failing run: the end of the first step or shard that failed, in the summary line (`FAILED in 12s, first failure at 3.2s in test#02`), in `vtc report`, in the run record (`first_failure`, `order`) and in `vtc times` (one line per recent failing run, with its order). Compare the lines of two runs of one tree to see what the order bought; the time depends on the machine, so read it as a trend, not a limit.
 

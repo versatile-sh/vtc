@@ -15,12 +15,15 @@ func (v Verdict) Markdown() string {
 	switch {
 	case len(v.Incomplete) > 0:
 		state = "INCOMPLETE"
-	case len(v.Failures) > 0:
+	case !v.OK():
 		state = "failed"
 	}
 	fmt.Fprintf(&b, "## %s: %s\n\n%d specs planned, %d ran. Tests: %d passed, %d failed, %d skipped, %d flaky.\n\n", markdown.Replace(v.Task), state, v.Planned, len(v.Specs), v.Passed, v.Failed, v.Skipped, v.Flaky)
 	if len(v.Incomplete) == 0 {
 		b.WriteString("Completeness: every planned spec ran exactly once.\n\n")
+	}
+	for _, line := range v.Earlier() {
+		b.WriteString(line + ".\n\n")
 	}
 	b.WriteString("| shard | specs | tests | failed | wall | exit |\n| ---: | ---: | ---: | ---: | ---: | ---: |\n")
 	for _, s := range v.Shards {
@@ -30,7 +33,7 @@ func (v Verdict) Markdown() string {
 	for _, part := range []struct {
 		title string
 		rows  []string
-	}{{"Not proven complete", v.Incomplete}, {"Failed shards", v.Failures}, {"Failed", failed}, {"Flaky (failed, then passed on retry)", flaky}} {
+	}{{"Not proven complete", v.Incomplete}, {"Failed shards", v.Failures}, {"Over a limit", v.Over}, {"Allowed", v.Within}, {"Failed", failed}, {"Flaky (failed, then passed on retry)", flaky}} {
 		if len(part.rows) == 0 {
 			continue
 		}

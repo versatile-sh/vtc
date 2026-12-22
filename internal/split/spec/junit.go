@@ -223,6 +223,20 @@ func (m *matcher) test(name string, c junitCase, hints owner) error {
 	return nil
 }
 
+const (
+	fileStep = `{id: ui-chrome, run: npx wdio run chrome.conf.js, split: {by: spec, shards: 4, files: ["test/**/*.js"], each: "--spec {}", command: "JUNIT_DIR={results} npx wdio run chrome.conf.js {specs}"}}`
+	nameStep = `{id: unit-net10, run: dotnet test --framework net10.0, split: {by: spec, unit: name, shards: 1, list: ./classes.sh net10.0, each: "FullyQualifiedName~{}.", join: "|", command: "dotnet test --framework net10.0 --filter {specs} --logger 'junit;LogFileName={assembly}.xml' --results-directory {results}"}}`
+)
+
+func (o Options) onceEach() string {
+	step := fileStep
+	if o.Unit == UnitName {
+		step = nameStep
+	}
+	return "make command run each spec once and write its result once; a suite that runs once per browser, project or target framework needs a step for each in vtc.yml, whose command names one, such as " +
+		step + " and the same step for the next one"
+}
+
 func (m *matcher) ranAgain(spec, test string, now place) {
 	key := spec + "\x00" + test
 	first, seen := m.first[key]
@@ -233,7 +247,7 @@ func (m *matcher) ranAgain(spec, test string, now place) {
 		m.twice[spec] = true
 		docs := slices.Compact([]string{first.doc, now.doc})
 		m.problem(fmt.Sprintf("%s (%s)", spec, strings.Join(docs, ", ")),
-			" ran more than once in this shard (fix: make command run each spec once and write its result once; a suite that runs once per browser, project or framework needs a step for each)")
+			" ran more than once in this shard (fix: "+m.o.onceEach()+")")
 	}
 }
 

@@ -26,7 +26,7 @@ var cypressRefused = map[string]string{
 	"--parallel": "vtc balances the shards", "--record": "vtc shards do not record", "--key": "vtc shards do not record", "-k": "vtc shards do not record",
 	"--group": "vtc shards do not record", "--ci-build-id": "vtc shards do not record", "--tag": "vtc shards do not record", "-t": "vtc shards do not record",
 	"--no-exit":                    "a shard must end",
-	"--auto-cancel-after-failures": "a shard runs every spec it was given",
+	"--auto-cancel-after-failures": "vtc shards do not record; set max-failures in the split options instead",
 	"--project":                    "set dir: of the step to the project", "-P": "set dir: of the step to the project",
 }
 
@@ -63,6 +63,8 @@ type cypressReport struct {
 	Include []string      `json:"include"`
 	Exclude []string      `json:"exclude"`
 	Runs    []cypressSpec `json:"runs"`
+	Stopped int           `json:"stopped"`
+	Waiting []string      `json:"waiting"`
 }
 
 type cypressSpec struct {
@@ -160,6 +162,12 @@ func (o Options) collectCypress(dir, results, record string) (Results, error) {
 		}
 		seen[s.Path] = true
 		out.Specs = append(out.Specs, s)
+	}
+	if rep.Stopped > 0 {
+		for i, p := range rep.Waiting {
+			rep.Waiting[i] = at.relative(filepath.ToSlash(p))
+		}
+		out.NotRun = StoppedAfter(rep.Stopped, rep.Waiting)
 	}
 	odd, err := o.unplanned(dir, at, rep, out.Specs)
 	if errors.Is(err, ErrInvalidInput) {

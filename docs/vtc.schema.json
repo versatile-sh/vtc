@@ -30,7 +30,7 @@
       "type": "object"
     },
     "failure-first": {
-      "description": "false keeps plan order: by default a run starts first the ready steps and shards that failed in recent runs.",
+      "description": "false keeps plan order: by default a run starts first the ready steps and shards that failed in recent runs, and spec plan puts first in each shard the specs that failed or were flaky in their last one.",
       "type": "boolean"
     },
     "gates": {
@@ -410,6 +410,54 @@
                         "array"
                       ]
                     },
+                    "max-failed": {
+                      "description": "spec and cypress: spec check passes with up to this many failed tests over all shards and fails above it; without it any failed test fails the check.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "max-failures": {
+                      "description": "cypress, and spec with process: spec: a shard starts no other spec once this many of its specs failed; spec check then fails and names those that were not run.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "max-flaky": {
+                      "description": "spec and cypress: spec check fails above this many flaky tests, those that passed only on a retry, over all shards; without it none fails the check.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "min": {
                       "description": "gotest: a duration under which the step runs unsplit; 0s always splits by target.",
                       "items": {
@@ -524,6 +572,22 @@
                     },
                     "packages": {
                       "description": "gotest: the package patterns to list, default ./...",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "process": {
+                      "description": "spec: shard runs command once with every spec of the shard, spec once for each of them, so vtc sees each one start and end.",
                       "items": {
                         "type": [
                           "string",
