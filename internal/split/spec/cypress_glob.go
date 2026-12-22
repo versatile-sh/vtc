@@ -29,50 +29,101 @@ const (
 	privatePlane   = 0xF0000
 )
 
-func cypressGlobs(dir string, at bases, rep cypressReport) ([]glob, error) {
-	out := make([]glob, 0, len(rep.Include)+len(rep.Exclude))
+type cypressGlob struct {
+	neg            bool
+	files, folders *regexp.Regexp
+	fixed          int
+}
+
+func cypressGlobs(dir string, at bases, rep cypressReport) ([]cypressGlob, error) {
+	var out []cypressGlob
 	for i, p := range slices.Concat(rep.Include, rep.Exclude) {
 		option := "specPattern"
 		body, neg := strings.CutPrefix(p, "!")
 		if i >= len(rep.Include) {
 			option, neg = "excludeSpecPattern", true
 		}
-		g, err := cypressGlob(dir, at, body, neg)
+		all, err := readPattern(dir, at, body, neg)
 		if err != nil {
 			return nil, refuse(fmt.Sprintf("the %s of Cypress holds %q, which vtc cannot read as Cypress does", option, p), err.Error())
 		}
-		out = append(out, g)
+		out = append(out, all...)
 	}
 	return out, nil
 }
 
-func cypressGlob(dir string, at bases, p string, neg bool) (glob, error) {
+func readPattern(dir string, at bases, p string, neg bool) ([]cypressGlob, error) {
 	if !neg {
 		p = at.within(filepath.ToSlash(p))
 	}
 	if filepath.IsAbs(p) {
-		return glob{}, errOutside
+		return nil, errOutside
 	}
 	if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); !neg && err == nil && info.IsDir() {
 		p = path.Join(p, "**")
 	}
 	all, err := expandBraces(p)
 	if err != nil || !plainBraces(p) {
-		return glob{}, errUnread
+		return nil, errUnread
 	}
-	g := glob{neg: neg}
+	out := make([]cypressGlob, 0, len(all))
 	for _, one := range all {
-		text, err := readPath(strings.TrimPrefix(manySlashes.ReplaceAllString(one, "/"), "./"), neg)
-		if err != nil {
-			return glob{}, err
+		one = strings.TrimPrefix(manySlashes.ReplaceAllString(one, "/"), "./")
+		g := cypressGlob{neg: neg, fixed: fixedNames(one)}
+		if g.files, err = compilePath(one, neg, !neg && ignoresCase); err == nil && neg && closesFolders(one) {
+			g.folders, err = compilePath(one, false, false)
 		}
-		re, err := regexp.Compile(`^(?s:` + utf16Units(text) + `)$`)
 		if err != nil {
-			return glob{}, errUnread
+			return nil, err
 		}
-		g.re = append(g.re, re)
+		out = append(out, g)
 	}
-	return g, nil
+	return out, nil
+}
+
+func fixedNames(p string) int {
+	names := strings.Split(p, "/")
+	glob := func(name string) bool { return strings.ContainsAny(name, "*[(") }
+	if n := slices.IndexFunc(names, glob); n >= 0 && !strings.Contains(p, `\`) {
+		return n
+	}
+	return len(names)
+}
+
+func closesFolders(p string) bool {
+	return !strings.ContainsAny(p, `?[(\!`) && !strings.Contains(path.Base(p), "*")
+}
+
+func compilePath(p string, hidden, fold bool) (*regexp.Regexp, error) {
+	text, err := readPath(p, hidden, fold)
+	if err != nil {
+		return nil, err
+	}
+	re, err := regexp.Compile(`^(?s:` + utf16Units(text) + `)$`)
+	if err != nil {
+		return nil, errUnread
+	}
+	return re, nil
+}
+
+func chooses(all []cypressGlob, file string) bool {
+	names := strings.Split(utf16Units(file), "/")
+	for i, in := range all {
+		removed := func(out cypressGlob) bool { return out.neg && out.removes(names, in.fixed) }
+		if !in.neg && in.files.MatchString(strings.Join(names, "/")) && !slices.ContainsFunc(all[i+1:], removed) {
+			return true
+		}
+	}
+	return false
+}
+
+func (g cypressGlob) removes(names []string, fixed int) bool {
+	for n := fixed + 1; g.folders != nil && n < len(names); n++ {
+		if g.folders.MatchString(strings.Join(names[:n], "/")) {
+			return true
+		}
+	}
+	return g.files.MatchString(strings.Join(names, "/"))
 }
 
 func utf16Units(s string) string {
@@ -122,13 +173,13 @@ func plainBraces(p string) bool {
 	return len(commas) == 0 && (!found || !strings.ContainsAny(p, "'\"`") && !strings.Contains(p, "${"))
 }
 
-func readPath(p string, hidden bool) (string, error) {
+func readPath(p string, hidden, fold bool) (string, error) {
 	folder := `[^/.][^/]*`
 	if hidden {
 		folder = `[^/]+`
 	}
 	names := slices.CompactFunc(strings.Split(p, "/"), func(a, b string) bool { return a == "**" && b == "**" })
-	out, star, onDisk := "", false, !hidden && ignoresCase
+	out, star := "", false
 	for i, name := range names {
 		last := i == len(names)-1
 		switch {
@@ -137,7 +188,7 @@ func readPath(p string, hidden bool) (string, error) {
 		case name == "" || name == "." || i == 0 && name[0] == '!':
 			return "", errUnread
 		case name == "**" && !last:
-			out, onDisk = out+"(?:"+folder+"/)*", false
+			out, fold = out+"(?:"+folder+"/)*", false
 		case name == "**" && i == 0:
 			out = "(?:" + folder + "/)*" + folder
 		case name == "**" && star:
@@ -150,7 +201,7 @@ func readPath(p string, hidden bool) (string, error) {
 				return "", err
 			}
 			star = ends == '*'
-			if onDisk = onDisk && !strings.ContainsAny(name, "*?[("); onDisk {
+			if fold = fold && !strings.ContainsAny(name, "*?[("); fold {
 				text = "(?i:" + text + ")"
 			}
 			if out += text; !last {
