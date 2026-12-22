@@ -342,6 +342,9 @@ func TestAShardThatStoppedIsIncompleteAndMissesNothing(t *testing.T) {
 	if v := stopped(2, order[1:]...); !strings.Contains(strings.Join(v.Incomplete, "\n"), "names the spec \""+order[1]+"\" twice") {
 		t.Errorf("a spec that ran cannot wait: %q", v.Incomplete)
 	}
+	if !(spec.Results{NotRun: spec.StoppedAfter(1, order)}).Failed() {
+		t.Error("a shard that did not run a spec did not pass")
+	}
 }
 
 func TestTheTimeSavedIsTheRecordedOne(t *testing.T) {

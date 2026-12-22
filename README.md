@@ -1081,13 +1081,14 @@ Each shard is one Cypress process, started through Cypress's Module API, so vtc 
 ```sh
 vtc spec plan e2e --shards 4                                              # one job: writes .vtc/spec-plan.json
 vtc spec test --shard 0                                                   # one job per shard, from 0: writes .vtc/spec/0
+vtc spec test --shard 0 --earlier .vtc/earlier                            # that job again: only what did not pass before
 vtc spec check .vtc/spec-plan.json .vtc/spec/* --junit junit.xml --summary summary.md   # one job: the proof
 vtc spec times merge .vtc/spec/* --out .vtc/spec-times.json               # cache this file for the next plan
 ```
 
 The specs that failed, or passed only on a retry, in their last recorded run go first in their shard, so a suite that is still broken says so early. The merged times carry the fact, and only the order inside a shard changes: which shard runs a spec, and so the balance, stays the same. `failure-first: false` in `vtc.yml`, or `--failure-first=false` on `vtc spec plan`, keeps path order.
 
-A shard refuses a plan of another vtc build, of other options or of a tree with other specs. `check` passes only when every shard left one record of this plan, every planned spec ran exactly once, and nothing failed. A record folder holds `record.json`, `results.json` (`vtc.spec.results/1`: each spec with its tests, attempts, times and, for Cypress, media paths relative to the folder, and the specs that were not run), `junit.xml`, `times.json`, `log.txt` and, for Cypress, `results-files/`. Matrix workflows to copy: [`spec-matrix.yml`](examples/workflows/spec-matrix.yml) and [`cypress-matrix.yml`](examples/workflows/cypress-matrix.yml).
+A shard refuses a plan of another vtc build, of other options or of a tree with other specs. `check` passes only when every shard left one record of this plan, every planned spec ran exactly once, and nothing failed. A record folder holds `record.json`, `results.json` (`vtc.spec.results/1`: each spec with its tests, attempts, times and, for Cypress, media paths relative to the folder, the specs that were not run, and which ones [passed in an earlier attempt](#spec-rerun)), `junit.xml`, `times.json`, `log.txt` and, for Cypress, `results-files/`. Matrix workflows to copy: [`spec-matrix.yml`](examples/workflows/spec-matrix.yml) and [`cypress-matrix.yml`](examples/workflows/cypress-matrix.yml).
 
 <a id="spec-limits"></a>
 
@@ -1105,6 +1106,18 @@ A shard refuses a plan of another vtc build, of other options or of a tree with 
 
 In a CI matrix this works next to `fail-fast`. With `fail-fast: false`, as in the workflows below, every shard stops on its own and leaves its record, so `check` names each spec that failed and each one that was not run. With `fail-fast: true`, the default of GitHub Actions, the first shard job that fails cancels the other jobs: with `max-failures: 1` the whole suite then ends soon after its first failed spec, but a cancelled shard leaves no record, and `check` says so. All that is left of it is `log.txt` and `progress.ndjson` up to that moment, and only when the step that uploads the folder runs with `if: always()`.
 
+<a id="spec-rerun"></a>
+
+**Rerunning failed jobs.** "Re-run failed jobs" on GitHub starts the job of a shard again, with nothing of what it did before. Give `vtc spec test` the record that the shard left in its earlier attempt, with `--earlier <dir>`, and only the specs that did not pass there run. The new record joins both attempts, so `check`, the JUnit file and the times see the whole shard. The matrix workflows named above do this: from the second attempt on, a shard job downloads its own artifact first.
+
+- `results.json` marks a spec that did not run again with `from_attempt`, the attempt that it passed in, and `check` says how many there are. Its screenshots and its video are kept under `results-files/attempt-<n>/`.
+- A spec that did not pass runs again as a whole. When it passes now, it goes first in the next plan, as one that passed on a retry.
+- The earlier record counts only if it is of the same commit, with the same uncommitted changes, of the same plan and of the same shard, and if it proves what it ran. If not, the whole shard runs, and the line that starts with `earlier` says why. A job that writes files into the checkout before the shard starts must write the same ones in each attempt, or write them where git ignores them.
+- "Re-run all jobs" plans again, so every spec runs. So does the rerun of a shard whose job was cancelled, because it left no record.
+- The runner sees only the specs of this attempt. A check of its own over the whole shard, such as a coverage threshold, does not see the others.
+- Leave `--earlier` out when the suite tests a deployment that can change between two attempts: the specs that passed are not tried on the new one.
+- GitHub reruns the jobs that failed. With `continue-on-error: true` on the step that runs the shard, its job passes, and only the job of `check` runs again, over the same records.
+
 <a id="spec-progress"></a>
 
 **While a shard runs,** `vtc spec test` appends to `progress.ndjson` in the folder of the shard, one JSON object per line, for a tool that follows it:
@@ -1118,6 +1131,7 @@ In a CI matrix this works next to `fail-fast`. With `fail-fast: false`, as in th
 
 - `shard` counts from 1 here, and `specs` is how many the plan gave the shard. A spec is `running`, `passed`, `failed` or `not_run`; a test is `passed`, `failed`, `flaky`, `skipped` or `not_run`, the last one when a hook that failed kept it from starting.
 - Cypress and `process: spec` tell each spec as it starts and as it ends. A `command` that gets every spec of the shard at once tells nothing while it runs, so its specs have no `running` line and their last lines come together at the end.
+- In a [rerun](#spec-rerun), each spec that passed in an earlier attempt has one `passed` line with `from_attempt`, right after `start`.
 - `end` comes after `record.json` is written. A spec that has no result by then is `failed` when it had started and `not_run` when the shard stopped early or nothing shows that it started. A job that is killed leaves a file with no `end`.
 - Ignore a key, a `type` or a `status` you do not know, and a last line with no line break. A line of 1 MiB or more goes without `tests`.
 

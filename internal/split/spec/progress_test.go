@@ -24,13 +24,13 @@ func TestTheProgressFileHoldsTheDocumentedLines(t *testing.T) {
 		{Name: "b", Result: spec.Pass, Attempts: []string{"failed", "passed"}},
 		{Name: "c", Result: spec.Skip, State: "pending"}, {Name: "d", Result: spec.Skip, State: "skipped"}, {Name: "e", Result: spec.Pass},
 	}}
-	if err := spec.Tell(path, ended.Progress(at), spec.SpecResult{Path: "b.cy.ts"}.Progress(at), spec.ProgressEnd(at, false)); err != nil {
+	if err := spec.Tell(path, ended.Progress(at), spec.SpecResult{Path: "b.cy.ts", FromAttempt: 1}.Progress(at), spec.ProgressEnd(at, false)); err != nil {
 		t.Fatal(err)
 	}
 	want := `{"schema":"vtc.spec.progress/1","type":"start","at":"2026-12-21T12:00:31Z","runner":"cypress","shard":1,"shards":3,"specs":14}
 {"type":"spec","at":"2026-12-21T12:00:31Z","spec":"a.cy.ts","status":"running"}
 {"type":"spec","at":"2026-12-21T12:00:31Z","spec":"a.cy.ts","status":"failed","duration_ms":30120,"tests":[{"title":["Login","rejects"],"status":"failed","duration_ms":812,"retries":2},{"title":["b"],"status":"flaky","retries":1},{"title":["c"],"status":"skipped"},{"title":["d"],"status":"not_run"},{"title":["e"],"status":"passed"}]}
-{"type":"spec","at":"2026-12-21T12:00:31Z","spec":"b.cy.ts","status":"passed","tests":[]}
+{"type":"spec","at":"2026-12-21T12:00:31Z","spec":"b.cy.ts","status":"passed","tests":[],"from_attempt":1}
 {"type":"end","at":"2026-12-21T12:00:31Z","status":"failed"}
 `
 	if got, err := os.ReadFile(path); err != nil || string(got) != want {

@@ -44,10 +44,11 @@ func (s ShardVerdict) failure(explained bool) string {
 }
 
 // Verdict is the check of a split: Incomplete says why it is not proven that every spec ran exactly once, Failures which shards failed and
-// Over which limits of the plan broke; all are empty for a split that passed. Within names the limits that let failed or flaky tests pass.
+// Over which limits of the plan broke. Within names the limits that let tests pass, and Carried counts the specs of an earlier attempt.
 type Verdict struct {
 	Task       string
 	Planned    int
+	Carried    int
 	Incomplete []string
 	Failures   []string
 	Over       []string
@@ -75,8 +76,12 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 	allowed := make([]bool, 0, len(shards))
 	version := ""
 	for _, in := range shards {
-		if why := p.refuses(id, in, seen); why != "" {
-			v.incomplete("%s", why)
+		if in.Err != nil {
+			v.incomplete("%s holds no readable record: %v", in.Name, in.Err)
+			continue
+		}
+		if why, fix := p.refuses(id, in, seen); why != "" {
+			v.incomplete("%s (fix: %s)", why, fix)
 			continue
 		}
 		rec := in.Record
@@ -150,38 +155,43 @@ func (v *Verdict) within(p Plan, option, what string, count int) bool {
 	return true
 }
 
-func (p Plan) refuses(id string, in ShardInput, seen []bool) string {
+func (p Plan) refuses(id string, in ShardInput, seen []bool) (why, fix string) {
 	rec := in.Record
 	switch {
-	case in.Err != nil:
-		return fmt.Sprintf("%s holds no readable record: %v", in.Name, in.Err)
 	case rec.Plan != id || rec.Run != p.Run || rec.Task != p.Task || rec.Splitter != p.Splitter || rec.Of != len(p.Shards):
-		return fmt.Sprintf("%s ran another plan, %s and not %s (fix: give the check the plan its shards ran)", in.Name, rec.Plan, id)
+		return fmt.Sprintf("%s ran another plan, %s and not %s", in.Name, rec.Plan, id), "give the check the plan its shards ran"
 	case rec.Shard < 0 || rec.Shard >= len(p.Shards):
-		return fmt.Sprintf("%s is shard %d of a plan with %d (fix: run the shard again)", in.Name, rec.Shard, len(p.Shards))
+		return fmt.Sprintf("%s is shard %d of a plan with %d", in.Name, rec.Shard, len(p.Shards)), "run the shard again"
 	case seen[rec.Shard]:
-		return fmt.Sprintf("%s is a second record of shard %d (fix: give one folder per shard)", in.Name, rec.Shard)
+		return fmt.Sprintf("%s is a second record of shard %d", in.Name, rec.Shard), "give one folder per shard"
 	case rec.ListingDigest != p.ListingDigest:
-		return fmt.Sprintf("shard %d saw other specs than the plan (fix: check out the planned commit on every job)", rec.Shard)
+		return fmt.Sprintf("shard %d saw other specs than the plan", rec.Shard), "check out the planned commit on every job"
 	case rec.Empty != (len(p.Shards[rec.Shard].Specs) == 0):
-		return fmt.Sprintf("the record of shard %d and the plan disagree on whether it has specs (fix: run the shard again)", rec.Shard)
+		return fmt.Sprintf("the record of shard %d and the plan disagree on whether it has specs", rec.Shard), "run the shard again"
 	}
-	return ""
+	return "", ""
+}
+
+func (in ShardInput) read() (got Results, why string) {
+	shard := in.Record.Shard
+	if len(in.Results) == 0 {
+		return Results{}, fmt.Sprintf("shard %d wrote no results (fix: read its log)", shard)
+	}
+	if SHA256(in.Results) != in.Record.ResultsSHA256 {
+		return Results{}, fmt.Sprintf("the results of shard %d are not the ones its record names (fix: keep the folder as the shard wrote it)", shard)
+	}
+	got, err := ReadResults(in.Results)
+	if err != nil {
+		return Results{}, fmt.Sprintf("shard %d: %v", shard, err)
+	}
+	return got, ""
 }
 
 func (v *Verdict) read(in ShardInput, one *ShardVerdict) (ran, idle []string) {
 	shard := in.Record.Shard
-	if len(in.Results) == 0 {
-		v.incomplete("shard %d wrote no results (fix: read its log)", shard)
-		return nil, nil
-	}
-	if SHA256(in.Results) != in.Record.ResultsSHA256 {
-		v.incomplete("the results of shard %d are not the ones its record names (fix: give the check the folder as the shard wrote it)", shard)
-		return nil, nil
-	}
-	got, err := ReadResults(in.Results)
-	if err != nil {
-		v.incomplete("shard %d: %v", shard, err)
+	got, why := in.read()
+	if why != "" {
+		v.incomplete("%s", why)
 		return nil, nil
 	}
 	for _, p := range got.Problems {
@@ -205,6 +215,9 @@ func (v *Verdict) read(in ShardInput, one *ShardVerdict) (ran, idle []string) {
 
 func (v *Verdict) count(s SpecResult) {
 	v.Specs = append(v.Specs, s)
+	if s.FromAttempt > 0 {
+		v.Carried++
+	}
 	if s.Error != "" {
 		v.Failed++
 	}
@@ -221,6 +234,17 @@ func (v *Verdict) count(s SpecResult) {
 			v.Flaky++
 		}
 	}
+}
+
+// Earlier says how many specs passed in an earlier attempt at their shard and did not run again, "" for none.
+func (v Verdict) Earlier() string {
+	switch v.Carried {
+	case 0:
+		return ""
+	case 1:
+		return "1 spec passed in an earlier attempt at its shard and did not run again"
+	}
+	return fmt.Sprintf("%d specs passed in an earlier attempt at their shard and did not run again", v.Carried)
 }
 
 // Lines returns one line per failed test, failed spec and flaky test.

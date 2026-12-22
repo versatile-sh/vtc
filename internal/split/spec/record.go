@@ -10,8 +10,8 @@ import (
 // RecordSchema is the version of a shard record.
 const RecordSchema = 1
 
-// Record is what one shard left beside its results: the plan and planning it ran, the listing it saw, how its command ended and a
-// digest of its results; Empty marks a shard the plan gave no spec.
+// Record is what one shard left beside its results: the plan and listing it ran, how its command ended and a digest of its results; Empty
+// marks a shard with no spec. Attempt, Commit and Tree, the hash of a tree with uncommitted changes, let a later attempt build on it.
 type Record struct {
 	Schema        int    `json:"schema"`
 	Plan          string `json:"plan"`
@@ -26,6 +26,9 @@ type Record struct {
 	WallMS        int64  `json:"wall_ms"`
 	Empty         bool   `json:"empty"`
 	ResultsSHA256 string `json:"results_sha256"`
+	Attempt       int    `json:"attempt,omitempty"`
+	Commit        string `json:"commit,omitempty"`
+	Tree          string `json:"tree,omitempty"`
 }
 
 // Bytes encodes the record as indented JSON ending in a newline.

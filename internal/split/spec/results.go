@@ -78,9 +78,11 @@ type Pattern struct {
 	Exclude []string `json:"exclude"`
 }
 
-// SpecResult is one spec that ran, when, the time of its tests, its media, and Error when it failed outside a test.
+// SpecResult is one spec that ran, when, the time of its tests, its media, and Error when it failed outside a test. FromAttempt is the
+// earlier attempt at the shard that it passed in, 0 for a spec that ran in this one.
 type SpecResult struct {
 	Path        string       `json:"path"`
+	FromAttempt int          `json:"from_attempt,omitempty"`
 	MS          *int64       `json:"ms,omitempty"`
 	StartedAt   *time.Time   `json:"started_at,omitempty"`
 	EndedAt     *time.Time   `json:"ended_at,omitempty"`

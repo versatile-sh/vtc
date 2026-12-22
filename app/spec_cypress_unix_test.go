@@ -26,7 +26,7 @@ func cypressProject(t *testing.T) (string, app.Env) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	for _, name := range []string{"cypress", "broken"} {
+	for _, name := range []string{"cypress", "broken", "once"} {
 		if err := os.CopyFS(filepath.Join(dir, name), os.DirFS(filepath.Join(from, name))); err != nil {
 			t.Fatal(err)
 		}
@@ -241,6 +241,56 @@ func TestCypressStartsNoOtherSpecAfterAFailedOne(t *testing.T) {
 		t.Errorf("got %q", told)
 	}
 	if check := cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/spec/0"); check.code != app.ExitFail || !strings.Contains(check.stdout, "shard 0 stopped after 1 failed spec, as max-failures says, and did not run broken/empty.cy.js, ") || strings.Contains(check.stdout, "missing") {
+		t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+}
+
+func TestCypressRunsAgainOnlyWhatDidNotPass(t *testing.T) {
+	const failed, passed = "once/once.cy.js", "once/steady.cy.js"
+	dir, env := cypressProject(t)
+	commitAll(t, dir, ".vtc/\nnode_modules\n")
+	r := cli(t, env, "spec", "plan", "once", "--shards", "2", "--json")
+	plan, err := spec.ParsePlan([]byte(r.stdout))
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, r.stdout, r.stderr)
+	}
+	again := slices.IndexFunc(plan.Shards, func(s spec.PlannedShard) bool { return slices.Contains(s.Specs, failed) })
+	if !slices.Contains(plan.Shards[again].Specs, passed) {
+		t.Fatalf("the shard that runs again must hold a spec that passed: %+v", plan.Shards)
+	}
+	attempt := func(n string, shard, want int) result {
+		t.Helper()
+		r := cli(t, withEnv(env, "GITHUB_RUN_ATTEMPT="+n), "spec", "test", "--shard", strconv.Itoa(shard), "--earlier", ".vtc/earlier")
+		t.Logf("attempt %s of shard %d: exit %d\n%s%s", n, shard, r.code, r.stdout, r.stderr)
+		if r.code != want {
+			t.Fatalf("attempt %s of shard %d: want exit %d, got %d", n, shard, want, r.code)
+		}
+		return r
+	}
+	attempt("1", 1-again, app.ExitOK)
+	attempt("1", again, app.ExitFail)
+	record := filepath.Join(dir, ".vtc", "spec", strconv.Itoa(again))
+	if err := os.Rename(record, filepath.Join(dir, ".vtc", "earlier")); err != nil {
+		t.Fatal(err)
+	}
+	if r := attempt("2", again, app.ExitOK); !strings.Contains(r.stdout, "earlier  1 of 2 specs passed in an earlier attempt and will not run again\n") {
+		t.Errorf("got\n%s", r.stdout)
+	}
+	got := shardResults(t, record)
+	was, now := bySpec(t, got.Specs, passed), bySpec(t, got.Specs, failed)
+	if was.FromAttempt != 1 || !strings.HasPrefix(was.Video, "results-files/attempt-1/") || len(was.Screenshots) != 1 || now.FromAttempt != 0 || now.Failed() || now.Video == "" || got.Browser == nil || len(got.Problems) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+	for _, name := range []string{was.Video, was.Screenshots[0].Path, now.Video} {
+		if _, err := os.Stat(filepath.Join(record, filepath.FromSlash(name))); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, told := progressOf(t, record); !slices.Equal(told, []string{"start", "spec passed " + passed, "spec running " + failed, "spec passed " + failed, "end passed"}) {
+		t.Errorf("Cypress must run the spec that failed and no other, got %q", told)
+	}
+	check := cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/spec/0", ".vtc/spec/1")
+	if check.code != app.ExitOK || !strings.Contains(check.stdout, "every one of the 3 specs ran exactly once") || !strings.Contains(check.stdout, "1 spec passed in an earlier attempt at its shard and did not run again") {
 		t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
 	}
 }

@@ -22,6 +22,9 @@ func (v Verdict) Markdown() string {
 	if len(v.Incomplete) == 0 {
 		b.WriteString("Completeness: every planned spec ran exactly once.\n\n")
 	}
+	if earlier := v.Earlier(); earlier != "" {
+		b.WriteString(earlier + ".\n\n")
+	}
 	b.WriteString("| shard | specs | tests | failed | wall | exit |\n| ---: | ---: | ---: | ---: | ---: | ---: |\n")
 	for _, s := range v.Shards {
 		fmt.Fprintf(&b, "| %d | %d | %d | %d | %s | %d |\n", s.Index, s.Specs, s.Tests, s.Failed, s.Wall.Round(100*time.Millisecond), s.ExitCode)

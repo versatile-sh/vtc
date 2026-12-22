@@ -422,6 +422,9 @@ vtc.spec.record/1  the record.json spec test --shard i writes in its record fold
   .wall_ms int
   .empty bool
   .results_sha256 string
+  .attempt? int
+  .commit? string
+  .tree? string
 vtc.spec.progress/1  one line of the progress.ndjson spec test --shard i appends to in its record folder while it runs
   .schema? string
   .type string
@@ -440,6 +443,7 @@ vtc.spec.progress/1  one line of the progress.ndjson spec test --shard i appends
   .tests[].status string
   .tests[].duration_ms? int
   .tests[].retries? int
+  .from_attempt? int
 vtc.spec.results/1  the results.json spec test --shard i writes in its record folder, and the results of a shard of a spec or cypress split
   .schema int
   .runner string
@@ -457,6 +461,7 @@ vtc.spec.results/1  the results.json spec test --shard i writes in its record fo
   .specs array
   .specs[] object
   .specs[].path string
+  .specs[].from_attempt? int
   .specs[].ms? int
   .specs[].started_at? time
   .specs[].ended_at? time

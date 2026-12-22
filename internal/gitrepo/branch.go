@@ -45,6 +45,11 @@ func Detached(ctx context.Context, dir string) string {
 	if Branch(ctx, dir) != "" {
 		return ""
 	}
+	return Commit(ctx, dir)
+}
+
+// Commit returns the full hash of the commit HEAD of the repository holding dir is at, on a branch or not; "" without one.
+func Commit(ctx context.Context, dir string) string {
 	out, err := output(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil {
 		return ""

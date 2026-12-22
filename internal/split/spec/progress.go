@@ -30,20 +30,21 @@ const (
 	progressSpec    = "spec"
 )
 
-// ProgressLine is one line of a progress file: Type is start, spec or end. Shard counts from 1, Specs is how many the shard was given,
-// Status how a spec or the shard stands, and Tests is absent while a spec runs and when it failed with no test to name.
+// ProgressLine is one line of a progress file: Type is start, spec or end, Shard counts from 1, Status is how a spec or the shard stands,
+// Tests is absent while a spec runs and when it failed with no test to name, and FromAttempt is set for a spec that did not run again.
 type ProgressLine struct {
-	Schema string         `json:"schema,omitempty"`
-	Type   string         `json:"type"`
-	At     time.Time      `json:"at"`
-	Runner string         `json:"runner,omitempty"`
-	Shard  int            `json:"shard,omitempty"`
-	Shards int            `json:"shards,omitempty"`
-	Specs  *int           `json:"specs,omitempty"`
-	Spec   string         `json:"spec,omitempty"`
-	Status string         `json:"status,omitempty"`
-	MS     *int64         `json:"duration_ms,omitempty"`
-	Tests  []ProgressTest `json:"tests,omitzero"`
+	Schema      string         `json:"schema,omitempty"`
+	Type        string         `json:"type"`
+	At          time.Time      `json:"at"`
+	Runner      string         `json:"runner,omitempty"`
+	Shard       int            `json:"shard,omitempty"`
+	Shards      int            `json:"shards,omitempty"`
+	Specs       *int           `json:"specs,omitempty"`
+	Spec        string         `json:"spec,omitempty"`
+	Status      string         `json:"status,omitempty"`
+	MS          *int64         `json:"duration_ms,omitempty"`
+	Tests       []ProgressTest `json:"tests,omitzero"`
+	FromAttempt int            `json:"from_attempt,omitempty"`
 }
 
 // ProgressTest is one test of a spec that ended: Status is passed, failed, flaky, skipped or not_run, and Retries is absent when the
@@ -76,7 +77,7 @@ func ProgressEnd(at time.Time, passed bool) ProgressLine {
 
 // Progress is the line of the spec once it ended.
 func (s SpecResult) Progress(at time.Time) ProgressLine {
-	line := ProgressLine{Type: progressSpec, At: at.UTC(), Spec: s.Path, Status: progressPassed, MS: s.MS, Tests: make([]ProgressTest, len(s.Tests))}
+	line := ProgressLine{Type: progressSpec, At: at.UTC(), Spec: s.Path, Status: progressPassed, MS: s.MS, Tests: make([]ProgressTest, len(s.Tests)), FromAttempt: s.FromAttempt}
 	if s.Failed() {
 		line.Status = progressFailed
 	}

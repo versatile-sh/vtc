@@ -4,8 +4,11 @@ package app_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +16,7 @@ import (
 
 	"github.com/versatile-sh/vtc/app"
 	"github.com/versatile-sh/vtc/internal/split/spec"
+	"github.com/versatile-sh/vtc/internal/timing"
 )
 
 const specYML = `version: 1
@@ -65,7 +69,7 @@ code=0
   for f in "$@"; do
     [ "$f" = "$SKIPS" ] && continue
     printf '<testsuite file="%s">' "$f"
-    cat "$f"
+    if [ "$f" = "$FAILS" ]; then code=1; echo '<testcase name="t1"><failure message="down"/></testcase>'; else cat "$f"; fi
     echo '</testsuite>'
     if grep -q '<failure' "$f"; then code=1; fi
   done
@@ -125,7 +129,7 @@ func specProject(t *testing.T, more map[string]string) (string, app.Env) {
 			t.Fatal(err)
 		}
 	}
-	return dir, newEnv(t, dir, "RUNNER_LOG="+filepath.Join(t.TempDir(), "log"), "SKIPS=", "EXTRA=", "HIDES=")
+	return dir, newEnv(t, dir, "RUNNER_LOG="+filepath.Join(t.TempDir(), "log"), "SKIPS=", "EXTRA=", "HIDES=", "FAILS=", "GITHUB_RUN_ATTEMPT=")
 }
 
 func shards(t *testing.T, env app.Env, n int, wantCode int) []string {
@@ -442,6 +446,191 @@ func TestNoOtherSpecStartsOnceEnoughFailed(t *testing.T) {
 	}
 	if given, err := os.ReadFile(log); err != nil || strings.Count(string(given), "\n") != 3 {
 		t.Errorf("vtc run must stop as well: %v\n%s", err, given)
+	}
+}
+
+type rerun struct {
+	t     *testing.T
+	dir   string
+	env   app.Env
+	plan  spec.Plan
+	shard int
+	log   string
+}
+
+func shardToRerun(t *testing.T) rerun {
+	t.Helper()
+	dir, env := specProject(t, nil)
+	commitAll(t, dir, ".vtc/\n")
+	again := rerun{t: t, dir: dir, log: filepath.Join(t.TempDir(), "given")}
+	again.env = withEnv(env, "RUNNER_LOG="+again.log)
+	r := cli(t, again.env, "spec", "plan", "api", "--shards", "2", "--json")
+	var err error
+	if again.plan, err = spec.ParsePlan([]byte(r.stdout)); err != nil {
+		t.Fatalf("%v\n%s%s", err, r.stdout, r.stderr)
+	}
+	again.shard = slices.IndexFunc(again.plan.Shards, func(s spec.PlannedShard) bool { return slices.Contains(s.Specs, "tests/s1.spec") })
+	return again
+}
+
+func (a rerun) record(shard int) string { return filepath.Join(".vtc", "spec", strconv.Itoa(shard)) }
+
+func (a rerun) attempt(fails, attempt string) (r result, ran string) {
+	a.t.Helper()
+	if err := os.RemoveAll(a.log); err != nil {
+		a.t.Fatal(err)
+	}
+	r = cli(a.t, withEnv(a.env, "FAILS="+fails, "GITHUB_RUN_ATTEMPT="+attempt), "spec", "test", "--shard", strconv.Itoa(a.shard), "--earlier", ".vtc/earlier")
+	if want := map[bool]int{true: app.ExitOK, false: app.ExitFail}[fails == ""]; r.code != want {
+		a.t.Fatalf("attempt %s: want exit %d, got %d\n%s%s", attempt, want, r.code, r.stdout, r.stderr)
+	}
+	given, err := os.ReadFile(a.log)
+	if err != nil && !os.IsNotExist(err) {
+		a.t.Fatal(err)
+	}
+	return r, strings.TrimSpace(string(given))
+}
+
+func (a rerun) keep(shard int) {
+	a.t.Helper()
+	earlier := filepath.Join(a.dir, ".vtc", "earlier")
+	if err := os.RemoveAll(earlier); err != nil {
+		a.t.Fatal(err)
+	}
+	if err := os.CopyFS(earlier, os.DirFS(filepath.Join(a.dir, a.record(shard)))); err != nil {
+		a.t.Fatal(err)
+	}
+}
+
+func TestARerunRunsOnlyWhatDidNotPass(t *testing.T) {
+	again := shardToRerun(t)
+	again.put("notes.txt", "not committed")
+	specs, record := again.plan.Shards[again.shard].Specs, filepath.Join(again.dir, again.record(again.shard))
+	r, ran := again.attempt("tests/s1.spec", "")
+	if ran != strings.Join(specs, " ") || !strings.Contains(r.stdout, "earlier  no record in .vtc/earlier, so the whole shard runs\n") {
+		t.Fatalf("a first attempt runs the whole shard and says why: %s\n%s", ran, r.stdout)
+	}
+	first, err := timing.Read(filepath.Join(record, "times.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts := func() map[string]int {
+		out := map[string]int{}
+		for _, s := range shardResults(t, record).Specs {
+			out[s.Path] = s.FromAttempt
+		}
+		return out
+	}
+	want := map[string]int{}
+	for _, p := range specs {
+		want[p] = 1
+	}
+	want["tests/s1.spec"] = 0
+	again.keep(again.shard)
+	if r, ran = again.attempt("", "4"); ran != "tests/s1.spec" || !maps.Equal(attempts(), want) || !strings.Contains(r.stdout, fmt.Sprintf("earlier  %d of %d specs passed in an earlier attempt and will not run again\n", len(specs)-1, len(specs))) {
+		t.Errorf("only the failed spec runs again: ran %s, got %v, want %v\n%s", ran, attempts(), want, r.stdout)
+	}
+	raw, err := os.ReadFile(filepath.Join(record, "record.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := spec.ParseRecord(raw); err != nil || rec.Attempt != 4 || len(rec.Commit) != 40 || rec.Tree == "" || rec.ExitCode != 0 {
+		t.Errorf("got %+v, %v", rec, err)
+	}
+	lines, told := progressOf(t, record)
+	if *lines[0].Specs != len(specs) || len(told) != 1+len(specs)+1 || told[len(specs)] != "spec passed tests/s1.spec" || lines[1].FromAttempt != 1 || lines[len(specs)].FromAttempt != 0 || told[len(specs)+1] != "end passed" {
+		t.Errorf("got %+v", lines)
+	}
+	times, err := timing.Read(filepath.Join(record, "times.json"))
+	if err != nil || len(times.Units) != len(specs) || times.Ended("tests/s1.spec") != timing.Flaky {
+		t.Errorf("a spec that failed and then passed is flaky: %+v, %v", times, err)
+	}
+	for _, p := range specs {
+		if p != "tests/s1.spec" && !reflect.DeepEqual(times.Units[p], first.Units[p]) {
+			t.Errorf("%s: a spec that did not run has no new time: %+v, first %+v", p, times.Units[p], first.Units[p])
+		}
+	}
+	again.must("spec", "test", "--shard", strconv.Itoa(1-again.shard))
+	junit := filepath.Join(t.TempDir(), "all.xml")
+	r = cli(t, again.env, "spec", "check", ".vtc/spec-plan.json", again.record(0), again.record(1), "--junit", junit)
+	if data, err := os.ReadFile(junit); err != nil || r.code != app.ExitOK || !strings.Contains(string(data), `tests="11"`) || !strings.Contains(r.stdout, "every one of the 6 specs ran exactly once") ||
+		!strings.Contains(r.stdout, fmt.Sprintf("earlier  %d spec", len(specs)-1)) {
+		t.Errorf("the check sees the whole shard: %d, %v\n%s\n%s", r.code, err, r.stdout, data)
+	}
+	again.keep(again.shard)
+	want["tests/s1.spec"] = 4
+	if r, ran = again.attempt("", ""); ran != "" || !maps.Equal(attempts(), want) {
+		t.Errorf("with nothing left nothing runs, and each spec keeps the attempt that it passed in: ran %q, got %v, want %v\n%s", ran, attempts(), want, r.stdout)
+	}
+}
+
+func (a rerun) put(name, body string) {
+	a.t.Helper()
+	if err := os.WriteFile(filepath.Join(a.dir, filepath.FromSlash(name)), []byte(body), 0o644); err != nil {
+		a.t.Fatal(err)
+	}
+}
+
+func (a rerun) remove(name string) {
+	a.t.Helper()
+	if err := os.RemoveAll(filepath.Join(a.dir, filepath.FromSlash(name))); err != nil {
+		a.t.Fatal(err)
+	}
+}
+
+func (a rerun) must(args ...string) {
+	a.t.Helper()
+	if r := cli(a.t, a.env, args...); r.code != app.ExitOK {
+		a.t.Fatalf("vtc %v: exit %d\n%s%s", args, r.code, r.stdout, r.stderr)
+	}
+}
+
+func TestAnEarlierRecordThatDoesNotFitRunsTheWholeShard(t *testing.T) {
+	for want, change := range map[string]func(rerun){
+		"ran another plan": func(a rerun) { a.must("spec", "plan", "api", "--shards", "2") },
+		"and this is shard": func(a rerun) {
+			a.must("spec", "test", "--shard", strconv.Itoa(1-a.shard), "--earlier", ".vtc/none")
+			a.keep(1 - a.shard)
+		},
+		"it ran the commit":                 func(a rerun) { git(a.t, a.dir, "commit", "-q", "--allow-empty", "-m", "next") },
+		"other uncommitted changes":         func(a rerun) { a.put("tests/s4.spec", `<testcase name="t1" time="9"/>`) },
+		"is not known":                      func(a rerun) { a.remove(".git") },
+		"are not the ones its record names": func(a rerun) { a.put(".vtc/earlier/results.json", "{}") },
+		"its times cannot be read":          func(a rerun) { a.remove(".vtc/earlier/times.json") },
+		"record.json: no such file":         func(a rerun) { a.remove(".vtc/earlier/record.json") },
+	} {
+		t.Run(want, func(t *testing.T) {
+			again := shardToRerun(t)
+			again.attempt("tests/s1.spec", "1")
+			again.keep(again.shard)
+			change(again)
+			r, ran := again.attempt("", "2")
+			raw, err := os.ReadFile(filepath.Join(again.dir, ".vtc", "spec-plan.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := spec.ParsePlan(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, why, _ := strings.Cut(r.stdout, "earlier  .vtc/earlier is not used, so the whole shard runs: ")
+			why, _, _ = strings.Cut(why, "\n")
+			if !strings.Contains(why, want) || ran != strings.Join(plan.Shards[again.shard].Specs, " ") {
+				t.Errorf("want the whole shard because %q, ran %s\n%s", want, ran, r.stdout)
+			}
+		})
+	}
+}
+
+func TestAnAttemptDoesNotReadTheFolderItWrites(t *testing.T) {
+	again := shardToRerun(t)
+	again.attempt("tests/s1.spec", "1")
+	r := cli(t, again.env, "spec", "test", "--shard", strconv.Itoa(again.shard), "--earlier", again.record(again.shard))
+	if r.code != app.ExitUsage || !strings.Contains(r.stderr, "is the folder that this attempt writes to (fix: ") {
+		t.Errorf("want exit 2 and a fix, got %d %s", r.code, r.stderr)
+	}
+	if got := shardResults(t, filepath.Join(again.dir, again.record(again.shard))); len(got.Specs) == 0 {
+		t.Error("what the attempt left must still be there")
 	}
 }
 
