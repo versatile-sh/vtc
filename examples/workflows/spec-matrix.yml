@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  VTC_REF: fe892d85948b8ddffda81cb685f86cae3d9fe8f3
+  VTC_REF: d7100f4d04aff35a816a9fa8d8c6b7d6eaf350b2
   TASK: api-tests
 
 jobs:
