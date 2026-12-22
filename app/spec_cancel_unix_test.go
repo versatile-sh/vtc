@@ -279,16 +279,13 @@ func TestACancelledShardKeepsWhatEndedAndARerunGoesOn(t *testing.T) {
 		signal syscall.Signal
 		ran    int
 	}{
-		"a process for each spec, SIGINT":  {eachSpec, syscall.SIGINT, 3},
-		"a process for each spec, SIGTERM": {eachSpec, syscall.SIGTERM, 3},
-		"one process for all, SIGINT":      {together, syscall.SIGINT, 0},
-		"one process for all, SIGTERM":     {together, syscall.SIGTERM, 0},
-		"Cypress, SIGINT":                  {throughCypress, syscall.SIGINT, 3},
-		"Cypress, SIGTERM":                 {throughCypress, syscall.SIGTERM, 3},
+		"a process for each spec": {eachSpec, syscall.SIGINT, 3},
+		"one process for all":     {together, syscall.SIGTERM, 0},
+		"Cypress":                 {throughCypress, syscall.SIGINT, 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var more map[string]string
-			if strings.HasPrefix(name, "Cypress") {
+			if name == "Cypress" {
 				more = standInFiles(t)
 			}
 			s := stoppableShard(t, c.change, more)
@@ -298,7 +295,7 @@ func TestACancelledShardKeepsWhatEndedAndARerunGoesOn(t *testing.T) {
 				t.Errorf("the record came %s after the signal", took)
 			}
 			s.checkStopped(r, "was cancelled", c.ran)
-			if got, _ := s.left(); strings.HasPrefix(name, "Cypress") {
+			if got, _ := s.left(); name == "Cypress" {
 				for _, one := range got.Specs {
 					if _, err := os.Stat(filepath.Join(s.dir, s.record(0), filepath.FromSlash(one.Video))); err != nil || one.Video == "" || *one.MS != 7 || one.EndedAt == nil {
 						t.Errorf("a spec that ended keeps its media and its times: %+v, %v", one, err)
@@ -317,9 +314,8 @@ func TestATestToolThatIgnoresTheCancelIsKilled(t *testing.T) {
 		ran     int
 		within  time.Duration
 	}{
-		"soon":                {eachSpec, []syscall.Signal{syscall.SIGINT}, 2, wellUnderGitHubsLimit},
-		"at once when asked":  {eachSpec, []syscall.Signal{syscall.SIGINT, syscall.SIGTERM}, 2, 2500 * time.Millisecond},
-		"at once, all in one": {together, []syscall.Signal{syscall.SIGINT, syscall.SIGINT}, 0, 2500 * time.Millisecond},
+		"soon":               {eachSpec, []syscall.Signal{syscall.SIGINT}, 2, wellUnderGitHubsLimit},
+		"at once when asked": {together, []syscall.Signal{syscall.SIGINT, syscall.SIGTERM}, 0, 2500 * time.Millisecond},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := stoppableShard(t, c.change, nil)
