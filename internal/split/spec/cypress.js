@@ -37,6 +37,8 @@ const runOf = ({ spec, stats, error, video, screenshots, tests }) => ({
 
 const isFailed = (run) => run.error !== '' || run.failures > 0
 
+const browserOf = (name, version) => ({ name: name || '', version: version || '' })
+
 const milliseconds = (value) => (value >= 0 ? Math.round(value) : undefined)
 
 const statusOf = ({ state, attempts }) => {
@@ -53,19 +55,26 @@ const progressOf = (test) => ({
 
 const maxLine = 1 << 20
 
-const say = (spec, status, more = {}) => {
-  if (!process.env.VTC_SPEC_PROGRESS) return
-  const line = { type: 'spec', at: new Date().toISOString(), spec: spec.split('\\').join('/'), status, ...more }
-  const text = JSON.stringify(line)
+const append = (file, text) => {
   try {
-    fs.appendFileSync(process.env.VTC_SPEC_PROGRESS, `${Buffer.byteLength(text) < maxLine ? text : JSON.stringify({ ...line, tests: undefined })}\n`)
+    fs.appendFileSync(file, `${text}\n`)
   } catch (error) {
     console.error(`vtc: ${error.message}`)
   }
 }
 
-const handlersOf = () => {
+const say = (spec, status, more = {}) => {
+  if (!process.env.VTC_SPEC_PROGRESS) return
+  const line = { type: 'spec', at: new Date().toISOString(), spec: spec.split('\\').join('/'), status, ...more }
+  const text = JSON.stringify(line)
+  append(process.env.VTC_SPEC_PROGRESS, Buffer.byteLength(text) < maxLine ? text : JSON.stringify({ ...line, tests: undefined }))
+}
+
+const keep = (event) => append(beside('events'), JSON.stringify(event))
+
+const handlersOf = (max) => {
   const seen = new Set()
+  let failed = 0
   const once = (event, handler) => (subject, ...rest) => {
     const key = `${event} ${subject?.relative}`
     if (seen.has(key)) return
@@ -73,10 +82,24 @@ const handlersOf = () => {
     handler(subject, ...rest)
   }
   return {
-    'before:run': once('before:run', () => fs.writeFileSync(beside('began'), '')),
-    'before:spec': once('before:spec', (spec) => say(spec.relative, 'running')),
+    'before:run': once('before:run', ({ cypressVersion, browser, config, specs }) => keep({
+      version: cypressVersion || '',
+      browser: browserOf(browser?.name, browser?.version),
+      include: list(config?.specPattern),
+      exclude: list(config?.excludeSpecPattern),
+      specs: list(specs).map((spec) => spec.relative),
+    })),
+    'before:spec': once('before:spec', (spec) => {
+      if (max && failed >= max) {
+        keep({ stopped: failed })
+        throw new Error(`vtc starts no other spec: ${failed} failed, as many as max-failures allows`)
+      }
+      say(spec.relative, 'running')
+    }),
     'after:spec': once('after:spec', (spec, results) => {
       const run = runOf({ ...results, spec })
+      if (isFailed(run)) failed++
+      keep({ run })
       const unnamed = isFailed(run) && run.tests.length === 0
       say(run.spec, isFailed(run) ? 'failed' : 'passed', { duration_ms: milliseconds(run.duration), tests: unnamed ? undefined : run.tests.map(progressOf) })
     }),
@@ -109,10 +132,11 @@ const watched = (section, handlers, shown) => {
 const around = (loaded) => {
   const config = loaded.default || loaded
   if (typeof config !== 'object') return config
-  const handlers = handlersOf()
+  const { shown, max } = settings()
+  const handlers = handlersOf(max)
   const out = { ...config }
   for (const type of ['e2e', 'component']) {
-    if (type in config) out[type] = watched(config[type], handlers, settings().shown)
+    if (type in config) out[type] = watched(config[type], handlers, shown)
   }
   return out
 }
@@ -129,11 +153,11 @@ const isModule = (file) => {
   }
 }
 
-const configAround = (given) => {
+const configAround = (given, max) => {
   const names = given ? [given] : fs.readdirSync('.').filter((name) => /^cypress\.config\.[cm]?[jt]s$/.test(name))
   if (names.length !== 1) return undefined
   const file = path.resolve(names[0])
-  fs.writeFileSync(beside('settings.json'), JSON.stringify({ file, shown: names[0] }))
+  fs.writeFileSync(beside('settings.json'), JSON.stringify({ file, shown: names[0], max }))
   if (isModule(file)) {
     const url = JSON.stringify(pathToFileURL(file).href)
     fs.writeFileSync(beside('config.mjs'), `import vtc from './vtc.cjs'\nimport * as loaded from ${url}\nexport default vtc.around(loaded)\n`)
@@ -161,30 +185,39 @@ const prepare = () => {
 
 const isRefused = (result) => result.status === 'failed'
 
+const reportOf = (result) => ({
+  version: result.cypressVersion || '',
+  browser: browserOf(result.browserName, result.browserVersion),
+  error: isRefused(result) ? result.message || 'Cypress could not run' : '',
+  include: list(result.config?.specPattern),
+  exclude: list(result.config?.excludeSpecPattern),
+  runs: list(result.runs).map(runOf),
+})
+
+const stoppedReport = () => {
+  if (!fs.existsSync(beside('events'))) return undefined
+  const [{ specs, ...began }, ...events] = fs.readFileSync(beside('events'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  const stop = events.find(({ stopped }) => stopped)
+  if (!stop) return undefined
+  const runs = events.flatMap(({ run }) => run || [])
+  return { ...began, ...stop, runs, waiting: specs.filter((spec) => !runs.some((run) => run.spec === spec)) }
+}
+
 const main = async ([given, ...specs]) => {
   prepare()
+  const { args, max } = JSON.parse(given)
   const cypress = require(require.resolve('cypress', { paths: [process.cwd()] }))
-  const options = { ...(await cypress.cli.parseRunArguments(['cypress', 'run', ...JSON.parse(given)])), spec: specs.join(',') }
-  const configFile = process.env.VTC_SPEC_PROGRESS && configAround(options.configFile)
+  const options = { ...(await cypress.cli.parseRunArguments(['cypress', 'run', ...args])), spec: specs.join(',') }
+  const configFile = process.env.VTC_SPEC_PROGRESS || max ? configAround(options.configFile, max) : undefined
   let result = await cypress.run(configFile ? { ...options, configFile } : options)
-  if (configFile && isRefused(result) && !fs.existsSync(beside('began'))) {
-    console.error('vtc: Cypress did not start with the configuration that vtc puts around the one of the project; starting it with the one of the project, so progress.ndjson tells of its specs only at the end')
+  if (configFile && isRefused(result) && !fs.existsSync(beside('events'))) {
+    const lost = [process.env.VTC_SPEC_PROGRESS && 'progress.ndjson tells of its specs only at the end', max && 'max-failures does not stop it']
+    console.error(`vtc: Cypress did not start with the configuration that vtc puts around the one of the project; starting it with the one of the project, so ${lost.filter(Boolean).join(' and ')}`)
     result = await cypress.run(options)
   }
-  const config = result.config || {}
-  const runs = list(result.runs).map(runOf)
-  fs.writeFileSync(
-    beside('cypress.json'),
-    JSON.stringify({
-      version: result.cypressVersion || '',
-      browser: { name: result.browserName || '', version: result.browserVersion || '' },
-      error: isRefused(result) ? result.message || 'Cypress could not run' : '',
-      include: list(config.specPattern),
-      exclude: list(config.excludeSpecPattern),
-      runs,
-    }),
-  )
-  if (isRefused(result) || result.totalFailed > 0 || runs.some(isFailed)) {
+  const report = (isRefused(result) && stoppedReport()) || reportOf(result)
+  fs.writeFileSync(beside('cypress.json'), JSON.stringify(report))
+  if (report.error || report.stopped || result.totalFailed > 0 || report.runs.some(isFailed)) {
     process.exitCode = 1
   }
 }

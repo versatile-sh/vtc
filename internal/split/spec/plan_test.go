@@ -311,6 +311,52 @@ func TestCheckFailsAFailedShardAndAFailedTest(t *testing.T) {
 	}
 }
 
+func TestAShardThatStoppedIsIncompleteAndMissesNothing(t *testing.T) {
+	p, id := planOf(t, 1)
+	p.Options = map[string][]string{"max-failed": {"9"}}
+	in := inputs(t, p, id)
+	r := resultsOf(t, in[0])
+	order := r.Paths()
+	r.Specs[0].Tests = append(r.Specs[0].Tests, spec.TestResult{Name: "bad", Result: spec.Fail})
+	stopped := func(ran int, idle ...string) spec.Verdict {
+		one := r
+		one.Specs, one.NotRun = r.Specs[:ran], spec.StoppedAfter(1, idle)
+		in[0] = with(t, in[0], one)
+		in[0].Record.ExitCode = 1
+		return p.Check(id, in)
+	}
+	v := stopped(2, order[2:]...)
+	want := []string{"shard 0 stopped after 1 failed spec, as max-failures says, and did not run " + order[2] + ", " + order[3] + " (fix: make the failed specs pass, or run them all with vtc spec test --max-failures 0)"}
+	if v.OK() || !slices.Equal(v.Incomplete, want) || len(v.Failures) != 0 || len(v.Within) != 1 {
+		t.Errorf("want only %q, got %q, %q, %q", want, v.Incomplete, v.Failures, v.Within)
+	}
+	if md := v.Markdown(); !strings.Contains(md, "INCOMPLETE") || strings.Contains(md, "exactly once") || strings.Contains(md, "missing") {
+		t.Errorf("summary:\n%s", md)
+	}
+	if v := stopped(1, order[2:]...); !strings.Contains(strings.Join(v.Incomplete, "\n"), "missing "+order[1]) {
+		t.Errorf("a spec that neither ran nor waited is missing: %q", v.Incomplete)
+	}
+	if v := stopped(2, append([]string{"other.py"}, order[2:]...)...); !strings.Contains(strings.Join(v.Incomplete, "\n"), "shard 0 says it did not run other.py, which it was not given (fix: ") {
+		t.Errorf("a spec of nobody cannot wait: %q", v.Incomplete)
+	}
+	if v := stopped(2, order[1:]...); !strings.Contains(strings.Join(v.Incomplete, "\n"), "names the spec \""+order[1]+"\" twice") {
+		t.Errorf("a spec that ran cannot wait: %q", v.Incomplete)
+	}
+}
+
+func TestTheTimeSavedIsTheRecordedOne(t *testing.T) {
+	listing := files(4)
+	l := build(t, spec.Input{Specs: listing, Count: 1, Times: map[string]time.Duration{"s01.py": 80 * time.Second, "s02.py": 5 * time.Second}})
+	p := spec.Plan{Specs: l.Specs}
+	idle := spec.StoppedAfter(2, []string{"s01.py", "s02.py", "s03.py"})
+	if idle.SavedMS = p.Recorded(idle.Specs); idle.String() != "stopped after 2 failed specs, as max-failures says, and did not run s01.py, s02.py, s03.py: 1m25s of recorded time not spent" {
+		t.Errorf("got %s", idle)
+	}
+	if got := p.Recorded([]string{"s00.py", "s03.py"}); got != nil {
+		t.Errorf("a guess is no recorded time, got %d", *got)
+	}
+}
+
 func TestLimitsAllowFailedAndFlakyTestsAndNothingElse(t *testing.T) {
 	fail := func(r *spec.Results, spc, tests int) {
 		for i := range tests {

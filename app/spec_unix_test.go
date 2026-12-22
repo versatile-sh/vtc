@@ -334,15 +334,7 @@ func TestTheProgressFileIsWrittenWhileTheSpecsRun(t *testing.T) {
 			t.Errorf("want exit 1 and %q, got %d\n%s%s", want, r.code, r.stdout, r.stderr)
 		}
 	}
-	got, err := os.ReadFile(filepath.Join(dir, dirs[0], "results.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	results, err := spec.ReadResults(got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, s := range results.Specs {
+	for i, s := range shardResults(t, filepath.Join(dir, dirs[0])).Specs {
 		if s.MS == nil || s.StartedAt == nil || s.EndedAt == nil || max(*s.MS-s.EndedAt.Sub(*s.StartedAt).Milliseconds(), s.EndedAt.Sub(*s.StartedAt).Milliseconds()-*s.MS) > 1 {
 			t.Errorf("spec %d must be timed by its process, not by its report: %+v", i, s)
 		}
@@ -373,6 +365,98 @@ func TestAProcessForAllSpecsTellsThemTogetherAtTheEnd(t *testing.T) {
 	}
 	if ended != 6 {
 		t.Errorf("want one line for each of 6 specs over the shards, one of which has none, got %d", ended)
+	}
+}
+
+func shardResults(t *testing.T, dir string) spec.Results {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := spec.ReadResults(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestNoOtherSpecStartsOnceEnoughFailed(t *testing.T) {
+	yml := strings.Replace(specYML, "          command: sh runner.sh {results} {specs}\n", "          command: sh runner.sh {results} {specs}\n          process: spec\n          max-failures: 2\n", 1)
+	dir, env := specProject(t, map[string]string{"vtc.yml": yml})
+	log := filepath.Join(t.TempDir(), "given")
+	env = withEnv(env, "RUNNER_LOG="+log)
+	if r := cli(t, env, "spec", "plan", "api", "--shards", "1"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	record := shards(t, env, 1, app.ExitOK)[0]
+	if r := cli(t, env, "spec", "times", "merge", record); r.code != app.ExitOK {
+		t.Fatalf("times: %s%s", r.stdout, r.stderr)
+	}
+	for _, name := range []string{"s0", "s1"} {
+		if err := os.WriteFile(filepath.Join(dir, "tests", name+".spec"), []byte(`<testcase name="t"><failure message="boom"/></testcase>`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := cli(t, env, "spec", "plan", "api", "--shards", "1", "--json")
+	plan, err := spec.ParsePlan([]byte(r.stdout))
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, r.stdout, r.stderr)
+	}
+	for _, c := range []struct {
+		args []string
+		ran  int
+	}{{[]string{"spec", "test", "--shard", "0"}, 3}, {[]string{"spec", "test", "--shard", "0", "--max-failures", "1"}, 2}, {[]string{"spec", "test", "--shard", "0", "--max-failures", "0"}, 6}} {
+		if err := os.Remove(log); err != nil {
+			t.Fatal(err)
+		}
+		r := cli(t, env, c.args...)
+		given, err := os.ReadFile(log)
+		if err != nil || r.code != app.ExitFail || strings.Count(string(given), "\n") != c.ran {
+			t.Fatalf("%v: want exit 1 after %d specs, got %d, %v\n%s\n%s%s", c.args, c.ran, r.code, err, given, r.stdout, r.stderr)
+		}
+		got, idle := shardResults(t, filepath.Join(dir, record)), plan.Shards[0].Specs[c.ran:]
+		_, told := progressOf(t, filepath.Join(dir, record))
+		check := cli(t, env, "spec", "check", ".vtc/spec-plan.json", record)
+		if len(idle) == 0 {
+			if got.NotRun != nil || !strings.Contains(check.stdout, "every one of the 6 specs ran exactly once") {
+				t.Errorf("%v: got %+v\n%s", c.args, got.NotRun, check.stdout)
+			}
+			continue
+		}
+		if got.NotRun == nil || !slices.Equal(got.NotRun.Specs, idle) || got.NotRun.SavedMS == nil || *got.NotRun.SavedMS != *plan.Recorded(idle) || !strings.Contains(r.stdout, "of recorded time not spent") {
+			t.Errorf("%v: got %+v\n%s", c.args, got.NotRun, r.stdout)
+		}
+		if want := "FAIL     shard 0 " + got.NotRun.String() + " (fix: "; check.code != app.ExitFail || !strings.Contains(check.stdout, want) || strings.Contains(check.stdout, "missing") || strings.Contains(check.stdout, "exactly once") {
+			t.Errorf("%v: want exit 1 and %q, got %d\n%s", c.args, want, check.code, check.stdout)
+		}
+		if want := "spec not_run " + idle[0]; len(told) != 2+2*c.ran+len(idle) || told[1+2*c.ran] != want {
+			t.Errorf("%v: want %q in\n%s", c.args, want, strings.Join(told, "\n"))
+		}
+	}
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	if r := cli(t, env, "run", "api", "--serial"); r.code != app.ExitFail {
+		t.Errorf("vtc run: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if given, err := os.ReadFile(log); err != nil || strings.Count(string(given), "\n") != 3 {
+		t.Errorf("vtc run must stop as well: %v\n%s", err, given)
+	}
+}
+
+func TestMaxFailuresThatCannotBeKeptIsRefused(t *testing.T) {
+	_, env := specProject(t, nil)
+	if r := cli(t, env, "spec", "plan", "api", "--shards", "1"); r.code != app.ExitOK {
+		t.Fatalf("%s%s", r.stdout, r.stderr)
+	}
+	for most, want := range map[string]string{"-1": "--max-failures takes a number of specs (fix: ", "one": "--max-failures takes a number of specs (fix: ", "1": "(fix: set process: spec, "} {
+		if r := cli(t, env, "spec", "test", "--shard", "0", "--max-failures", most); r.code != app.ExitUsage || !strings.Contains(r.stderr, want) {
+			t.Errorf("--max-failures %s: want exit 2 and %q, got %d %s", most, want, r.code, r.stderr)
+		}
+	}
+	if r := cli(t, env, "spec", "test", "--shard", "0", "--max-failures", "0"); r.code != app.ExitOK {
+		t.Errorf("--max-failures 0 asks for nothing: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 }
 

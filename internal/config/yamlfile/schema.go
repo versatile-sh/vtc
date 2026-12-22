@@ -90,6 +90,7 @@ var descriptions = map[string]string{
 	"split.join":          "spec: space, the default, gives the command separate words for each spec; comma, or any other text such as \" | \", gives it one word with every spec and that text between them.",
 	"split.default":       "spec and cypress: the time of a spec with no recorded time and no size, as every name has none; playwright: the time of an unknown test.",
 	"split.process":       "spec: shard runs command once with every spec of the shard, spec once for each of them, so vtc sees each one start and end.",
+	"split.max-failures":  "cypress, and spec with process: spec: a shard starts no other spec once this many of its specs failed; spec check then fails and names those that were not run.",
 	"split.max-failed":    "spec and cypress: spec check passes with up to this many failed tests over all shards and fails above it; without it any failed test fails the check.",
 	"split.max-flaky":     "spec and cypress: spec check fails above this many flaky tests, those that passed only on a retry, over all shards; without it none fails the check.",
 }
@@ -103,7 +104,7 @@ var overrides = map[string]map[string]any{
 	"stepDef.dir":     {"not": map[string]any{"anyOf": []any{map[string]any{"pattern": `^/`}, map[string]any{"pattern": `(^|/)\.\.(/|$)`}}}},
 }
 
-var splitOptions = []string{"packages", "flags", "command", "tests", "subtests", "nocut", "binaries", "min", "overhead", "timeout-scope", "local", "overlap", "debug", "modules", "package-flags", "package-env", "args", "unit", "files", "list", "each", "join", "process", "default", "max-failed", "max-flaky"}
+var splitOptions = []string{"packages", "flags", "command", "tests", "subtests", "nocut", "binaries", "min", "overhead", "timeout-scope", "local", "overlap", "debug", "modules", "package-flags", "package-env", "args", "unit", "files", "list", "each", "join", "process", "default", "max-failures", "max-failed", "max-flaky"}
 
 type builder struct{ names Names }
 

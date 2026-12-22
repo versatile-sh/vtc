@@ -119,17 +119,25 @@ func TestASpecThatRanAloneOwnsTheFailureOfItsCommand(t *testing.T) {
 }
 
 func TestACommandPerSpecIsGivenOneSpec(t *testing.T) {
-	o := parse(t, spec.Name, map[string][]string{"files": {"*.py"}, "each": {"--only {}"}, "command": {"run {specs} --to={results}/a.xml"}, "process": {"spec"}})
+	o := parse(t, spec.Name, map[string][]string{"files": {"*.py"}, "each": {"--only {}"}, "command": {"run {specs} --to={results}/a.xml"}, "process": {"spec"}, "max-failures": {"2"}})
 	line, err := o.ShardCommand("/opt/it's/vtc", []string{"a b.py", "c.py"}, []string{"PACKED"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `'/opt/it'\''s/vtc' spec each spec '{"unit":"file","command":"run {specs} --to={results}/a.xml","each":"--only {}","join":"space"}' 'a b.py' c.py -- PACKED > "$VTC_RESULTS"`
+	const options = `{"unit":"file","command":"run {specs} --to={results}/a.xml","each":"--only {}","join":"space","max_failures":2}`
+	want := `'/opt/it'\''s/vtc' spec each spec '` + options + `' 'a b.py' c.py -- PACKED > "$VTC_RESULTS"`
 	if line != want {
 		t.Errorf("got  %s\nwant %s", line, want)
 	}
-	each, err := spec.Collector(spec.Name, `{"unit":"file","command":"run {specs} --to={results}/a.xml","each":"--only {}","join":"space"}`)
-	if got := each.SpecCommand("/tmp/r 1", "a b.py"); err != nil || got != `run --only 'a b.py' --to='/tmp/r 1'/a.xml` {
-		t.Errorf("got %s, %v", got, err)
+	each, err := spec.Collector(spec.Name, options)
+	if got := each.SpecCommand("/tmp/r 1", "a b.py"); err != nil || got != `run --only 'a b.py' --to='/tmp/r 1'/a.xml` || each.MaxFailures != 2 {
+		t.Errorf("got %s, stopping after %d, %v", got, each.MaxFailures, err)
+	}
+	cypress, err := parse(t, spec.Cypress, map[string][]string{"args": {"--browser", "chrome"}, "max-failures": {"2"}}).StopAfter(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line, err = cypress.ShardCommand("vtc", []string{"a.cy.js"}, nil); err != nil || !strings.Contains(line, `node "$vtc_d/vtc.cjs" '{"args":["--browser","chrome"],"max":3}' "$@"`) {
+		t.Errorf("the driver must be told when to stop: %v\n%s", err, line)
 	}
 }

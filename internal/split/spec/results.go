@@ -37,7 +37,33 @@ type Results struct {
 	Of            *int         `json:"of,omitempty"`
 	Pattern       *Pattern     `json:"pattern,omitempty"`
 	Specs         []SpecResult `json:"specs"`
+	NotRun        *NotRun      `json:"not_run,omitempty"`
 	Problems      []string     `json:"problems,omitempty"`
+}
+
+// NotRun is the specs that a shard was given and did not start, why, and the recorded time it did not spend on those that have one.
+type NotRun struct {
+	Reason  string   `json:"reason"`
+	Specs   []string `json:"specs"`
+	SavedMS *int64   `json:"saved_ms,omitempty"`
+}
+
+// StoppedAfter is the specs that a shard did not start because failed ones reached the max-failures of its options.
+func StoppedAfter(failed int, specs []string) *NotRun {
+	what := "specs"
+	if failed == 1 {
+		what = "spec"
+	}
+	return &NotRun{Reason: fmt.Sprintf("stopped after %d failed %s, as max-failures says", failed, what), Specs: specs}
+}
+
+// String tells why the shard stopped, what it did not run and the recorded time that this saved.
+func (n NotRun) String() string {
+	out := n.Reason + ", and did not run " + several(n.Specs)
+	if n.SavedMS != nil {
+		out += fmt.Sprintf(": %s of recorded time not spent", time.Duration(*n.SavedMS)*time.Millisecond)
+	}
+	return out
 }
 
 // Browser is the browser the specs ran in.
@@ -108,9 +134,9 @@ func (s SpecResult) Flaky() bool {
 	return !s.Failed() && slices.ContainsFunc(s.Tests, TestResult.Flaky)
 }
 
-// Failed reports whether a spec failed or the results prove nothing.
+// Failed reports whether a spec failed or did not run, or the results prove nothing.
 func (r Results) Failed() bool {
-	return len(r.Problems) > 0 || slices.ContainsFunc(r.Specs, SpecResult.Failed)
+	return len(r.Problems) > 0 || r.NotRun != nil || slices.ContainsFunc(r.Specs, SpecResult.Failed)
 }
 
 // Bytes encodes the results as indented JSON ending in a newline.
@@ -119,7 +145,7 @@ func (r Results) Bytes() ([]byte, error) {
 	return encode(r)
 }
 
-// ReadResults decodes a results file and refuses one that is cut short, of another version or that names a spec twice.
+// ReadResults decodes a results file and refuses one that is cut short, of another version or that names a spec twice, as run or not.
 func ReadResults(data []byte) (Results, error) {
 	var r Results
 	data = bytes.TrimSpace(data)
@@ -132,12 +158,18 @@ func ReadResults(data []byte) (Results, error) {
 	if r.Schema != ResultsSchema {
 		return Results{}, refuse(fmt.Sprintf("a results file of schema %d", r.Schema), "use one build of vtc for every shard and the check")
 	}
+	all := r.Paths()
+	if r.NotRun != nil {
+		all = append(all, r.NotRun.Specs...)
+	}
 	seen := map[string]bool{}
-	for _, s := range r.Specs {
-		if s.Path == "" || seen[s.Path] {
-			return Results{}, refuse(fmt.Sprintf("a results file that names the spec %q twice or not at all", s.Path), "run the shard again with vtc")
+	for _, p := range all {
+		if p == "" || seen[p] {
+			return Results{}, refuse(fmt.Sprintf("a results file that names the spec %q twice or not at all", p), "run the shard again with vtc")
 		}
-		seen[s.Path] = true
+		seen[p] = true
+	}
+	for _, s := range r.Specs {
 		for _, t := range s.Tests {
 			if t.Result != Pass && t.Result != Fail && t.Result != Skip {
 				return Results{}, refuse(fmt.Sprintf("a results file with the outcome %q", t.Result), "use one build of vtc for every shard and the check")
@@ -218,7 +250,15 @@ func (o Options) judged(out Results, planned []string) Results {
 	if foreign := without(ran, planned); len(foreign) > 0 {
 		out.Problems = append(out.Problems, fmt.Sprintf("%s (fix: %s)", foreignTo(foreign), o.foreignFix()))
 	}
-	if missing := without(planned, ran); len(missing) > 0 {
+	missing := without(planned, ran)
+	if out.NotRun != nil {
+		rest := without(missing, out.NotRun.Specs)
+		out.NotRun.Specs, missing = without(missing, rest), rest
+		if len(out.NotRun.Specs) == 0 {
+			out.NotRun = nil
+		}
+	}
+	if len(missing) > 0 {
 		out.Problems = append(out.Problems, fmt.Sprintf("no result of %s (fix: %s)", several(missing), o.missingFix()))
 	}
 	return out

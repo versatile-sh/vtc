@@ -40,6 +40,21 @@ type PlannedSpec struct {
 	Last       string `json:"last,omitempty"`
 }
 
+// Recorded is the summed estimate of those of the specs that have a recorded time, nil when none has.
+func (p Plan) Recorded(specs []string) *int64 {
+	var total int64
+	known := false
+	for _, s := range p.Specs {
+		if s.Known && slices.Contains(specs, s.Path) {
+			total, known = total+s.EstimateMS, true
+		}
+	}
+	if !known {
+		return nil
+	}
+	return &total
+}
+
 // PlannedShard is the specs one shard runs, in the order it runs them, and its estimated time; Index starts at 0.
 type PlannedShard struct {
 	Index      int      `json:"index"`

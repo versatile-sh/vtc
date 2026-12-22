@@ -55,7 +55,7 @@ Every command reads `vtc.yml` from the current folder, or from `--cwd <dir>`. `v
 | `.vtc/plan.json` | `vtc.ci.plan`, written by `plan <task> --shards n`; with `--select-from` it carries a `selection` block (selector, proof, counts, digest of the unselected units) |
 | `<record dir>/record.json` | `vtc.ci.record`, written by `test --shard i` |
 | `.vtc/spec-plan.json` | `vtc.spec.plan`, written by `spec plan <task> --shards n` |
-| `.vtc/spec/<i>/record.json`, `results.json` | `vtc.spec.record` and `vtc.spec.results`, written by `spec test --shard i`: each spec with its tests, attempts and, for Cypress, media paths relative to the folder |
+| `.vtc/spec/<i>/record.json`, `results.json` | `vtc.spec.record` and `vtc.spec.results`, written by `spec test --shard i`: each spec with its tests, attempts and, for Cypress, media paths relative to the folder, and in `not_run` the specs that a shard with `max-failures` did not start |
 | `.vtc/spec/<i>/progress.ndjson` | `vtc.spec.progress`, one per line, appended by `spec test --shard i` while it runs: `start`, then each spec as it is `running` and as it ended, then `end` |
 | `.vtc/runs/<run>/run.json` | `vtc.run`, one per `run` and per `test --shard i`: outcomes, times, CPU, memory, cache, flaky labels and hints, with no command or environment value; `VTC_RUN_RECORDS=<n>` caps how many are kept (default 200, `0` writes none). With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the same record is also sent to an OpenTelemetry collector (README, "OpenTelemetry") |
 

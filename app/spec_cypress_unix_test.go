@@ -218,6 +218,33 @@ func TestCypressFailuresAreNamed(t *testing.T) {
 	}
 }
 
+func TestCypressStartsNoOtherSpecAfterAFailedOne(t *testing.T) {
+	dir, env := cypressProject(t)
+	if r := cli(t, env, "spec", "plan", "broken", "--shards", "1"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	r := cli(t, env, "spec", "test", "--shard", "0", "--max-failures", "1")
+	t.Logf("exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	record := filepath.Join(dir, ".vtc", "spec", "0")
+	got := shardResults(t, record)
+	if r.code != app.ExitFail || len(got.Problems) != 0 || !slices.Equal(got.Paths(), []string{"broken/compile.cy.js"}) || got.NotRun == nil || !slices.Equal(got.NotRun.Specs, []string{"broken/empty.cy.js", "broken/fail.cy.js", "broken/hook.cy.js"}) {
+		t.Errorf("got %+v", got)
+	}
+	if s := bySpec(t, got.Specs, "broken/compile.cy.js"); !s.Failed() || got.RunnerVersion == "" || got.Browser == nil || got.Browser.Version == "" || got.Pattern == nil {
+		t.Errorf("what ran must be told as in a whole run: %+v", got)
+	}
+	log, err := os.ReadFile(filepath.Join(record, "log.txt"))
+	if err != nil || !strings.Contains(string(log), "vtc starts no other spec: 1 failed, as many as max-failures allows") {
+		t.Errorf("the log must say why Cypress stopped: %v\n%s", err, log)
+	}
+	if _, told := progressOf(t, record); !slices.Equal(told, []string{"start", "spec running broken/compile.cy.js", "spec failed broken/compile.cy.js", "spec not_run broken/empty.cy.js", "spec not_run broken/fail.cy.js", "spec not_run broken/hook.cy.js", "end failed"}) {
+		t.Errorf("got %q", told)
+	}
+	if check := cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/spec/0"); check.code != app.ExitFail || !strings.Contains(check.stdout, "shard 0 stopped after 1 failed spec, as max-failures says, and did not run broken/empty.cy.js, ") || strings.Contains(check.stdout, "missing") {
+		t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+}
+
 func inStartOrder(t *testing.T, all []spec.SpecResult) []string {
 	t.Helper()
 	for _, s := range all {

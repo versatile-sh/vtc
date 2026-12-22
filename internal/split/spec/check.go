@@ -70,7 +70,7 @@ func (v *Verdict) incomplete(format string, args ...any) {
 // Check proves, from the records and results of its shards, that every spec of the plan with this id ran exactly once.
 func (p Plan) Check(id string, shards []ShardInput) Verdict {
 	v := Verdict{Task: p.Task, Planned: len(p.Specs)}
-	ran := make([][]string, len(p.Shards))
+	ran, idle := make([][]string, len(p.Shards)), make([][]string, len(p.Shards))
 	seen := make([]bool, len(p.Shards))
 	allowed := make([]bool, 0, len(shards))
 	version := ""
@@ -90,7 +90,7 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 		one := ShardVerdict{Index: rec.Shard, Wall: time.Duration(rec.WallMS) * time.Millisecond, ExitCode: rec.ExitCode}
 		told := len(v.Incomplete)
 		if !rec.Empty {
-			ran[rec.Shard] = v.read(in, &one)
+			ran[rec.Shard], idle[rec.Shard] = v.read(in, &one)
 		}
 		if why := one.failure(len(v.Incomplete) > told); why != "" {
 			v.Failures, allowed = append(v.Failures, why), append(allowed, one.onlyTests())
@@ -108,8 +108,12 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 		if len(foreign) > 0 && !slices.ContainsFunc(v.Incomplete, func(told string) bool { return strings.HasPrefix(told, what) }) {
 			v.incomplete("%s (fix: make command run only the specs it is given)", what)
 		}
+		if foreign := without(idle[i], s.Specs); len(foreign) > 0 {
+			v.incomplete("shard %d says it did not run %s, which it was not given (fix: run the shard again with vtc)", i, several(foreign))
+			idle[i] = without(idle[i], foreign)
+		}
 	}
-	if err := CheckRan(p.Listed(), ran); err != nil {
+	if err := CheckRan(without(p.Listed(), slices.Concat(idle...)), ran); err != nil {
 		v.incomplete("%v (fix: read the log of each shard; make command run the specs it is given and no other, and leave a spec with no test out of files or list)", err)
 	}
 	slices.SortFunc(v.Shards, func(a, b ShardVerdict) int { return a.Index - b.Index })
@@ -165,23 +169,27 @@ func (p Plan) refuses(id string, in ShardInput, seen []bool) string {
 	return ""
 }
 
-func (v *Verdict) read(in ShardInput, one *ShardVerdict) []string {
+func (v *Verdict) read(in ShardInput, one *ShardVerdict) (ran, idle []string) {
 	shard := in.Record.Shard
 	if len(in.Results) == 0 {
 		v.incomplete("shard %d wrote no results (fix: read its log)", shard)
-		return nil
+		return nil, nil
 	}
 	if SHA256(in.Results) != in.Record.ResultsSHA256 {
 		v.incomplete("the results of shard %d are not the ones its record names (fix: give the check the folder as the shard wrote it)", shard)
-		return nil
+		return nil, nil
 	}
 	got, err := ReadResults(in.Results)
 	if err != nil {
 		v.incomplete("shard %d: %v", shard, err)
-		return nil
+		return nil, nil
 	}
 	for _, p := range got.Problems {
 		v.incomplete("shard %d: %s", shard, p)
+	}
+	if got.NotRun != nil {
+		v.incomplete("shard %d %s (fix: make the failed specs pass, or run them all with vtc spec test --max-failures 0)", shard, got.NotRun)
+		idle = got.NotRun.Specs
 	}
 	failed := v.Failed
 	for _, s := range got.Specs {
@@ -192,7 +200,7 @@ func (v *Verdict) read(in ShardInput, one *ShardVerdict) []string {
 		}
 	}
 	one.Specs, one.Failed = len(got.Specs), v.Failed-failed
-	return got.Paths()
+	return got.Paths(), idle
 }
 
 func (v *Verdict) count(s SpecResult) {

@@ -480,6 +480,11 @@ vtc.spec.results/1  the results.json spec test --shard i writes in its record fo
   .specs[].tests[].attempts? array
   .specs[].tests[].attempts[] string
   .specs[].tests[].message? string
+  .not_run? object
+  .not_run.reason string
+  .not_run.specs array
+  .not_run.specs[] string
+  .not_run.saved_ms? int
   .problems? array
   .problems[] string
 vtc.run/1  the run.json every run and test --shard writes under .vtc/runs/<run>/

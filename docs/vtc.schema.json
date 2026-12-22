@@ -426,6 +426,22 @@
                         "array"
                       ]
                     },
+                    "max-failures": {
+                      "description": "cypress, and spec with process: spec: a shard starts no other spec once this many of its specs failed; spec check then fails and names those that were not run.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "max-flaky": {
                       "description": "spec and cypress: spec check fails above this many flaky tests, those that passed only on a retry, over all shards; without it none fails the check.",
                       "items": {
