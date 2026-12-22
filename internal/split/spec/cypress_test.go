@@ -184,7 +184,14 @@ func patternProblems(t *testing.T, dir string, include, exclude []string, ran ..
 }
 
 func TestThePatternsOfCypressAreReadAsGlobbyReadsThemOrRefused(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("testdata", "cypress", "globby.json"))
+	for _, name := range []string{"globby.json", "globby-emoji.json"} {
+		t.Run(name, func(t *testing.T) { readAsGlobby(t, name) })
+	}
+}
+
+func readAsGlobby(t *testing.T, name string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "cypress", name))
 	if err != nil {
 		t.Fatal(err)
 	}

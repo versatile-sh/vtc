@@ -66,6 +66,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Cypress: `?` and `[!a]` of a `specPattern` or an `excludeSpecPattern` count an emoji in a file name as two characters, as Cypress does. A shard could miss that no `files` glob selects `😀.cy.ts`, which `??.cy.ts` selects (#685).
 - `vtc plan --shards` scans the cut candidates again after a pass that kept a cut, so of two packages far over the even share and nearly as long, the longer one is cut too; before, cutting it alone gained under 10%, its cut was refused, cutting the other was kept on a tie and the longer package stayed whole as the slowest shard (#673).
 - `VTC_PLAN_RUN` names the planning run, so CI jobs that each plan for themselves make the same plan and `check` accepts their records; with a random name per job the plans of a matrix never matched.
 - A CI checkout without a branch (a detached `HEAD`) at a commit of the default branch no longer runs no test and exits 0: `vtc vitest run`, `vtc playwright plan` and the `--affected` of `vtc jest run`, `vtc run` and `vtc plan` run everything there, unless a base is named.

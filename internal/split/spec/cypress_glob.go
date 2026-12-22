@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode/utf16"
 )
 
 var (
@@ -21,6 +22,11 @@ var (
 	manySlashes = regexp.MustCompile(`/{2,}`)
 	namePart    = regexp.MustCompile(`^(?:\[([!^]?)([^\[\]\\/{},:"!^-][^\[\]\\/{},:"]*)\]|([@?*+]?)\(([\pL\pN_.-]+(?:\|[\pL\pN_.-]+)*)\)|\\([^\\/A-Za-z0-9])|([^\\"()\[\]{}|]))`)
 	ignoresCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+)
+
+const (
+	firstSurrogate = 0xD800
+	privatePlane   = 0xF0000
 )
 
 func cypressGlobs(dir string, at bases, rep cypressReport) ([]glob, error) {
@@ -60,13 +66,25 @@ func cypressGlob(dir string, at bases, p string, neg bool) (glob, error) {
 		if err != nil {
 			return glob{}, err
 		}
-		re, err := regexp.Compile(`^(?s:` + text + `)$`)
+		re, err := regexp.Compile(`^(?s:` + utf16Units(text) + `)$`)
 		if err != nil {
 			return glob{}, errUnread
 		}
 		g.re = append(g.re, re)
 	}
 	return g, nil
+}
+
+func utf16Units(s string) string {
+	var out strings.Builder
+	for _, u := range utf16.Encode([]rune(s)) {
+		r := rune(u)
+		if r >= firstSurrogate {
+			r += privatePlane
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
 }
 
 func (b bases) within(p string) string {

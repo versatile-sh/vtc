@@ -216,12 +216,12 @@ func (o Options) unplanned(dir string, at bases, rep cypressReport, ran []SpecRe
 		return "", err
 	}
 	for _, s := range ran {
-		if !selects(theirs, s.Path) {
+		if !selects(theirs, utf16Units(s.Path)) {
 			return fmt.Sprintf("Cypress ran %s, and vtc reads its specPattern as one that leaves it out (fix: %v)", s.Path, errUnread), nil
 		}
 	}
 	modules := strings.Contains(strings.Join(slices.Concat(rep.Include, []string(at)), "\n"), "node_modules")
-	files, err := walk(dir, func(p string) bool { return selects(theirs, p) && !selects(mine, p) }, modules)
+	files, err := walk(dir, func(p string) bool { return selects(theirs, utf16Units(p)) && !selects(mine, p) }, modules)
 	if err != nil || len(files) == 0 {
 		return "", err
 	}
