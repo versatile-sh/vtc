@@ -2,6 +2,7 @@ package tools_test
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -150,7 +151,8 @@ func TestADocumentedCheckReadsTheFoldersItDownloaded(t *testing.T) {
 	}
 }
 
-func TestTheShardArtifactsOfAnExampleNameTheirSuite(t *testing.T) {
+func exampleUploads(t *testing.T) map[string][]string {
+	t.Helper()
 	files := map[string][]string{}
 	for file, w := range documentedWorkflows(t) {
 		if filepath.Ext(file) != ".yml" {
@@ -158,19 +160,42 @@ func TestTheShardArtifactsOfAnExampleNameTheirSuite(t *testing.T) {
 		}
 		for _, job := range w.Jobs {
 			for _, step := range job.Steps {
-				if name := step.uploads(); strings.HasSuffix(name, "shard-0") {
+				if name := step.uploads(); name != "" {
 					files[name] = append(files[name], file)
 				}
 			}
 		}
 	}
+	for _, of := range files {
+		slices.Sort(of)
+	}
+	return files
+}
+
+func TestTheShardArtifactsOfAnExampleNameTheirSuite(t *testing.T) {
+	files := exampleUploads(t)
+	maps.DeleteFunc(files, func(name string, _ []string) bool { return !strings.HasSuffix(name, "shard-0") })
 	if len(files) < 4 {
 		t.Fatalf("the examples upload the shards %v, want a name per suite", files)
 	}
 	for name, of := range files {
-		slices.Sort(of)
 		if len(of) > 1 && !slices.Equal(of, []string{"go-matrix.yml", "jest-matrix.yml"}) {
 			t.Errorf("%v all upload %s, so whoever reads the artifacts cannot tell the suites apart", of, name)
 		}
+	}
+}
+
+func TestTheCypressAndSpecExamplesShareNoArtifactName(t *testing.T) {
+	checked := 0
+	for name, of := range exampleUploads(t) {
+		if !slices.Contains(of, "cypress-matrix.yml") && !slices.Contains(of, "spec-matrix.yml") {
+			continue
+		}
+		if checked++; len(of) > 1 {
+			t.Errorf("%v upload %s, so they clash when they are joined in one workflow", of, name)
+		}
+	}
+	if checked < 6 {
+		t.Errorf("checked %d artifact names of the two examples, want the binary, the plan and the shards of each", checked)
 	}
 }

@@ -30,7 +30,7 @@ jobs:
           (cd "$RUNNER_TEMP/vtc" && GOTOOLCHAIN=auto go build -o "$RUNNER_TEMP/bin/vtc" ./cmd/vtc)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vtc
+          name: cypress-vtc
           path: ${{ runner.temp }}/bin/vtc
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -40,7 +40,7 @@ jobs:
       - run: '"$RUNNER_TEMP/bin/vtc" spec plan "$TASK" --shards 3'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: plan
+          name: cypress-plan
           path: .vtc/spec-plan.json
           include-hidden-files: true
 
@@ -63,11 +63,11 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: vtc
+          name: cypress-vtc
           path: ${{ runner.temp }}/bin
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: plan
+          name: cypress-plan
           path: .vtc
       - run: chmod +x "$RUNNER_TEMP/bin/vtc"
       - run: npm ci
@@ -90,11 +90,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: vtc
+          name: cypress-vtc
           path: ${{ runner.temp }}/bin
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: plan
+          name: cypress-plan
           path: .vtc
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
