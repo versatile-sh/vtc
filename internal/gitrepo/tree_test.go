@@ -261,6 +261,28 @@ func TestTheExecutableBitOfAnIgnoredGoFileCounts(t *testing.T) {
 	}
 }
 
+func nextFileTime(t *testing.T) {
+	t.Helper()
+	probe := filepath.Join(t.TempDir(), "probe")
+	var first time.Time
+	for range 1 << 20 {
+		if err := os.WriteFile(probe, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(probe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first.IsZero() {
+			first = info.ModTime()
+		}
+		if info.ModTime().After(first) {
+			return
+		}
+	}
+	t.Fatal("the file system gives every file the same time")
+}
+
 func TestAnEditThatKeepsSizeAndModTimeStillChangesTheTree(t *testing.T) {
 	dir := committed(t, map[string]string{"data": "line one\n", "other": "same\n"})
 	path := filepath.Join(dir, "data")
@@ -278,6 +300,7 @@ func TestAnEditThatKeepsSizeAndModTimeStillChangesTheTree(t *testing.T) {
 	if first.Tree == "" || again.Tree != first.Tree {
 		t.Fatalf("tree %q then %q: an untouched tree must hash the same", first.Tree, again.Tree)
 	}
+	nextFileTime(t)
 	write(t, dir, map[string]string{"data": "line two\n"})
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)

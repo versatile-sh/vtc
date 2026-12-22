@@ -38,6 +38,28 @@ func modules(t *testing.T, root, memo string) string {
 	return sum
 }
 
+func nextFileTime(t *testing.T) {
+	t.Helper()
+	probe := filepath.Join(t.TempDir(), "probe")
+	var first time.Time
+	for range 1 << 20 {
+		if err := os.WriteFile(probe, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(probe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first.IsZero() {
+			first = info.ModTime()
+		}
+		if info.ModTime().After(first) {
+			return
+		}
+	}
+	t.Fatal("the file system gives every file the same time")
+}
+
 func TestModulesSeesAPackageEditedInPlaceWithItsOldTimes(t *testing.T) {
 	root, pkg, memo := modulesProject(t)
 	first := modules(t, root, memo)
@@ -48,6 +70,7 @@ func TestModulesSeesAPackageEditedInPlaceWithItsOldTimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	nextFileTime(t)
 	if err := os.WriteFile(pkg, []byte("module.exports = 2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

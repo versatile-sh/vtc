@@ -66,6 +66,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Cypress, on macOS and Windows: `excludeSpecPattern` is compared with a path as `specPattern` writes it. With `Cypress/e2e/**` for the folder `cypress`, Cypress still runs what `cypress/e2e/wip/**` should leave out, and a shard missed that no `files` glob selects it (#685).
+- `split: {by: spec}`: a spec that ran more than once in one shard, say once per browser or target framework, fails the shard, which names the spec and the JUnit files. It counted once, and its tests came back as ` #2` (#685).
+- `split: {by: spec}`: the reason of a skipped test is kept when the JUnit file holds it as text, `<skipped>why</skipped>`, and not in `message` (#685).
+- Cypress: `**` next to other characters is read as Cypress reads it, where a shard refused it: `cypress/e2e/**.cy.js` is `cypress/e2e/*.cy.js`, and `**.cy.js` alone is `**/*.cy.js` (#685).
+- Cypress: when vtc cannot read a `specPattern` or an `excludeSpecPattern`, the message names the part it cannot read, such as `!(a).cy.ts`, and not only the whole pattern (#685).
+- Cypress: a folder that `excludeSpecPattern` names without `/**`, such as `**/wip`, leaves out its specs, as in Cypress. Every shard failed and asked for them in `files` (#685).
+- Cypress: `?` and `[!a]` of a `specPattern` or an `excludeSpecPattern` count an emoji in a file name as two characters, as Cypress does. A shard could miss that no `files` glob selects `😀.cy.ts`, which `??.cy.ts` selects (#685).
+- The example workflows for Cypress and for `spec` build a vtc that reads `specPattern` as Cypress does. In a workflow copied before, set `VTC_REF` to `d7100f4d04aff35a816a9fa8d8c6b7d6eaf350b2` or a later commit: the older one can miss a spec (#685).
+- The example workflows for Cypress and for `spec` name the binary and the plan they upload after their suite, such as `cypress-vtc` and `spec-plan`, so their artifacts do not clash in one workflow (#685).
 - `vtc plan --shards` scans the cut candidates again after a pass that kept a cut, so of two packages far over the even share and nearly as long, the longer one is cut too; before, cutting it alone gained under 10%, its cut was refused, cutting the other was kept on a tie and the longer package stayed whole as the slowest shard (#673).
 - `VTC_PLAN_RUN` names the planning run, so CI jobs that each plan for themselves make the same plan and `check` accepts their records; with a random name per job the plans of a matrix never matched.
 - A CI checkout without a branch (a detached `HEAD`) at a commit of the default branch no longer runs no test and exits 0: `vtc vitest run`, `vtc playwright plan` and the `--affected` of `vtc jest run`, `vtc run` and `vtc plan` run everything there, unless a base is named.

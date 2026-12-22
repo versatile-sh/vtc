@@ -66,6 +66,14 @@ type matcher struct {
 	specs  map[string]*SpecResult
 	order  []string
 	odd    []*stray
+	runs   int
+	first  map[string]place
+	twice  map[string]bool
+}
+
+type place struct {
+	run int
+	doc string
 }
 
 type stray struct {
@@ -83,7 +91,7 @@ func (m *matcher) problem(test, why string) {
 }
 
 func newMatcher(o Options, dir string, listed []string) *matcher {
-	m := &matcher{o: o, at: folders(dir), listed: map[string]bool{}, dotted: map[string][]string{}, specs: map[string]*SpecResult{}}
+	m := &matcher{o: o, at: folders(dir), listed: map[string]bool{}, dotted: map[string][]string{}, specs: map[string]*SpecResult{}, first: map[string]place{}, twice: map[string]bool{}}
 	for _, p := range listed {
 		m.listed[p] = true
 		m.dotted[o.reading(p)] = append(m.dotted[o.reading(p)], p)
@@ -131,13 +139,15 @@ func (m *matcher) read(name string, raw []byte) error {
 	if err != nil {
 		return refuse(fmt.Sprintf("the command wrote %s, which is no JUnit file: %v", name, err), "write only JUnit files into {results}, and read the log if the runner stopped while it wrote")
 	}
-	return m.suite(name, root.junitSuite, owner{})
+	m.runs++
+	return m.suite(name, root.junitSuite, owner{run: m.runs})
 }
 
 type owner struct {
 	file  string
 	name  string
 	suite string
+	run   int
 }
 
 func (m *matcher) names(suite string) bool {
@@ -159,7 +169,8 @@ func (m *matcher) suite(name string, s junitSuite, above owner) error {
 		}
 	}
 	if m.names(s.Name) {
-		hints.name = s.Name
+		m.runs++
+		hints.name, hints.run = s.Name, m.runs
 	}
 	for _, c := range s.Cases {
 		if err := m.test(name, c, hints); err != nil {
@@ -203,12 +214,27 @@ func (m *matcher) test(name string, c junitCase, hints owner) error {
 	}
 	t := testOf(c)
 	t.Name = m.caseName(c, found[0])
+	m.ranAgain(found[0], hints.suite+"\x00"+t.Name, place{run: hints.run, doc: name})
 	if timed {
 		sum := value(spec.MS) + ms
 		t.MS, spec.MS = &ms, &sum
 	}
 	spec.Tests = append(spec.Tests, t)
 	return nil
+}
+
+func (m *matcher) ranAgain(spec, test string, now place) {
+	key := spec + "\x00" + test
+	first, seen := m.first[key]
+	switch {
+	case !seen:
+		m.first[key] = now
+	case first.run != now.run && !m.twice[spec]:
+		m.twice[spec] = true
+		docs := slices.Compact([]string{first.doc, now.doc})
+		m.problem(fmt.Sprintf("%s (%s)", spec, strings.Join(docs, ", ")),
+			" ran more than once in this shard (fix: make command run each spec once and write its result once; a suite that runs once per browser, project or framework needs a step for each)")
+	}
 }
 
 func (m *matcher) owners(c junitCase, hints owner) []string {
@@ -276,7 +302,7 @@ func testOf(c junitCase) TestResult {
 			t.Message = "failed with no message"
 		}
 	case len(c.Skipped) > 0:
-		t.Result, t.Message = Skip, plain(c.Skipped[0].Message)
+		t.Result, t.Message = Skip, cmp.Or(plain(c.Skipped[0].Message), plain(c.Skipped[0].Text))
 	case c.Status == "notrun" || c.Status == "disabled":
 		t.Result = Skip
 	case len(flaky) > 0:

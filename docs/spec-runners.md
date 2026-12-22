@@ -150,6 +150,8 @@ gates:
 
 Add the package `JunitXml.TestLogger` to each test project. The point at the end of `each` is what keeps `CartTest` from matching `CartTestExtra`; a nested class is listed on its own, as `CartTest+Inner`.
 
+A project with several target frameworks runs each class once per framework, which the shard refuses. Write a step for each framework, with `--framework net10.0` in `list` and in `command`.
+
 ### cargo nextest
 
 ```yaml

@@ -1,0 +1,22 @@
+{
+  "from": "the lists of globby 11.1.0, taken as those of globby.json: Cypress counts a character outside the basic plane, such as an emoji, as two",
+  "files": ["e2e/a.cy.ts", "e2e/ab.cy.ts", "e2e/abc.cy.ts", "e2e/😀.cy.ts", "e2e/x😀.cy.ts", "e2e/Ａ.cy.ts", "e2e/😀/d.cy.ts"],
+  "cases": [
+    {"include": ["e2e/?.cy.ts"], "selects": ["e2e/a.cy.ts", "e2e/Ａ.cy.ts"]},
+    {"include": ["e2e/??.cy.ts"], "selects": ["e2e/ab.cy.ts", "e2e/😀.cy.ts"]},
+    {"include": ["e2e/???.cy.ts"], "selects": ["e2e/abc.cy.ts", "e2e/x😀.cy.ts"]},
+    {"include": ["e2e/?[!a].cy.ts"], "selects": ["e2e/ab.cy.ts", "e2e/😀.cy.ts"]},
+    {"include": ["e2e/[!a].cy.ts"], "selects": ["e2e/Ａ.cy.ts"]},
+    {"include": ["e2e/[😀].cy.ts"], "selects": []},
+    {"include": ["e2e/[a-😀].cy.ts"], "selects": ["e2e/a.cy.ts"]},
+    {"include": ["e2e/x😀.*"], "selects": ["e2e/x😀.cy.ts"]},
+    {"include": ["e2e/😀/*.cy.ts"], "selects": ["e2e/😀/d.cy.ts"]},
+    {"include": ["e2e/😀"], "selects": ["e2e/😀/d.cy.ts"]},
+    {"include": ["e2e/*.cy.ts"], "exclude": ["e2e/?.cy.ts"], "selects": ["e2e/ab.cy.ts", "e2e/abc.cy.ts", "e2e/x😀.cy.ts", "e2e/😀.cy.ts"]},
+    {"include": ["e2e/*.cy.ts"], "exclude": ["e2e/??.cy.ts"], "selects": ["e2e/a.cy.ts", "e2e/abc.cy.ts", "e2e/x😀.cy.ts", "e2e/Ａ.cy.ts"]},
+    {"include": ["e2e/*.cy.ts"], "exclude": ["e2e/[!a].cy.ts"], "selects": ["e2e/a.cy.ts", "e2e/ab.cy.ts", "e2e/abc.cy.ts", "e2e/x😀.cy.ts", "e2e/😀.cy.ts"]},
+    {"include": ["e2e/*.cy.ts"], "exclude": ["e2e/[!a][!a].cy.ts"], "selects": ["e2e/a.cy.ts", "e2e/ab.cy.ts", "e2e/abc.cy.ts", "e2e/x😀.cy.ts", "e2e/Ａ.cy.ts"]},
+    {"include": ["e2e/*.cy.ts"], "exclude": ["e2e/[😀].cy.ts"], "selects": ["e2e/a.cy.ts", "e2e/ab.cy.ts", "e2e/abc.cy.ts", "e2e/x😀.cy.ts", "e2e/😀.cy.ts", "e2e/Ａ.cy.ts"]},
+    {"include": ["e2e/*.cy.ts"], "exclude": ["e2e/[a-😀].cy.ts"], "selects": ["e2e/ab.cy.ts", "e2e/abc.cy.ts", "e2e/x😀.cy.ts", "e2e/😀.cy.ts", "e2e/Ａ.cy.ts"]}
+  ]
+}
