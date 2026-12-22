@@ -359,7 +359,7 @@ func specTestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	}
 	given := plan.Shards[shard].Specs
 	rec := spec.Record{Schema: spec.RecordSchema, Plan: id, Run: plan.Run, Task: plan.Task, Splitter: plan.Splitter, Shard: shard, Of: len(plan.Shards),
-		ListingDigest: plan.ListingDigest, Empty: len(given) == 0}
+		ListingDigest: plan.ListingDigest, Empty: len(given) == 0, Attempt: runAttempt(env)}
 	var before earlierAttempt
 	if *earlier != "" {
 		note := ""
@@ -636,8 +636,8 @@ func specCheckCmd(env Env, args []string, stdout io.Writer) error {
 	if len(v.Incomplete) == 0 {
 		fmt.Fprintf(stdout, "ok       every one of the %s ran exactly once\n", plural(v.Planned, "spec"))
 	}
-	if earlier := v.Earlier(); earlier != "" {
-		fmt.Fprintf(stdout, "earlier  %s\n", earlier)
+	for _, line := range v.Earlier() {
+		fmt.Fprintf(stdout, "earlier  %s\n", line)
 	}
 	for _, why := range slices.Concat(v.Failures, v.Over) {
 		fmt.Fprintf(stdout, "FAIL     %s\n", why)
@@ -703,8 +703,15 @@ func specTimesCmd(env Env, args []string, stdout io.Writer) error {
 		p := env.pwPath(arg)
 		if info, err := os.Stat(p); err == nil && info.IsDir() {
 			p = filepath.Join(p, specTimesRecord)
+			if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintf(stdout, "times    %s holds no %s, as when its shard stopped before the end\n", arg, specTimesRecord)
+				continue
+			}
 		}
 		paths = append(paths, p)
+	}
+	if len(paths) == 0 {
+		return fmt.Errorf("merge timings: no folder holds a %s (fix: give the folders that vtc spec test wrote)", specTimesRecord)
 	}
 	merged, err := timing.Merge(paths...)
 	if err != nil {

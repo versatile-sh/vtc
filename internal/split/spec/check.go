@@ -43,12 +43,13 @@ func (s ShardVerdict) failure(explained bool) string {
 	return ""
 }
 
-// Verdict is the check of a split: Incomplete says why it is not proven that every spec ran exactly once, Failures which shards failed and
-// Over which limits of the plan broke. Within names the limits that let tests pass, and Carried counts the specs of an earlier attempt.
+// Verdict is the check of a split: Incomplete says why it is not proven that every spec ran exactly once, Failures which shards failed, Over
+// which limits broke and Within which let tests pass. Carried counts the specs of an earlier attempt, Replaced the folders that do not count.
 type Verdict struct {
 	Task       string
 	Planned    int
 	Carried    int
+	Replaced   int
 	Incomplete []string
 	Failures   []string
 	Over       []string
@@ -68,9 +69,12 @@ func (v *Verdict) incomplete(format string, args ...any) {
 	v.Incomplete = append(v.Incomplete, fmt.Sprintf(format, args...))
 }
 
-// Check proves, from the records and results of its shards, that every spec of the plan with this id ran exactly once.
+// Check proves, from the records and results of its shards, that every spec of the plan with this id ran exactly once. Of the attempts at
+// one shard the last one counts.
 func (p Plan) Check(id string, shards []ShardInput) Verdict {
-	v := Verdict{Task: p.Task, Planned: len(p.Specs)}
+	given := len(shards)
+	shards = p.latest(id, shards)
+	v := Verdict{Task: p.Task, Planned: len(p.Specs), Replaced: given - len(shards)}
 	ran, idle := make([][]string, len(p.Shards)), make([][]string, len(p.Shards))
 	seen := make([]bool, len(p.Shards))
 	allowed := make([]bool, 0, len(shards))
@@ -133,6 +137,26 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 	}
 	v.within(p, maxFlaky, "flaky", v.Flaky)
 	return v
+}
+
+func (p Plan) latest(id string, shards []ShardInput) []ShardInput {
+	ofPlan := func(in ShardInput) bool { return in.Err == nil && in.Record.Plan == id && in.Record.Run == p.Run }
+	last, of := 0, make(map[int]int, len(p.Shards))
+	for _, in := range shards {
+		if rec := in.Record; ofPlan(in) {
+			last, of[rec.Shard] = max(last, rec.Attempt), max(of[rec.Shard], rec.Attempt)
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(shards), func(in ShardInput) bool {
+		switch attempt := in.Record.Attempt; {
+		case in.Err != nil:
+			return last > 1 && len(of) == len(p.Shards)
+		case ofPlan(in):
+			return attempt > 0 && attempt < of[in.Record.Shard]
+		default:
+			return attempt > 0 && attempt < last
+		}
+	})
 }
 
 func (v *Verdict) within(p Plan, option, what string, count int) bool {
@@ -236,15 +260,24 @@ func (v *Verdict) count(s SpecResult) {
 	}
 }
 
-// Earlier says how many specs passed in an earlier attempt at their shard and did not run again, "" for none.
-func (v Verdict) Earlier() string {
+// Earlier says what the earlier attempts at the shards left to this check: the specs that did not run again and the folders not read.
+func (v Verdict) Earlier() []string {
+	var out []string
 	switch v.Carried {
 	case 0:
-		return ""
 	case 1:
-		return "1 spec passed in an earlier attempt at its shard and did not run again"
+		out = append(out, "1 spec passed in an earlier attempt at its shard and did not run again")
+	default:
+		out = append(out, fmt.Sprintf("%d specs passed in an earlier attempt at their shard and did not run again", v.Carried))
 	}
-	return fmt.Sprintf("%d specs passed in an earlier attempt at their shard and did not run again", v.Carried)
+	switch v.Replaced {
+	case 0:
+	case 1:
+		out = append(out, "1 folder of an earlier attempt does not count, because a later one replaced it")
+	default:
+		out = append(out, fmt.Sprintf("%d folders of earlier attempts do not count, because later ones replaced them", v.Replaced))
+	}
+	return out
 }
 
 // Lines returns one line per failed test, failed spec and flaky test.

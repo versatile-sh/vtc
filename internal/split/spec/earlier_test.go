@@ -2,6 +2,7 @@ package spec_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -114,6 +115,47 @@ func TestARerunAndItsEarlierAttemptAreOneShardToTheCheck(t *testing.T) {
 	again.Specs[0].Path = passed.Specs[0].Path
 	if got := again.Join(passed); len(got.Specs) != 1 || got.Specs[0].FromAttempt != 0 {
 		t.Errorf("a spec that ran although it had passed counts once, as it ran now: %+v", got.Specs)
+	}
+}
+
+func TestTheLastAttemptAtAShardCounts(t *testing.T) {
+	p, id := planOf(t, 2)
+	at := func(shard, attempt int, change func(*spec.ShardInput, *spec.Results)) spec.ShardInput {
+		in := inputs(t, p, id)[shard]
+		in.Name, in.Record.Attempt = fmt.Sprintf("shard-%d-attempt-%d", shard, attempt), attempt
+		r := resultsOf(t, in)
+		if change != nil {
+			change(&in, &r)
+		}
+		return with(t, in, r)
+	}
+	failed := func(in *spec.ShardInput, r *spec.Results) {
+		in.Record.ExitCode, r.Specs[0].Tests[0].Result = 1, spec.Fail
+	}
+	planned := func(in *spec.ShardInput, _ *spec.Results) { in.Record.Plan, in.Record.Run = "before", "before" }
+	died := spec.ShardInput{Name: "died", Err: errors.New("no record.json")}
+	for name, c := range map[string]struct {
+		shards   []spec.ShardInput
+		replaced int
+		why      string
+	}{
+		"a failed shard that passed when it ran again":     {shards: []spec.ShardInput{at(0, 1, nil), at(1, 1, failed), at(1, 2, nil)}, replaced: 1},
+		"the last attempt comes first":                     {shards: []spec.ShardInput{at(1, 3, nil), at(1, 2, failed), at(1, 1, failed), at(0, 1, nil)}, replaced: 2},
+		"a last attempt that failed":                       {shards: []spec.ShardInput{at(0, 1, nil), at(1, 1, nil), at(1, 2, failed)}, replaced: 1, why: "shard 1 exited 1"},
+		"every shard planned and run again":                {shards: []spec.ShardInput{at(0, 1, planned), at(1, 1, planned), at(0, 2, nil), at(1, 2, nil)}, replaced: 2},
+		"an attempt that died and another that did not":    {shards: []spec.ShardInput{at(0, 1, nil), died, at(1, 2, nil)}, replaced: 1},
+		"a shard whose last attempt left only a folder":    {shards: []spec.ShardInput{at(0, 2, nil), died}, why: "died holds no readable record"},
+		"a folder with no record in a first attempt":       {shards: []spec.ShardInput{at(0, 1, nil), at(1, 1, nil), died}, why: "died holds no readable record"},
+		"a shard of another plan in the last attempt":      {shards: []spec.ShardInput{at(0, 1, nil), at(1, 2, planned)}, why: "ran another plan"},
+		"two records of one attempt":                       {shards: []spec.ShardInput{at(0, 1, nil), at(1, 2, nil), at(1, 2, nil)}, why: "a second record of shard 1"},
+		"two records that name no attempt":                 {shards: []spec.ShardInput{at(0, 1, nil), at(1, 0, nil), at(1, 0, nil)}, why: "a second record of shard 1"},
+		"a record that names no attempt and one that does": {shards: []spec.ShardInput{at(0, 1, nil), at(1, 0, nil), at(1, 2, nil)}, why: "a second record of shard 1"},
+	} {
+		v := p.Check(id, c.shards)
+		why := strings.Join(slices.Concat(v.Incomplete, v.Failures), "\n")
+		if v.OK() != (c.why == "") || !strings.Contains(why, c.why) || v.Replaced != c.replaced || len(v.Earlier()) != min(c.replaced, 1) {
+			t.Errorf("%s: want %d replaced and %q, got %d and %q", name, c.replaced, c.why, v.Replaced, why)
+		}
 	}
 }
 

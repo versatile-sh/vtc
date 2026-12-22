@@ -566,7 +566,11 @@ func TestARerunRunsOnlyWhatDidNotPass(t *testing.T) {
 
 func (a rerun) put(name, body string) {
 	a.t.Helper()
-	if err := os.WriteFile(filepath.Join(a.dir, filepath.FromSlash(name)), []byte(body), 0o644); err != nil {
+	path := filepath.Join(a.dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		a.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		a.t.Fatal(err)
 	}
 }
@@ -597,7 +601,7 @@ func TestAnEarlierRecordThatDoesNotFitRunsTheWholeShard(t *testing.T) {
 		"is not known":                      func(a rerun) { a.remove(".git") },
 		"are not the ones its record names": func(a rerun) { a.put(".vtc/earlier/results.json", "{}") },
 		"its times cannot be read":          func(a rerun) { a.remove(".vtc/earlier/times.json") },
-		"record.json: no such file":         func(a rerun) { a.remove(".vtc/earlier/record.json") },
+		"record that is not JSON":           func(a rerun) { a.put(".vtc/earlier/record.json", "{") },
 	} {
 		t.Run(want, func(t *testing.T) {
 			again := shardToRerun(t)
@@ -622,12 +626,78 @@ func TestAnEarlierRecordThatDoesNotFitRunsTheWholeShard(t *testing.T) {
 	}
 }
 
+func TestEachAttemptKeepsAFolderOfItsOwn(t *testing.T) {
+	again := shardToRerun(t)
+	folder := func(shard int, attempt string) string {
+		return filepath.Join(".vtc", "all", fmt.Sprintf("shard-%d-attempt-%s", shard, attempt))
+	}
+	upload := func(shard int, attempt string) {
+		t.Helper()
+		if err := os.CopyFS(filepath.Join(again.dir, folder(shard, attempt)), os.DirFS(filepath.Join(again.dir, again.record(shard)))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want int, says string) {
+		t.Helper()
+		dirs, err := filepath.Glob(filepath.Join(again.dir, ".vtc", "all", "*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := cli(t, again.env, append([]string{"spec", "check", ".vtc/spec-plan.json"}, dirs...)...); r.code != want || !strings.Contains(r.stdout, says) {
+			t.Errorf("want exit %d and %q, got %d\n%s%s", want, says, r.code, r.stdout, r.stderr)
+		}
+	}
+	first := again.env
+	again.env = withEnv(first, "GITHUB_RUN_ATTEMPT=1")
+	again.must("spec", "test", "--shard", strconv.Itoa(1-again.shard))
+	upload(1-again.shard, "1")
+	again.env = first
+	r, _ := again.attempt("tests/s1.spec", "1")
+	upload(again.shard, "1")
+	check(app.ExitFail, "shard "+strconv.Itoa(again.shard)+" exited 1\n")
+	if strings.Contains(r.stdout, "is not used") {
+		t.Errorf("got\n%s", r.stdout)
+	}
+	again.put(".vtc/all/a-shard-that-died/log.txt", "")
+	again.keepAll()
+	if r, ran := again.attempt("tests/s1.spec", "2"); ran != "tests/s1.spec" {
+		t.Errorf("the second attempt runs what failed in the first: ran %s\n%s", ran, r.stdout)
+	}
+	upload(again.shard, "2")
+	again.keepAll()
+	if r, ran := again.attempt("", "3"); ran != "tests/s1.spec" {
+		t.Errorf("the third attempt runs what failed in the second: ran %s\n%s", ran, r.stdout)
+	}
+	upload(again.shard, "3")
+	check(app.ExitOK, "earlier  3 folders of earlier attempts do not count, because later ones replaced them\n")
+	dirs := []string{"spec", "times", "merge", ".vtc/all/a-shard-that-died"}
+	if r := cli(t, again.env, dirs...); r.code == app.ExitOK || !strings.Contains(r.stderr, "no folder holds a times.json (fix: ") {
+		t.Errorf("times of nobody: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if r := cli(t, again.env, append(dirs, folder(0, "1"), folder(1, "1"), folder(again.shard, "3"))...); r.code != app.ExitOK || !strings.Contains(r.stdout, "a-shard-that-died holds no times.json") || !strings.Contains(r.stdout, "6 specs merged") {
+		t.Errorf("times: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
+func (a rerun) keepAll() {
+	a.t.Helper()
+	earlier := filepath.Join(a.dir, ".vtc", "earlier")
+	if err := os.RemoveAll(earlier); err != nil {
+		a.t.Fatal(err)
+	}
+	if err := os.CopyFS(earlier, os.DirFS(filepath.Join(a.dir, ".vtc", "all"))); err != nil {
+		a.t.Fatal(err)
+	}
+}
+
 func TestAnAttemptDoesNotReadTheFolderItWrites(t *testing.T) {
 	again := shardToRerun(t)
 	again.attempt("tests/s1.spec", "1")
-	r := cli(t, again.env, "spec", "test", "--shard", strconv.Itoa(again.shard), "--earlier", again.record(again.shard))
-	if r.code != app.ExitUsage || !strings.Contains(r.stderr, "is the folder that this attempt writes to (fix: ") {
-		t.Errorf("want exit 2 and a fix, got %d %s", r.code, r.stderr)
+	for _, earlier := range []string{again.record(again.shard), ".vtc/spec"} {
+		r := cli(t, again.env, "spec", "test", "--shard", strconv.Itoa(again.shard), "--earlier", earlier)
+		if r.code != app.ExitUsage || !strings.Contains(r.stderr, "is the folder that this attempt writes to (fix: ") {
+			t.Errorf("--earlier %s: want exit 2 and a fix, got %d %s", earlier, r.code, r.stderr)
+		}
 	}
 	if got := shardResults(t, filepath.Join(again.dir, again.record(again.shard))); len(got.Specs) == 0 {
 		t.Error("what the attempt left must still be there")

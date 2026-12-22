@@ -1108,12 +1108,13 @@ In a CI matrix this works next to `fail-fast`. With `fail-fast: false`, as in th
 
 <a id="spec-rerun"></a>
 
-**Rerunning failed jobs.** "Re-run failed jobs" on GitHub starts the job of a shard again, with nothing of what it did before. Give `vtc spec test` the record that the shard left in its earlier attempt, with `--earlier <dir>`, and only the specs that did not pass there run. The new record joins both attempts, so `check`, the JUnit file and the times see the whole shard. The matrix workflows named above do this: from the second attempt on, a shard job downloads its own artifact first.
+**Rerunning failed jobs.** "Re-run failed jobs" on GitHub starts the job of a shard again, with nothing of what it did before. Give `vtc spec test` the record that the shard left in its earlier attempt, with `--earlier <dir>`, and only the specs that did not pass there run. The new record joins both attempts, so `check`, the JUnit file and the times see the whole shard. The matrix workflows named above do this: from the second attempt on, a shard job first downloads what it left before.
 
 - `results.json` marks a spec that did not run again with `from_attempt`, the attempt that it passed in, and `check` says how many there are. Its screenshots and its video are kept under `results-files/attempt-<n>/`.
 - A spec that did not pass runs again as a whole. When it passes now, it goes first in the next plan, as one that passed on a retry.
 - The earlier record counts only if it is of the same commit, with the same uncommitted changes, of the same plan and of the same shard, and if it proves what it ran. If not, the whole shard runs, and the line that starts with `earlier` says why. A job that writes files into the checkout before the shard starts must write the same ones in each attempt, or write them where git ignores them.
 - "Re-run all jobs" plans again, so every spec runs. So does the rerun of a shard whose job was cancelled, because it left no record.
+- Put the attempt in the name of the artifact, as in `cypress-shard-0-attempt-2`. Two artifacts of one run can have one name, and then `actions/download-artifact` takes the one with the higher id, which is not always the newer. The folder of `--earlier` may hold the records of several attempts and of other shards: the last attempt at this shard counts. `check` takes them all too, counts the last attempt at each shard and says how many folders it left out.
 - The runner sees only the specs of this attempt. A check of its own over the whole shard, such as a coverage threshold, does not see the others.
 - Leave `--earlier` out when the suite tests a deployment that can change between two attempts: the specs that passed are not tried on the new one.
 - GitHub reruns the jobs that failed. With `continue-on-error: true` on the step that runs the shard, its job passes, and only the job of `check` runs again, over the same records.
