@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -47,8 +49,20 @@ func newEnv(t *testing.T, dir string, extra ...string) app.Env {
 	return app.Env{Now: time.Now, Dir: dir, Environ: environ, CPUs: 4, Registry: app.DefaultRegistry(environ), Temp: t.TempDir(), Cache: t.TempDir()}
 }
 
+const hungAfter = 5 * time.Minute
+
+func alarm(t *testing.T, during ...string) *time.Timer {
+	t.Helper()
+	name := t.Name()
+	return time.AfterFunc(hungAfter, func() {
+		debug.SetTraceback("all")
+		panic(fmt.Sprintf("%s: %q still runs after %s", name, during, hungAfter))
+	})
+}
+
 func cli(t *testing.T, env app.Env, args ...string) result {
 	t.Helper()
+	defer alarm(t, args...).Stop()
 	var out, errOut bytes.Buffer
 	code := app.Run(t.Context(), env, args, &out, &errOut)
 	return result{code: code, stdout: out.String(), stderr: errOut.String()}

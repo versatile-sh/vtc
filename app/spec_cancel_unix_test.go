@@ -166,8 +166,11 @@ func (s stoppable) start(name string, args ...string) (*exec.Cmd, *bytes.Buffer)
 	for _, old := range []string{".vtc/started", ".vtc/heard", ".vtc/go"} {
 		s.remove(old)
 	}
+	ctx, cancel := context.WithTimeout(s.t.Context(), hungAfter)
+	s.t.Cleanup(cancel)
 	out := new(bytes.Buffer)
-	cmd := exec.CommandContext(s.t.Context(), name, args...)
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGQUIT) }
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = s.dir, s.env.Environ, out, out, time.Minute
 	if err := cmd.Start(); err != nil {
 		s.t.Fatal(err)

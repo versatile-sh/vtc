@@ -49,6 +49,7 @@ func TestAShardThatIsCancelledLeavesItsRecordOnEverySystem(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	defer alarm(t, "a cancelled spec test").Stop()
 	var out bytes.Buffer
 	ended := make(chan int, 1)
 	go func() {
