@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/versatile-sh/vtc/app"
 	"github.com/versatile-sh/vtc/internal/split/spec"
@@ -241,6 +242,51 @@ func TestCypressStartsNoOtherSpecAfterAFailedOne(t *testing.T) {
 		t.Errorf("got %q", told)
 	}
 	if check := cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/spec/0"); check.code != app.ExitFail || !strings.Contains(check.stdout, "shard 0 stopped after 1 failed spec, as max-failures says, and did not run 3 specs (broken/empty.cy.js, ") || strings.Contains(check.stdout, "missing") {
+		t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+	}
+}
+
+func TestACancelledCypressKeepsTheSpecsThatEnded(t *testing.T) {
+	const slow = "cypress/e2e/zz-slow.cy.js"
+	dir, env := cypressProject(t)
+	if err := os.WriteFile(filepath.Join(dir, slow), []byte("it('is still running', () => { cy.wait(120000) })\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := cli(t, env, "spec", "plan", "e2e", "--shards", "1"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	s := stoppable{rerun: rerun{t: t, dir: dir, env: env}}
+	cmd, out := s.start(os.Args[0], "spec", "test", "--shard", "0")
+	record := filepath.Join(dir, ".vtc", "spec", "0")
+	for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(50 * time.Millisecond) {
+		if told, _ := os.ReadFile(filepath.Join(record, "progress.ndjson")); strings.Contains(string(told), `"spec":"`+slow+`","status":"running"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not start", slow)
+		}
+	}
+	began := time.Now()
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	took := time.Since(began)
+	t.Logf("exit %d after %s\n%s", cmd.ProcessState.ExitCode(), took, out)
+	got, rec := s.left()
+	if took > wellUnderGitHubsLimit || cmd.ProcessState.ExitCode() != app.ExitFail || rec.ExitCode != app.ExitFail || len(got.Problems) != 0 || got.RunnerVersion == "" || got.Browser == nil || got.Pattern == nil ||
+		got.NotRun == nil || got.NotRun.Reason != "was cancelled" || !slices.Equal(got.NotRun.Specs, []string{slow}) || len(got.Specs) != 3 {
+		t.Fatalf("want 3 specs that ended and %s as not run, soon: %+v, %+v", slow, rec, got)
+	}
+	for _, one := range got.Specs {
+		if _, err := os.Stat(filepath.Join(record, filepath.FromSlash(one.Video))); err != nil || one.Video == "" || one.Failed() || one.MS == nil || one.EndedAt == nil {
+			t.Errorf("a spec that ended keeps its video and its times: %+v, %v", one, err)
+		}
+	}
+	if _, told := progressOf(t, record); len(told) != 2+3*2+2 || told[len(told)-2] != "spec not_run "+slow || told[len(told)-1] != "end failed" {
+		t.Errorf("got %q", told)
+	}
+	if check := cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/spec/0"); check.code != app.ExitFail || !strings.Contains(check.stdout, "FAIL     shard 0 was cancelled, and did not run 1 spec ("+slow+")") {
 		t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
 	}
 }

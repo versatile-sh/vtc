@@ -265,7 +265,7 @@ func (c *collector) collect(step port.Step, results, logPath string) (port.Shard
 		return port.ShardResults{}, false
 	}
 	defer f.Close()
-	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	log, err := openLog(logPath)
 	if err != nil {
 		return port.ShardResults{}, false
 	}
