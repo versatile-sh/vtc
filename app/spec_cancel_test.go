@@ -35,15 +35,15 @@ printf '<testsuite name="%s" file="%s"><testcase name="t" time="0.01"/></testsui
 
 func TestAShardThatIsCancelledLeavesItsRecordOnEverySystem(t *testing.T) {
 	dir := t.TempDir()
-	at := func(parts ...string) string { return filepath.Join(append([]string{dir, ".vtc"}, parts...)...) }
+	at := func(name string) string { return filepath.Join(dir, ".vtc", name) }
 	for name, text := range map[string]string{"vtc.yml": portableYML, "tool.sh": portableTool, "a.spec": "a\n", "b.spec": "b\n", "c.spec": "c\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	commitAll(t, dir, ".vtc/\n")
-	env := newEnv(t, dir)
-	if r := cli(t, env, "spec", "plan", "api"); r.code != app.ExitOK {
+	env := newEnv(t, dir, "GITHUB_RUN_ATTEMPT=")
+	if r := cli(t, env, "spec", "plan", "api", "--shards", "1"); r.code != app.ExitOK {
 		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 
@@ -51,7 +51,9 @@ func TestAShardThatIsCancelledLeavesItsRecordOnEverySystem(t *testing.T) {
 	defer cancel()
 	var out bytes.Buffer
 	ended := make(chan int, 1)
-	go func() { ended <- app.Run(ctx, env, []string{"spec", "test", "--shard", "0"}, &out, &out) }()
+	go func() {
+		ended <- app.Run(ctx, env, []string{"spec", "test", "--shard", "0", "--earlier", ".vtc/none"}, &out, &out)
+	}()
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
 		if _, err := os.Stat(at("started")); err == nil {
 			break
@@ -71,11 +73,8 @@ func TestAShardThatIsCancelledLeavesItsRecordOnEverySystem(t *testing.T) {
 		t.Fatalf("want exit 1 and %q, got %d\n%s\ncheck: %d\n%s%s", want, code, out.String(), check.code, check.stdout, check.stderr)
 	}
 
-	if err := os.Rename(at("spec", "0"), at("earlier")); err != nil {
-		t.Fatal(err)
-	}
-	r := cli(t, env, "spec", "test", "--shard", "0", "--earlier", ".vtc/earlier")
-	check = cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/spec/0")
+	r := cli(t, env, "spec", "test", "--shard", "0", "--earlier", ".vtc/spec/0", "--out", ".vtc/again")
+	check = cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/again")
 	if r.code != app.ExitOK || !strings.Contains(r.stdout, "1 of 3 specs passed in an earlier attempt") || check.code != app.ExitOK {
 		t.Errorf("want a rerun of two specs that completes the shard, got %d\n%s%s\ncheck: %d\n%s%s", r.code, r.stdout, r.stderr, check.code, check.stdout, check.stderr)
 	}
