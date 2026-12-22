@@ -276,7 +276,7 @@ func testOf(c junitCase) TestResult {
 			t.Message = "failed with no message"
 		}
 	case len(c.Skipped) > 0:
-		t.Result, t.Message = Skip, plain(c.Skipped[0].Message)
+		t.Result, t.Message = Skip, cmp.Or(plain(c.Skipped[0].Message), plain(c.Skipped[0].Text))
 	case c.Status == "notrun" || c.Status == "disabled":
 		t.Result = Skip
 	case len(flaky) > 0:

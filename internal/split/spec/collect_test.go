@@ -195,20 +195,25 @@ func TestManySpecsOfOneProblemAreToldOnce(t *testing.T) {
 }
 
 func TestOutcomesTimesAndNamesComeFromTheCases(t *testing.T) {
-	want := []string{"a.py › ok=pass", "a.py › ok #2=pass", "a.py › bad=fail", "a.py › err=fail", "a.py › later=skip", "a.py › shaky=pass", "a.py › off=skip", "a.py › gone=skip"}
+	want := []string{"a.py › ok=pass", "a.py › ok #2=pass", "a.py › bad=fail", "a.py › err=fail", "a.py › later=skip", "a.py › shaky=pass", "a.py › off=skip", "a.py › gone=skip", "a.py › told=skip"}
 	got, err := collect(t, []string{"a.py"}, `<testsuite>
 		<testcase classname="a" name="ok" time="1,234.5"/><testcase classname="a" name="ok" time="0.25"/>
 		<testcase classname="a" name="bad" time="0"><failure message="short">long</failure></testcase>
 		<testcase classname="a" name="err"><error message="broke"/></testcase>
 		<testcase classname="a" name="later"><skipped message="why"/></testcase>
 		<testcase classname="a" name="shaky" time="1"><flakyFailure message="once"/><flakyError message="twice"/></testcase>
-		<testcase classname="a" name="off" status="notrun" result="suppressed"/><testcase classname="a" name="gone" status="disabled"/></testsuite>`)
+		<testcase classname="a" name="off" status="notrun" result="suppressed"/><testcase classname="a" name="gone" status="disabled"/>
+		<testcase classname="a" name="told"><skipped type="skip"> needs a printer
+		</skipped></testcase></testsuite>`)
 	if err != nil || !slices.Equal(names(got), want) || !got.Failed() {
 		t.Fatalf("got %v, %v", names(got), err)
 	}
 	one := got.Specs[0]
 	if *one.MS != 1235750 || one.Tests[2].Message != "short\nlong" || one.Tests[3].Message != "broke" || one.Tests[3].MS != nil || !one.Tests[5].Flaky() || len(one.Tests[5].Attempts) != 3 {
 		t.Errorf("got %+v", one)
+	}
+	if one.Tests[4].Message != "why" || one.Tests[8].Message != "needs a printer" {
+		t.Errorf("the reasons to skip are %q and %q", one.Tests[4].Message, one.Tests[8].Message)
 	}
 	if units := got.TimingRun(time.Now()).Units; len(units) != 0 {
 		t.Errorf("a failed spec must record no time, got %v", units)
