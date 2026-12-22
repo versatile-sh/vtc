@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -113,6 +114,71 @@ func TestCypressEndToEnd(t *testing.T) {
 	bySpec(t, all, oddCypressSpec)
 	if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
 		t.Error("the name of a spec ran as a command")
+	}
+	for i := range 2 {
+		lines, short := progressOf(t, filepath.Join(dir, ".vtc", "spec", strconv.Itoa(i)))
+		if len(lines) != 2**lines[0].Specs+2 || short[len(short)-1] != "end passed" {
+			t.Fatalf("shard %d: want a start and an end of each spec, got\n%s", i, strings.Join(short, "\n"))
+		}
+		for at := 1; at < len(lines)-1; at += 2 {
+			began, ended := lines[at], lines[at+1]
+			if began.Status != "running" || ended.Status != "passed" || began.Spec != ended.Spec || ended.At.Before(*bySpec(t, all, began.Spec).EndedAt) || !began.At.Before(ended.At) || len(ended.Tests) == 0 {
+				t.Errorf("shard %d: got %+v then %+v", i, began, ended)
+			}
+		}
+	}
+}
+
+const watchingConfig = `{
+  video: false,
+  e2e: {
+    supportFile: false,
+    setupNodeEvents (on, config) {
+      const note = (line) => fs.appendFileSync('handled', line + '\n')
+      note('setup ' + config.configFile)
+      on('before:run', () => note('before run'))
+      on('before:spec', (spec) => note('before ' + spec.relative))
+      on('after:spec', (spec, results) => note('after ' + spec.relative + ' ' + results.stats.passes))
+      on('after:run', (results) => note('after run ' + results.totalPassed))
+      return { ...config, viewportWidth: 321 }
+    },
+  },
+}`
+
+func TestCypressKeepsTheConfigurationOfTheProject(t *testing.T) {
+	const path = "cypress/e2e/wide.cy.js"
+	for name, body := range map[string]string{
+		"cypress.config.cjs": "const fs = require('fs')\nmodule.exports = " + watchingConfig,
+		"cypress.config.mjs": "import fs from 'node:fs'\nexport default " + watchingConfig,
+		"cypress.config.ts":  "import fs from 'node:fs'\nimport { defineConfig } from 'cypress'\nconst own: string[] = []\nexport default defineConfig(" + watchingConfig + ")",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, env := cypressProject(t)
+			for _, old := range []string{"cypress.config.js", "cypress"} {
+				if err := os.RemoveAll(filepath.Join(dir, old)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.MkdirAll(filepath.Join(dir, "cypress", "e2e"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for file, text := range map[string]string{name: body + "\n", path: "it('is as wide as setupNodeEvents says', () => { expect(Cypress.config('viewportWidth')).to.equal(321) })\n"} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, check := cypressShards(t, env, "e2e", "1", ".vtc/spec/0")
+			if check.code != app.ExitOK || !strings.Contains(check.stdout, "1 passed, 0 failed") {
+				t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
+			}
+			handled, err := os.ReadFile(filepath.Join(dir, "handled"))
+			if want := "setup " + name + "\nbefore run\nbefore " + path + "\nafter " + path + " 1\nafter run 1\n"; err != nil || string(handled) != want {
+				t.Errorf("the handlers of the project: %v, got\n%s\nwant\n%s", err, handled, want)
+			}
+			if _, short := progressOf(t, filepath.Join(dir, ".vtc", "spec", "0")); !slices.Equal(short, []string{"start", "spec running " + path, "spec passed " + path, "end passed"}) {
+				t.Errorf("got %q", short)
+			}
+		})
 	}
 }
 

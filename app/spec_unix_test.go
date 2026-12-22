@@ -289,6 +289,93 @@ func TestSpecCheckFailsWhenAShardHidesOrDropsWork(t *testing.T) {
 	}
 }
 
+func progressOf(t *testing.T, dir string) (lines []spec.ProgressLine, short []string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "progress.ndjson"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(raw)) {
+		var one spec.ProgressLine
+		if err := json.Unmarshal([]byte(line), &one); err != nil || one.At.IsZero() {
+			t.Fatalf("%v in %q", err, line)
+		}
+		lines, short = append(lines, one), append(short, strings.Join(strings.Fields(one.Type+" "+one.Status+" "+one.Spec), " "))
+	}
+	return lines, short
+}
+
+func TestTheProgressFileIsWrittenWhileTheSpecsRun(t *testing.T) {
+	yml := strings.Replace(specYML, "          command: sh runner.sh {results} {specs}\n", "          command: wc -l < \"$VTC_SPEC_PROGRESS\" >> lines; sh dies.sh {results} {specs}\n          process: spec\n", 1)
+	dir, env := specProject(t, map[string]string{"vtc.yml": yml, "dies.sh": "[ \"$2\" = tests/s2.spec ] && exit 3\n" + specRunner,
+		"tests/s1.spec": `<testcase name="t"><failure message="boom"/></testcase>`})
+	if r := cli(t, env, "spec", "plan", "api", "--shards", "1"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	dirs := shards(t, env, 1, app.ExitFail)
+	lines, short := progressOf(t, filepath.Join(dir, dirs[0]))
+	want := []string{"start"}
+	for _, s := range []struct{ path, status string }{{oddSpec, "passed"}, {"tests/s0.spec", "passed"}, {"tests/s1.spec", "failed"}, {"tests/s2.spec", "failed"}, {"tests/s3.spec", "passed"}, {"tests/s4.spec", "passed"}} {
+		path := strings.Join(strings.Fields(s.path), " ")
+		want = append(want, "spec running "+path, "spec "+s.status+" "+path)
+	}
+	if want = append(want, "end failed"); !slices.Equal(short, want) {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(short, "\n"), strings.Join(want, "\n"))
+	}
+	if first := lines[0]; first.Schema != "vtc.spec.progress/1" || first.Runner != "spec" || first.Shard != 1 || first.Shards != 1 || *first.Specs != 6 {
+		t.Errorf("got %+v", first)
+	}
+	if seen, err := os.ReadFile(filepath.Join(dir, "lines")); err != nil || !slices.Equal(strings.Fields(string(seen)), []string{"2", "4", "6", "8", "10", "12"}) {
+		t.Errorf("each spec must find the lines of those before it and its own start: %v, got %q", err, seen)
+	}
+	r := cli(t, env, append([]string{"spec", "check", ".vtc/spec-plan.json"}, dirs...)...)
+	for _, want := range []string{"every one of the 6 specs ran exactly once", "fail     tests/s1.spec › t: boom", "fail     tests/s2.spec: the command ended with exit status 3 and names no failed test"} {
+		if r.code != app.ExitFail || !strings.Contains(r.stdout, want) {
+			t.Errorf("want exit 1 and %q, got %d\n%s%s", want, r.code, r.stdout, r.stderr)
+		}
+	}
+	got, err := os.ReadFile(filepath.Join(dir, dirs[0], "results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := spec.ReadResults(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range results.Specs {
+		if s.MS == nil || s.StartedAt == nil || s.EndedAt == nil || max(*s.MS-s.EndedAt.Sub(*s.StartedAt).Milliseconds(), s.EndedAt.Sub(*s.StartedAt).Milliseconds()-*s.MS) > 1 {
+			t.Errorf("spec %d must be timed by its process, not by its report: %+v", i, s)
+		}
+	}
+	log, err := os.ReadFile(filepath.Join(dir, dirs[0], "log.txt"))
+	if err != nil || !strings.Contains(string(log), "vtc: spec 2 of 6: tests/s0.spec\n") {
+		t.Errorf("the log must say which spec runs: %v\n%s", err, log)
+	}
+}
+
+func TestAProcessForAllSpecsTellsThemTogetherAtTheEnd(t *testing.T) {
+	dir, env := specProject(t, nil)
+	if r := cli(t, env, "spec", "plan", "api", "--shards", "7"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	ended := 0
+	for i, shard := range shards(t, env, 7, app.ExitOK) {
+		lines, short := progressOf(t, filepath.Join(dir, shard))
+		if len(short) != *lines[0].Specs+2 || lines[0].Shard != i+1 || lines[0].Shards != 7 || short[len(short)-1] != "end passed" {
+			t.Errorf("shard %d: got\n%s", i, strings.Join(short, "\n"))
+		}
+		for _, l := range lines[1 : len(lines)-1] {
+			ended++
+			if l.Status != "passed" || len(l.Tests) == 0 {
+				t.Errorf("shard %d: got %+v", i, l)
+			}
+		}
+	}
+	if ended != 6 {
+		t.Errorf("want one line for each of 6 specs over the shards, one of which has none, got %d", ended)
+	}
+}
+
 func TestSpecCheckKeepsToTheLimitsOfTheConfiguration(t *testing.T) {
 	broken := map[string]string{"tests/s1.spec": `<testcase name="t"><failure message="boom"/></testcase>`}
 	for limits, c := range map[string]struct {
@@ -325,6 +412,9 @@ func TestAShardThatIsKilledLeavesResultsThatSaySo(t *testing.T) {
 	r := cli(t, env, append([]string{"spec", "check", ".vtc/spec-plan.json"}, shards(t, env, 1, app.ExitFail)...)...)
 	if want := "shard 0: no results: the shard stopped before vtc read what the runner wrote (fix: "; r.code != app.ExitFail || !strings.Contains(r.stdout, want) {
 		t.Errorf("want exit 1 and %q, got %d\n%s%s", want, r.code, r.stdout, r.stderr)
+	}
+	if _, short := progressOf(t, filepath.Join(dir, ".vtc", "spec", "0")); len(short) != 8 || !strings.HasPrefix(short[1], "spec not_run ") || short[7] != "end failed" {
+		t.Errorf("the progress file must end: %q", short)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, ".vtc", "spec", "0", "results.json"))
 	if err != nil {

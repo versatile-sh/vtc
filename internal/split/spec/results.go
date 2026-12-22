@@ -209,6 +209,10 @@ func (o Options) Collect(dir, results, record string, planned, listed []string) 
 	if err != nil {
 		return Results{}, err
 	}
+	return o.judged(out, planned), nil
+}
+
+func (o Options) judged(out Results, planned []string) Results {
 	out.Specs = sortedSpecs(out.Specs)
 	ran := out.Paths()
 	if foreign := without(ran, planned); len(foreign) > 0 {
@@ -217,8 +221,33 @@ func (o Options) Collect(dir, results, record string, planned, listed []string) 
 	if missing := without(planned, ran); len(missing) > 0 {
 		out.Problems = append(out.Problems, fmt.Sprintf("no result of %s (fix: %s)", several(missing), o.missingFix()))
 	}
+	return out
+}
+
+// CollectOne is Collect for a command that was given the spec at path alone and ended with failure, "" for exit 0. A failure that no
+// test explains is one of the spec, also when the command left no JUnit file; the results hold that spec and no other.
+func (o Options) CollectOne(dir, results, path, failure string, listed []string) (Results, error) {
+	out, err := o.collectJUnit(dir, results, listed)
+	if failure != "" && len(out.Specs)+len(out.Problems) == 0 && (err == nil || errors.Is(err, errNoJUnit)) {
+		out, err = Results{Runner: o.By, Specs: []SpecResult{{Path: path, Tests: []TestResult{}}}}, nil
+	}
+	if errors.Is(err, ErrInvalidInput) {
+		out, err = Broken(o.By, err), nil
+	}
+	if err != nil {
+		return Results{}, err
+	}
+	out = o.judged(out, []string{path})
+	out.Specs = slices.DeleteFunc(out.Specs, func(s SpecResult) bool { return s.Path != path })
+	for i := range out.Specs {
+		if failure != "" && !out.Specs[i].Failed() {
+			out.Specs[i].Error = fmt.Sprintf("the command ended with %s and names no failed test (fix: read the log of the shard)", failure)
+		}
+	}
 	return out, nil
 }
+
+var errNoJUnit = fmt.Errorf("%w: the command wrote no JUnit file", ErrInvalidInput)
 
 // Broken is the results of a shard of the splitter by that left none to read, with the reason as their problem.
 func Broken(by string, why error) Results {
@@ -279,11 +308,11 @@ func (o Options) collectJUnit(dir, results string, listed []string) (Results, er
 		}
 	}
 	if len(docs) == 0 {
-		what := "the command wrote no JUnit file"
+		only := ""
 		if len(others) > 0 {
-			what += ", only " + several(others)
+			only = ", only " + several(others)
 		}
-		return Results{}, refuse(what, "make command write its .xml files into {results}, and read the log if the runner stopped before")
+		return Results{}, fmt.Errorf("%w%s (fix: make command write its .xml files into {results}, and read the log if the runner stopped before)", errNoJUnit, only)
 	}
 	m := newMatcher(o, dir, listed)
 	for _, name := range docs {

@@ -78,6 +78,7 @@ func TestOptionsThatCannotShardAreRefusedWithAFix(t *testing.T) {
 		"start with the exclusion":     set("files", "!tests/a.py"),
 		"max-failed is not a number":   set("max-failed", "-1"),
 		"max-flaky is not a number":    set("max-flaky", "a few"),
+		`the process "test"`:           set("process", "test"),
 	} {
 		_, err := spec.ParseOptions(spec.Name, nil, generic(change))
 		refused(t, err, want)

@@ -35,6 +35,12 @@ const (
 	JoinComma = "comma"
 )
 
+// ProcessShard runs the command once for all specs of a shard, ProcessSpec once for each of them.
+const (
+	ProcessShard = "shard"
+	ProcessSpec  = "spec"
+)
+
 const (
 	specsMark   = "{specs}"
 	resultsMark = "{results}"
@@ -53,7 +59,7 @@ const (
 )
 
 // Options is what a split step asks for: By names the splitter, Unit what a spec is, Files or ListCmd the specs, Command or Args what
-// one shard runs, Each and Join how it is given its specs, Start and Default what a shard and an unknown spec cost.
+// one shard runs, Each, Join and Process how it is given its specs, Start and Default what a shard and an unknown spec cost.
 type Options struct {
 	By        string
 	Unit      string
@@ -62,6 +68,7 @@ type Options struct {
 	Command   string
 	Each      string
 	Join      string
+	Process   string
 	Args      []string
 	Component bool
 	Start     time.Duration
@@ -71,7 +78,7 @@ type Options struct {
 
 // ParseOptions reads the split options of a step split by by; a cypress step must have the run its args describe.
 func ParseOptions(by string, run []string, given map[string][]string) (Options, error) {
-	o := Options{By: by, Unit: UnitFile, Each: eachMark, Join: JoinSpace}
+	o := Options{By: by, Unit: UnitFile, Each: eachMark, Join: JoinSpace, Process: ProcessShard}
 	keys := make([]string, 0, len(given))
 	for k := range given {
 		keys = append(keys, k)
@@ -118,9 +125,9 @@ func (o *Options) set(key string, vals []string) error {
 		o.Args = vals
 		return nil
 	}
-	field := map[string]*string{"unit": &o.Unit, "list": &o.ListCmd, "command": &o.Command, "each": &o.Each, "join": &o.Join}[key]
+	field := map[string]*string{"unit": &o.Unit, "list": &o.ListCmd, "command": &o.Command, "each": &o.Each, "join": &o.Join, "process": &o.Process}[key]
 	if field == nil {
-		return refuse(fmt.Sprintf("the unknown spec option %q", key), "spec takes unit, files or list, command, each, join, overhead, default, max-failed and max-flaky")
+		return refuse(fmt.Sprintf("the unknown spec option %q", key), "spec takes unit, files or list, command, each, join, process, overhead, default, max-failed and max-flaky")
 	}
 	if len(vals) != 1 || vals[0] == "" || (key != "join" && strings.TrimSpace(vals[0]) == "") {
 		return refuse(fmt.Sprintf("the option %s is not one text", key), fmt.Sprintf("give %s one text, in quotes when it starts with a sign of YAML such as | or {", key))
@@ -152,6 +159,9 @@ func (o *Options) generic() error {
 	}
 	if o.Join == JoinSpace && strings.ContainsAny(o.Each, "'\"`") {
 		return refuse("quotes in each", "take the quotes out: with join: space each part of each is one word, and vtc quotes it")
+	}
+	if o.Process != ProcessShard && o.Process != ProcessSpec {
+		return refuse(fmt.Sprintf("the process %q", o.Process), "set process: shard to run command once for the specs of a shard, or process: spec to run it once for each")
 	}
 	if o.Command == "" {
 		return refuse("no command", "set command: to what one shard runs, for example pytest {specs} --junitxml={results}/junit.xml")
@@ -272,15 +282,27 @@ type collector struct {
 	Unit      string   `json:"unit,omitempty"`
 	Files     []string `json:"files,omitempty"`
 	Component bool     `json:"component,omitempty"`
+	Command   string   `json:"command,omitempty"`
+	Each      string   `json:"each,omitempty"`
+	Join      string   `json:"join,omitempty"`
 }
 
-// Collector returns the options that Collect needs, from the JSON that ShardCommand wrote for the splitter by.
+// Collector returns the options that Collect and SpecCommand need, from the JSON that ShardCommand wrote for the splitter by.
 func Collector(by, encoded string) (Options, error) {
 	var c collector
 	if err := json.Unmarshal([]byte(encoded), &c); err != nil || (by != Name && by != Cypress) {
 		return Options{}, refuse("options of a shard that vtc did not write", "let vtc write the command of the shard")
 	}
-	return Options{By: by, Unit: c.Unit, Files: c.Files, Component: c.Component}, nil
+	return Options{By: by, Unit: c.Unit, Files: c.Files, Component: c.Component, Command: c.Command, Each: c.Each, Join: c.Join}, nil
+}
+
+// SpecCommand is the shell line that runs the spec at path alone and writes what it tells into the folder results.
+func (o Options) SpecCommand(results, path string) string {
+	return o.fill(Quote(results), o.words([]string{path}))
+}
+
+func (o Options) fill(results string, words []string) string {
+	return strings.Replace(strings.Replace(o.Command, resultsMark, results, 1), specsMark, strings.Join(quoteAll(words), " "), 1)
 }
 
 // ShardCommand is the shell line of one shard over specs of the packed listing: it runs the command, keeps its exit status and has
@@ -289,7 +311,10 @@ func (o Options) ShardCommand(self string, specs, packed []string) (string, erro
 	if len(specs) == 0 {
 		return "", refuse("a shard with no spec, which would run every one", "plan fewer shards")
 	}
-	words := o.words(specs)
+	words := specs
+	if o.Process != ProcessSpec {
+		words = o.words(specs)
+	}
 	longest, size := 0, 0
 	for _, w := range slices.Concat(words, packed) {
 		longest, size = max(longest, len(w)), size+len(w)+1
@@ -298,29 +323,42 @@ func (o Options) ShardCommand(self string, specs, packed []string) (string, erro
 		return "", refuse(fmt.Sprintf("%d specs of %d bytes for one shard, more than a command line holds", len(specs), size), "plan more shards")
 	}
 	keep := collector{Unit: o.Unit}
-	if o.By == Cypress {
+	switch {
+	case o.By == Cypress:
 		keep, packed = collector{Files: o.Files, Component: o.Component}, nil
+	case o.Process == ProcessSpec:
+		keep.Command, keep.Each, keep.Join = o.Command, o.Each, o.Join
 	}
-	encoded, err := json.Marshal(keep)
+	encoded, err := inline(keep)
 	if err != nil {
 		return "", err
 	}
 	vtc := Quote(self) + " spec "
-	command := strings.Replace(o.Command, resultsMark, `"$vtc_d"`, 1)
-	command = strings.Replace(command, specsMark, strings.Join(quoteAll(words), " "), 1)
-	if o.By == Cypress {
-		args, err := json.Marshal(append([]string{}, o.Args...))
-		if err != nil {
-			return "", err
-		}
-		command = `node -e "$(` + vtc + `cypress-driver)" -- "$vtc_d" ` + Quote(string(args)) + ` "$@"`
-	}
 	listing := ""
 	if len(packed) > 0 {
 		listing = " " + ListingMark + " " + strings.Join(quoteAll(packed), " ")
 	}
+	if o.Process == ProcessSpec {
+		return vtc + "each " + o.By + " " + Quote(encoded) + " " + strings.Join(quoteAll(specs), " ") + listing + ` > "$VTC_RESULTS"`, nil
+	}
+	command := o.fill(`"$vtc_d"`, words)
+	if o.By == Cypress {
+		args, err := inline(append([]string{}, o.Args...))
+		if err != nil {
+			return "", err
+		}
+		command = vtc + `cypress-driver > "$vtc_d/vtc.cjs" && node "$vtc_d/vtc.cjs" ` + Quote(args) + ` "$@"`
+	}
 	return "set -- " + strings.Join(quoteAll(specs), " ") + "; vtc_d=$(mktemp -d) || exit 1; (" + command + "\n); vtc_s=$?; " +
-		vtc + "collect " + o.By + " " + Quote(string(encoded)) + ` "$vtc_d" "$@"` + listing + ` > "$VTC_RESULTS" || vtc_s=1; rm -rf "$vtc_d"; exit "$vtc_s"`, nil
+		vtc + "collect " + o.By + " " + Quote(encoded) + ` "$vtc_d" "$@"` + listing + ` > "$VTC_RESULTS" || vtc_s=1; rm -rf "$vtc_d"; exit "$vtc_s"`, nil
+}
+
+func inline(v any) (string, error) {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(v)
+	return strings.TrimSuffix(b.String(), "\n"), err
 }
 
 func (o Options) words(specs []string) []string {

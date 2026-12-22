@@ -1016,6 +1016,7 @@ jobs:
 | `command` | The command of one shard. `{specs}` is replaced by the specs, quoted for the shell whatever they hold, and `{results}` by an empty folder for the JUnit files, which must end in `.xml` and are read recursively. Write both outside quotes |
 | `each` | How one spec is written, with `{}` where it goes; default `{}`. `--tests {}` puts the flag before every spec |
 | `join` | `space` (default): separate words for each spec. `comma`, or any other text such as `" \| "`: one word with every spec and that text between them |
+| `process` | `shard` (default): `command` runs once with every spec of the shard. `spec`: once for each spec, with a `{results}` folder of its own, so vtc sees each one start and end ([progress file](#spec-progress)) and a spec weighs what its process took. It costs the start of the runner once per spec |
 | `overhead` | What one shard costs to start. Without it, vtc learns it from recorded runs |
 | `default` | The time of a spec with no recorded time and no size |
 | `max-failed`, `max-flaky` | How many failed and how many flaky tests `vtc spec check` lets pass, over all shards ([Limits](#spec-limits)) |
@@ -1072,6 +1073,8 @@ A suite that runs once per browser, project or target framework needs a step for
 
 Each shard is one Cypress process, started through Cypress's Module API, so vtc records every attempt of a test, the tests that passed on a retry (reported as flaky), the browser, the error of each failure, and the screenshots and videos in folders of the shard's own. `files` defaults to `cypress/e2e/**/*.cy.{js,jsx,ts,tsx}`; set it when your `specPattern` is another one or for `--component`. After the run each shard compares `files` with the `specPattern` and `excludeSpecPattern` Cypress resolved, and fails when Cypress would have run a spec no shard was given. It reads both patterns as Cypress does: `*.skip.cy.js` names files at the top of the project only, and a folder in `excludeSpecPattern`, such as `**/wip`, leaves out every spec below it, except for a `specPattern` that starts in that folder. A pattern it cannot read the same way, such as one with `..` or `!(…)`, fails the shard with a `fix:` that names the unread part. A component run leaves out what the `specPattern` of `e2e` selects without telling, so when the two patterns overlap, name the end-to-end specs in the `excludeSpecPattern` of `component` too. `args` refuses the flags a shard sets itself or cannot honour (`--spec`, `--parallel`, `--record`, `--project`, `--auto-cancel-after-failures` and others), each with a `fix:`.
 
+`vtc spec test` starts Cypress with a configuration file of its own, which loads yours, changes no setting and adds handlers of `before:run`, `before:spec` and `after:spec` next to yours: they write the [progress file](#spec-progress). If Cypress does not start with that file, vtc says so in the log and starts it again with yours alone.
+
 **Across CI machines.** Both splitters share one command family:
 
 ```sh
@@ -1088,6 +1091,22 @@ A shard refuses a plan of another vtc build, of other options or of a tree with 
 <a id="spec-limits"></a>
 
 **Limits.** With `max-failed: 2` in the split options, `vtc spec check` passes with up to 2 failed tests over all shards and fails above that; `max-flaky: 5` does the same for tests that passed only on a retry. Either way it names the number and the limit. Without `max-failed` any failed test fails the check, and without `max-flaky` no flaky test does. A limit allows failed tests and nothing else: a spec that failed outside a test, a shard that exited with an error and names no failed test, and a run that is not proven whole always fail. A test that a failed hook kept from running is counted as skipped, not as failed. One shard cannot know the total, so `vtc spec test` still exits 1 on any failed test: make the check the required job, or put `continue-on-error: true` on the step that runs the shard. `vtc run` knows no limit.
+
+<a id="spec-progress"></a>
+
+**While a shard runs,** `vtc spec test` appends to `progress.ndjson` in the folder of the shard, one JSON object per line, for a tool that follows it:
+
+```json
+{"schema":"vtc.spec.progress/1","type":"start","at":"2026-12-21T12:00:00Z","runner":"cypress","shard":1,"shards":3,"specs":14}
+{"type":"spec","at":"2026-12-21T12:00:01Z","spec":"cypress/e2e/login.cy.ts","status":"running"}
+{"type":"spec","at":"2026-12-21T12:00:31Z","spec":"cypress/e2e/login.cy.ts","status":"failed","duration_ms":30120,"tests":[{"title":["Login","rejects a wrong password"],"status":"failed","duration_ms":812,"retries":2}]}
+{"type":"end","at":"2026-12-21T12:09:00Z","status":"failed"}
+```
+
+- `shard` counts from 1 here, and `specs` is how many the plan gave the shard. A spec is `running`, `passed`, `failed` or `not_run`; a test is `passed`, `failed`, `flaky`, `skipped` or `not_run`, the last one when a hook that failed kept it from starting.
+- Cypress and `process: spec` tell each spec as it starts and as it ends. A `command` that gets every spec of the shard at once tells nothing while it runs, so its specs have no `running` line and their last lines come together at the end.
+- `end` comes after `record.json` is written. A spec that has no result by then is `failed` when it had started and `not_run` when nothing shows that it did. A job that is killed leaves a file with no `end`.
+- Ignore a key, a `type` or a `status` you do not know, and a last line with no line break. A line of 1 MiB or more goes without `tests`.
 
 **Jest.** `vtc jest` shards a Jest suite by recorded time, on one machine or across CI jobs:
 

@@ -20,6 +20,8 @@ vtc compare                           # SAME: the same tests with the same resul
 | [.NET](#net) | .NET SDK 10.0.404, xunit 2.9.3, JunitXml.TestLogger 8.1.0 |
 | [cargo nextest](#cargo-nextest) | cargo 1.100.1, cargo-nextest 0.9.154 |
 
+Each step runs its command once for a whole shard. A runner that starts fast can run once for each spec instead, with `process: spec` and the same `command`: vtc then tells each spec as it starts and ends in the [progress file](../README.md#spec-progress).
+
 ## Split by file
 
 ### pytest

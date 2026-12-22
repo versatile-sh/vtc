@@ -570,6 +570,22 @@
                         "array"
                       ]
                     },
+                    "process": {
+                      "description": "spec: shard runs command once with every spec of the shard, spec once for each of them, so vtc sees each one start and end.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "shards": {
                       "description": "A fixed number of shards.",
                       "minimum": 1,
