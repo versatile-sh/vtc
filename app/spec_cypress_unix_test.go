@@ -246,7 +246,7 @@ func TestCypressStartsNoOtherSpecAfterAFailedOne(t *testing.T) {
 	}
 }
 
-func TestACancelledCypressKeepsTheSpecsThatEnded(t *testing.T) {
+func TestCypressKeepsTheSpecsThatEndedWhenItIsCancelled(t *testing.T) {
 	const slow = "cypress/e2e/zz-slow.cy.js"
 	dir, env := cypressProject(t)
 	if err := os.WriteFile(filepath.Join(dir, slow), []byte("it('is still running', () => { cy.wait(120000) })\n"), 0o644); err != nil {
