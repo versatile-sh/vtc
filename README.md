@@ -774,7 +774,7 @@ jobs:
           restore-keys: "vtc-times-${{ env.TASK }}-"
       - run: vtc plan "$TASK" --shards 4
       - uses: actions/upload-artifact@v4
-        with: {name: plan, path: .vtc/plan.json, include-hidden-files: true}
+        with: {name: plan, path: .vtc/plan.json, include-hidden-files: true, overwrite: true}
   deps:
     runs-on: ubuntu-latest
     steps:
@@ -809,7 +809,7 @@ jobs:
       - run: vtc test --shard ${{ matrix.shard }} --cover --flaky 2 --junit "$RUNNER_TEMP/shard.xml" --summary "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
-        with: {name: "shard-${{ matrix.shard }}", path: ".vtc/shards/${{ matrix.shard }}", include-hidden-files: true}
+        with: {name: "shard-${{ matrix.shard }}", path: ".vtc/shards/${{ matrix.shard }}", include-hidden-files: true, overwrite: true}
   check:
     needs: shard
     if: ${{ !cancelled() }}
@@ -955,7 +955,7 @@ jobs:
       - run: npm ci
       - run: vtc playwright plan e2e --shards 4
       - uses: actions/upload-artifact@v4
-        with: {name: plan, path: .vtc/playwright-plan.json}
+        with: {name: plan, path: .vtc/playwright-plan.json, include-hidden-files: true, overwrite: true}
   shard:
     needs: plan
     runs-on: ubuntu-latest
@@ -970,7 +970,7 @@ jobs:
       - run: vtc playwright test --shard ${{ matrix.shard }}
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: "playwright-shard-${{ matrix.shard }}", path: ".vtc/playwright/${{ matrix.shard }}"}
+        with: {name: "playwright-shard-${{ matrix.shard }}", path: ".vtc/playwright/${{ matrix.shard }}", include-hidden-files: true, overwrite: true}
   check:
     needs: shard
     if: always()

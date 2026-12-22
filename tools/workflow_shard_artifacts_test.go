@@ -35,8 +35,8 @@ func (s artifactStep) downloads(name string) bool {
 	if !strings.HasPrefix(s.Uses, "actions/download-artifact@") {
 		return false
 	}
-	matched, err := path.Match(s.With["pattern"], name)
-	return s.With["name"] == name || err == nil && matched
+	matched, err := path.Match(expression.ReplaceAllString(s.With["pattern"], "0"), name)
+	return expression.ReplaceAllString(s.With["name"], "0") == name || err == nil && matched
 }
 
 type artifactJob struct {
@@ -57,13 +57,17 @@ func (w artifactWorkflow) isNeeded(id string) bool {
 	return false
 }
 
-func (w artifactWorkflow) isDownloaded(name string) bool {
-	for _, job := range w.Jobs {
-		if slices.ContainsFunc(job.Steps, func(s artifactStep) bool { return s.downloads(name) }) {
+func (w artifactWorkflow) isDownloaded(from, name string) bool {
+	for id, job := range w.Jobs {
+		if id != from && slices.ContainsFunc(job.Steps, func(s artifactStep) bool { return s.downloads(name) }) {
 			return true
 		}
 	}
 	return false
+}
+
+func (j artifactJob) leftBefore(download artifactStep) bool {
+	return slices.ContainsFunc(j.Steps, func(s artifactStep) bool { return s.uploads() != "" && download.downloads(s.uploads()) })
 }
 
 func documentedWorkflows(t *testing.T) map[string]artifactWorkflow {
@@ -114,7 +118,7 @@ func TestADocumentedWorkflowDownloadsWhatItsJobsUpload(t *testing.T) {
 					continue
 				}
 				checked++
-				if !w.isDownloaded(name) {
+				if !w.isDownloaded(id, name) {
 					t.Errorf("%s: job %s uploads %s, which no job downloads", file, id, name)
 				}
 			}
@@ -133,6 +137,12 @@ func TestADocumentedCheckReadsTheFoldersItDownloaded(t *testing.T) {
 				if step.With["pattern"] == "" {
 					continue
 				}
+				if job.leftBefore(step) {
+					if !slices.ContainsFunc(job.Steps[i+1:], func(later artifactStep) bool { return strings.Contains(later.Run, "--earlier "+step.With["path"]) }) {
+						t.Errorf("%s: job %s downloads what it left in an earlier attempt into %s, and no command after it takes that with --earlier", file, id, step.With["path"])
+					}
+					continue
+				}
 				downloads++
 				want := step.With["path"] + "/" + step.With["pattern"]
 				folders := regexp.MustCompile(regexp.QuoteMeta(step.With["path"]) + `/[^\s"')]+`)
@@ -148,6 +158,39 @@ func TestADocumentedCheckReadsTheFoldersItDownloaded(t *testing.T) {
 		if downloads != 1 {
 			t.Errorf("%s: %d downloads of the shard artifacts, want one", file, downloads)
 		}
+	}
+}
+
+func TestARerunLeavesNoTwoArtifactsOfOneName(t *testing.T) {
+	workflows := documentedWorkflows(t)
+	own, err := filepath.Glob("../.github/workflows/*.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range own {
+		var w artifactWorkflow
+		if err := yaml.Unmarshal([]byte(read(t, f)), &w); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		workflows[f] = w
+	}
+	checked := 0
+	for file, w := range workflows {
+		for id, job := range w.Jobs {
+			for _, step := range job.Steps {
+				name := step.uploads()
+				if name == "" || !w.isDownloaded(id, name) {
+					continue
+				}
+				checked++
+				if step.With["overwrite"] != "true" && !strings.Contains(step.With["name"], "github.run_attempt") {
+					t.Errorf("%s: job %s uploads %s, and when it runs again a download may take the one of the earlier attempt: set overwrite: true, or put github.run_attempt in the name", file, id, name)
+				}
+			}
+		}
+	}
+	if checked < 40 {
+		t.Errorf("checked %d uploads: the scan did not reach the workflows", checked)
 	}
 }
 
@@ -174,7 +217,7 @@ func exampleUploads(t *testing.T) map[string][]string {
 
 func TestTheShardArtifactsOfAnExampleNameTheirSuite(t *testing.T) {
 	files := exampleUploads(t)
-	maps.DeleteFunc(files, func(name string, _ []string) bool { return !strings.HasSuffix(name, "shard-0") })
+	maps.DeleteFunc(files, func(name string, _ []string) bool { return !strings.Contains(name, "shard-0") })
 	if len(files) < 4 {
 		t.Fatalf("the examples upload the shards %v, want a name per suite", files)
 	}

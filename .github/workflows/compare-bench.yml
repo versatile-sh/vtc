@@ -106,6 +106,7 @@ jobs:
         with:
           name: times-${{ matrix.name }}
           path: ${{ runner.temp }}/out/times-${{ matrix.name }}.json
+          overwrite: true
 
   bench:
     needs: [plan, train]
@@ -187,6 +188,7 @@ jobs:
         with:
           name: compare-${{ matrix.name }}-${{ matrix.case }}-s${{ matrix.sj }}
           path: ${{ runner.temp }}/out
+          overwrite: true
 
   grid:
     needs: bench

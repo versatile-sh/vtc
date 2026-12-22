@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  VTC_REF: bb77969d32d579841baa06de69949e850a97963c
+  VTC_REF: e63aef5ea7cc975d3faec6c66df2d71744c51c23
   TASK: api-tests
 
 jobs:
@@ -32,6 +32,7 @@ jobs:
         with:
           name: spec-vtc
           path: ${{ runner.temp }}/bin/vtc
+          overwrite: true
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vtc/spec-times.json
@@ -43,6 +44,7 @@ jobs:
           name: spec-plan
           path: .vtc/spec-plan.json
           include-hidden-files: true
+          overwrite: true
 
   shard:
     needs: plan
@@ -72,13 +74,13 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: test-results-shard-${{ matrix.shard }}
+          pattern: test-results-shard-${{ matrix.shard }}-attempt-*
           path: .vtc/earlier
       - run: '"$RUNNER_TEMP/bin/vtc" spec test --shard "$SHARD" --earlier .vtc/earlier'
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-results-shard-${{ matrix.shard }}
+          name: test-results-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: .vtc/spec/${{ matrix.shard }}
           include-hidden-files: true
 
