@@ -1,0 +1,170 @@
+{
+ "schema": 2,
+ "keep": 5,
+ "step": "each",
+ "splitter": "spec",
+ "units": {
+  "tests/1-quick-1.spec": {
+   "samples": [
+    {
+     "ms": 2000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/1-quick-2.spec": {
+   "samples": [
+    {
+     "ms": 2000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/1-quick-3.spec": {
+   "samples": [
+    {
+     "ms": 2000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/1-quick-4.spec": {
+   "samples": [
+    {
+     "ms": 2000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/1-quick-5.spec": {
+   "samples": [
+    {
+     "ms": 2000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/1-quick-6.spec": {
+   "samples": [
+    {
+     "ms": 2000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/2-broken.spec": {
+   "samples": [
+    {
+     "ms": 100000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/2-long-2.spec": {
+   "samples": [
+    {
+     "ms": 100000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/2-long-3.spec": {
+   "samples": [
+    {
+     "ms": 100000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/2-long-4.spec": {
+   "samples": [
+    {
+     "ms": 100000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/2-long-5.spec": {
+   "samples": [
+    {
+     "ms": 100000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/2-long-6.spec": {
+   "samples": [
+    {
+     "ms": 100000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/3-late-1.spec": {
+   "samples": [
+    {
+     "ms": 50000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/3-late-2.spec": {
+   "samples": [
+    {
+     "ms": 50000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/3-late-3.spec": {
+   "samples": [
+    {
+     "ms": 50000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/3-late-4.spec": {
+   "samples": [
+    {
+     "ms": 50000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/3-late-5.spec": {
+   "samples": [
+    {
+     "ms": 50000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "tests/3-late-6.spec": {
+   "samples": [
+    {
+     "ms": 50000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  }
+ }
+}

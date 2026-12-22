@@ -1,0 +1,19 @@
+version: 1
+gates:
+  check:
+    steps:
+      - id: each
+        run: sh suite.sh .vtc/serial tests/*.spec
+        split:
+          by: spec
+          shards: 3
+          process: spec
+          files: ["tests/*.spec"]
+          command: sh suite.sh {results} {specs}
+      - id: whole
+        run: sh suite.sh .vtc/serial tests/*.spec
+        split:
+          by: spec
+          shards: 3
+          files: ["tests/*.spec"]
+          command: sh suite.sh {results} {specs}

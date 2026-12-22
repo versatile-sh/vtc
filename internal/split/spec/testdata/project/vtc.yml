@@ -25,3 +25,10 @@ gates:
           by: cypress
           shards: 1
           files: ["cypress/e2e/*.cy.js"]
+      - id: stop
+        run: npx cypress run --config 'specPattern=stop/*.cy.js'
+        split:
+          by: cypress
+          shards: 3
+          files: ["stop/*.cy.js"]
+          args: ["--config", "specPattern=stop/*.cy.js"]

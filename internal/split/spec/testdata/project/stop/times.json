@@ -1,0 +1,89 @@
+{
+ "schema": 2,
+ "keep": 5,
+ "step": "stop",
+ "splitter": "cypress",
+ "units": {
+  "stop/1-quick-1.cy.js": {
+   "samples": [
+    {
+     "ms": 5000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "stop/1-quick-2.cy.js": {
+   "samples": [
+    {
+     "ms": 5000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "stop/1-quick-3.cy.js": {
+   "samples": [
+    {
+     "ms": 5000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "stop/2-broken.cy.js": {
+   "samples": [
+    {
+     "ms": 100000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "stop/2-long-2.cy.js": {
+   "samples": [
+    {
+     "ms": 100000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "stop/2-long-3.cy.js": {
+   "samples": [
+    {
+     "ms": 100000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "stop/3-late-1.cy.js": {
+   "samples": [
+    {
+     "ms": 50000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "stop/3-late-2.cy.js": {
+   "samples": [
+    {
+     "ms": 50000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  },
+  "stop/3-late-3.cy.js": {
+   "samples": [
+    {
+     "ms": 50000,
+     "at": "2026-12-22T12:00:00Z",
+     "pass": true
+    }
+   ]
+  }
+ }
+}

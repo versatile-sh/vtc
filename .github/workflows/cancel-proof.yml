@@ -1,0 +1,331 @@
+name: cancel-proof
+
+on:
+  push:
+    branches: [chore/690-cancel-proof]
+
+permissions:
+  contents: read
+
+env:
+  SHELL_SUITE: .github/cancel-proof
+  CYPRESS_SUITE: internal/split/spec/testdata/project
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/tools/vtc" ./cmd/vtc
+      - name: Plan the shell suite for one and for three machines, and the Cypress suite for three
+        run: |
+          vtc() { "$RUNNER_TEMP/tools/vtc" "$@"; }
+          sed 's/"each"/"whole"/' "$SHELL_SUITE/times.json" > "$RUNNER_TEMP/whole.json"
+          vtc spec plan each --cwd "$SHELL_SUITE" --shards 3 --times times.json --out "$RUNNER_TEMP/tools/each-3.json"
+          vtc spec plan each --cwd "$SHELL_SUITE" --shards 1 --times times.json --out "$RUNNER_TEMP/tools/each-1.json"
+          vtc spec plan whole --cwd "$SHELL_SUITE" --shards 1 --times "$RUNNER_TEMP/whole.json" --out "$RUNNER_TEMP/tools/whole-1.json"
+          vtc spec plan stop --cwd "$CYPRESS_SUITE" --shards 3 --times stop/times.json --out "$RUNNER_TEMP/tools/cypress-3.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tools
+          path: ${{ runner.temp }}/tools
+          overwrite: true
+
+  spec-shard:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [0, 1, 2]
+    defaults:
+      run:
+        working-directory: .github/cancel-proof
+    env:
+      SHARD: ${{ matrix.shard }}
+      BROKEN_AFTER: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: .github/cancel-proof/.vtc/tools
+      - run: chmod +x .vtc/tools/vtc
+      - if: ${{ github.run_attempt > 1 }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: spec-shard-${{ matrix.shard }}-attempt-*
+          path: .github/cancel-proof/.vtc/earlier
+      - name: Run the shard
+        run: exec .vtc/tools/vtc spec test --plan .vtc/tools/each-3.json --shard "$SHARD" --max-failures 1 --earlier .vtc/earlier
+      - name: A step with always()
+        if: always()
+        run: sh show.sh ".vtc/spec/$SHARD"
+      - name: A step with !cancelled()
+        if: ${{ !cancelled() }}
+        run: echo "it ran"
+      - name: A step with failure()
+        if: failure()
+        run: echo "it ran"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spec-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: .github/cancel-proof/.vtc/spec/${{ matrix.shard }}
+          include-hidden-files: true
+
+  spec-check:
+    needs: spec-shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .github/cancel-proof
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: .github/cancel-proof/.vtc/tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: spec-shard-*
+          path: .github/cancel-proof/.vtc/got
+      - run: chmod +x .vtc/tools/vtc
+      - run: .vtc/tools/vtc spec check .vtc/tools/each-3.json .vtc/got/spec-shard-* --junit "$RUNNER_TEMP/junit.xml" --summary "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        run: .vtc/tools/vtc spec times merge .vtc/got/spec-shard-* --out "$RUNNER_TEMP/times.json" && cat "$RUNNER_TEMP/times.json"
+
+  cypress-shard:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [0, 1, 2]
+    defaults:
+      run:
+        working-directory: internal/split/spec/testdata/project
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: internal/split/spec/testdata/project/.vtc/tools
+      - run: chmod +x .vtc/tools/vtc
+      - run: npm ci --no-fund --no-audit && npx cypress verify
+      - if: ${{ github.run_attempt > 1 }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cypress-shard-${{ matrix.shard }}-attempt-*
+          path: internal/split/spec/testdata/project/.vtc/earlier
+      - name: Run the shard
+        run: exec .vtc/tools/vtc spec test --plan .vtc/tools/cypress-3.json --shard "$SHARD" --max-failures 1 --earlier .vtc/earlier
+      - name: A step with always()
+        if: always()
+        run: sh "$GITHUB_WORKSPACE/$SHELL_SUITE/show.sh" ".vtc/spec/$SHARD"
+      - name: A step with !cancelled()
+        if: ${{ !cancelled() }}
+        run: echo "it ran"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cypress-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: internal/split/spec/testdata/project/.vtc/spec/${{ matrix.shard }}
+          include-hidden-files: true
+
+  cypress-check:
+    needs: cypress-shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: internal/split/spec/testdata/project
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: internal/split/spec/testdata/project/.vtc/tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cypress-shard-*
+          path: internal/split/spec/testdata/project/.vtc/got
+      - run: chmod +x .vtc/tools/vtc
+      - run: .vtc/tools/vtc spec check .vtc/tools/cypress-3.json .vtc/got/cypress-shard-* --junit "$RUNNER_TEMP/junit.xml" --summary "$GITHUB_STEP_SUMMARY"
+
+  step-timeout:
+    name: step-timeout (${{ matrix.name }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: "exec", plan: each-1, start: exec, ci: "true"}
+          - {name: "exec, one command for all specs", plan: whole-1, start: exec, ci: "true"}
+          - {name: "exec, a tool that ignores the signal", plan: each-1, start: exec, ci: "true", deaf: "yes"}
+          - {name: "no exec", plan: each-1, start: "", ci: "true"}
+          - {name: "no exec, CI is empty", plan: each-1, start: "", ci: ""}
+    defaults:
+      run:
+        working-directory: .github/cancel-proof
+    env:
+      PLAN: ${{ matrix.plan }}
+      DEAF: ${{ matrix.deaf }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: .github/cancel-proof/.vtc/tools
+      - run: chmod +x .vtc/tools/vtc
+      - if: ${{ github.run_attempt > 1 }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: step-timeout-${{ strategy.job-index }}-attempt-*
+          path: .github/cancel-proof/.vtc/earlier
+      - name: Run the shard, for one minute
+        timeout-minutes: 1
+        env:
+          CI: ${{ matrix.ci }}
+        run: ${{ matrix.start }} .vtc/tools/vtc spec test --plan ".vtc/tools/$PLAN.json" --shard 0 --earlier .vtc/earlier
+      - name: A step with always()
+        if: always()
+        run: sh show.sh .vtc/spec/0
+      - name: A step with !cancelled()
+        if: ${{ !cancelled() }}
+        run: echo "it ran"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: step-timeout-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
+          path: .github/cancel-proof/.vtc/spec/0
+          include-hidden-files: true
+      - name: Check the one shard
+        if: always()
+        run: .vtc/tools/vtc spec check ".vtc/tools/$PLAN.json" .vtc/spec/0 --summary "$GITHUB_STEP_SUMMARY"
+
+  container:
+    needs: build
+    runs-on: ubuntu-latest
+    container: node:22-bookworm
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .github/cancel-proof
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: .github/cancel-proof/.vtc/tools
+      - run: chmod +x .vtc/tools/vtc && git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Run the shard, for one minute
+        timeout-minutes: 1
+        run: exec .vtc/tools/vtc spec test --plan .vtc/tools/each-1.json --shard 0
+      - name: A step with always()
+        if: always()
+        run: sh show.sh .vtc/spec/0; ps -ef | grep '[v]tc' || true
+
+  job-timeout:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    defaults:
+      run:
+        working-directory: .github/cancel-proof
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: .github/cancel-proof/.vtc/tools
+      - run: chmod +x .vtc/tools/vtc
+      - if: ${{ github.run_attempt > 1 }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: job-timeout-attempt-*
+          path: .github/cancel-proof/.vtc/earlier
+      - name: Run the shard
+        run: exec .vtc/tools/vtc spec test --plan .vtc/tools/each-1.json --shard 0 --earlier .vtc/earlier
+      - name: A step with always()
+        if: always()
+        run: sh show.sh .vtc/spec/0
+      - name: A step with !cancelled()
+        if: ${{ !cancelled() }}
+        run: echo "it ran"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: job-timeout-attempt-${{ github.run_attempt }}
+          path: .github/cancel-proof/.vtc/spec/0
+          include-hidden-files: true
+
+  job-timeout-check:
+    needs: job-timeout
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .github/cancel-proof
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: .github/cancel-proof/.vtc/tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: job-timeout-*
+          path: .github/cancel-proof/.vtc/got
+      - run: chmod +x .vtc/tools/vtc
+      - run: .vtc/tools/vtc spec check .vtc/tools/each-1.json .vtc/got/job-timeout-* --summary "$GITHUB_STEP_SUMMARY"
+
+  conditions:
+    needs: [spec-shard, cypress-shard, step-timeout, job-timeout]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      NEEDS: ${{ toJSON(needs) }}
+    steps:
+      - run: echo "$NEEDS"
