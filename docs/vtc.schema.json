@@ -30,7 +30,7 @@
       "type": "object"
     },
     "failure-first": {
-      "description": "false keeps plan order: by default a run starts first the ready steps and shards that failed in recent runs.",
+      "description": "false keeps plan order: by default a run starts first the ready steps and shards that failed in recent runs, and spec plan puts first in each shard the specs that failed or were flaky in their last one.",
       "type": "boolean"
     },
     "gates": {

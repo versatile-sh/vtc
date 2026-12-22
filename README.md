@@ -536,7 +536,7 @@ gates:
 | `version` | Always `1` |
 | `gates` | Named gates; each has `steps`, a list run in file order when serial, an optional `env` given to every step under the step's own `env` (the step's value wins), and optionally `always` and `trust` ([Selection](#selection-and-how-it-earns-trust)) |
 | `affected` | Optional, at the top: `false` makes every run take every package of its `go test` steps, as `--all` does ([Selection](#selection-and-how-it-earns-trust)) |
-| `failure-first` | Optional, at the top: `false` starts ready steps and shards in plan order instead of failure-first ([Failure-first order](#failure-first-order)); `--failure-first` on the command line wins |
+| `failure-first` | Optional, at the top: `false` starts ready steps and shards in plan order instead of failure-first ([Failure-first order](#failure-first-order)), and `vtc spec plan` keeps the specs of a shard in path order; `--failure-first` on the command line wins |
 | `budget` | Optional, at the top: `{cpus: 8, mem: 4G}` replaces the machine's CPUs and available memory as the run budget; either key alone, `0` turns that limit off, and `--cpus` or `--mem` win over it ([Flags](#usage)). Checked at load |
 | `id` | Unique in the gate: letters, digits, `.`, `_`, `:` and `-`. Names the log file |
 | `run` | One shell command, or a list run in order that stops at the first failure. Each runs with `sh -c` |
@@ -1069,6 +1069,8 @@ vtc spec check .vtc/spec-plan.json .vtc/spec/* --junit junit.xml --summary summa
 vtc spec times merge .vtc/spec/* --out .vtc/spec-times.json               # cache this file for the next plan
 ```
 
+The specs that failed, or passed only on a retry, in their last recorded run go first in their shard, so a suite that is still broken says so early. The merged times carry the fact, and only the order inside a shard changes: which shard runs a spec, and so the balance, stays the same. `failure-first: false` in `vtc.yml`, or `--failure-first=false` on `vtc spec plan`, keeps path order.
+
 A shard refuses a plan of another vtc build, of other options or of a tree with other specs. `check` passes only when every shard left one record of this plan, every planned spec ran exactly once, and nothing failed. A record folder holds `record.json`, `results.json` (`vtc.spec.results/1`: each spec with its tests, attempts, times and, for Cypress, media paths relative to the folder), `junit.xml`, `times.json`, `log.txt` and, for Cypress, `results-files/`. Matrix workflows to copy: [`spec-matrix.yml`](examples/workflows/spec-matrix.yml) and [`cypress-matrix.yml`](examples/workflows/cypress-matrix.yml).
 
 **Jest.** `vtc jest` shards a Jest suite by recorded time, on one machine or across CI jobs:
@@ -1303,7 +1305,7 @@ The values of a step's `env` are not copied into `report.json`. Commands are rec
 
 <a id="failure-first-order"></a>
 
-**Failure-first order.** When a run is red, the first failure should arrive early. With more ready steps and shards than jobs, vtc starts first the ones that failed in the newest run records of the gate (the last 10 runs of the gate, the newest weighing most): a step or a shard of a step that failed, and a shard whose command names a Go package that failed. Everything else keeps its plan order, so with no failure on record, with `--serial`, with `--failure-first=false` or with `failure-first: false` in the file a run starts exactly as before. The order is a function of the records alone: the same history starts the same order. It only orders: needs and locks still hold, every step still runs, the report lists the steps in plan order, and `vtc compare` against the serial reference stays `SAME`. It does not reorder the packages inside one `go test` shard, and it adds nothing to a CI shard (`test --shard`).
+**Failure-first order.** When a run is red, the first failure should arrive early. With more ready steps and shards than jobs, vtc starts first the ones that failed in the newest run records of the gate (the last 10 runs of the gate, the newest weighing most): a step or a shard of a step that failed, and a shard whose command names a Go package that failed. Everything else keeps its plan order, so with no failure on record, with `--serial`, with `--failure-first=false` or with `failure-first: false` in the file a run starts exactly as before. The order is a function of the records alone: the same history starts the same order. It only orders: needs and locks still hold, every step still runs, the report lists the steps in plan order, and `vtc compare` against the serial reference stays `SAME`. It does not reorder the packages inside one `go test` shard, and it adds nothing to a CI shard (`test --shard`). `vtc spec plan` takes the same switch for the specs inside a shard, from the merged times ([Split steps](#spec-files)).
 
 The time to first failure is reported with every failing run: the end of the first step or shard that failed, in the summary line (`FAILED in 12s, first failure at 3.2s in test#02`), in `vtc report`, in the run record (`first_failure`, `order`) and in `vtc times` (one line per recent failing run, with its order). Compare the lines of two runs of one tree to see what the order bought; the time depends on the machine, so read it as a trend, not a limit.
 

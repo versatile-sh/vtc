@@ -55,6 +55,7 @@ var (
 		{[]string{"shards"}, "<n>", "the number of shards, one per machine or CI job"},
 		{[]string{"out"}, "<file>", "where to write the plan (default " + specPlanFile + ")"},
 		{[]string{"times"}, "<file>", "the timing file merged from earlier shards (default " + specTimesFile + ")"},
+		{[]string{"failure-first"}, "[=false]", "the specs that failed or were flaky in their last recorded run go first in their shard (default true, or failure-first: false in vtc.yml): only the order changes, never which shard runs a spec"},
 		{[]string{"json"}, "", "print the plan as JSON"},
 		gateOption, cwdOption,
 	}}
@@ -146,11 +147,12 @@ func specSplitter(env Env, step port.Step) (specsplit.Splitter, error) {
 }
 
 type specTarget struct {
-	gate     string
-	step     port.Step
-	dir      string
-	opts     spec.Options
-	splitter specsplit.Splitter
+	gate      string
+	step      port.Step
+	dir       string
+	opts      spec.Options
+	splitter  specsplit.Splitter
+	planOrder bool
 }
 
 func specTask(env Env, gateName, id string) (specTarget, error) {
@@ -170,7 +172,7 @@ func specTask(env Env, gateName, id string) (specTarget, error) {
 	if s.Split == nil || (s.Split.By != spec.Name && s.Split.By != spec.Cypress) {
 		return specTarget{}, badUsage(fmt.Sprintf("task %q is not split by specs (fix: give it split: with by: spec or by: cypress)", id))
 	}
-	t := specTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir)}
+	t := specTarget{gate: g.Name, step: s, dir: filepath.Join(env.Dir, s.Dir), planOrder: cfg.NoFailureFirst}
 	if t.opts, err = specsplit.Options(s); err != nil {
 		return specTarget{}, err
 	}
@@ -184,6 +186,8 @@ func specPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	shards := flags.Int("shards", 0, "")
 	out := flags.String("out", specPlanFile, "")
 	timesPath := flags.String("times", "", "")
+	var failureFirst switchFlag
+	flags.Var(&failureFirst, "failure-first", "")
 	asJSON := flags.Bool("json", false, "")
 	gate := flags.String("gate", "", "")
 	cwd := flags.String("cwd", "", "")
@@ -212,6 +216,9 @@ func specPlanCmd(ctx context.Context, env Env, args []string, stdout io.Writer) 
 	source, err := specTimes(env, t, *timesPath, &in)
 	if err != nil {
 		return err
+	}
+	if !failureFirst.orElse(!t.planOrder) {
+		in.Ended = nil
 	}
 	layout, err := spec.Build(in)
 	if err != nil {
@@ -268,11 +275,12 @@ func specTimes(env Env, t specTarget, path string, in *spec.Input) (string, erro
 	case foreign && explicit:
 		return "", badUsage(fmt.Sprintf("%s holds the times of task %q by %s, not of %q by %s (fix: keep one timing file per task, or remove this one)", path, f.Step, f.Splitter, t.step.ID, t.step.Split.By))
 	case err == nil && !foreign:
-		in.Times = map[string]time.Duration{}
+		in.Times, in.Ended = map[string]time.Duration{}, map[string]string{}
 		for _, s := range in.Specs {
 			if d, ok := f.Estimate(s.Path); ok {
 				in.Times[s.Path] = d
 			}
+			in.Ended[s.Path] = f.Ended(s.Path)
 		}
 		if d, ok := f.StartupCost(); ok && !t.opts.Timed {
 			in.Start = d

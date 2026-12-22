@@ -299,6 +299,7 @@ func normalizeLoaded(f *File) {
 			unit.Samples[i].At = unit.Samples[i].At.UTC()
 		}
 		unit.Samples = trimSamples(unit.Samples, f.Keep)
+		unit.Last = unit.Last.utc()
 		f.Units[name] = unit
 	}
 	for pkg, cost := range f.Build {
@@ -321,6 +322,13 @@ func normalizeLoaded(f *File) {
 	f.Machines = canonMachines(f.Machines)
 }
 
+func (o *Outcome) utc() *Outcome {
+	if o == nil {
+		return nil
+	}
+	return &Outcome{At: o.At.UTC(), Result: o.Result}
+}
+
 func utcSamples(in []Sample, keep int) []Sample {
 	out := append([]Sample(nil), in...)
 	for i := range out {
@@ -335,13 +343,13 @@ func canonUnit(unit Unit, keep int) (Unit, bool) {
 		samples[i].At = samples[i].At.UTC()
 	}
 	samples = trimSamples(samples, keep)
-	if len(samples) == 0 && unit.Seen == 0 && !unit.NoCut {
+	if len(samples) == 0 && unit.Seen == 0 && !unit.NoCut && unit.Last == nil {
 		return Unit{}, false
 	}
 	if samples == nil {
 		samples = []Sample{}
 	}
-	return Unit{Samples: samples, Seen: unit.Seen, NoCut: unit.NoCut}, true
+	return Unit{Samples: samples, Seen: unit.Seen, NoCut: unit.NoCut, Last: unit.Last.utc()}, true
 }
 
 func (f File) canonHead() File {

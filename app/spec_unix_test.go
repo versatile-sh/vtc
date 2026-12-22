@@ -181,6 +181,52 @@ func TestSpecShardsAcrossMachinesRunEverySpecOnce(t *testing.T) {
 	}
 }
 
+func TestASpecThatFailedLastGoesFirstInItsShard(t *testing.T) {
+	broken := `<testcase name="t1" time="1"><failure message="no"/></testcase>`
+	dir, env := specProject(t, map[string]string{"tests/s4.spec": broken})
+	if r := cli(t, env, "spec", "plan", "api", "--shards", "1"); r.code != app.ExitOK {
+		t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	dirs := shards(t, env, 1, app.ExitFail)
+	if r := cli(t, env, append([]string{"spec", "times", "merge"}, dirs...)...); r.code != app.ExitOK {
+		t.Fatalf("times: %s%s", r.stdout, r.stderr)
+	}
+	planned := func(args ...string) (specs [][]string, plan spec.Plan) {
+		t.Helper()
+		r := cli(t, env, append([]string{"spec", "plan", "api", "--shards", "2", "--json"}, args...)...)
+		plan, err := spec.ParsePlan([]byte(r.stdout))
+		if err != nil {
+			t.Fatalf("%v\n%s%s", err, r.stdout, r.stderr)
+		}
+		for _, s := range plan.Shards {
+			specs = append(specs, s.Specs)
+		}
+		return specs, plan
+	}
+	inOrder, _ := planned("--failure-first=false")
+	first, plan := planned()
+	at := slices.IndexFunc(first, func(s []string) bool { return slices.Contains(s, "tests/s4.spec") })
+	if len(first[at]) < 2 || first[at][0] != "tests/s4.spec" || inOrder[at][0] == "tests/s4.spec" || !strings.Contains(strings.Join(plan.Notes, " "), "1 of 6 specs failed or were flaky in their last recorded run") {
+		t.Errorf("the spec that failed must go first: %v, in path order %v\n%v", first, inOrder, plan.Notes)
+	}
+	for i, specs := range first {
+		if !slices.Equal(slices.Sorted(slices.Values(specs)), inOrder[i]) {
+			t.Errorf("shard %d changed its specs: %v and %v", i, specs, inOrder[i])
+		}
+	}
+	log := filepath.Join(t.TempDir(), "given")
+	shards(t, withEnv(env, "RUNNER_LOG="+log), 2, -1)
+	if given, err := os.ReadFile(log); err != nil || strings.Split(string(given), "\n")[at] != strings.Join(first[at], " ") {
+		t.Errorf("the runner must get the specs in the order of the plan: %v\n%s", err, given)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "vtc.yml"), []byte(strings.Replace(specYML, "version: 1\n", "version: 1\nfailure-first: false\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if off, _ := planned(); !slices.EqualFunc(off, inOrder, slices.Equal) {
+		t.Errorf("failure-first: false in vtc.yml must keep path order: %v", off)
+	}
+}
+
 func TestNamesReachTheRunnerAsListed(t *testing.T) {
 	for _, task := range []string{"classes", "filter"} {
 		t.Run(task, func(t *testing.T) {

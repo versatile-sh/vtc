@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/versatile-sh/vtc/internal/split/partition"
+	"github.com/versatile-sh/vtc/internal/timing"
 )
 
 const (
@@ -15,12 +16,13 @@ const (
 	defaultCost = time.Second
 )
 
-// Input is the specs to pack into Count shards, or shards of Target each: Unit says what they are, Times are recorded times by path,
-// Start is what a shard takes to start, PerSpec what a spec costs beside its time, and Default the time of one with no time and no size.
+// Input is the specs to pack into Count shards, or shards of Target each: Unit says what they are, Times and Ended are the time and end of
+// the last runs by path, Start is what a shard takes to start, PerSpec what a spec costs beside its time, Default the time of an unknown one.
 type Input struct {
 	Unit    string
 	Specs   []File
 	Times   map[string]time.Duration
+	Ended   map[string]string
 	Count   int
 	Target  time.Duration
 	Start   time.Duration
@@ -29,14 +31,16 @@ type Input struct {
 }
 
 // PlannedSpec is one spec of a plan with its estimate; Known is false when the estimate is a guess, from its size when it has one.
+// Last is timing.Failed or timing.Flaky for a spec that its last recorded run left so, which goes first in its shard.
 type PlannedSpec struct {
 	Path       string `json:"path"`
 	Size       int64  `json:"size,omitempty"`
 	EstimateMS int64  `json:"estimate_ms"`
 	Known      bool   `json:"known"`
+	Last       string `json:"last,omitempty"`
 }
 
-// PlannedShard is the specs one shard runs, in path order, and its estimated time; Index starts at 0.
+// PlannedShard is the specs one shard runs, in the order it runs them, and its estimated time; Index starts at 0.
 type PlannedShard struct {
 	Index      int      `json:"index"`
 	Specs      []string `json:"specs"`
@@ -53,7 +57,7 @@ type Layout struct {
 }
 
 // Build packs every spec into exactly one shard so the heaviest shard is as light as possible; the same input gives the same shards.
-// A spec weighs at least a millisecond, so specs that took no time are spread out too; a shard may still be left with none.
+// Ended changes the order inside a shard, never its specs. A spec weighs at least a millisecond, and a shard may be left with none.
 func Build(in Input) (Layout, error) {
 	if len(in.Specs) == 0 {
 		return Layout{}, fmt.Errorf("%w to plan (fix: check files or list)", ErrNoSpecs)
@@ -80,8 +84,15 @@ func Build(in Input) (Layout, error) {
 		return Layout{}, fmt.Errorf("%w: %w (fix: list each spec once)", ErrInvalidInput, err)
 	}
 	out.Method, out.Balanced = packed.Method, guessed < len(items)
+	early := 0
+	for i := range out.Specs {
+		if ended := in.Ended[out.Specs[i].Path]; ended == timing.Failed || ended == timing.Flaky {
+			out.Specs[i].Last = ended
+			early++
+		}
+	}
 	for i, bin := range packed.Bins {
-		shard := PlannedShard{Index: i, Specs: slices.Clone(bin.IDs)}
+		shard := PlannedShard{Index: i, Specs: failedFirst(bin.IDs, in.Ended)}
 		if len(bin.IDs) > 0 {
 			shard.EstimateMS = (bin.Weight + in.Start).Milliseconds()
 		} else {
@@ -99,6 +110,9 @@ func Build(in Input) (Layout, error) {
 	case guessed > 0:
 		out.Notes = append(out.Notes, fmt.Sprintf("%d of %d specs have no recorded time and are estimated from their size", guessed, len(items)))
 	}
+	if early > 0 {
+		out.Notes = append(out.Notes, fmt.Sprintf("%d of %d specs failed or were flaky in their last recorded run and go first in their shard", early, len(items)))
+	}
 	if share := total / time.Duration(min(count, len(items))); count > 1 {
 		for i, it := range items {
 			if out.Specs[i].Known && it.Weight > share {
@@ -108,6 +122,11 @@ func Build(in Input) (Layout, error) {
 		}
 	}
 	return out, nil
+}
+
+func failedFirst(specs []string, ended map[string]string) []string {
+	rank := map[string]int{timing.Failed: -2, timing.Flaky: -1}
+	return slices.SortedStableFunc(slices.Values(specs), func(a, b string) int { return rank[ended[a]] - rank[ended[b]] })
 }
 
 func countFor(total, room time.Duration, most int) int {

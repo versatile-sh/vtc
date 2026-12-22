@@ -143,6 +143,23 @@ func TestCypressFailuresAreNamed(t *testing.T) {
 	if s := bySpec(t, all, "broken/empty.cy.js"); len(s.Tests) != 0 {
 		t.Errorf("a spec with no tests: %+v", s)
 	}
+	if r := cli(t, env, "spec", "times", "merge", ".vtc/spec/0", ".vtc/spec/1"); r.code != app.ExitOK {
+		t.Fatalf("times: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	again, _ := cypressShards(t, env, "broken", "1", ".vtc/spec/0")
+	if order := inStartOrder(t, again); !slices.Equal(order, []string{"broken/compile.cy.js", "broken/fail.cy.js", "broken/hook.cy.js", "broken/empty.cy.js"}) {
+		t.Errorf("Cypress must run the specs that failed last time first, got %v", order)
+	}
+}
+
+func inStartOrder(t *testing.T, all []spec.SpecResult) []string {
+	t.Helper()
+	for _, s := range all {
+		if s.StartedAt == nil {
+			t.Fatalf("Cypress did not tell when it started %s", s.Path)
+		}
+	}
+	return spec.Results{Specs: slices.SortedFunc(slices.Values(all), func(a, b spec.SpecResult) int { return a.StartedAt.Compare(*b.StartedAt) })}.Paths()
 }
 
 func TestCypressSpecsThatFilesMissesFailTheShard(t *testing.T) {

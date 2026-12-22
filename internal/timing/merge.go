@@ -6,7 +6,7 @@ import (
 )
 
 // Merge unions timing files: identical samples (unit, run time, duration, verdict) count once, then the last N by run time are
-// kept; plan generations and Seen take the largest. The same inputs encode the same in any order. N is the largest keep.
+// kept; plan generations and Seen take the largest, and Last the newest. The same inputs encode the same in any order. N is the largest keep.
 func Merge(paths ...string) (File, error) {
 	var m Merger
 	for _, path := range paths {
@@ -63,6 +63,7 @@ func (m *Merger) Add(f File) error {
 		acc.Samples = append(acc.Samples, unit.Samples...)
 		acc.Seen = max(acc.Seen, unit.Seen)
 		acc.NoCut = acc.NoCut || unit.NoCut
+		acc.Last = newest(acc.Last, unit.Last)
 		out.Units[name] = acc
 	}
 	for pkg, cost := range f.Build {
@@ -91,7 +92,8 @@ func (m *Merger) File() File {
 	for name, unit := range out.Units {
 		slices.SortFunc(unit.Samples, compareSamples)
 		unit.Samples = trimSamples(slices.CompactFunc(unit.Samples, func(a, b Sample) bool { return compareSamples(a, b) == 0 }), keep)
-		if len(unit.Samples) == 0 && !unit.NoCut {
+		unit.Last = unit.last()
+		if len(unit.Samples) == 0 && !unit.NoCut && unit.Last == nil {
 			delete(out.Units, name)
 			continue
 		}

@@ -33,7 +33,7 @@ var descriptions = map[string]string{
 	"file":                "vtc.yml: the gates of a project, read by vtc.",
 	"file.version":        "The format version. Always 1.",
 	"file.affected":       "false makes every run take every package of its go test steps, as --all does.",
-	"file.failure-first":  "false keeps plan order: by default a run starts first the ready steps and shards that failed in recent runs.",
+	"file.failure-first":  "false keeps plan order: by default a run starts first the ready steps and shards that failed in recent runs, and spec plan puts first in each shard the specs that failed or were flaky in their last one.",
 	"file.budget":         "Replaces the machine's CPUs and available memory as the run budget. --cpus and --mem win over it.",
 	"file.gates":          "Named gates. Each has steps; a gate named check is the default.",
 	"budgetDef":           "The run budget.",

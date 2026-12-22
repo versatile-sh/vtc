@@ -12,6 +12,7 @@ import (
 
 	"github.com/versatile-sh/vtc/internal/balance"
 	"github.com/versatile-sh/vtc/internal/split/spec"
+	"github.com/versatile-sh/vtc/internal/timing"
 )
 
 func files(n int) []spec.File {
@@ -103,6 +104,46 @@ func TestBuildIsTheSameWhateverTheOrder(t *testing.T) {
 	slices.Reverse(in.Specs)
 	if got := build(t, in); !reflect.DeepEqual(got, want) {
 		t.Errorf("another order gave another plan:\n%+v\n%+v", got, want)
+	}
+}
+
+func TestSpecsThatFailedGoFirstAndNoSpecChangesShard(t *testing.T) {
+	in := spec.Input{Specs: files(23), Count: 4, Times: map[string]time.Duration{}}
+	for i, f := range in.Specs {
+		in.Times[f.Path] = time.Duration(1+i*7%11) * time.Second
+	}
+	plain := build(t, in)
+	in.Ended = map[string]string{"s05.py": timing.Flaky, "s07.py": timing.Failed, "s12.py": timing.Failed, "s18.py": timing.Failed, "s21.py": timing.Flaky, "gone.py": timing.Failed}
+	first := build(t, in)
+	moved := false
+	for i, shard := range first.Shards {
+		was := plain.Shards[i]
+		if !slices.Equal(slices.Sorted(slices.Values(shard.Specs)), was.Specs) || shard.EstimateMS != was.EstimateMS {
+			t.Errorf("shard %d holds %v, and %v without the order", i, shard.Specs, was.Specs)
+		}
+		var want []string
+		for _, ended := range []string{timing.Failed, timing.Flaky, ""} {
+			for _, p := range was.Specs {
+				if in.Ended[p] == ended {
+					want = append(want, p)
+				}
+			}
+		}
+		if !slices.Equal(shard.Specs, want) {
+			t.Errorf("shard %d runs %v, want %v", i, shard.Specs, want)
+		}
+		moved = moved || !slices.Equal(want, was.Specs)
+	}
+	if !moved {
+		t.Error("no shard changed its order, so this proves nothing")
+	}
+	if first.Method != plain.Method || !strings.Contains(strings.Join(first.Notes, " "), "5 of 23 specs failed or were flaky in their last recorded run") {
+		t.Errorf("got %s, %v", first.Method, first.Notes)
+	}
+	for _, s := range first.Specs {
+		if s.Last != in.Ended[s.Path] {
+			t.Errorf("%s: last %q, want %q", s.Path, s.Last, in.Ended[s.Path])
+		}
 	}
 }
 

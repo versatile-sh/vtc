@@ -103,6 +103,11 @@ func (s SpecResult) Failed() bool {
 	return s.Error != "" || slices.ContainsFunc(s.Tests, func(t TestResult) bool { return t.Result == Fail })
 }
 
+// Flaky reports whether the spec passed and one of its tests only on a retry.
+func (s SpecResult) Flaky() bool {
+	return !s.Failed() && slices.ContainsFunc(s.Tests, TestResult.Flaky)
+}
+
 // Failed reports whether a spec failed or the results prove nothing.
 func (r Results) Failed() bool {
 	return len(r.Problems) > 0 || slices.ContainsFunc(r.Specs, SpecResult.Failed)
@@ -151,11 +156,21 @@ func (r Results) Paths() []string {
 	return out
 }
 
-// TimingRun is the time of each spec that passed and told one; a failed spec tells nothing about how long it takes.
+// TimingRun is the time of each spec that passed and told one, and which specs failed or were flaky; a failed spec tells nothing
+// about how long it takes.
 func (r Results) TimingRun(at time.Time) timing.Run {
-	run := timing.Run{At: at}
+	run := timing.Run{At: at, Ended: map[string]string{}}
 	for _, s := range r.Specs {
-		if !s.Failed() && s.MS != nil {
+		switch {
+		case s.Failed():
+			run.Ended[s.Path] = timing.Failed
+			continue
+		case s.Flaky():
+			run.Ended[s.Path] = timing.Flaky
+		case s.MS == nil:
+			run.Ended[s.Path] = timing.Passed
+		}
+		if s.MS != nil {
 			run.Units = append(run.Units, timing.Result{Unit: s.Path, Milliseconds: *s.MS, Pass: true})
 		}
 	}

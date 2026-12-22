@@ -396,6 +396,7 @@ vtc.spec.plan/1  the plan file spec plan <task> --shards n writes (default .vtc/
   .specs[].size? int
   .specs[].estimate_ms int
   .specs[].known bool
+  .specs[].last? string
   .overhead_ms int
   .method string
   .balanced bool
