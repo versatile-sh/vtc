@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -18,7 +19,12 @@ import (
 //go:embed cypress.js
 var CypressDriver string
 
-const cypressFile = "cypress.json"
+const (
+	cypressDriver    = "vtc.cjs"
+	cypressFile      = "cypress.json"
+	cypressEvents    = "events"
+	cypressCancelled = "cancelled"
+)
 
 var cypressRefused = map[string]string{
 	"--spec": "vtc chooses the specs of each shard", "-s": "vtc chooses the specs of each shard",
@@ -63,8 +69,16 @@ type cypressReport struct {
 	Include []string      `json:"include"`
 	Exclude []string      `json:"exclude"`
 	Runs    []cypressSpec `json:"runs"`
-	Stopped int           `json:"stopped"`
-	Waiting []string      `json:"waiting"`
+
+	stopped int
+	waiting []string
+}
+
+type cypressEvent struct {
+	cypressReport
+	Specs   []string     `json:"specs"`
+	Run     *cypressSpec `json:"run"`
+	Stopped int          `json:"stopped"`
 }
 
 type cypressSpec struct {
@@ -138,6 +152,52 @@ func (o Options) collectCypress(dir, results, record string) (Results, error) {
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		return Results{}, refuse("the results of Cypress are not JSON: "+err.Error(), "read the log of the shard and run it again")
 	}
+	if rep.Error != "" {
+		told, err := toldByCypress(results)
+		if err != nil {
+			return Results{}, err
+		}
+		if told.stopped > 0 {
+			rep = told
+		}
+	}
+	out, err := rep.results(folders(dir), folders(record))
+	if err != nil {
+		return Results{}, err
+	}
+	if rep.Error != "" {
+		out.Problems = append(out.Problems, "Cypress could not run: "+plain(rep.Error)+" (fix: read the log of the shard, which holds what Cypress printed, such as a browser that is not installed, a configuration that does not load or a spec outside specPattern)")
+		return out, nil
+	}
+	return o.withPattern(dir, rep, out)
+}
+
+func toldByCypress(results string) (cypressReport, error) {
+	raw, err := os.ReadFile(filepath.Clean(filepath.Join(results, cypressEvents)))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return cypressReport{}, err
+	}
+	var rep cypressReport
+	for line := range bytes.Lines(raw) {
+		var e cypressEvent
+		switch {
+		case json.Unmarshal(line, &e) != nil:
+		case e.Run != nil:
+			rep.Runs = append(rep.Runs, *e.Run)
+		case e.Stopped > 0:
+			rep.stopped = e.Stopped
+		case e.Specs != nil:
+			rep = e.cypressReport
+			rep.waiting = e.Specs
+		}
+	}
+	rep.waiting = slices.DeleteFunc(rep.waiting, func(p string) bool {
+		return slices.ContainsFunc(rep.Runs, func(r cypressSpec) bool { return r.Spec == p })
+	})
+	return rep, nil
+}
+
+func (rep cypressReport) results(at, kept bases) (Results, error) {
 	out := Results{Runner: Cypress, RunnerVersion: rep.Version, Specs: []SpecResult{}}
 	if rep.Browser.Name != "" {
 		out.Browser = &Browser{Name: rep.Browser.Name, Version: rep.Browser.Version}
@@ -145,11 +205,6 @@ func (o Options) collectCypress(dir, results, record string) (Results, error) {
 	if len(rep.Include) > 0 {
 		out.Pattern = &Pattern{Include: rep.Include, Exclude: append([]string{}, rep.Exclude...)}
 	}
-	if rep.Error != "" {
-		out.Problems = append(out.Problems, "Cypress could not run: "+plain(rep.Error)+" (fix: read the log of the shard, which holds what Cypress printed, such as a browser that is not installed, a configuration that does not load or a spec outside specPattern)")
-		return out, nil
-	}
-	at, kept := folders(dir), folders(record)
 	seen := map[string]bool{}
 	for _, r := range rep.Runs {
 		s, err := r.result(at, kept)
@@ -163,13 +218,18 @@ func (o Options) collectCypress(dir, results, record string) (Results, error) {
 		seen[s.Path] = true
 		out.Specs = append(out.Specs, s)
 	}
-	if rep.Stopped > 0 {
-		for i, p := range rep.Waiting {
-			rep.Waiting[i] = at.relative(filepath.ToSlash(p))
+	if rep.stopped > 0 {
+		waiting := make([]string, len(rep.waiting))
+		for i, p := range rep.waiting {
+			waiting[i] = at.relative(filepath.ToSlash(p))
 		}
-		out.NotRun = StoppedAfter(rep.Stopped, rep.Waiting)
+		out.NotRun = StoppedAfter(rep.stopped, waiting)
 	}
-	odd, err := o.unplanned(dir, at, rep, out.Specs)
+	return out, nil
+}
+
+func (o Options) withPattern(dir string, rep cypressReport, out Results) (Results, error) {
+	odd, err := o.unplanned(dir, folders(dir), rep, out.Specs)
 	if errors.Is(err, ErrInvalidInput) {
 		odd, err = problemOf(err), nil
 	}

@@ -266,6 +266,32 @@ func (o Options) Collect(dir, results, record string, planned, listed []string) 
 	return o.judged(out, planned), nil
 }
 
+// Interrupted is Collect for a shard that was stopped while its command ran; given holds why and every spec of the command. Only what Cypress
+// told of a spec as it ended counts: a command that is stopped may write a JUnit file that hides which spec it cut short.
+func (o Options) Interrupted(dir, results, record string, given *NotRun) (Results, error) {
+	if o.By != Cypress {
+		return Results{Runner: o.By, Specs: []SpecResult{}, NotRun: given}, nil
+	}
+	told, err := toldByCypress(results)
+	if err != nil {
+		return Results{}, err
+	}
+	out, err := told.results(folders(dir), folders(record))
+	if errors.Is(err, ErrInvalidInput) {
+		return Broken(o.By, err), nil
+	}
+	if err != nil {
+		return Results{}, err
+	}
+	if out.NotRun == nil {
+		out.NotRun = &NotRun{Reason: given.Reason, Specs: given.Specs}
+	}
+	if out = o.judged(out, given.Specs); out.NotRun != nil && len(told.Include) == 0 {
+		return out, nil
+	}
+	return o.withPattern(dir, told, out)
+}
+
 func (o Options) judged(out Results, planned []string) Results {
 	out.Specs = sortedSpecs(out.Specs)
 	ran := out.Paths()
@@ -365,7 +391,7 @@ func (o Options) missingFix() string {
 
 func (o Options) collectJUnit(dir, results string, listed []string) (Results, error) {
 	files, err := walk(results, func(string) bool { return true }, true)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Results{}, err
 	}
 	var docs, others []string

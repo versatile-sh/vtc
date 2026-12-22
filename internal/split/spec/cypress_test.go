@@ -62,7 +62,9 @@ const main = async () => {
   await fire('before:run', { config, cypressVersion, browser: { name: browserName, version: browserVersion }, specs: runs.map((run) => run.spec) })
   for (const run of runs) {
     await fire('before:spec', run.spec)
-    await fire('after:spec', run.spec, run)
+    const stopped = run.spec.relative === process.env.STAND_IN_STOPS_IN
+    while (stopped && !fs.existsSync(path.join(project, 'go'))) await new Promise((resolve) => setTimeout(resolve, 5))
+    await fire('after:spec', run.spec, stopped ? { ...run, error: 'the browser just crashed', tests: null } : run)
   }
 }
 
@@ -326,7 +328,7 @@ func TestAConfigurationThatVtcCannotWrapRunsAsItIs(t *testing.T) {
 		"no configuration": {map[string]string{}, 1, ""},
 		"two of them":      {map[string]string{"cypress.config.js": "", "cypress.config.ts": ""}, 1, ""},
 		"one that throws":  {map[string]string{"cypress.config.js": "throw new Error('needs a variable')"}, 2, "needs a variable"},
-		"not an object":    {map[string]string{"cypress.config.js": "module.exports = () => ({ e2e: {} })"}, 2, "vtc: Cypress did not start with the configuration that vtc puts around the one of the project; starting it with the one of the project, so progress.ndjson tells of its specs only at the end and max-failures does not stop it\n"},
+		"not an object":    {map[string]string{"cypress.config.js": "module.exports = () => ({ e2e: {} })"}, 2, "vtc: Cypress did not start with the configuration that vtc puts around the one of the project; starting it with the one of the project, so progress.ndjson tells of its specs only at the end, a cancelled shard keeps none of them, and max-failures does not stop it\n"},
 	} {
 		c.more["progress"], c.more["max-failures"] = "", "1"
 		run := drive(t, "green", []string{"cypress/e2e/*.cy.js"}, planned, c.more)

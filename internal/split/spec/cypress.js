@@ -8,6 +8,7 @@ const beside = {
   settings: path.join(__dirname, 'settings.json'),
   config: { module: path.join(__dirname, 'config.mjs'), common: path.join(__dirname, 'config.cjs') },
   events: path.join(__dirname, 'events'),
+  cancelled: path.join(__dirname, 'cancelled'),
   report: path.join(__dirname, 'cypress.json'),
 }
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : [])
@@ -82,7 +83,7 @@ const handlersOf = (max) => {
   let failed = 0
   const once = (event, handler) => (subject, ...rest) => {
     const key = `${event} ${subject?.relative}`
-    if (seen.has(key)) return
+    if (seen.has(key) || fs.existsSync(beside.cancelled)) return
     seen.add(key)
     handler(subject, ...rest)
   }
@@ -200,15 +201,6 @@ const reportOf = (result) => ({
   runs: list(result.runs).map(runOf),
 })
 
-const stoppedReport = () => {
-  if (!fs.existsSync(beside.events)) return undefined
-  const [{ specs, ...began }, ...events] = fs.readFileSync(beside.events, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
-  const stop = events.find(({ stopped }) => stopped)
-  if (!stop) return undefined
-  const runs = events.flatMap(({ run }) => run || [])
-  return { ...began, ...stop, runs, waiting: specs.filter((spec) => !runs.some((run) => run.spec === spec)) }
-}
-
 const main = async ([given, ...specs]) => {
   prepare()
   const { args, max } = JSON.parse(given)
@@ -217,13 +209,13 @@ const main = async ([given, ...specs]) => {
   const configFile = process.env.VTC_SPEC_PROGRESS || max ? configAround(options.configFile, max) : undefined
   let result = await cypress.run(configFile ? { ...options, configFile } : options)
   if (configFile && isRefused(result) && !fs.existsSync(beside.events)) {
-    const lost = [process.env.VTC_SPEC_PROGRESS && 'progress.ndjson tells of its specs only at the end', max && 'max-failures does not stop it']
-    console.error(`vtc: Cypress did not start with the configuration that vtc puts around the one of the project; starting it with the one of the project, so ${lost.filter(Boolean).join(' and ')}`)
+    const lost = [process.env.VTC_SPEC_PROGRESS && 'progress.ndjson tells of its specs only at the end', process.env.VTC_SPEC_PROGRESS && 'a cancelled shard keeps none of them', max && 'max-failures does not stop it']
+    console.error(`vtc: Cypress did not start with the configuration that vtc puts around the one of the project; starting it with the one of the project, so ${new Intl.ListFormat('en').format(lost.filter(Boolean))}`)
     result = await cypress.run(options)
   }
-  const report = (isRefused(result) && stoppedReport()) || reportOf(result)
+  const report = reportOf(result)
   fs.writeFileSync(beside.report, JSON.stringify(report))
-  if (report.error || report.stopped || result.totalFailed > 0 || report.runs.some(isFailed)) {
+  if (report.error || result.totalFailed > 0 || report.runs.some(isFailed)) {
     process.exitCode = 1
   }
 }
