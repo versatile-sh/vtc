@@ -383,6 +383,35 @@ func (e cancelsAfter) Execute(ctx context.Context, inv port.Invocation) port.Out
 	return out
 }
 
+func TestAShardWhoseShellDiedIsCancelledInCI(t *testing.T) {
+	line := `"$0" spec test --shard 0; echo "the shell went on"`
+	s := stoppableShard(t, eachSpec, nil)
+	s.env = withEnv(s.env, "SLOW="+s.given[1], "CI=true")
+	shell, out := s.start("sh", "-c", line, os.Args[0])
+	s.wait(".vtc/started")
+	if err := shell.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = shell.Wait()
+	s.wait(s.record(0) + "/record.json")
+	s.checkStopped(result{code: app.ExitFail, stdout: out.String()}, "was cancelled", 1)
+
+	s.env = withEnv(s.env, "CI=")
+	s.remove(s.record(0))
+	shell, _ = s.start("sh", "-c", line, os.Args[0])
+	s.wait(".vtc/started")
+	if err := shell.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	s.put(".vtc/go", "")
+	_ = shell.Wait()
+	s.wait(s.record(0) + "/record.json")
+	if got, rec := s.left(); rec.ExitCode != app.ExitOK || len(got.Specs) != len(s.given) {
+		t.Errorf("outside CI a shard goes on when its shell ends: %+v, %+v", rec, got)
+	}
+}
+
 func TestAShardCancelledWhileItListsItsSpecsKeepsTheEarlierOnes(t *testing.T) {
 	slowList := `          list: "if [ -n \"$SLOW\" ]; then echo x > .vtc/started; sleep 60; fi; find tests -name '*.spec'"` + "\n"
 	s := stoppableShard(t, func(yml string) string {

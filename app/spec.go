@@ -306,6 +306,8 @@ func specTimes(env Env, t specTarget, path string, in *spec.Input) (string, erro
 }
 
 func specTestCmd(ctx context.Context, env Env, args []string, stdout io.Writer) error {
+	ctx, release := whileParentLives(ctx, env)
+	defer release()
 	c := specTestForm
 	flags := flagSet(c)
 	planPath := flags.String("plan", specPlanFile, "")
