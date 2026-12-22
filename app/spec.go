@@ -563,8 +563,11 @@ func specCheckCmd(env Env, args []string, stdout io.Writer) error {
 	if len(v.Incomplete) == 0 {
 		fmt.Fprintf(stdout, "ok       every one of the %s ran exactly once\n", plural(v.Planned, "spec"))
 	}
-	for _, why := range v.Failures {
+	for _, why := range slices.Concat(v.Failures, v.Over) {
 		fmt.Fprintf(stdout, "FAIL     %s\n", why)
+	}
+	for _, why := range v.Within {
+		fmt.Fprintf(stdout, "allowed  %s\n", why)
 	}
 	failed, flaky := v.Lines()
 	for _, l := range failed {

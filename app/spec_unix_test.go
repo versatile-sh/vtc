@@ -289,6 +289,33 @@ func TestSpecCheckFailsWhenAShardHidesOrDropsWork(t *testing.T) {
 	}
 }
 
+func TestSpecCheckKeepsToTheLimitsOfTheConfiguration(t *testing.T) {
+	broken := map[string]string{"tests/s1.spec": `<testcase name="t"><failure message="boom"/></testcase>`}
+	for limits, c := range map[string]struct {
+		code int
+		want string
+	}{
+		"":                                      {app.ExitFail, "FAIL     shard 0 exited 1\n"},
+		"max-failed: 0":                         {app.ExitFail, "FAIL     1 failed test, over the limit of 0 that max-failed sets (fix: "},
+		"max-failed: 1\n          max-flaky: 0": {app.ExitOK, "allowed  1 failed test, within the limit of 1 that max-failed sets\n"},
+	} {
+		t.Run(limits, func(t *testing.T) {
+			_, env := specProject(t, broken)
+			yml := strings.Replace(specYML, "          command: sh runner.sh {results} {specs}\n", "          command: sh runner.sh {results} {specs}\n          "+limits+"\n", 1)
+			if err := os.WriteFile(filepath.Join(env.Dir, "vtc.yml"), []byte(yml), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if r := cli(t, env, "spec", "plan", "api", "--shards", "1"); r.code != app.ExitOK {
+				t.Fatalf("plan: %d\n%s%s", r.code, r.stdout, r.stderr)
+			}
+			r := cli(t, env, append([]string{"spec", "check", ".vtc/spec-plan.json"}, shards(t, env, 1, app.ExitFail)...)...)
+			if r.code != c.code || !strings.Contains(r.stdout, c.want) || !strings.Contains(r.stdout, "fail     tests/s1.spec › t: boom") {
+				t.Errorf("want exit %d and %q, got %d\n%s%s", c.code, c.want, r.code, r.stdout, r.stderr)
+			}
+		})
+	}
+}
+
 func TestAShardThatIsKilledLeavesResultsThatSaySo(t *testing.T) {
 	killed := strings.Replace(specYML, "command: sh runner.sh {results} {specs}", "command: \"rmdir {results}; kill -9 $$; exit; : {specs}\"", 1)
 	dir, env := specProject(t, map[string]string{"vtc.yml": killed})

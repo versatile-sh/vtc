@@ -311,6 +311,65 @@ func TestCheckFailsAFailedShardAndAFailedTest(t *testing.T) {
 	}
 }
 
+func TestLimitsAllowFailedAndFlakyTestsAndNothingElse(t *testing.T) {
+	fail := func(r *spec.Results, spc, tests int) {
+		for i := range tests {
+			r.Specs[spc].Tests = append(r.Specs[spc].Tests, spec.TestResult{Name: fmt.Sprintf("bad %d", i), Result: spec.Fail})
+		}
+	}
+	retry := func(r *spec.Results, spc int) { r.Specs[spc].Tests[0].Attempts = []string{"failed", "passed"} }
+	for name, c := range map[string]struct {
+		failed, flaky string
+		exit          int
+		change        func(*spec.Results)
+		ok            bool
+		over, within  string
+		failures      []string
+	}{
+		"no limit":                     {exit: 1, change: func(r *spec.Results) { fail(r, 0, 1) }, failures: []string{"shard 1 exited 1"}},
+		"flaky without a limit":        {change: func(r *spec.Results) { retry(r, 0); retry(r, 1) }, ok: true},
+		"failed at the limit":          {failed: "2", exit: 1, change: func(r *spec.Results) { fail(r, 0, 1); fail(r, 1, 1) }, ok: true, within: "2 failed tests, within the limit of 2 that max-failed sets"},
+		"failed over the limit":        {failed: "2", exit: 1, change: func(r *spec.Results) { fail(r, 0, 3) }, over: "3 failed tests, over the limit of 2 that max-failed sets (fix: ", failures: []string{"shard 1 exited 1"}},
+		"no failed test is allowed":    {failed: "0", exit: 1, change: func(r *spec.Results) { fail(r, 0, 1) }, over: "1 failed test, over the limit of 0 that max-failed sets (fix: ", failures: []string{"shard 1 exited 1"}},
+		"a limit with nothing to say":  {failed: "0", flaky: "0", change: func(*spec.Results) {}, ok: true},
+		"flaky at the limit":           {flaky: "2", change: func(r *spec.Results) { retry(r, 0); retry(r, 1) }, ok: true, within: "2 flaky tests, within the limit of 2 that max-flaky sets"},
+		"flaky over the limit":         {flaky: "1", change: func(r *spec.Results) { retry(r, 0); retry(r, 1) }, over: "2 flaky tests, over the limit of 1 that max-flaky sets (fix: "},
+		"flaky over, failed within":    {failed: "1", flaky: "0", exit: 1, change: func(r *spec.Results) { fail(r, 0, 1); retry(r, 1) }, over: "1 flaky test, over the limit of 0", within: "1 failed test, within the limit of 1"},
+		"a spec that broke":            {failed: "9", exit: 1, change: func(r *spec.Results) { r.Specs[0].Error = "does not compile" }, failures: []string{"shard 1 exited 1"}},
+		"a spec that broke and a test": {failed: "9", exit: 1, change: func(r *spec.Results) { fail(r, 1, 1); r.Specs[0].Error = "does not compile" }, within: "1 failed test, within the limit of 9", failures: []string{"shard 1 exited 1"}},
+		"an exit nobody explains":      {failed: "9", exit: 3, change: func(*spec.Results) {}, failures: []string{"shard 1 exited 3 and names no failed test (fix: read its log)"}},
+		"an exit that hides a failure": {failed: "9", change: func(r *spec.Results) { fail(r, 0, 1) }, within: "1 failed test, within the limit of 9", failures: []string{"shard 1 exited 0 with failed tests (fix: run the shard again with vtc)"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, id := planOf(t, 2)
+			p.Options = map[string][]string{}
+			for key, most := range map[string]string{"max-failed": c.failed, "max-flaky": c.flaky} {
+				if most != "" {
+					p.Options[key] = []string{most}
+				}
+			}
+			in := inputs(t, p, id)
+			r := resultsOf(t, in[1])
+			c.change(&r)
+			in[1] = with(t, in[1], r)
+			in[1].Record.ExitCode = c.exit
+			v := p.Check(id, in)
+			if v.OK() != c.ok || len(v.Incomplete) != 0 || !slices.Equal(v.Failures, c.failures) || !strings.Contains(strings.Join(v.Over, "\n"), c.over) || (c.over == "") != (len(v.Over) == 0) ||
+				!strings.Contains(strings.Join(v.Within, "\n"), c.within) || (c.within == "") != (len(v.Within) == 0) {
+				t.Errorf("got ok %t, failures %q, over %q, within %q", v.OK(), v.Failures, v.Over, v.Within)
+			}
+			if md := v.Markdown(); strings.Contains(strings.SplitN(md, "\n", 2)[0], "passed") != c.ok {
+				t.Errorf("summary:\n%s", md)
+			}
+		})
+	}
+	p, id := planOf(t, 2)
+	p.Options = map[string][]string{"max-failed": {"9"}, "max-flaky": {"9"}}
+	if v := p.Check(id, inputs(t, p, id)[:1]); v.OK() {
+		t.Errorf("no limit allows a shard with no record: %+v", v)
+	}
+}
+
 func TestResultsKeepOnlyWhatTheRunnerTold(t *testing.T) {
 	data, err := spec.Results{Runner: spec.Name, Specs: []spec.SpecResult{{Path: "a", Tests: []spec.TestResult{{Name: "t", Result: spec.Pass}}}}}.Bytes()
 	if err != nil {

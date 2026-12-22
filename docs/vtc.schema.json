@@ -410,6 +410,38 @@
                         "array"
                       ]
                     },
+                    "max-failed": {
+                      "description": "spec and cypress: spec check passes with up to this many failed tests over all shards and fails above it; without it any failed test fails the check.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
+                    "max-flaky": {
+                      "description": "spec and cypress: spec check fails above this many flaky tests, those that passed only on a retry, over all shards; without it none fails the check.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "array"
+                      ]
+                    },
                     "min": {
                       "description": "gotest: a duration under which the step runs unsplit; 0s always splits by target.",
                       "items": {

@@ -12,6 +12,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -45,6 +46,11 @@ const (
 var ErrInvalidInput = errors.New("invalid input")
 
 var cypressDefaultFiles = []string{"cypress/e2e/**/*.cy.{js,jsx,ts,tsx}"}
+
+const (
+	maxFailed = "max-failed"
+	maxFlaky  = "max-flaky"
+)
 
 // Options is what a split step asks for: By names the splitter, Unit what a spec is, Files or ListCmd the specs, Command or Args what
 // one shard runs, Each and Join how it is given its specs, Start and Default what a shard and an unknown spec cost.
@@ -95,26 +101,37 @@ func (o *Options) set(key string, vals []string) error {
 		o.Start, o.Timed = d, true
 		return nil
 	}
+	if key == maxFailed || key == maxFlaky {
+		if _, ok := number(vals); !ok {
+			return refuse(fmt.Sprintf("the option %s is not a number of tests", key), fmt.Sprintf("set %s: 3, or 0 to allow none", key))
+		}
+		return nil
+	}
 	if key == "files" {
 		o.Files = vals
 		return nil
 	}
 	if o.By == Cypress {
 		if key != "args" {
-			return refuse(fmt.Sprintf("the unknown cypress option %q", key), "cypress takes args, files, overhead and default")
+			return refuse(fmt.Sprintf("the unknown cypress option %q", key), "cypress takes args, files, overhead, default, max-failed and max-flaky")
 		}
 		o.Args = vals
 		return nil
 	}
 	field := map[string]*string{"unit": &o.Unit, "list": &o.ListCmd, "command": &o.Command, "each": &o.Each, "join": &o.Join}[key]
 	if field == nil {
-		return refuse(fmt.Sprintf("the unknown spec option %q", key), "spec takes unit, files or list, command, each, join, overhead and default")
+		return refuse(fmt.Sprintf("the unknown spec option %q", key), "spec takes unit, files or list, command, each, join, overhead, default, max-failed and max-flaky")
 	}
 	if len(vals) != 1 || vals[0] == "" || (key != "join" && strings.TrimSpace(vals[0]) == "") {
 		return refuse(fmt.Sprintf("the option %s is not one text", key), fmt.Sprintf("give %s one text, in quotes when it starts with a sign of YAML such as | or {", key))
 	}
 	*field = vals[0]
 	return nil
+}
+
+func number(vals []string) (int, bool) {
+	n, err := strconv.Atoi(strings.Join(vals, " "))
+	return n, err == nil && n >= 0
 }
 
 func (o *Options) generic() error {

@@ -16,14 +16,19 @@ type ShardInput struct {
 	Err     error
 }
 
-// ShardVerdict is one shard as the check saw it; Failed counts its failed tests and the specs that failed outside a test.
+// ShardVerdict is one shard as the check saw it; Failed counts its failed tests and Broken, the specs that failed outside a test.
 type ShardVerdict struct {
 	Index    int
 	Specs    int
 	Tests    int
 	Failed   int
+	Broken   int
 	Wall     time.Duration
 	ExitCode int
+}
+
+func (s ShardVerdict) onlyTests() bool {
+	return s.ExitCode != 0 && s.Failed > 0 && s.Broken == 0
 }
 
 func (s ShardVerdict) failure(explained bool) string {
@@ -38,13 +43,15 @@ func (s ShardVerdict) failure(explained bool) string {
 	return ""
 }
 
-// Verdict is the check of a split: Incomplete says why it is not proven that every spec ran exactly once, Failures which shards
-// failed; both are empty for a split that ran whole and passed.
+// Verdict is the check of a split: Incomplete says why it is not proven that every spec ran exactly once, Failures which shards failed and
+// Over which limits of the plan broke; all are empty for a split that passed. Within names the limits that let failed or flaky tests pass.
 type Verdict struct {
 	Task       string
 	Planned    int
 	Incomplete []string
 	Failures   []string
+	Over       []string
+	Within     []string
 	Shards     []ShardVerdict
 	Specs      []SpecResult
 	Passed     int
@@ -53,8 +60,8 @@ type Verdict struct {
 	Flaky      int
 }
 
-// OK reports whether every spec ran exactly once and nothing failed.
-func (v Verdict) OK() bool { return len(v.Incomplete) == 0 && len(v.Failures) == 0 }
+// OK reports whether every spec ran exactly once and nothing failed that the plan does not allow.
+func (v Verdict) OK() bool { return len(v.Incomplete) == 0 && len(v.Failures) == 0 && len(v.Over) == 0 }
 
 func (v *Verdict) incomplete(format string, args ...any) {
 	v.Incomplete = append(v.Incomplete, fmt.Sprintf(format, args...))
@@ -65,6 +72,7 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 	v := Verdict{Task: p.Task, Planned: len(p.Specs)}
 	ran := make([][]string, len(p.Shards))
 	seen := make([]bool, len(p.Shards))
+	allowed := make([]bool, 0, len(shards))
 	version := ""
 	for _, in := range shards {
 		if why := p.refuses(id, in, seen); why != "" {
@@ -85,7 +93,7 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 			ran[rec.Shard] = v.read(in, &one)
 		}
 		if why := one.failure(len(v.Incomplete) > told); why != "" {
-			v.Failures = append(v.Failures, why)
+			v.Failures, allowed = append(v.Failures, why), append(allowed, one.onlyTests())
 		}
 		v.Shards = append(v.Shards, one)
 	}
@@ -106,7 +114,36 @@ func (p Plan) Check(id string, shards []ShardInput) Verdict {
 	}
 	slices.SortFunc(v.Shards, func(a, b ShardVerdict) int { return a.Index - b.Index })
 	v.Specs = sortedSpecs(v.Specs)
+	broken := 0
+	for _, s := range v.Shards {
+		broken += s.Broken
+	}
+	if v.within(p, maxFailed, "failed", v.Failed-broken) {
+		i := -1
+		v.Failures = slices.DeleteFunc(v.Failures, func(string) bool { i++; return allowed[i] })
+	}
+	v.within(p, maxFlaky, "flaky", v.Flaky)
 	return v
+}
+
+func (v *Verdict) within(p Plan, option, what string, count int) bool {
+	vals, set := p.Options[option]
+	if !set {
+		return false
+	}
+	most, _ := number(vals)
+	tests := fmt.Sprintf("%d %s test", count, what)
+	if count != 1 {
+		tests += "s"
+	}
+	if count > most {
+		v.Over = append(v.Over, fmt.Sprintf("%s, over the limit of %d that %s sets (fix: make them pass; the lines below name each one)", tests, most, option))
+		return false
+	}
+	if count > 0 {
+		v.Within = append(v.Within, fmt.Sprintf("%s, within the limit of %d that %s sets", tests, most, option))
+	}
+	return true
 }
 
 func (p Plan) refuses(id string, in ShardInput, seen []bool) string {
@@ -150,6 +187,9 @@ func (v *Verdict) read(in ShardInput, one *ShardVerdict) []string {
 	for _, s := range got.Specs {
 		v.count(s)
 		one.Tests += len(s.Tests)
+		if s.Error != "" {
+			one.Broken++
+		}
 	}
 	one.Specs, one.Failed = len(got.Specs), v.Failed-failed
 	return got.Paths()
