@@ -1104,7 +1104,7 @@ A shard refuses a plan of another vtc build, of other options or of a tree with 
 - `by: spec` needs `process: spec`: vtc cannot stop a command that got every spec of the shard at once.
 - Cypress ends before the next spec starts, so your handlers of `after:run` do not run in a shard that stopped.
 
-In a CI matrix this works next to `fail-fast`. With `fail-fast: false`, as in the workflows below, every shard stops on its own and leaves its record, so `check` names each spec that failed and each one that was not run. With `fail-fast: true`, the default of GitHub Actions, the first shard job that fails cancels the other jobs: with `max-failures: 1` the whole suite then ends soon after its first failed spec, but a cancelled shard leaves no record, and `check` says so. All that is left of it is `log.txt` and `progress.ndjson` up to that moment, and only when the step that uploads the folder runs with `if: always()`.
+In a CI matrix this works next to `fail-fast`. With `fail-fast: false`, as in the workflows below, every shard stops on its own and leaves its record, so `check` names each spec that failed and each one that was not run. With `fail-fast: true`, the default of GitHub Actions, the first shard job that fails cancels the other jobs: with `max-failures: 1` the whole suite then ends soon after its first failed spec, but a shard that is cancelled before it ends leaves no record, and `check` says so. All that is left of it is `log.txt` and `progress.ndjson` up to that moment, and only when the step that uploads the folder runs with `if: always()`.
 
 <a id="spec-rerun"></a>
 
@@ -1113,7 +1113,7 @@ In a CI matrix this works next to `fail-fast`. With `fail-fast: false`, as in th
 - `results.json` marks a spec that did not run again with `from_attempt`, the attempt that it passed in, and `check` says how many there are. Its screenshots and its video are kept under `results-files/attempt-<n>/`.
 - A spec that did not pass runs again as a whole. When it passes now, it goes first in the next plan, as one that passed on a retry.
 - The earlier record counts only if it is of the same commit, with the same uncommitted changes, of the same plan and of the same shard, and if it proves what it ran. If not, the whole shard runs, and the line that starts with `earlier` says why. A job that writes files into the checkout before the shard starts must write the same ones in each attempt, or write them where git ignores them.
-- "Re-run all jobs" plans again, so every spec runs. So does the rerun of a shard whose job was cancelled, because it left no record.
+- "Re-run all jobs" plans again, so every spec runs, and GitHub deletes the artifacts of the earlier attempts. A shard that was cancelled before it ended also runs whole again, because it left no record.
 - Put the attempt in the name of the artifact, as in `cypress-shard-0-attempt-2`. Two artifacts of one run can have one name, and then `actions/download-artifact` takes the one with the higher id, which is not always the newer. The folder of `--earlier` may hold the records of several attempts and of other shards: the last attempt at this shard counts. `check` takes them all too, counts the last attempt at each shard and says how many folders it left out.
 - The runner sees only the specs of this attempt. A check of its own over the whole shard, such as a coverage threshold, does not see the others.
 - Leave `--earlier` out when the suite tests a deployment that can change between two attempts: the specs that passed are not tried on the new one.
