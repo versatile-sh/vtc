@@ -140,8 +140,8 @@ func throughCypress(string) string { return cypressYML }
 
 func standInFiles(t *testing.T) map[string]string {
 	t.Helper()
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node is not on PATH: skipping the Cypress driver")
+	if _, err := exec.LookPath("node"); err != nil || testing.Short() {
+		t.Skip("node is not on PATH, or short mode: skipping the Cypress driver")
 	}
 	return map[string]string{"node_modules/cypress/index.js": slowCypress, "node_modules/cypress/child.js": slowCypressChild, "cypress.config.js": "module.exports = { e2e: {} }\n"}
 }
