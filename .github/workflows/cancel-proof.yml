@@ -31,6 +31,8 @@ jobs:
           vtc spec plan each --cwd "$SHELL_SUITE" --shards 3 --times times.json --out "$RUNNER_TEMP/tools/each-3.json"
           vtc spec plan each --cwd "$SHELL_SUITE" --shards 1 --times times.json --out "$RUNNER_TEMP/tools/each-1.json"
           vtc spec plan whole --cwd "$SHELL_SUITE" --shards 1 --times "$RUNNER_TEMP/whole.json" --out "$RUNNER_TEMP/tools/whole-1.json"
+          sed 's/"each"/"timed"/' "$SHELL_SUITE/times.json" > "$RUNNER_TEMP/timed.json"
+          vtc spec plan timed --cwd "$SHELL_SUITE" --shards 1 --times "$RUNNER_TEMP/timed.json" --out "$RUNNER_TEMP/tools/timed-1.json"
           vtc spec plan stop --cwd "$CYPRESS_SUITE" --shards 3 --times stop/times.json --out "$RUNNER_TEMP/tools/cypress-3.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -51,7 +53,7 @@ jobs:
         working-directory: .github/cancel-proof
     env:
       SHARD: ${{ matrix.shard }}
-      BROKEN_AFTER: 75
+      BROKEN_AFTER: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -194,6 +196,7 @@ jobs:
           - {name: "exec, a tool that ignores the signal", plan: each-1, start: exec, ci: "true", deaf: "yes"}
           - {name: "no exec", plan: each-1, start: "", ci: "true"}
           - {name: "no exec, CI is empty", plan: each-1, start: "", ci: ""}
+          - {name: "no exec, a tool that ignores the signal", plan: each-1, start: "", ci: "true", deaf: "yes"}
     defaults:
       run:
         working-directory: .github/cancel-proof
@@ -253,12 +256,14 @@ jobs:
           name: tools
           path: .github/cancel-proof/.vtc/tools
       - run: chmod +x .vtc/tools/vtc && git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Run the shard, for one minute
-        timeout-minutes: 1
-        run: exec .vtc/tools/vtc spec test --plan .vtc/tools/each-1.json --shard 0
+      - name: Run the shard, with a timeout of 30 seconds in vtc.yml
+        run: exec .vtc/tools/vtc spec test --plan .vtc/tools/timed-1.json --shard 0
       - name: A step with always()
         if: always()
-        run: sh show.sh .vtc/spec/0; ps -ef | grep '[v]tc' || true
+        run: sh show.sh .vtc/spec/0
+      - name: Check the one shard
+        if: always()
+        run: .vtc/tools/vtc spec check .vtc/tools/timed-1.json .vtc/spec/0 --summary "$GITHUB_STEP_SUMMARY"
 
   job-timeout:
     needs: build

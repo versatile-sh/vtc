@@ -17,3 +17,12 @@ gates:
           shards: 3
           files: ["tests/*.spec"]
           command: sh suite.sh {results} {specs}
+      - id: timed
+        run: sh suite.sh .vtc/serial tests/*.spec
+        timeout: 30s
+        split:
+          by: spec
+          shards: 3
+          process: spec
+          files: ["tests/*.spec"]
+          command: sh suite.sh {results} {specs}
