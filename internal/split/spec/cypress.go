@@ -217,7 +217,7 @@ func (o Options) unplanned(dir string, at bases, rep cypressReport, ran []SpecRe
 	}
 	for _, s := range ran {
 		if !chooses(theirs, s.Path) {
-			return fmt.Sprintf("Cypress ran %s, and vtc reads its specPattern as one that leaves it out (fix: %v)", s.Path, errUnread), nil
+			return fmt.Sprintf("Cypress ran %s, and vtc reads its specPattern as one that leaves it out (fix: %s)", s.Path, writeAs), nil
 		}
 	}
 	modules := strings.Contains(strings.Join(slices.Concat(rep.Include, []string(at)), "\n"), "node_modules")

@@ -2,6 +2,7 @@ package spec_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -199,7 +200,7 @@ func readAsGlobby(t *testing.T, name string) {
 		Files []string
 		Cases []struct {
 			Include, Exclude, Selects, Alarm []string
-			Refused                          bool
+			Refused                          string
 		}
 	}
 	if err := json.Unmarshal(raw, &table); err != nil || len(table.Cases) == 0 {
@@ -217,16 +218,18 @@ func readAsGlobby(t *testing.T, name string) {
 			continue
 		}
 		selected := slices.Sorted(slices.Values(slices.Concat(c.Selects, c.Alarm)))
-		want := "the specPattern of Cypress selects " + strings.Join(selected, ", ") + ", and no glob of files does (fix: "
-		if c.Refused {
-			want = ", which vtc cannot read as Cypress does (fix: write it "
-		}
-		var exclude []string
+		include, exclude, refused := in(c.Include), []string(nil), in([]string{c.Refused})[0]
+		option, pattern := "specPattern", include[0]
 		if len(c.Exclude) > 0 {
 			exclude = in(c.Exclude)
+			option, pattern = "excludeSpecPattern", exclude[0]
 		}
-		got := patternProblems(t, dir, in(c.Include), exclude)
-		if (len(selected) == 0 && !c.Refused && got != "") || ((len(selected) > 0 || c.Refused) && !strings.Contains(got, want)) {
+		want := "the specPattern of Cypress selects " + strings.Join(selected, ", ") + ", and no glob of files does (fix: "
+		if refused != "" {
+			want = fmt.Sprintf("the %s of Cypress holds %q, and vtc cannot read %q in it as Cypress does (fix: write it ", option, pattern, refused)
+		}
+		got := patternProblems(t, dir, include, exclude)
+		if (len(selected) == 0 && refused == "" && got != "") || ((len(selected) > 0 || refused != "") && !strings.Contains(got, want)) {
 			t.Errorf("%q without %q: got %q, want %q", c.Include, c.Exclude, got, want)
 		}
 	}

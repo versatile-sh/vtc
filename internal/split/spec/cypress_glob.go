@@ -1,7 +1,6 @@
 package spec
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -13,9 +12,9 @@ import (
 	"unicode/utf16"
 )
 
-var (
-	errUnread  = errors.New("write it in the Cypress configuration with *, **, ?, [ab], {a,b} and @(a|b), a folder as folder/**, and what must not run in excludeSpecPattern")
-	errOutside = errors.New("write it relative to the folder of the step and without ..; if specs live outside that folder, set dir: to one that holds them all and name the configuration in args with --config-file")
+const (
+	writeAs = "write it in the Cypress configuration with *, **, ?, [ab], {a,b} and @(a|b), and what must not run in excludeSpecPattern"
+	keepIn  = "write it relative to the folder of the step and without ..; if specs live outside that folder, set dir: to one that holds them all and name the configuration in args with --config-file"
 )
 
 var (
@@ -45,11 +44,15 @@ func cypressGlobs(dir string, at bases, rep cypressReport) ([]cypressGlob, error
 		}
 		all, err := readPattern(dir, at, body, neg)
 		if err != nil {
-			return nil, refuse(fmt.Sprintf("the %s of Cypress holds %q, which vtc cannot read as Cypress does", option, p), err.Error())
+			return nil, fmt.Errorf("%w: the %s of Cypress holds %q, and %w", ErrInvalidInput, option, p, err)
 		}
 		out = append(out, all...)
 	}
 	return out, nil
+}
+
+func unread(part, fix string) error {
+	return fmt.Errorf("vtc cannot read %q in it as Cypress does (fix: %s)", part, fix)
 }
 
 func readPattern(dir string, at bases, p string, neg bool) ([]cypressGlob, error) {
@@ -57,14 +60,17 @@ func readPattern(dir string, at bases, p string, neg bool) ([]cypressGlob, error
 		p = at.within(filepath.ToSlash(p))
 	}
 	if filepath.IsAbs(p) {
-		return nil, errOutside
+		return nil, unread(p, keepIn)
 	}
 	if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); !neg && err == nil && info.IsDir() {
 		p = path.Join(p, "**")
 	}
+	if odd := oddBraces(p); odd != "" {
+		return nil, unread(odd, writeAs)
+	}
 	all, err := expandBraces(p)
-	if err != nil || !plainBraces(p) {
-		return nil, errUnread
+	if err != nil {
+		return nil, unread(p, "write it with fewer alternatives in braces")
 	}
 	out := make([]cypressGlob, 0, len(all))
 	for _, one := range all {
@@ -101,7 +107,7 @@ func compilePath(p string, hidden, fold bool) (*regexp.Regexp, error) {
 	}
 	re, err := regexp.Compile(`^(?s:` + utf16Units(text) + `)$`)
 	if err != nil {
-		return nil, errUnread
+		return nil, unread(p, writeAs)
 	}
 	return re, nil
 }
@@ -162,27 +168,35 @@ func (b bases) within(p string) string {
 	return p
 }
 
-func plainBraces(p string) bool {
-	var commas []int
-	found := false
+func oddBraces(p string) string {
+	var open, commas []int
 	for i := 0; i < len(p); i++ {
-		switch top := len(commas) - 1; p[i] {
+		switch top := len(open) - 1; p[i] {
 		case '\\':
 			i++
 		case '{':
-			commas, found = append(commas, 0), true
+			open, commas = append(open, i), append(commas, 0)
 		case ',':
 			if top >= 0 {
 				commas[top]++
 			}
 		case '}':
-			if top < 0 || commas[top] == 0 {
-				return false
+			if top < 0 {
+				return "}"
 			}
-			commas = commas[:top]
+			if braces := p[open[top] : i+1]; commas[top] == 0 || strings.Contains(braces, "..") {
+				return braces
+			}
+			if strings.ContainsAny(p, "'\"`") || strings.Contains(p, "${") {
+				return p
+			}
+			open, commas = open[:top], commas[:top]
 		}
 	}
-	return len(commas) == 0 && (!found || !strings.ContainsAny(p, "'\"`") && !strings.Contains(p, "${"))
+	if len(open) > 0 {
+		return p[open[0]:]
+	}
+	return ""
 }
 
 func readPath(p string, hidden, fold bool) (string, error) {
@@ -195,10 +209,14 @@ func readPath(p string, hidden, fold bool) (string, error) {
 	for i, name := range names {
 		last := i == len(names)-1
 		switch {
-		case name == "..", name == "" && i == 0:
-			return "", errOutside
-		case name == "" || name == "." || i == 0 && name[0] == '!':
-			return "", errUnread
+		case name == "" && i == 0:
+			return "", unread(p, keepIn)
+		case name == "..":
+			return "", unread(name, keepIn)
+		case name == "":
+			return "", unread(p, writeAs)
+		case name == "." || i == 0 && name[0] == '!':
+			return "", unread(name, writeAs)
 		case name == "**" && !last:
 			out, fold = out+"(?:"+folder+"/)*", false
 		case name == "**" && i == 0:
@@ -208,9 +226,9 @@ func readPath(p string, hidden, fold bool) (string, error) {
 		case name == "**":
 			out = strings.TrimSuffix(out, "/") + "(?:/" + folder + ")*"
 		default:
-			text, ends, err := readName(name, hidden)
-			if err != nil {
-				return "", err
+			text, ends, ok := readName(name, hidden)
+			if !ok {
+				return "", unread(name, writeAs)
 			}
 			star = ends == '*'
 			if fold = fold && !strings.ContainsAny(name, "*?[("); fold {
@@ -224,12 +242,12 @@ func readPath(p string, hidden, fold bool) (string, error) {
 	return out, nil
 }
 
-func readName(name string, hidden bool) (text string, ends byte, err error) {
+func readName(name string, hidden bool) (text string, ends byte, ok bool) {
 	filled := false
 	for rest := name; rest != ""; {
 		m := namePart.FindStringSubmatch(rest)
 		if m == nil {
-			return "", 0, errUnread
+			return "", 0, false
 		}
 		first := rest == name && !hidden
 		rest = rest[len(m[0]):]
@@ -245,11 +263,11 @@ func readName(name string, hidden bool) (text string, ends byte, err error) {
 		case group != "":
 			names := strings.Split(group, "|")
 			if kind == "" && len(names) == 1 || (kind == "+" || kind == "*") && repeats(names) {
-				return "", 0, errUnread
+				return "", 0, false
 			}
 			text += "(?:" + strings.ReplaceAll(regexp.QuoteMeta(group), `\|`, "|") + ")" + strings.TrimPrefix(kind, "@")
 		case char == "*" && strings.HasPrefix(rest, "*"), char == "?" && ends == ')', char == "+" && (ends == ')' || ends == ']'), char == "!" && strings.HasPrefix(rest, "("):
-			return "", 0, errUnread
+			return "", 0, false
 		case char == "*" && first && (rest == "" || rest[0] == '.'):
 			text += `[^/.][^/]*`
 		case char == "*" && first:
@@ -267,10 +285,7 @@ func readName(name string, hidden bool) (text string, ends byte, err error) {
 			ends = 0
 		}
 	}
-	if !filled {
-		return "", 0, errUnread
-	}
-	return text, ends, nil
+	return text, ends, filled
 }
 
 func repeats(names []string) bool {
