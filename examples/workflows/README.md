@@ -23,6 +23,8 @@ The timing file is kept in the Actions cache between runs, so each plan is balan
 
 "Re-run failed jobs" repeats only what is needed in the Cypress and `spec` files: from the second attempt on, a shard job downloads the artifacts of its earlier attempts, and `spec test --earlier` runs only the specs that did not pass in the last one. The new record holds the whole shard, so the check proves the suite as in a first attempt. The number of the attempt is in the name of these artifacts, so the screenshots and the videos of a failed attempt stay, until "Re-run all jobs", when GitHub deletes every artifact of the run. [Rerunning failed jobs](../../README.md#spec-rerun) says when a shard runs whole again.
 
+A shard job of the Cypress and `spec` files that GitHub cancels, for example at its `timeout-minutes`, leaves what it ran: `exec` lets vtc get the signal, and `if: always()` uploads the record. With `fail-fast: true` and `--max-failures 1` on `spec test`, the first failed spec ends the whole run, and the check still lists what every shard ran and did not run: [Stopping early](../../README.md#spec-stop).
+
 Building vtc needs the Go version its own `go.mod` names; the workflows set `GOTOOLCHAIN=auto` for that build, so go fetches it (`setup-go` sets `local`). The Playwright workflow installs browsers on every shard job; drop `npx playwright install --with-deps` if your tests open no page.
 
 These files are examples and are not run by this repository's CI. The workflow that is run, on the example suites, is [`../../.github/workflows/examples.yml`](../../.github/workflows/examples.yml).

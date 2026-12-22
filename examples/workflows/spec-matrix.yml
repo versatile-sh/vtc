@@ -76,8 +76,8 @@ jobs:
         with:
           pattern: test-results-shard-${{ matrix.shard }}-attempt-*
           path: .vtc/earlier
-      - run: '"$RUNNER_TEMP/bin/vtc" spec test --shard "$SHARD" --earlier .vtc/earlier'
-      - if: ${{ !cancelled() }}
+      - run: exec "$RUNNER_TEMP/bin/vtc" spec test --shard "$SHARD" --earlier .vtc/earlier
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}

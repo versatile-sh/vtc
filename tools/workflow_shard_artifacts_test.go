@@ -19,6 +19,7 @@ var (
 )
 
 type artifactStep struct {
+	If   string            `yaml:"if"`
 	Uses string            `yaml:"uses"`
 	Run  string            `yaml:"run"`
 	With map[string]string `yaml:"with"`
@@ -240,5 +241,59 @@ func TestTheCypressAndSpecExamplesShareNoArtifactName(t *testing.T) {
 	}
 	if checked < 6 {
 		t.Errorf("checked %d artifact names of the two examples, want the binary, the plan and the shards of each", checked)
+	}
+}
+
+func specShard(job artifactJob) (run artifactStep, after []artifactStep, ok bool) {
+	i := slices.IndexFunc(job.Steps, func(s artifactStep) bool { return strings.Contains(s.Run, " spec test ") })
+	if i < 0 {
+		return artifactStep{}, nil, false
+	}
+	return job.Steps[i], job.Steps[i+1:], true
+}
+
+func TestTheRecordOfACancelledShardLeavesTheMachine(t *testing.T) {
+	checked := 0
+	for file, w := range documentedWorkflows(t) {
+		for id, job := range w.Jobs {
+			run, after, ok := specShard(job)
+			if !ok {
+				continue
+			}
+			checked++
+			if !strings.HasPrefix(run.Run, "exec ") {
+				t.Errorf("%s: job %s runs %q without exec, so the signal of GitHub ends at the shell", file, id, run.Run)
+			}
+			if up := slices.IndexFunc(after, func(s artifactStep) bool { return s.uploads() != "" }); up < 0 || after[up].If != "always()" {
+				t.Errorf("%s: job %s does not upload its record with if: always(), so a cancelled shard loses it", file, id)
+			}
+		}
+	}
+	if checked < 2 {
+		t.Errorf("checked %d jobs that run a shard, want those of cypress-matrix.yml and spec-matrix.yml", checked)
+	}
+}
+
+func TestTheReadmeStopsTheWholeRunWithTwoLinesOfTheExamples(t *testing.T) {
+	type stopping struct {
+		Shard struct {
+			Strategy struct {
+				FailFast bool `yaml:"fail-fast"`
+			} `yaml:"strategy"`
+			artifactJob `yaml:",inline"`
+		} `yaml:"shard"`
+	}
+	var told []string
+	for _, m := range yamlBlock.FindAllStringSubmatch(read(t, "../README.md"), -1) {
+		var s stopping
+		if yaml.Unmarshal([]byte(m[1]), &s) == nil && s.Shard.Strategy.FailFast && len(s.Shard.Steps) == 1 {
+			told = append(told, s.Shard.Steps[0].Run)
+		}
+	}
+	for _, name := range []string{"cypress-matrix.yml", "spec-matrix.yml"} {
+		run, _, ok := specShard(documentedWorkflows(t)[name].Jobs["shard"])
+		if want := run.Run + " --max-failures 1"; !ok || !slices.Equal(told, []string{want}) {
+			t.Errorf("the README stops the whole run with %q, and the shard job of %s would need %q", told, name, want)
+		}
 	}
 }
