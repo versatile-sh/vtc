@@ -136,7 +136,7 @@ func Tell(path string, lines ...ProgressLine) error {
 }
 
 // Untold returns the last line of each given spec that has none in told, the progress file of a shard that ended with these results: a
-// spec with no result is failed when it had started and not_run when nothing says so.
+// spec with no result is failed when it had started, and not_run when nothing says so or the results name it as not run.
 func (r Results) Untold(told []byte, at time.Time, given []string) []ProgressLine {
 	status := map[string]string{}
 	for raw := range bytes.Lines(told) {
@@ -151,7 +151,7 @@ func (r Results) Untold(told []byte, at time.Time, given []string) []ProgressLin
 			continue
 		}
 		line := ProgressLine{Type: progressSpec, At: at.UTC(), Spec: path, Status: progressNotRun}
-		if status[path] == progressRunning {
+		if status[path] == progressRunning && (r.NotRun == nil || !slices.Contains(r.NotRun.Specs, path)) {
 			line.Status = progressFailed
 		}
 		if i := slices.IndexFunc(r.Specs, func(s SpecResult) bool { return s.Path == path }); i >= 0 {

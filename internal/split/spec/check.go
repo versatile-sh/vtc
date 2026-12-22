@@ -25,6 +25,8 @@ type ShardVerdict struct {
 	Broken   int
 	Wall     time.Duration
 	ExitCode int
+
+	stopped bool
 }
 
 func (s ShardVerdict) onlyTests() bool {
@@ -33,6 +35,8 @@ func (s ShardVerdict) onlyTests() bool {
 
 func (s ShardVerdict) failure(explained bool) string {
 	switch {
+	case s.stopped && s.Failed == 0:
+		return ""
 	case s.ExitCode != 0 && s.Failed == 0 && !explained:
 		return fmt.Sprintf("shard %d exited %d and names no failed test (fix: read its log)", s.Index, s.ExitCode)
 	case s.ExitCode != 0:
@@ -222,8 +226,8 @@ func (v *Verdict) read(in ShardInput, one *ShardVerdict) (ran, idle []string) {
 		v.incomplete("shard %d: %s", shard, p)
 	}
 	if got.NotRun != nil {
-		v.incomplete("shard %d %s (fix: make the failed specs pass, or run them all with vtc spec test --max-failures 0)", shard, got.NotRun)
-		idle = got.NotRun.Specs
+		v.incomplete("shard %d %s (fix: %s)", shard, got.NotRun, got.NotRun.fix())
+		idle, one.stopped = got.NotRun.Specs, true
 	}
 	failed := v.Failed
 	for _, s := range got.Specs {

@@ -240,7 +240,7 @@ func TestCypressStartsNoOtherSpecAfterAFailedOne(t *testing.T) {
 	if _, told := progressOf(t, record); !slices.Equal(told, []string{"start", "spec running broken/compile.cy.js", "spec failed broken/compile.cy.js", "spec not_run broken/empty.cy.js", "spec not_run broken/fail.cy.js", "spec not_run broken/hook.cy.js", "end failed"}) {
 		t.Errorf("got %q", told)
 	}
-	if check := cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/spec/0"); check.code != app.ExitFail || !strings.Contains(check.stdout, "shard 0 stopped after 1 failed spec, as max-failures says, and did not run broken/empty.cy.js, ") || strings.Contains(check.stdout, "missing") {
+	if check := cli(t, env, "spec", "check", ".vtc/spec-plan.json", ".vtc/spec/0"); check.code != app.ExitFail || !strings.Contains(check.stdout, "shard 0 stopped after 1 failed spec, as max-failures says, and did not run 3 specs (broken/empty.cy.js, ") || strings.Contains(check.stdout, "missing") {
 		t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
 	}
 }

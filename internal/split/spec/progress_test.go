@@ -77,6 +77,10 @@ func TestASpecWithNoLastLineGetsOneWhenItsShardEnds(t *testing.T) {
 	if !slices.Equal(lines, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
+	idle := spec.Results{Specs: []spec.SpecResult{done}, NotRun: spec.Cancelled([]string{"cut.py", "never.py"})}.Untold(told, at, []string{"done.py", "cut.py", "never.py"})
+	if len(idle) != 2 || idle[0].Spec != "cut.py" || idle[0].Status != "not_run" || idle[1].Status != "not_run" {
+		t.Errorf("a spec that was running when its shard was cancelled did not fail: %+v", idle)
+	}
 }
 
 func TestASpecThatRanAloneOwnsTheFailureOfItsCommand(t *testing.T) {
