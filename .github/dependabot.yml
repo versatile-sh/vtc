@@ -23,6 +23,8 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "versatile-sh/vtc/action/deps-cache"
   - package-ecosystem: npm
     directories:
       - "/internal/split/jest/testdata/project"
