@@ -1047,7 +1047,18 @@ These ran in CI on small projects. [docs/spec-runners.md](docs/spec-runners.md) 
 - With `unit: file`, by a `file` attribute or property of the case or its nearest suite, by a class or suite name that is a path, or by a dotted class name that starts with the module path of a spec (pytest). A class that names a deeper file counts for that file, listed or not.
 - With `unit: name`, by a class or suite name that is the name of a spec or starts with it, ending at a `.`, `/`, `::`, `#` or `$`: `shop.CartTest$Inner` counts for `shop.CartTest`, and `shop.CartTestExtra` does not. The longest listed name wins, and a plan refuses two names that read the same.
 
-The shard fails, and names the case or the spec, when a case points at no spec or at two, when a spec ran that the shard was not given, or when one it was given left no case. So keep `each` from matching more than its own name, and leave a spec that holds no test out of `files` or `list`. It also fails when a spec ran more than once, that is when two JUnit files, or two suites with the name of the spec, hold the same test: a suite that runs once per browser, project or framework needs a step for each. A test name that repeats within one run gets ` #2`. A case that is `<skipped>`, or whose `status` is `notrun` or `disabled`, counts as skipped, never as passed.
+The shard fails, and names the case or the spec, when a case points at no spec or at two, when a spec ran that the shard was not given, or when one it was given left no case. So keep `each` from matching more than its own name, and leave a spec that holds no test out of `files` or `list`. It also fails when a spec ran more than once, that is when two JUnit files, or two suites with the name of the spec, hold the same test. A test name that repeats within one run gets ` #2`. A case that is `<skipped>`, or whose `status` is `notrun` or `disabled`, counts as skipped, never as passed.
+
+A suite that runs once per browser, project or target framework needs a step for each, whose `command` names one. Each step then has its own plan, times and check:
+
+```yaml
+- id: ui-chrome
+  run: npx wdio run chrome.conf.js
+  split: {by: spec, shards: 4, files: ["test/**/*.js"], each: "--spec {}", command: "JUNIT_DIR={results} npx wdio run chrome.conf.js {specs}"}
+- id: ui-firefox
+  run: npx wdio run firefox.conf.js
+  split: {by: spec, shards: 4, files: ["test/**/*.js"], each: "--spec {}", command: "JUNIT_DIR={results} npx wdio run firefox.conf.js {specs}"}
+```
 
 <a id="cypress"></a>
 

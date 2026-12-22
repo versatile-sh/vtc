@@ -69,7 +69,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Cypress, on macOS and Windows: `excludeSpecPattern` is compared with a path as `specPattern` writes it. With `Cypress/e2e/**` for the folder `cypress`, Cypress still runs what `cypress/e2e/wip/**` should leave out, and a shard missed that no `files` glob selects it (#685).
-- `split: {by: spec}`: a spec that ran more than once in one shard, say once per browser or target framework, fails the shard, which names the spec and the JUnit files. It counted once, and its tests came back as ` #2` (#685).
+- `split: {by: spec}`: a spec that ran more than once in one shard, say once per browser or target framework, fails the shard, which names the spec and the JUnit files and shows the step to write for each of them. It counted once, and its tests came back as ` #2` (#685, #688).
 - `split: {by: spec}`: the reason of a skipped test is kept when the JUnit file holds it as text, `<skipped>why</skipped>`, and not in `message` (#685).
 - Cypress: `**` next to other characters is read as Cypress reads it, where a shard refused it: `cypress/e2e/**.cy.js` is `cypress/e2e/*.cy.js`, and `**.cy.js` alone is `**/*.cy.js` (#685).
 - Cypress: when vtc cannot read a `specPattern` or an `excludeSpecPattern`, the message names the part it cannot read, such as `!(a).cy.ts`, and not only the whole pattern (#685).
