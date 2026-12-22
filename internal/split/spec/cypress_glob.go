@@ -32,7 +32,7 @@ const (
 type cypressGlob struct {
 	neg            bool
 	files, folders *regexp.Regexp
-	fixed          int
+	fixed          []string
 }
 
 func cypressGlobs(dir string, at bases, rep cypressReport) ([]cypressGlob, error) {
@@ -81,13 +81,13 @@ func readPattern(dir string, at bases, p string, neg bool) ([]cypressGlob, error
 	return out, nil
 }
 
-func fixedNames(p string) int {
-	names := strings.Split(p, "/")
+func fixedNames(p string) []string {
+	names := strings.Split(utf16Units(p), "/")
 	glob := func(name string) bool { return strings.ContainsAny(name, "*[(") }
 	if n := slices.IndexFunc(names, glob); n >= 0 && !strings.Contains(p, `\`) {
-		return n
+		return names[:n]
 	}
-	return len(names)
+	return names
 }
 
 func closesFolders(p string) bool {
@@ -107,14 +107,26 @@ func compilePath(p string, hidden, fold bool) (*regexp.Regexp, error) {
 }
 
 func chooses(all []cypressGlob, file string) bool {
-	names := strings.Split(utf16Units(file), "/")
+	file = utf16Units(file)
 	for i, in := range all {
-		removed := func(out cypressGlob) bool { return out.neg && out.removes(names, in.fixed) }
-		if !in.neg && in.files.MatchString(strings.Join(names, "/")) && !slices.ContainsFunc(all[i+1:], removed) {
+		if in.neg || !in.files.MatchString(file) {
+			continue
+		}
+		names := in.spell(strings.Split(file, "/"))
+		if !slices.ContainsFunc(all[i+1:], func(out cypressGlob) bool { return out.neg && out.removes(names, len(in.fixed)) }) {
 			return true
 		}
 	}
 	return false
+}
+
+func (g cypressGlob) spell(names []string) []string {
+	for i, name := range g.fixed[:min(len(g.fixed), len(names))] {
+		if strings.EqualFold(name, names[i]) {
+			names[i] = name
+		}
+	}
+	return names
 }
 
 func (g cypressGlob) removes(names []string, fixed int) bool {

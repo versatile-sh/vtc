@@ -242,12 +242,18 @@ func TestASpecThatRanOutsideThePatternAsVtcReadsItIsAProblem(t *testing.T) {
 
 func TestAFolderWrittenInAnotherCaseIsFoundWhereTheDiskFindsIt(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, map[string]string{"cypress/e2e/a.cy.ts": "", "cypress/e2e/b.CY.ts": ""})
-	want := ""
-	if _, err := os.Stat(filepath.Join(dir, "Cypress")); err == nil {
-		want = "the specPattern of Cypress selects cypress/e2e/a.cy.ts, and no glob of files does"
-	}
-	if got := patternProblems(t, dir, []string{"Cypress/e2e/*.cy.ts"}, nil); (got == "") != (want == "") || !strings.Contains(got, want) {
-		t.Errorf("got %q, want %q", got, want)
+	write(t, dir, map[string]string{"cypress/e2e/a.cy.ts": "", "cypress/e2e/b.CY.ts": "", "cypress/e2e/wip/c.cy.ts": ""})
+	_, missing := os.Stat(filepath.Join(dir, "Cypress"))
+	for exclude, selected := range map[string]string{
+		"cypress/e2e/wip": "cypress/e2e/a.cy.ts, cypress/e2e/wip/c.cy.ts", "cypress/e2e/wip/**": "cypress/e2e/a.cy.ts, cypress/e2e/wip/c.cy.ts",
+		"Cypress/e2e/wip": "cypress/e2e/a.cy.ts", "Cypress/e2e/wip/**": "cypress/e2e/a.cy.ts", "**/wip": "cypress/e2e/a.cy.ts",
+	} {
+		want := "the specPattern of Cypress selects " + selected + ", and no glob of files does"
+		if missing != nil {
+			want = ""
+		}
+		if got := patternProblems(t, dir, []string{"Cypress/e2e/**/*.cy.ts"}, []string{exclude}); (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("without %s: got %q, want %q", exclude, got, want)
+		}
 	}
 }
