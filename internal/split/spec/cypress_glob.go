@@ -19,6 +19,7 @@ const (
 
 var (
 	manySlashes = regexp.MustCompile(`/{2,}`)
+	everyFolder = regexp.MustCompile(`^\*\*((?:\.\w+)+)$`)
 	namePart    = regexp.MustCompile(`^(?:\[([!^]?)([^\[\]\\/{},:"!^-][^\[\]\\/{},:"]*)\]|([@?*+]?)\(([\pL\pN_.-]+(?:\|[\pL\pN_.-]+)*)\)|\\([^\\/A-Za-z0-9])|([^\\"()\[\]{}|]))`)
 	ignoresCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 )
@@ -75,6 +76,7 @@ func readPattern(dir string, at bases, p string, neg bool) ([]cypressGlob, error
 	out := make([]cypressGlob, 0, len(all))
 	for _, one := range all {
 		one = strings.TrimPrefix(manySlashes.ReplaceAllString(one, "/"), "./")
+		one = everyFolder.ReplaceAllString(one, "**/*$1")
 		g := cypressGlob{neg: neg, fixed: fixedNames(one)}
 		if g.files, err = compilePath(one, neg, !neg && ignoresCase); err == nil && neg && closesFolders(one) {
 			g.folders, err = compilePath(one, false, false)
@@ -243,6 +245,10 @@ func readPath(p string, hidden, fold bool) (string, error) {
 }
 
 func readName(name string, hidden bool) (text string, ends byte, ok bool) {
+	if strings.Contains(name, "***") || strings.Contains(name, "**") && strings.ContainsAny(name, `([\`) {
+		return "", 0, false
+	}
+	name = strings.ReplaceAll(name, "**", "*")
 	filled := false
 	for rest := name; rest != ""; {
 		m := namePart.FindStringSubmatch(rest)
@@ -266,7 +272,7 @@ func readName(name string, hidden bool) (text string, ends byte, ok bool) {
 				return "", 0, false
 			}
 			text += "(?:" + strings.ReplaceAll(regexp.QuoteMeta(group), `\|`, "|") + ")" + strings.TrimPrefix(kind, "@")
-		case char == "*" && strings.HasPrefix(rest, "*"), char == "?" && ends == ')', char == "+" && (ends == ')' || ends == ']'), char == "!" && strings.HasPrefix(rest, "("):
+		case char == "?" && ends == ')', char == "+" && (ends == ')' || ends == ']'), char == "!" && strings.HasPrefix(rest, "("):
 			return "", 0, false
 		case char == "*" && first && (rest == "" || rest[0] == '.'):
 			text += `[^/.][^/]*`
