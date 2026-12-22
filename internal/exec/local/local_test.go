@@ -178,6 +178,32 @@ func TestAGentleStepMayCloseWhatItStartedWhenItIsStopped(t *testing.T) {
 	}
 }
 
+func TestAGentleStepThatIgnoresTheInterruptDiesWhenKillCloses(t *testing.T) {
+	inv := invocation(t, port.Step{ID: "deaf", Run: []string{`trap 'echo asked > asked' INT; sleep 300 & echo $! > child.pid; while :; do sleep 0.05; done`}})
+	asked := filepath.Join(inv.Dir, "asked")
+	inv.Gentle, inv.Kill = true, untilWritten(t, asked).Done()
+	out := local.Executor{Environ: os.Environ()}.Execute(untilWritten(t, filepath.Join(inv.Dir, "child.pid")), inv)
+	if out.Status != schema.StatusCancelled || out.ExitCode != schema.NoExit {
+		t.Fatalf("outcome %+v", out)
+	}
+	info, err := os.Stat(asked)
+	if err != nil {
+		t.Fatalf("the step must be asked before it is killed: %v", err)
+	}
+	if waited := time.Since(info.ModTime()); waited > 6*time.Second {
+		t.Errorf("the step was left alone for %s after Kill closed", waited)
+	}
+	waitDead(t, childPID(t, inv))
+}
+
+func TestTheSignalThatEndedACommandIsTold(t *testing.T) {
+	for command, want := range map[string]int{"kill -SEGV $$": int(syscall.SIGSEGV), "kill -KILL $$": int(syscall.SIGKILL), "exit 3": 0, "true": 0} {
+		if out := (local.Executor{Environ: os.Environ()}).Execute(t.Context(), invocation(t, port.Step{ID: "a", Run: []string{command}})); out.Signal != want {
+			t.Errorf("%s: outcome %+v, want the signal %d", command, out, want)
+		}
+	}
+}
+
 func TestBackgroundProcessesDieWithTheirStep(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
