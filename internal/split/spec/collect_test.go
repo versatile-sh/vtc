@@ -136,6 +136,31 @@ func TestAProblemOfManyTestsIsToldOnce(t *testing.T) {
 	}
 }
 
+func TestASpecThatRanTwiceInOneShardIsAProblem(t *testing.T) {
+	doc := func(cases string) string {
+		return `<testsuites><testsuite name="run">` + cases + `</testsuite></testsuites>`
+	}
+	one, two := `<testcase classname="a" name="t"/>`, `<testcase classname="b" name="t"/>`
+	for _, c := range []struct {
+		docs []string
+		want string
+	}{
+		{[]string{doc(one + two), doc(two)}, "b.py (deep/a.xml, deep/b.xml) ran more than once in this shard (fix: "},
+		{[]string{doc(one + two), doc(one + two)}, "a.py (deep/a.xml, deep/b.xml) and 1 like it ran more than once in this shard (fix: "},
+		{[]string{doc(two), `<testsuites><testsuite name="a.py">` + one + `</testsuite><testsuite name="a.py">` + one + `</testsuite></testsuites>`}, "a.py (deep/b.xml) ran more than once in this shard (fix: "},
+		{[]string{doc(one + one), doc(two)}, ""},
+		{[]string{doc(one + two), doc(`<testcase classname="a" name="t2"/>`)}, ""},
+		{[]string{doc(one + two), doc(`<testcase classname="a.Other" name="t"/>`)}, ""},
+		{[]string{doc(one + two), `<testsuite name="when empty">` + one + `</testsuite>`}, ""},
+		{[]string{doc(two), `<testsuites><testsuite name="a.py"><testsuite name="empty">` + one + `</testsuite><testsuite name="empty">` + one + `</testsuite></testsuite></testsuites>`}, ""},
+	} {
+		got, err := collect(t, []string{"a.py", "b.py"}, c.docs...)
+		if all := strings.Join(got.Problems, "\n"); err != nil || got.Failed() != (c.want != "") || !strings.HasPrefix(all, c.want) || len(got.Problems) > 1 {
+			t.Errorf("%q: want the problem %q, got %q, %v", c.docs, c.want, got.Problems, err)
+		}
+	}
+}
+
 func TestATestOfAnotherShardIsAProblem(t *testing.T) {
 	for want, c := range map[string]struct {
 		o      spec.Options
