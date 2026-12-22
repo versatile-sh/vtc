@@ -2,9 +2,14 @@
 
 const fs = require('fs')
 const path = require('path')
-const { pathToFileURL } = require('url')
+const { fileURLToPath, pathToFileURL } = require('url')
 
-const beside = (name) => path.join(__dirname, name)
+const beside = {
+  settings: path.join(__dirname, 'settings.json'),
+  config: { module: path.join(__dirname, 'config.mjs'), common: path.join(__dirname, 'config.cjs') },
+  events: path.join(__dirname, 'events'),
+  report: path.join(__dirname, 'cypress.json'),
+}
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : [])
 
 const testOf = (test) => ({
@@ -70,7 +75,7 @@ const say = (spec, status, more = {}) => {
   append(process.env.VTC_SPEC_PROGRESS, Buffer.byteLength(text) < maxLine ? text : JSON.stringify({ ...line, tests: undefined }))
 }
 
-const keep = (event) => append(beside('events'), JSON.stringify(event))
+const keep = (event) => append(beside.events, JSON.stringify(event))
 
 const handlersOf = (max) => {
   const seen = new Set()
@@ -106,7 +111,7 @@ const handlersOf = (max) => {
   }
 }
 
-const settings = () => JSON.parse(fs.readFileSync(beside('settings.json'), 'utf8'))
+const settings = () => JSON.parse(fs.readFileSync(beside.settings, 'utf8'))
 
 const watched = (section, handlers, shown) => {
   const setup = section?.setupNodeEvents
@@ -141,14 +146,15 @@ const around = (loaded) => {
   return out
 }
 
-const isModule = (file) => {
-  const kind = path.extname(file).toLowerCase()[1]
+const isModule = (url) => {
+  const kind = path.extname(url.pathname).toLowerCase()[1]
   if (kind === 'm' || kind === 'c') return kind === 'm'
-  for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+  for (let at = new URL('package.json', url), above; ; at = above) {
+    above = new URL('../package.json', at)
     try {
-      return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).type === 'module'
+      return JSON.parse(fs.readFileSync(at, 'utf8')).type === 'module'
     } catch (error) {
-      if (error.code !== 'ENOENT' || dir === path.dirname(dir)) return false
+      if (error.code !== 'ENOENT' || above.href === at.href) return false
     }
   }
 }
@@ -156,15 +162,15 @@ const isModule = (file) => {
 const configAround = (given, max) => {
   const names = given ? [given] : fs.readdirSync('.').filter((name) => /^cypress\.config\.[cm]?[jt]s$/.test(name))
   if (names.length !== 1) return undefined
-  const file = path.resolve(names[0])
-  fs.writeFileSync(beside('settings.json'), JSON.stringify({ file, shown: names[0], max }))
-  if (isModule(file)) {
-    const url = JSON.stringify(pathToFileURL(file).href)
-    fs.writeFileSync(beside('config.mjs'), `import vtc from './vtc.cjs'\nimport * as loaded from ${url}\nexport default vtc.around(loaded)\n`)
-    return beside('config.mjs')
+  const url = pathToFileURL(names[0])
+  const file = fileURLToPath(url)
+  fs.writeFileSync(beside.settings, JSON.stringify({ file, shown: names[0], max }))
+  if (isModule(url)) {
+    fs.writeFileSync(beside.config.module, `import vtc from './vtc.cjs'\nimport * as loaded from ${JSON.stringify(url.href)}\nexport default vtc.around(loaded)\n`)
+    return beside.config.module
   }
-  fs.writeFileSync(beside('config.cjs'), `module.exports = require('./vtc.cjs').around(require(${JSON.stringify(file)}))\n`)
-  return beside('config.cjs')
+  fs.writeFileSync(beside.config.common, `module.exports = require('./vtc.cjs').around(require(${JSON.stringify(file)}))\n`)
+  return beside.config.common
 }
 
 const freeDisplay = () => {
@@ -195,8 +201,8 @@ const reportOf = (result) => ({
 })
 
 const stoppedReport = () => {
-  if (!fs.existsSync(beside('events'))) return undefined
-  const [{ specs, ...began }, ...events] = fs.readFileSync(beside('events'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  if (!fs.existsSync(beside.events)) return undefined
+  const [{ specs, ...began }, ...events] = fs.readFileSync(beside.events, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   const stop = events.find(({ stopped }) => stopped)
   if (!stop) return undefined
   const runs = events.flatMap(({ run }) => run || [])
@@ -210,13 +216,13 @@ const main = async ([given, ...specs]) => {
   const options = { ...(await cypress.cli.parseRunArguments(['cypress', 'run', ...args])), spec: specs.join(',') }
   const configFile = process.env.VTC_SPEC_PROGRESS || max ? configAround(options.configFile, max) : undefined
   let result = await cypress.run(configFile ? { ...options, configFile } : options)
-  if (configFile && isRefused(result) && !fs.existsSync(beside('events'))) {
+  if (configFile && isRefused(result) && !fs.existsSync(beside.events)) {
     const lost = [process.env.VTC_SPEC_PROGRESS && 'progress.ndjson tells of its specs only at the end', max && 'max-failures does not stop it']
     console.error(`vtc: Cypress did not start with the configuration that vtc puts around the one of the project; starting it with the one of the project, so ${lost.filter(Boolean).join(' and ')}`)
     result = await cypress.run(options)
   }
   const report = (isRefused(result) && stoppedReport()) || reportOf(result)
-  fs.writeFileSync(beside('cypress.json'), JSON.stringify(report))
+  fs.writeFileSync(beside.report, JSON.stringify(report))
   if (report.error || report.stopped || result.totalFailed > 0 || report.runs.some(isFailed)) {
     process.exitCode = 1
   }

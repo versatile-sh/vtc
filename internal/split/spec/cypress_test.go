@@ -185,7 +185,7 @@ const watchfulSetup = `(on, config) => {
 
 func TestCypressTellsEachSpecAsItRunsAndKeepsTheConfiguration(t *testing.T) {
 	planned := []string{"cypress/e2e/pass.cy.js", "cypress/e2e/retry.cy.js"}
-	common, module := "const fs = require('fs')\nmodule.exports = { e2e: { setupNodeEvents: "+watchfulSetup+" } }\n", "import fs from 'fs'\nexport default { e2e: { setupNodeEvents: "+watchfulSetup+" } }\n"
+	common, module := "const fs = require('fs')\nmodule.exports = { e2e: { setupNodeEvents: "+watchfulSetup+" } }\n", "const fs = await import('fs')\nexport default { e2e: { setupNodeEvents: "+watchfulSetup+" } }\n"
 	for name, c := range map[string]struct {
 		more map[string]string
 		args []string
@@ -196,6 +196,7 @@ func TestCypressTellsEachSpecAsItRunsAndKeepsTheConfiguration(t *testing.T) {
 		"a module":                  {more: map[string]string{"cypress.config.mjs": module}},
 		"a module by package.json":  {more: map[string]string{"cypress.config.js": module, "package.json": `{"type":"module"}`}},
 		"CommonJS inside a module":  {more: map[string]string{"cypress.config.cjs": common, "package.json": `{"type":"module"}`}},
+		"a module by a folder up":   {more: map[string]string{"ci #1 100%/cypress.config.js": module, "package.json": `{"type":"module"}`}, args: []string{"--config-file", "ci #1 100%/cypress.config.js"}, at: "ci #1 100%"},
 		"another file in a folder":  {more: map[string]string{"cypress.config.js": "throw new Error('not this one')", "ci/it's.config.js": common}, args: []string{"--config-file", "ci/it's.config.js"}, at: "ci"},
 		"no handler of the project": {more: map[string]string{"cypress.config.js": "module.exports = { e2e: {} }"}},
 	} {
