@@ -263,6 +263,35 @@ func TestCypressTellsEachSpecAsItRunsAndKeepsTheConfiguration(t *testing.T) {
 	}
 }
 
+func TestCypressFindsTheTypeScriptOfTheProjectFromTheFileOfVtc(t *testing.T) {
+	planned := []string{"cypress/e2e/pass.cy.js"}
+	const compiler = "node_modules/typescript/package.json"
+	for name, c := range map[string]struct {
+		file, options string
+		args          []string
+	}{
+		"beside its configuration":         {file: "cypress.config.js", options: "tsconfig.json"},
+		"in a folder above":                {file: "ci/own.config.js", options: "tsconfig.json", args: []string{"--config-file", "ci/own.config.js"}},
+		"the options are the ones nearest": {file: "ci/own.config.js", options: "ci/tsconfig.json", args: []string{"--config-file", "ci/own.config.js"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := drive(t, "green", []string{"cypress/e2e/*.cy.js"}, planned, map[string]string{"progress": "", c.file: "module.exports = { e2e: {} }", compiler: "{}", "tsconfig.json": "{}", c.options: "{}"}, c.args...)
+			if len(run.asked) != 1 {
+				t.Fatalf("asked %+v\n%s", run.asked, run.log)
+			}
+			dir := filepath.Dir(run.asked[0].ConfigFile)
+			var options struct{ Extends string }
+			raw, err := os.ReadFile(filepath.Join(dir, "tsconfig.json"))
+			if err != nil || json.Unmarshal(raw, &options) != nil || !run.names(filepath.Join(dir, options.Extends), c.options) {
+				t.Errorf("a tsconfig.json beside the file of vtc must extend %s: %s, %v", c.options, raw, err)
+			}
+			if !run.names(filepath.Join(dir, compiler), compiler) {
+				t.Errorf("no TypeScript is found from %s", dir)
+			}
+		})
+	}
+}
+
 func TestTheProgressOfCypressAgreesWithItsResults(t *testing.T) {
 	for recording, planned := range map[string][]string{
 		"green": {"cypress/e2e/pass.cy.js", "cypress/e2e/retry.cy.js"}, "broken": {"broken/compile.cy.js", "broken/empty.cy.js", "broken/fail.cy.js", "broken/hook.cy.js"},

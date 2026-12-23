@@ -146,17 +146,31 @@ const around = (loaded) => {
   return out
 }
 
-const isModule = (url) => {
-  const kind = path.extname(url.pathname).toLowerCase()[1]
+const nearest = (name, dir) => {
+  const found = `${dir}${path.sep}${name}`
+  if (fs.existsSync(found)) return found
+  const above = path.dirname(dir)
+  return above === dir ? undefined : nearest(name, above)
+}
+
+const isModule = (file) => {
+  const kind = path.extname(file).toLowerCase()[1]
   if (kind === 'm' || kind === 'c') return kind === 'm'
-  for (let at = new URL('package.json', url), above; ; at = above) {
-    above = new URL('../package.json', at)
-    try {
-      return JSON.parse(fs.readFileSync(at, 'utf8')).type === 'module'
-    } catch (error) {
-      if (error.code !== 'ENOENT' || above.href === at.href) return false
-    }
+  try {
+    return JSON.parse(fs.readFileSync(nearest('package.json', path.dirname(file)), 'utf8')).type === 'module'
+  } catch {
+    return false
   }
+}
+
+const bringTypeScript = (project) => {
+  const compiler = nearest(path.join('node_modules', 'typescript'), project)
+  const options = nearest('tsconfig.json', project)
+  if (compiler) {
+    fs.mkdirSync(path.join(beside.config, 'node_modules'))
+    fs.symlinkSync(compiler, path.join(beside.config, 'node_modules', 'typescript'), 'junction')
+  }
+  if (options) fs.writeFileSync(path.join(beside.config, 'tsconfig.json'), JSON.stringify({ extends: path.relative(beside.config, options) }))
 }
 
 const configAround = (given, max) => {
@@ -165,13 +179,14 @@ const configAround = (given, max) => {
   const url = pathToFileURL(names[0])
   const file = fileURLToPath(url)
   const namesake = `${beside.config}${path.sep}${path.basename(file)}`
-  const [type, text] = isModule(url)
+  const [type, text] = isModule(file)
     ? ['module', `import vtc from '../vtc.cjs'\nimport * as loaded from ${JSON.stringify(url.href)}\nexport default vtc.around(loaded)\n`]
     : ['commonjs', `module.exports = require('../vtc.cjs').around(require(${JSON.stringify(file)}))\n`]
   fs.writeFileSync(beside.settings, JSON.stringify({ file, max }))
   fs.mkdirSync(beside.config)
   fs.writeFileSync(path.join(beside.config, 'package.json'), JSON.stringify({ type }))
   fs.writeFileSync(namesake, text)
+  bringTypeScript(path.dirname(file))
   return namesake
 }
 
