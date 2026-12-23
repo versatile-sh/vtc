@@ -6,7 +6,7 @@ const { fileURLToPath, pathToFileURL } = require('url')
 
 const beside = {
   settings: path.join(__dirname, 'settings.json'),
-  config: { module: path.join(__dirname, 'config.mjs'), common: path.join(__dirname, 'config.cjs') },
+  config: path.join(__dirname, 'config'),
   events: path.join(__dirname, 'events'),
   cancelled: path.join(__dirname, 'cancelled'),
   report: path.join(__dirname, 'cypress.json'),
@@ -114,7 +114,7 @@ const handlersOf = (max) => {
 
 const settings = () => JSON.parse(fs.readFileSync(beside.settings, 'utf8'))
 
-const watched = (section, handlers, shown) => {
+const watched = (section, handlers, file) => {
   const setup = section?.setupNodeEvents
   if (!section || (setup && typeof setup !== 'function')) return section
   return {
@@ -129,7 +129,7 @@ const watched = (section, handlers, shown) => {
           return theirs(...args)
         } : theirs)
       }
-      const changed = await setup(both, { ...config, configFile: shown })
+      const changed = await setup(both, { ...config, configFile: file })
       return changed && { ...changed, configFile: config.configFile }
     },
   }
@@ -138,11 +138,11 @@ const watched = (section, handlers, shown) => {
 const around = (loaded) => {
   const config = loaded.default || loaded
   if (typeof config !== 'object') return config
-  const { shown, max } = settings()
+  const { file, max } = settings()
   const handlers = handlersOf(max)
   const out = { ...config }
   for (const type of ['e2e', 'component']) {
-    if (type in config) out[type] = watched(config[type], handlers, shown)
+    if (type in config) out[type] = watched(config[type], handlers, file)
   }
   return out
 }
@@ -165,13 +165,15 @@ const configAround = (given, max) => {
   if (names.length !== 1) return undefined
   const url = pathToFileURL(names[0])
   const file = fileURLToPath(url)
-  fs.writeFileSync(beside.settings, JSON.stringify({ file, shown: names[0], max }))
-  if (isModule(url)) {
-    fs.writeFileSync(beside.config.module, `import vtc from './vtc.cjs'\nimport * as loaded from ${JSON.stringify(url.href)}\nexport default vtc.around(loaded)\n`)
-    return beside.config.module
-  }
-  fs.writeFileSync(beside.config.common, `module.exports = require('./vtc.cjs').around(require(${JSON.stringify(file)}))\n`)
-  return beside.config.common
+  const namesake = path.join(beside.config, path.basename(file))
+  const [type, text] = isModule(url)
+    ? ['module', `import vtc from '../vtc.cjs'\nimport * as loaded from ${JSON.stringify(url.href)}\nexport default vtc.around(loaded)\n`]
+    : ['commonjs', `module.exports = require('../vtc.cjs').around(require(${JSON.stringify(file)}))\n`]
+  fs.writeFileSync(beside.settings, JSON.stringify({ file, max }))
+  fs.mkdirSync(beside.config)
+  fs.writeFileSync(path.join(beside.config, 'package.json'), JSON.stringify({ type }))
+  fs.writeFileSync(namesake, text)
+  return namesake
 }
 
 const freeDisplay = () => {
