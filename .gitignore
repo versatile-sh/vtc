@@ -4,3 +4,8 @@
 *.test
 *.out
 /docs/assets/src/node_modules/
+.vtc/
+node_modules/
+cypress/screenshots/
+cypress/videos/
+cypress/downloads/
