@@ -1,0 +1,79 @@
+name: workers-proof
+
+on:
+  push:
+    branches: [chore/686-workers-proof]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workers-proof
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: go test -race -count=1 ./internal/timing ./internal/split/spec
+      - run: go test -race -count=1 -run 'Spec|Shard|Cypress|Plan|Times|Cancel|Record|Rerun|Check|Worker' ./app
+      - name: Ten more times, the ones that run shards at once
+        run: go test -race -count=10 -run 'ShardsAtOnce|AShardThatDies|ACancelLeaves' ./app
+
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: .github/proof/mutants.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
+  cypress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - working-directory: internal/split/spec/testdata/project
+        run: npm ci --no-fund --no-audit && npx cypress verify
+      - name: The real Cypress, with two shards at once, and each guard without its part
+        env:
+          VTC_CYPRESS_E2E: "1"
+        run: |
+          go test -count=1 -v -run '^TestCypress' ./app > "$RUNNER_TEMP/all.txt" 2>&1 || { tail -n 200 "$RUNNER_TEMP/all.txt"; exit 1; }
+          grep -E '^(---|ok|PASS)' "$RUNNER_TEMP/all.txt"
+          sed -i 's/r.target.atOnce > 1/r.target.atOnce > 99/' app/spec_shard.go
+          git diff --stat
+          if go test -count=1 -v -run '^TestCypressRunsTwoShardsAtOnce' ./app > "$RUNNER_TEMP/shared.txt" 2>&1; then echo "it must fail"; exit 1; fi
+          grep -vE '^ *(\||│|├|┌|└)' "$RUNNER_TEMP/shared.txt" | tail -n 40
