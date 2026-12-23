@@ -61,17 +61,7 @@ func readEarlier(ctx context.Context, env Env, arg, out string, plan spec.Plan, 
 }
 
 func lastRecord(env Env, arg string, shard int) (spec.ShardInput, bool) {
-	dirs := []string{arg}
-	inside, _ := os.ReadDir(specRecordDir(env, arg))
-	for _, e := range inside {
-		if e.IsDir() {
-			dirs = append(dirs, filepath.Join(arg, e.Name()))
-		}
-	}
-	dirs = slices.DeleteFunc(dirs, func(dir string) bool {
-		_, err := os.Stat(filepath.Join(specRecordDir(env, dir), specRecordFile))
-		return err != nil
-	})
+	dirs := foldersWith(env, arg, specRecordFile)
 	if len(dirs) == 0 {
 		return spec.ShardInput{}, false
 	}

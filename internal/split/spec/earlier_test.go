@@ -122,7 +122,7 @@ func TestTheLastAttemptAtAShardCounts(t *testing.T) {
 	p, id := planOf(t, 2)
 	at := func(shard, attempt int, change func(*spec.ShardInput, *spec.Results)) spec.ShardInput {
 		in := inputs(t, p, id)[shard]
-		in.Name, in.Record.Attempt = fmt.Sprintf("shard-%d-attempt-%d", shard, attempt), attempt
+		in.Name, in.Record.Attempt = fmt.Sprintf("shard_%d_attempt_%d", shard, attempt), attempt
 		r := resultsOf(t, in)
 		if change != nil {
 			change(&in, &r)
@@ -153,8 +153,13 @@ func TestTheLastAttemptAtAShardCounts(t *testing.T) {
 	} {
 		v := p.Check(id, c.shards)
 		why := strings.Join(slices.Concat(v.Incomplete, v.Failures), "\n")
-		if v.OK() != (c.why == "") || !strings.Contains(why, c.why) || v.Replaced != c.replaced || len(v.Earlier()) != min(c.replaced, 1) {
-			t.Errorf("%s: want %d replaced and %q, got %d and %q", name, c.replaced, c.why, v.Replaced, why)
+		if v.OK() != (c.why == "") || !strings.Contains(why, c.why) || len(v.Replaced) != c.replaced || len(v.Earlier()) != min(c.replaced, 1) {
+			t.Errorf("%s: want %d replaced and %q, got %q and %q", name, c.replaced, c.why, v.Replaced, why)
+		}
+		for _, folder := range v.Replaced {
+			if named := strings.ReplaceAll(folder, "_", `\_`); !strings.Contains(v.Earlier()[0], folder) || !strings.Contains(v.Markdown(), named) {
+				t.Errorf("%s: the log and the summary name the folder %s that they leave out, got %q\n%s", name, folder, v.Earlier(), v.Markdown())
+			}
 		}
 	}
 }

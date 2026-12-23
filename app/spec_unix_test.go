@@ -669,7 +669,7 @@ func TestEachAttemptKeepsAFolderOfItsOwn(t *testing.T) {
 		t.Errorf("the third attempt runs what failed in the second: ran %s\n%s", ran, r.stdout)
 	}
 	upload(again.shard, "3")
-	check(app.ExitOK, "earlier  3 folders of earlier attempts do not count, because later ones replaced them\n")
+	check(app.ExitOK, "earlier  3 folders of earlier attempts do not count, because later ones replaced them: ")
 	dirs := []string{"spec", "times", "merge", ".vtc/all/a-shard-that-died"}
 	if r := cli(t, again.env, dirs...); r.code == app.ExitOK || !strings.Contains(r.stderr, "no folder holds a times.json (fix: ") {
 		t.Errorf("times of nobody: %d\n%s%s", r.code, r.stdout, r.stderr)

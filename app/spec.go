@@ -47,6 +47,7 @@ var specCommand = command{
 		"vtc spec check <plan> <record...>   proves every spec ran exactly once and passed, and writes one JUnit file and\n" +
 		"the Markdown summary.\n" +
 		"vtc spec times merge <file|record dir...>   merges the timings of many shards for the next plan.\n" +
+		"check and times merge take the folder of each record, or one folder that holds them all.\n" +
 		"Flags: --gate, --cwd, --out, --times, --shards, --json, --plan, --shard, --max-failures, --earlier, --junit, --summary (see each form above).",
 }
 
@@ -562,9 +563,9 @@ func specCheckCmd(env Env, args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	inputs := make([]spec.ShardInput, 0, len(positional)-1)
+	var inputs []spec.ShardInput
 	for _, arg := range positional[1:] {
-		inputs = append(inputs, readSpecRecord(env, arg))
+		inputs = append(inputs, specRecords(env, arg)...)
 	}
 	v := plan.Check(id, inputs)
 	if *junitOut != "" {
@@ -610,31 +611,6 @@ func specCheckCmd(env Env, args []string, stdout io.Writer) error {
 	return nil
 }
 
-func specRecordDir(env Env, arg string) string {
-	dir := env.pwPath(arg)
-	if filepath.Base(dir) == specRecordFile {
-		return filepath.Dir(dir)
-	}
-	return dir
-}
-
-func readSpecRecord(env Env, arg string) spec.ShardInput {
-	in, dir := spec.ShardInput{Name: arg}, specRecordDir(env, arg)
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, specRecordFile)))
-	if err != nil {
-		in.Err = fmt.Errorf("%w (fix: read the log of its job; the shard stopped before it wrote its record)", err)
-		return in
-	}
-	if in.Record, in.Err = spec.ParseRecord(data); in.Err != nil {
-		return in
-	}
-	in.Results, err = os.ReadFile(filepath.Clean(filepath.Join(dir, specResultsFile)))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		in.Err = onDisk(err)
-	}
-	return in
-}
-
 func specTimesCmd(env Env, args []string, stdout io.Writer) error {
 	c := specTimesForm
 	flags := flagSet(c)
@@ -650,17 +626,20 @@ func specTimesCmd(env Env, args []string, stdout io.Writer) error {
 	if env, err = env.at(*cwd); err != nil {
 		return err
 	}
-	paths := make([]string, 0, len(positional)-1)
+	var paths []string
 	for _, arg := range positional[1:] {
-		p := env.pwPath(arg)
-		if info, err := os.Stat(p); err == nil && info.IsDir() {
-			p = filepath.Join(p, specTimesRecord)
+		if info, err := os.Stat(env.pwPath(arg)); err != nil || !info.IsDir() {
+			paths = append(paths, env.pwPath(arg))
+			continue
+		}
+		for _, dir := range shardFolders(env, arg, specTimesRecord) {
+			p := filepath.Join(env.pwPath(dir), specTimesRecord)
 			if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
-				fmt.Fprintf(stdout, "times    %s holds no %s, as when its shard stopped before the end\n", arg, specTimesRecord)
+				fmt.Fprintf(stdout, "times    %s holds no %s, as when its shard stopped before the end\n", dir, specTimesRecord)
 				continue
 			}
+			paths = append(paths, p)
 		}
-		paths = append(paths, p)
 	}
 	if len(paths) == 0 {
 		return fmt.Errorf("merge timings: no folder holds a %s (fix: give the folders that vtc spec test wrote)", specTimesRecord)
