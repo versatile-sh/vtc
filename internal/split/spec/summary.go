@@ -23,7 +23,7 @@ func (v Verdict) Markdown() string {
 		b.WriteString("Completeness: every planned spec ran exactly once.\n\n")
 	}
 	for _, line := range v.Earlier() {
-		b.WriteString(line + ".\n\n")
+		b.WriteString(markdown.Replace(line) + ".\n\n")
 	}
 	b.WriteString("| shard | specs | tests | failed | wall | exit |\n| ---: | ---: | ---: | ---: | ---: | ---: |\n")
 	for _, s := range v.Shards {

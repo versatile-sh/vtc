@@ -67,8 +67,8 @@ A source turns a foreign task definition (make, just, npm scripts, a CI file) in
 
 An executor runs one step somewhere: this machine, a container, a remote runner.
 
-1. Implement `port.Executor`: `Execute(ctx, port.Invocation) port.Outcome`. Run `inv.Step.Run` in order and stop at the first failure; write all output to `inv.Log`; set `TMPDIR` to `inv.TmpDir`, and `VTC_RESULTS` to `inv.Results` when it is set (a split step's commands write their results there); honour `inv.Step.Timeout` and `ctx` cancellation by stopping everything the step started, then report `timed-out` or `cancelled`. Run in `inv.Dir`, which is already the worktree for an isolated step.
-2. Fill `UserCPU`, `SystemCPU` and `PeakRSSKiB` when the platform can measure them; leave them zero otherwise.
+1. Implement `port.Executor`: `Execute(ctx, port.Invocation) port.Outcome`. Run `inv.Step.Run` in order and stop at the first failure; write all output to `inv.Log`; set `TMPDIR` to `inv.TmpDir`, and `VTC_RESULTS` to `inv.Results` when it is set (a split step's commands write their results there); honour `inv.Step.Timeout` and `ctx` cancellation by stopping everything the step started, then report `timed-out` or `cancelled`. With `inv.Gentle`, interrupt first and kill what is still running a few seconds later, or as soon as `inv.Kill` closes. Run in `inv.Dir`, which is already the worktree for an isolated step.
+2. Fill `UserCPU`, `SystemCPU` and `PeakRSSKiB` when the platform can measure them, and `Signal` when a signal ended a failed command; leave them zero otherwise.
 3. Register it under a name in `Executors`; `vtc run --executor <name>` selects it.
 
 ### A splitter

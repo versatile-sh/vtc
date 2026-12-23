@@ -236,7 +236,8 @@ type StepSource interface {
 	Gate(ctx context.Context, root, arg string, opts SourceOptions) (Gate, error)
 }
 
-// Invocation is one step to execute, with the absolute paths it runs in and writes to; Gentle interrupts a stopped command before killing it.
+// Invocation is one step to execute, with the absolute paths it runs in and writes to; Gentle interrupts a stopped command before killing it,
+// and Kill, when set, ends that wait as it closes.
 type Invocation struct {
 	Step    Step
 	Dir     string
@@ -251,12 +252,14 @@ type Invocation struct {
 	State      string
 	Beside     bool
 	Gentle     bool
+	Kill       <-chan struct{}
 }
 
-// Outcome is how one execution ended and what the kernel accounted for it.
+// Outcome is how one execution ended and what the kernel accounted for it; Signal is the number of the one that ended a failed command, or 0.
 type Outcome struct {
 	Status     schema.Status
 	ExitCode   int
+	Signal     int
 	UserCPU    time.Duration
 	SystemCPU  time.Duration
 	PeakRSSKiB int64

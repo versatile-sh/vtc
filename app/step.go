@@ -703,8 +703,12 @@ func (r *stepRunner) drop(ctx context.Context, g *splitGroup) {
 	g.tree = ""
 }
 
+func openLog(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+}
+
 func (r *stepRunner) note(log, msg string) {
-	f, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := openLog(log)
 	if err != nil {
 		return
 	}

@@ -326,7 +326,7 @@ func TestAShardThatStoppedIsIncompleteAndMissesNothing(t *testing.T) {
 		return p.Check(id, in)
 	}
 	v := stopped(2, order[2:]...)
-	want := []string{"shard 0 stopped after 1 failed spec, as max-failures says, and did not run " + order[2] + ", " + order[3] + " (fix: make the failed specs pass, or run them all with vtc spec test --max-failures 0)"}
+	want := []string{"shard 0 stopped after 1 failed spec, as max-failures says, and did not run 2 specs (" + order[2] + ", " + order[3] + ") (fix: make the failed specs pass, or run them all with vtc spec test --max-failures 0)"}
 	if v.OK() || !slices.Equal(v.Incomplete, want) || len(v.Failures) != 0 || len(v.Within) != 1 {
 		t.Errorf("want only %q, got %q, %q, %q", want, v.Incomplete, v.Failures, v.Within)
 	}
@@ -347,12 +347,49 @@ func TestAShardThatStoppedIsIncompleteAndMissesNothing(t *testing.T) {
 	}
 }
 
+func TestACancelledShardIsIncompleteAndSaysWhatToDo(t *testing.T) {
+	p, id := planOf(t, 1)
+	saved := int64(12000)
+	for name, c := range map[string]struct {
+		idle func(specs []string) *spec.NotRun
+		want string
+	}{
+		"cancelled":   {spec.Cancelled, "shard 0 was cancelled, and did not run 2 specs (%s): 12s of recorded time not spent (fix: run its job again, with --earlier to run only what did not pass; if the job ran out of time, raise its limit or plan more shards)"},
+		"out of time": {func(specs []string) *spec.NotRun { return spec.OutOfTime(90*time.Second, specs) }, "shard 0 ran out of its timeout of 1m30s, and did not run 2 specs (%s): 12s of recorded time not spent (fix: raise timeout of the step or plan more shards, and run its job again, with --earlier to run only what did not pass)"},
+	} {
+		in := inputs(t, p, id)
+		r := resultsOf(t, in[0])
+		order := r.Paths()
+		r.Specs, r.NotRun = r.Specs[:2], c.idle(order[2:])
+		r.NotRun.SavedMS = &saved
+		in[0] = with(t, in[0], r)
+		in[0].Record.ExitCode = 1
+		v := p.Check(id, in)
+		want := fmt.Sprintf(c.want, strings.Join(order[2:], ", "))
+		if v.OK() || !slices.Equal(v.Incomplete, []string{want}) || len(v.Failures) != 0 {
+			t.Errorf("%s: want only %q, got %q and %q", name, want, v.Incomplete, v.Failures)
+		}
+		if md := v.Markdown(); !strings.Contains(md, "INCOMPLETE") || !strings.Contains(md, "did not run 2 specs") || !strings.Contains(md, "12s of recorded time not spent") {
+			t.Errorf("%s: summary:\n%s", name, md)
+		}
+		r.Specs[0].Tests = append(r.Specs[0].Tests, spec.TestResult{Name: "bad", Result: spec.Fail})
+		in[0] = with(t, in[0], r)
+		in[0].Record.ExitCode = 1
+		if v := p.Check(id, in); !slices.Equal(v.Incomplete, []string{want}) || !slices.Equal(v.Failures, []string{"shard 0 exited 1"}) {
+			t.Errorf("%s: a test that failed before the cancel still counts: %q and %q", name, v.Incomplete, v.Failures)
+		}
+	}
+	if one := spec.Cancelled([]string{"a.py"}).String(); one != "was cancelled, and did not run 1 spec (a.py)" {
+		t.Errorf("got %s", one)
+	}
+}
+
 func TestTheTimeSavedIsTheRecordedOne(t *testing.T) {
 	listing := files(4)
 	l := build(t, spec.Input{Specs: listing, Count: 1, Times: map[string]time.Duration{"s01.py": 80 * time.Second, "s02.py": 5 * time.Second}})
 	p := spec.Plan{Specs: l.Specs}
 	idle := spec.StoppedAfter(2, []string{"s01.py", "s02.py", "s03.py"})
-	if idle.SavedMS = p.Recorded(idle.Specs); idle.String() != "stopped after 2 failed specs, as max-failures says, and did not run s01.py, s02.py, s03.py: 1m25s of recorded time not spent" {
+	if idle.SavedMS = p.Recorded(idle.Specs); idle.String() != "stopped after 2 failed specs, as max-failures says, and did not run 3 specs (s01.py, s02.py, s03.py): 1m25s of recorded time not spent" {
 		t.Errorf("got %s", idle)
 	}
 	if got := p.Recorded([]string{"s00.py", "s03.py"}); got != nil {

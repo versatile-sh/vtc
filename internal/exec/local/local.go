@@ -75,7 +75,7 @@ func (e Executor) Execute(ctx context.Context, inv port.Invocation) port.Outcome
 			return out
 		}
 		if code != 0 {
-			out.Status, out.Reason = schema.StatusFailed, fmt.Sprintf("%q exited %d", command, code)
+			out.Status, out.Signal, out.Reason = schema.StatusFailed, usage.signal, fmt.Sprintf("%q exited %d", command, code)
 			return out
 		}
 	}
@@ -93,6 +93,7 @@ var errTimeout = errors.New("timeout")
 type rusage struct {
 	user, sys time.Duration
 	rssKiB    int64
+	signal    int
 }
 
 func (e Executor) inline(ctx context.Context, inv port.Invocation, env []string, command string, log *os.File) (rusage, int, bool) {
@@ -125,7 +126,12 @@ func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, co
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = killGrace
 	if inv.Gentle {
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT) }
+		ended := make(chan struct{})
+		defer close(ended)
+		cmd.Cancel = func() error {
+			go killWhen(inv.Kill, ended, cmd.Process.Pid)
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+		}
 		cmd.WaitDelay = closeGrace
 	}
 	err := trace.Run(ctx, cmd)
@@ -139,11 +145,22 @@ func (e Executor) run(ctx context.Context, inv port.Invocation, env []string, co
 	if ru, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok {
 		u = rusage{user: time.Duration(ru.Utime.Nano()), sys: time.Duration(ru.Stime.Nano()), rssKiB: maxRSSKiB(ru)}
 	}
+	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		u.signal = int(ws.Signal())
+	}
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) && ctx.Err() == nil {
 		return u, cmd.ProcessState.ExitCode(), err
 	}
 	return u, cmd.ProcessState.ExitCode(), nil
+}
+
+func killWhen(asked, ended <-chan struct{}, group int) {
+	select {
+	case <-asked:
+		_ = syscall.Kill(-group, syscall.SIGKILL)
+	case <-ended:
+	}
 }
 
 func (e Executor) faster(inv port.Invocation, command string, env []string) string {

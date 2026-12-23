@@ -27,8 +27,12 @@ func runAttempt(env Env) int {
 }
 
 func readEarlier(ctx context.Context, env Env, arg, out string, plan spec.Plan, rec *spec.Record) (before earlierAttempt, note string, err error) {
+	last, end := lastCall(ctx)
+	defer end()
 	rec.Attempt = max(rec.Attempt, 1)
-	rec.Commit, rec.Tree = sourcesOf(ctx, env)
+	if rec.Commit, rec.Tree = sourcesOf(last, env); rec.Commit == "" && last.Err() != nil {
+		return before, "", fmt.Errorf("the shard was cancelled before git named its commit, so it leaves no record and the one in %s still counts: %w", arg, last.Err())
+	}
 	in, ok := lastRecord(env, arg, rec.Shard)
 	if !ok {
 		return before, fmt.Sprintf("no record in %s, so the whole shard runs", arg), nil
@@ -57,17 +61,7 @@ func readEarlier(ctx context.Context, env Env, arg, out string, plan spec.Plan, 
 }
 
 func lastRecord(env Env, arg string, shard int) (spec.ShardInput, bool) {
-	dirs := []string{arg}
-	inside, _ := os.ReadDir(specRecordDir(env, arg))
-	for _, e := range inside {
-		if e.IsDir() {
-			dirs = append(dirs, filepath.Join(arg, e.Name()))
-		}
-	}
-	dirs = slices.DeleteFunc(dirs, func(dir string) bool {
-		_, err := os.Stat(filepath.Join(specRecordDir(env, dir), specRecordFile))
-		return err != nil
-	})
+	dirs := foldersWith(env, arg, specRecordFile)
 	if len(dirs) == 0 {
 		return spec.ShardInput{}, false
 	}

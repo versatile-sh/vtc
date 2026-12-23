@@ -629,7 +629,7 @@ jobs:
           path: ${{ runner.temp }}/out
           merge-multiple: true
       - name: Check the matrix ran every spec exactly once
-        run: vtc spec check .vtc/spec-plan.json .vtc/spec/cypress-shard-* --summary "$RUNNER_TEMP/check.md"
+        run: vtc spec check .vtc/spec-plan.json .vtc/spec --summary "$RUNNER_TEMP/check.md"
       - name: Summary
         if: ${{ !cancelled() }}
         run: |
@@ -743,7 +743,7 @@ jobs:
         with:
           pattern: rerun-shard-*
           path: internal/split/spec/testdata/project/.vtc/spec
-      - run: vtc spec check .vtc/spec-plan.json .vtc/spec/rerun-shard-* --summary "$GITHUB_STEP_SUMMARY"
+      - run: vtc spec check .vtc/spec-plan.json .vtc/spec --summary "$GITHUB_STEP_SUMMARY"
 
   monorepo:
     needs: build

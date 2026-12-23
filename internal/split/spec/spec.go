@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -327,6 +329,34 @@ func (o Options) SpecCommand(results, path string) string {
 	return o.fill(Quote(results), o.words([]string{path}))
 }
 
+// StartCommand is the shell line that runs the specs of a shard in one process and leaves what it tells in the folder results, for Collect
+// or Interrupted; it puts the driver of Cypress there first.
+func (o Options) StartCommand(results string, specs []string) (string, error) {
+	if o.By != Cypress {
+		return o.fill(Quote(results), o.words(specs)), nil
+	}
+	driver := filepath.Join(results, cypressDriver)
+	if err := os.WriteFile(driver, []byte(CypressDriver), 0o600); err != nil {
+		return "", err
+	}
+	start, err := o.driverStart()
+	return strings.Join(slices.Concat([]string{"node", Quote(driver), start}, quoteAll(specs)), " "), err
+}
+
+// Cancel makes the driver that StartCommand put into the folder results record no spec from now on, for the moment before its command is
+// stopped: a spec whose browser was stopped did not fail.
+func (o Options) Cancel(results string) error {
+	if o.By != Cypress {
+		return nil
+	}
+	return os.WriteFile(filepath.Join(results, cypressCancelled), nil, 0o600)
+}
+
+func (o Options) driverStart() (string, error) {
+	start, err := inline(cypressStart{Args: append([]string{}, o.Args...), Max: o.MaxFailures})
+	return Quote(start), err
+}
+
 func (o Options) fill(results string, words []string) string {
 	return strings.Replace(strings.Replace(o.Command, resultsMark, results, 1), specsMark, strings.Join(quoteAll(words), " "), 1)
 }
@@ -369,11 +399,11 @@ func (o Options) ShardCommand(self string, specs, packed []string) (string, erro
 	}
 	command := o.fill(`"$vtc_d"`, words)
 	if o.By == Cypress {
-		start, err := inline(cypressStart{Args: append([]string{}, o.Args...), Max: o.MaxFailures})
+		start, err := o.driverStart()
 		if err != nil {
 			return "", err
 		}
-		command = vtc + `cypress-driver > "$vtc_d/vtc.cjs" && node "$vtc_d/vtc.cjs" ` + Quote(start) + ` "$@"`
+		command = vtc + `cypress-driver > "$vtc_d/` + cypressDriver + `" && node "$vtc_d/` + cypressDriver + `" ` + start + ` "$@"`
 	}
 	return "set -- " + strings.Join(quoteAll(specs), " ") + "; vtc_d=$(mktemp -d) || exit 1; (" + command + "\n); vtc_s=$?; " +
 		vtc + "collect " + o.By + " " + Quote(encoded) + ` "$vtc_d" "$@"` + listing + ` > "$VTC_RESULTS" || vtc_s=1; rm -rf "$vtc_d"; exit "$vtc_s"`, nil

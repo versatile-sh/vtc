@@ -90,7 +90,7 @@ func TestTheExampleWorkflowsBuildOneVtcCommitThatHasTheCommand(t *testing.T) {
 		file      string
 	}{
 		{[]string{"go", "jest", "playwright"}, "cmd/vtc/main.go"},
-		{[]string{"cypress", "spec"}, "internal/split/spec/earlier.go"},
+		{[]string{"cypress", "spec"}, "app/spec_records.go"},
 	} {
 		refs := map[string]bool{}
 		for _, name := range c.workflows {

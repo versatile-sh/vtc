@@ -669,7 +669,7 @@ func TestEachAttemptKeepsAFolderOfItsOwn(t *testing.T) {
 		t.Errorf("the third attempt runs what failed in the second: ran %s\n%s", ran, r.stdout)
 	}
 	upload(again.shard, "3")
-	check(app.ExitOK, "earlier  3 folders of earlier attempts do not count, because later ones replaced them\n")
+	check(app.ExitOK, "earlier  3 folders of earlier attempts do not count, because later ones replaced them: ")
 	dirs := []string{"spec", "times", "merge", ".vtc/all/a-shard-that-died"}
 	if r := cli(t, again.env, dirs...); r.code == app.ExitOK || !strings.Contains(r.stderr, "no folder holds a times.json (fix: ") {
 		t.Errorf("times of nobody: %d\n%s%s", r.code, r.stdout, r.stderr)
@@ -753,7 +753,7 @@ func TestAShardThatIsKilledLeavesResultsThatSaySo(t *testing.T) {
 		t.Fatalf("%s%s", r.stdout, r.stderr)
 	}
 	r := cli(t, env, append([]string{"spec", "check", ".vtc/spec-plan.json"}, shards(t, env, 1, app.ExitFail)...)...)
-	if want := "shard 0: no results: the shard stopped before vtc read what the runner wrote (fix: "; r.code != app.ExitFail || !strings.Contains(r.stdout, want) {
+	if want := "shard 0: the command wrote no JUnit file (fix: "; r.code != app.ExitFail || !strings.Contains(r.stdout, want) {
 		t.Errorf("want exit 1 and %q, got %d\n%s%s", want, r.code, r.stdout, r.stderr)
 	}
 	if _, short := progressOf(t, filepath.Join(dir, ".vtc", "spec", "0")); len(short) != 8 || !strings.HasPrefix(short[1], "spec not_run ") || short[7] != "end failed" {

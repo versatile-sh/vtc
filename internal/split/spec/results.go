@@ -41,29 +41,49 @@ type Results struct {
 	Problems      []string     `json:"problems,omitempty"`
 }
 
-// NotRun is the specs that a shard was given and did not start, why, and the recorded time it did not spend on those that have one.
+// NotRun is the specs that a shard was given and did not run to their end, why, and the recorded time it did not spend on those that have
+// one.
 type NotRun struct {
 	Reason  string   `json:"reason"`
 	Specs   []string `json:"specs"`
 	SavedMS *int64   `json:"saved_ms,omitempty"`
 }
 
+const (
+	cancelled = "was cancelled"
+	outOfTime = "ran out of its timeout of "
+)
+
 // StoppedAfter is the specs that a shard did not start because failed ones reached the max-failures of its options.
 func StoppedAfter(failed int, specs []string) *NotRun {
-	what := "specs"
-	if failed == 1 {
-		what = "spec"
-	}
-	return &NotRun{Reason: fmt.Sprintf("stopped after %d failed %s, as max-failures says", failed, what), Specs: specs}
+	return &NotRun{Reason: "stopped after " + counted(failed, "failed spec") + ", as max-failures says", Specs: specs}
+}
+
+// Cancelled is the specs that had not ended when their shard was cancelled, the one that was running among them.
+func Cancelled(specs []string) *NotRun { return &NotRun{Reason: cancelled, Specs: specs} }
+
+// OutOfTime is the specs that had not ended when the step reached its timeout, the one that was running among them.
+func OutOfTime(timeout time.Duration, specs []string) *NotRun {
+	return &NotRun{Reason: outOfTime + timeout.String(), Specs: specs}
 }
 
 // String tells why the shard stopped, what it did not run and the recorded time that this saved.
 func (n NotRun) String() string {
-	out := n.Reason + ", and did not run " + several(n.Specs)
+	out := fmt.Sprintf("%s, and did not run %s (%s)", n.Reason, counted(len(n.Specs), "spec"), several(n.Specs))
 	if n.SavedMS != nil {
 		out += fmt.Sprintf(": %s of recorded time not spent", time.Duration(*n.SavedMS)*time.Millisecond)
 	}
 	return out
+}
+
+func (n NotRun) fix() string {
+	switch {
+	case n.Reason == cancelled:
+		return "run its job again, with --earlier to run only what did not pass; if the job ran out of time, raise its limit or plan more shards"
+	case strings.HasPrefix(n.Reason, outOfTime):
+		return "raise timeout of the step or plan more shards, and run its job again, with --earlier to run only what did not pass"
+	}
+	return "make the failed specs pass, or run them all with vtc spec test --max-failures 0"
 }
 
 // Browser is the browser the specs ran in.
@@ -246,6 +266,32 @@ func (o Options) Collect(dir, results, record string, planned, listed []string) 
 	return o.judged(out, planned), nil
 }
 
+// Interrupted is Collect for a shard that was stopped while its command ran; given holds why and every spec of the command. Only what Cypress
+// told of a spec as it ended counts: a command that is stopped may write a JUnit file that hides which spec it cut short.
+func (o Options) Interrupted(dir, results, record string, given *NotRun) (Results, error) {
+	if o.By != Cypress {
+		return Results{Runner: o.By, Specs: []SpecResult{}, NotRun: given}, nil
+	}
+	told, err := toldByCypress(results)
+	if err != nil {
+		return Results{}, err
+	}
+	out, err := told.results(folders(dir), folders(record))
+	if errors.Is(err, ErrInvalidInput) {
+		return Broken(o.By, err), nil
+	}
+	if err != nil {
+		return Results{}, err
+	}
+	if out.NotRun == nil {
+		out.NotRun = &NotRun{Reason: given.Reason, Specs: given.Specs}
+	}
+	if out = o.judged(out, given.Specs); out.NotRun != nil && len(told.Include) == 0 {
+		return out, nil
+	}
+	return o.withPattern(dir, told, out)
+}
+
 func (o Options) judged(out Results, planned []string) Results {
 	out.Specs = sortedSpecs(out.Specs)
 	ran := out.Paths()
@@ -308,6 +354,13 @@ func without(specs, known []string) []string {
 	return slices.DeleteFunc(slices.Clone(specs), func(p string) bool { return in[p] })
 }
 
+func counted(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
 func foreignTo(specs []string) string { return "ran " + several(specs) + ", which it was not given" }
 
 const named = 10
@@ -338,7 +391,7 @@ func (o Options) missingFix() string {
 
 func (o Options) collectJUnit(dir, results string, listed []string) (Results, error) {
 	files, err := walk(results, func(string) bool { return true }, true)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Results{}, err
 	}
 	var docs, others []string
