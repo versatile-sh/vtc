@@ -11,6 +11,8 @@ import (
 	"github.com/versatile-sh/vtc/internal/split/spec"
 )
 
+const foldersOfAJobAndItsShards = 2
+
 func specRecordDir(env Env, arg string) string {
 	dir := env.pwPath(arg)
 	if filepath.Base(dir) == specRecordFile {
@@ -19,20 +21,28 @@ func specRecordDir(env Env, arg string) string {
 	return dir
 }
 
-func foldersWith(env Env, arg string, files ...string) []string {
-	dirs := []string{arg}
-	inside, _ := os.ReadDir(env.pwPath(arg))
-	for _, e := range inside {
-		if e.IsDir() {
-			dirs = append(dirs, filepath.Join(arg, e.Name()))
-		}
-	}
-	return slices.DeleteFunc(dirs, func(dir string) bool {
-		return !slices.ContainsFunc(files, func(name string) bool {
+func foldersWith(env Env, arg string, files ...string) (dirs []string) {
+	var look func(dir string, below int)
+	look = func(dir string, below int) {
+		holds := slices.ContainsFunc(files, func(name string) bool {
 			_, err := os.Stat(filepath.Join(specRecordDir(env, dir), name))
 			return err == nil
 		})
-	})
+		if holds {
+			dirs = append(dirs, dir)
+		}
+		if below == 0 || (holds && dir != arg) {
+			return
+		}
+		inside, _ := os.ReadDir(env.pwPath(dir))
+		for _, e := range inside {
+			if e.IsDir() && e.Name() != spec.MediaDir {
+				look(filepath.Join(dir, e.Name()), below-1)
+			}
+		}
+	}
+	look(arg, foldersOfAJobAndItsShards)
+	return dirs
 }
 
 func shardFolders(env Env, arg, file string) []string {

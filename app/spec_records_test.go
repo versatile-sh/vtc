@@ -57,6 +57,7 @@ func TestTheCheckTakesTheFolderThatHoldsTheRecords(t *testing.T) {
 	leave(app.ExitOK, "0-2", "0", "2", "")
 	put(".vtc/left/died/progress.ndjson", "")
 	put(".vtc/left/pictures/a.png", "")
+	put(".vtc/left/0-1/results-files/downloads/log.txt", "a file that a test downloaded")
 
 	const whole, replaced = "ok       every one of the 2 specs ran exactly once\n", "earlier  1 folder of an earlier attempt does not count, because a later one replaced it: "
 	itself := filepath.Join(all, "record.json")
@@ -67,6 +68,7 @@ func TestTheCheckTakesTheFolderThatHoldsTheRecords(t *testing.T) {
 		times   string
 	}{
 		"a folder for each shard":                               {folders: map[string]string{"0": "0-1", "1": "1-1"}, code: app.ExitFail, check: []string{whole, "a.spec › t: down"}, times: "2 specs merged"},
+		"a folder for each job, with its shards in it":          {folders: map[string]string{"job-1/0": "0-2", "job-2/1": "1-1"}, check: []string{whole}, times: "2 specs merged"},
 		"the only record, in the folder itself":                 {folders: map[string]string{"": "0-1"}, code: app.ExitFail, check: []string{"shard 1 has no record", "a.spec › t: down"}, times: "1 spec merged"},
 		"two attempts at a shard":                               {folders: map[string]string{"0-1": "0-1", "0-2": "0-2", "1": "1-1"}, check: []string{whole, replaced + filepath.Join(all, "0-1") + "\n"}, times: "2 specs merged"},
 		"the only record of the first attempt beside the later": {folders: map[string]string{"": "0-1", "0": "0-2", "1": "1-1"}, check: []string{whole, replaced + itself + "\n"}, times: "2 specs merged"},
