@@ -1,0 +1,85 @@
+name: config-typescript-proof
+
+on:
+  push:
+    branches: [chore/693-config-typescript-proof]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: config-typescript-proof
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BEFORE: 38b3768fa0350454fadaeebf089079ff18de2950
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build vtc with the repair, and vtc of main without it
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bin/after" ./cmd/vtc
+          git worktree add -q --detach "$RUNNER_TEMP/before" "$BEFORE"
+          cd "$RUNNER_TEMP/before"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bin/before" ./cmd/vtc
+          "$RUNNER_TEMP/bin/before" version
+          "$RUNNER_TEMP/bin/after" version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin
+
+  seen:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        cypress: [16.7.0, 15.21.2, 14.5.4, 13.17.0, 12.17.4]
+    env:
+      CYPRESS: ${{ matrix.cypress }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vtc
+          path: ${{ runner.temp }}/bin
+      - name: Install Cypress
+        run: |
+          chmod +x "$RUNNER_TEMP"/bin/*
+          mkdir -p "$RUNNER_TEMP/installed"
+          cd "$RUNNER_TEMP/installed"
+          echo '{"private": true}' > package.json
+          npm install --no-fund --no-audit "cypress@$CYPRESS" typescript@5.9.3
+          npx cypress verify
+      - name: All that a project can see, plain, before and after
+        run: python3 .github/proof/seen.py "$RUNNER_TEMP/bin/before" "$RUNNER_TEMP/bin/after" "$RUNNER_TEMP/installed/node_modules" "$CYPRESS" "$RUNNER_TEMP/out" | tee "$RUNNER_TEMP/told.txt"
+      - if: always()
+        run: cat "$RUNNER_TEMP/out/seen-$CYPRESS.md" >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: seen-${{ matrix.cypress }}
+          path: ${{ runner.temp }}/out/seen-${{ matrix.cypress }}.md
