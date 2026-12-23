@@ -2,6 +2,7 @@
 package timing
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -57,12 +58,13 @@ type Outcome struct {
 	Result string    `json:"result"`
 }
 
-// Sample is one measured run of a unit: duration in milliseconds, when it ran, whether it passed, and the plan
-// generation it ran under, which orders samples before the clock does.
+// Sample is one measured run of a unit: duration in milliseconds, when it ran, whether it passed, how many shards its machine ran
+// at once when that was more than one, and the plan generation it ran under, which orders samples before the clock does.
 type Sample struct {
 	Milliseconds int64     `json:"ms"`
 	At           time.Time `json:"at"`
 	Pass         bool      `json:"pass"`
+	AtOnce       int16     `json:"at_once,omitempty"`
 	Gen          int       `json:"gen,omitempty"`
 }
 
@@ -80,14 +82,15 @@ type Store struct {
 	Noise float64
 }
 
-// Run is one execution's unit results and optional per-package build costs; Gen is its plan generation, if any, and Ended the
-// result of each unit that a passing sample does not tell: Failed, Flaky, or Passed for one with no time.
+// Run is one execution's unit results and optional per-package build costs; Gen is its plan generation, if any, AtOnce as in Sample,
+// and Ended the result of each unit that a passing sample does not tell: Failed, Flaky, or Passed for one with no time.
 type Run struct {
-	Gen   int
-	At    time.Time
-	Units []Result
-	Build map[string]Cost
-	Ended map[string]string
+	Gen    int
+	At     time.Time
+	AtOnce int16
+	Units  []Result
+	Build  map[string]Cost
+	Ended  map[string]string
 }
 
 // Result is the duration and verdict of one unit in a Run.
@@ -189,6 +192,7 @@ func (f *File) Record(run Run) error {
 			Milliseconds: result.Milliseconds,
 			At:           at,
 			Pass:         result.Pass,
+			AtOnce:       run.AtOnce,
 			Gen:          run.Gen,
 		})
 		unit.Samples = trimSamples(unit.Samples, f.Keep)
@@ -306,7 +310,7 @@ func compareSamples(a, b Sample) int {
 		return 1
 	}
 	if a.Pass == b.Pass {
-		return 0
+		return cmp.Compare(a.AtOnce, b.AtOnce)
 	}
 	if !a.Pass {
 		return -1
