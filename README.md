@@ -1081,6 +1081,7 @@ Each shard is one Cypress process, started through Cypress's Module API, so vtc 
 ```sh
 vtc spec plan e2e --shards 4                                              # one job: writes .vtc/spec-plan.json
 vtc spec test --shard 0                                                   # one job per shard, from 0: writes .vtc/spec/0
+vtc spec test --shard 0,1 --workers 2                                     # Cypress: two shards at once in one job
 vtc spec test --shard 0 --earlier .vtc/earlier                            # that job again: only what did not pass before
 vtc spec check .vtc/spec-plan.json .vtc/spec --junit junit.xml --summary summary.md   # one job: the proof
 vtc spec times merge .vtc/spec --out .vtc/spec-times.json                 # cache this file for the next plan
@@ -1089,6 +1090,46 @@ vtc spec times merge .vtc/spec --out .vtc/spec-times.json                 # cach
 The specs that failed, or passed only on a retry, in their last recorded run go first in their shard, so a suite that is still broken says so early. The merged times carry the fact, and only the order inside a shard changes: which shard runs a spec, and so the balance, stays the same. `failure-first: false` in `vtc.yml`, or `--failure-first=false` on `vtc spec plan`, keeps path order.
 
 A shard refuses a plan of another vtc build, of other options or of a tree with other specs. `check` passes only when every shard left one record of this plan, every planned spec ran exactly once, and nothing failed. A record folder holds `record.json`, `results.json` (`vtc.spec.results/1`: each spec with its tests, attempts, times and, for Cypress, media paths relative to the folder, the specs that were not run, and which ones [passed in an earlier attempt](#spec-rerun)), `junit.xml`, `times.json`, `log.txt` and, for Cypress, `results-files/`. `check` and `times merge` take the folder that holds the record folders, as here, or each of them. In CI, give them the folder that the records were downloaded into and not a pattern such as `.vtc/spec/shard-*`: when only one shard left a record, `actions/download-artifact` puts it into that folder itself, and the pattern finds nothing. Matrix workflows to copy: [`spec-matrix.yml`](examples/workflows/spec-matrix.yml) and [`cypress-matrix.yml`](examples/workflows/cypress-matrix.yml).
+
+<a id="spec-workers"></a>
+
+**Several shards on one machine.** Cypress runs one spec at a time, and keeps about 2 of the 4 processors of a GitHub machine busy. With `--workers`, vtc runs several shards of a plan there at once, each in a Cypress of its own. It is off by default, works on Linux and needs `by: cypress`. For another runner, use its own workers.
+
+```sh
+vtc spec plan e2e --shards 2
+vtc spec test --workers 2                                                 # every shard of the plan, two at once
+vtc spec test --shard 0,1 --workers 2                                     # or only the shards named, two at once
+```
+
+The public example suite of Cypress, 20 specs with 122 tests, takes 42 s and 52 s this way on two GitHub machines with 4 processors, and 61 s and 72 s in one shard. With 2 processors it takes 87 s and 98 s in place of 92 s and 103 s. [`spec-bench.yml`](.github/workflows/spec-bench.yml) measures this. Three at once took as long as two.
+
+Do not use it when:
+
+- **The tests share something that they change:** a server that keeps state, an account, a database, a file at a fixed path. Two shards at once are like two people who use it at the same time. A test that fails only with `--workers` is often one of these.
+- **The machine has 2 processors.** The gain is small, and every test takes much longer.
+- **Tests are close to their time limit.** The shards share the processors, so every test takes longer: 21 to 26 % in the suite above on 4 processors, 70 to 77 % on 2.
+- **The configuration of Cypress sets a `port`,** which two of them cannot share. vtc refuses a `--port` in `args`, but does not see the one in the configuration.
+
+It costs memory: about 0.5 to 0.6 GB for each further Cypress.
+
+Each shard has its own record folder with its log, its screenshots, videos and downloads, its own port, its own X display and its own folder for the files that Cypress builds. If you set `DISPLAY` yourself, for example with `xvfb-run`, they share that display. A shard that fails, dies or is cancelled leaves the others theirs. What a shard prints comes in one piece when it ends, while `log.txt` and `progress.ndjson` in its folder go on.
+
+A test takes longer beside another shard, so the times of such a shard carry `at_once`, how many ran at once. The next plan reads every time as if it came from a run like the last one, so the shards stay balanced when you change the number of workers.
+
+In a matrix, `--workers 2` runs the same number of shards in half the jobs. In [`cypress-matrix.yml`](examples/workflows/cypress-matrix.yml), set `--shards 4` in the plan job and change these lines of the shard job:
+
+```yaml
+shard:
+  strategy:
+    matrix:
+      shard: ["0,1", "2,3"]
+  steps:
+    - run: exec "$RUNNER_TEMP/bin/vtc" spec test --shard "$SHARD" --workers 2 --earlier .vtc/earlier
+    - if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: .vtc/spec
+```
 
 <a id="spec-limits"></a>
 

@@ -191,7 +191,8 @@ func TestACancelLeavesTheRecordOfEveryShardAndARerunGoesOn(t *testing.T) {
 		slow = append(slow, shard.Specs[len(shard.Specs)-1])
 	}
 	s.env = withEnv(s.env, "SLOW="+strings.Join(slow, ","))
-	cmd, out := s.start(os.Args[0], "spec", "test", "--workers", "2")
+	attempt := []string{"spec", "test", "--workers", "2", "--earlier", ".vtc/earlier"}
+	cmd, out := s.start(os.Args[0], attempt...)
 	for shard, one := range slow {
 		progress := filepath.Join(s.dir, s.record(shard), "progress.ndjson")
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
@@ -220,7 +221,7 @@ func TestACancelLeavesTheRecordOfEveryShardAndARerunGoesOn(t *testing.T) {
 		idle := shard.Specs[len(ended):]
 		left += len(idle)
 		got, rec := s.leftBy(i)
-		if rec.ExitCode != app.ExitFail || len(got.Problems) != 0 || !slices.Equal(slices.Sorted(slices.Values(got.Paths())), slices.Sorted(slices.Values(ended))) || got.Failed() ||
+		if rec.ExitCode != app.ExitFail || len(got.Problems) != 0 || !slices.Equal(slices.Sorted(slices.Values(got.Paths())), slices.Sorted(slices.Values(ended))) || slices.ContainsFunc(got.Specs, spec.SpecResult.Failed) ||
 			got.NotRun == nil || got.NotRun.Reason != "was cancelled" || !slices.Equal(got.NotRun.Specs, idle) {
 			t.Errorf("shard %d: want %q as ended and %q as not run, got %+v, %+v", i, ended, idle, rec, got)
 		}
@@ -235,7 +236,7 @@ func TestACancelLeavesTheRecordOfEveryShardAndARerunGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.env = withEnv(s.env, "SLOW=")
-	r := cli(t, s.env, "spec", "test", "--workers", "2", "--earlier", ".vtc/earlier")
+	r := cli(t, s.env, attempt...)
 	again, err := os.ReadFile(s.log)
 	if err != nil || r.code != app.ExitOK || strings.Count(string(again), "\n") != left {
 		t.Errorf("want a rerun of the %d specs that did not end, got %d, %v\n%s\n%s%s", left, r.code, err, again, r.stdout, r.stderr)

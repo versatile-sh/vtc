@@ -16,9 +16,11 @@ import (
 var (
 	yamlBlock  = regexp.MustCompile("(?ms)^```yaml\n(.*?)^```$")
 	expression = regexp.MustCompile(`\$\{\{.*?\}\}`)
+	vtcBuild   = regexp.MustCompile(`go build -o "\$RUNNER_TEMP/(\S+)" \./cmd/vtc`)
 )
 
 type artifactStep struct {
+	ID   string            `yaml:"id"`
 	If   string            `yaml:"if"`
 	Uses string            `yaml:"uses"`
 	Run  string            `yaml:"run"`
@@ -200,6 +202,33 @@ func TestARerunLeavesNoTwoArtifactsOfOneName(t *testing.T) {
 	}
 }
 
+func TestAnExampleBuildsVtcOnlyWhenTheCacheDoesNotHoldItsRef(t *testing.T) {
+	builds := 0
+	for file, w := range documentedWorkflows(t) {
+		if filepath.Ext(file) != ".yml" {
+			continue
+		}
+		for id, job := range w.Jobs {
+			for i, step := range job.Steps {
+				binary := vtcBuild.FindStringSubmatch(step.Run)
+				if binary == nil {
+					continue
+				}
+				builds++
+				if !slices.ContainsFunc(job.Steps[:i], func(s artifactStep) bool {
+					return strings.HasPrefix(s.Uses, "actions/cache@") && s.With["path"] == "${{ runner.temp }}/"+binary[1] &&
+						strings.HasSuffix(s.With["key"], "-${{ env.VTC_REF }}") && step.If == "${{ steps."+s.ID+".outputs.cache-hit != 'true' }}"
+				}) {
+					t.Errorf("%s: job %s builds vtc in every run: look for it in the cache by VTC_REF first, and build it only when it is not there", file, id)
+				}
+			}
+		}
+	}
+	if builds != 5 {
+		t.Errorf("found %d builds of vtc in the examples, want one in each of the 5", builds)
+	}
+}
+
 func exampleUploads(t *testing.T) map[string][]string {
 	t.Helper()
 	files := map[string][]string{}
@@ -300,5 +329,21 @@ func TestTheReadmeStopsTheWholeRunWithTwoLinesOfTheExamples(t *testing.T) {
 		if want := run.Run + " --max-failures 1"; !ok || !slices.Equal(told, []string{want}) {
 			t.Errorf("the README stops the whole run with %q, and the shard job of %s would need %q", told, name, want)
 		}
+	}
+}
+
+func TestTheReadmeRunsTwoShardsInOneJobWithTheLinesOfTheExample(t *testing.T) {
+	var told []artifactStep
+	for _, m := range yamlBlock.FindAllStringSubmatch(read(t, "../README.md"), -1) {
+		var s struct {
+			Shard artifactJob `yaml:"shard"`
+		}
+		if yaml.Unmarshal([]byte(m[1]), &s) == nil && len(s.Shard.Steps) == 2 {
+			told = append(told, s.Shard.Steps...)
+		}
+	}
+	run, after, ok := specShard(documentedWorkflows(t)["cypress-matrix.yml"].Jobs["shard"])
+	if !ok || len(after) == 0 || len(told) != 2 || told[0].Run != strings.Replace(run.Run, `"$SHARD"`, `"$SHARD" --workers 2`, 1) || told[1].If != after[0].If || told[1].With["path"]+"/${{ matrix.shard }}" != after[0].With["path"] {
+		t.Errorf("the README changes the shard job to %+v, and the one of cypress-matrix.yml runs %q and then %+v", told, run.Run, after)
 	}
 }

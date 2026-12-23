@@ -17,7 +17,7 @@
 - `vtc explain --codes --json`: every error code with its cause and fix
 - `vtc schema [name] --json`: the versioned shape of every JSON document
 - `vtc verify --json`, `vtc inputs <task> --json`, `vtc plan <task> --shards n --json`, `vtc check <plan> <record...> --json`: split completeness, inputs, CI sharding
-- `vtc spec plan <task> --shards n --json`, `vtc spec test --shard i`, `vtc spec check <plan> <record...>`: CI shards of any runner that writes JUnit, by file or by name (`split: {by: spec}`), and of Cypress (`split: {by: cypress}`)
+- `vtc spec plan <task> --shards n --json`, `vtc spec test --shard i` (`--workers 2` runs two Cypress shards at once), `vtc spec check <plan> <record...>`: CI shards of any runner that writes JUnit, by file or by name (`split: {by: spec}`), and of Cypress (`split: {by: cypress}`)
 - `vtc report --json`, `vtc compare --json`, `vtc history --json`: recorded runs
 
 ## Exit status
