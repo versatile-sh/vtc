@@ -6,6 +6,8 @@ on:
       n:
         description: runs of each way
         default: "5"
+  push:
+    branches: [chore/686-workers-proof]
 
 permissions:
   contents: read

@@ -36,5 +36,9 @@ mutant "what Cypress built is shared" internal/split/spec/cypress_apart.go 'if e
 mutant "records two folders down are not found" app/spec_records.go 'foldersOfAJobAndItsShards = 2' 'foldersOfAJobAndItsShards = 1' ./app '^TestTheCheckTakesTheFolder'
 mutant "a file that a test downloaded counts as a record" app/spec_records.go ' && e.Name() != spec.MediaDir' '' ./app '^TestTheCheckTakesTheFolder'
 mutant "a port in args is not refused" app/spec_workers.go 's.target.opts.SetsPort()' 'false' ./app '^TestShardsThatCannotRun'
+mutant "every folder is read" internal/split/spec/list.go 'folder && w.leads(p)' 'folder' ./internal/split/spec '^TestFiles'
+mutant "the folders above the start of a glob are not read" internal/split/spec/list.go ' || inside(s, p)' '' ./internal/split/spec '^TestFiles'
+mutant "a glob starts after its first special character" internal/split/spec/glob.go '`*?[(\`' '`*`' ./internal/split/spec '^TestFiles'
+mutant "the lookup is built for each spec" internal/split/spec/junit.go 'return &matcher{Index: in,' 'var again []string; for p := range in.listed { again = append(again, p) }; in = o.Index(again); return &matcher{Index: in,' ./internal/split/spec '^TestReadingTheResult'
 echo "$caught caught, $lived lived"
 [ "$lived" -eq 0 ]
