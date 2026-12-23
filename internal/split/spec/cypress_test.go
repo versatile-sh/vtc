@@ -54,11 +54,11 @@ const on = (event, handler) => {
 const fire = async (event, ...args) => handlers[event] && handlers[event](...args)
 
 const main = async () => {
-  const loaded = path.extname(configFile) === '.mjs' ? await import(pathToFileURL(configFile).href) : require(configFile)
+  const loaded = await import(pathToFileURL(configFile).href)
   const { setupNodeEvents } = (loaded.default || loaded).e2e
   const { runs, config, cypressVersion, browserName, browserVersion } = JSON.parse(fs.readFileSync(path.join(project, 'recorded.json'), 'utf8'))
   const returned = setupNodeEvents && await setupNodeEvents(on, { configFile })
-  fs.writeFileSync(path.join(project, 'returned.json'), JSON.stringify({ ...returned, own: configFile }))
+  fs.writeFileSync(path.join(project, 'returned.json'), JSON.stringify({ ...returned }))
   await fire('before:run', { config, cypressVersion, browser: { name: browserName, version: browserVersion }, specs: runs.map((run) => run.spec) })
   for (const run of runs) {
     await fire('before:spec', run.spec)
@@ -185,21 +185,39 @@ const watchfulSetup = `(on, config) => {
   return { ...config, changed: true }
 }`
 
+func (r drivenRun) names(told, own string) bool {
+	got, err := os.Stat(told)
+	want, errWant := os.Stat(filepath.Join(r.dir, own))
+	return err == nil && errWant == nil && filepath.IsAbs(told) && os.SameFile(got, want)
+}
+
+func handled(t *testing.T, run drivenRun, own string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(run.dir, filepath.Dir(own), "handled"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, rest, _ := strings.Cut(string(raw), "\n")
+	if told := strings.TrimPrefix(first, "setup "); !run.names(told, own) {
+		t.Errorf("setupNodeEvents of the project must get the absolute path of %s, got %q", own, told)
+	}
+	return rest
+}
+
 func TestCypressTellsEachSpecAsItRunsAndKeepsTheConfiguration(t *testing.T) {
 	planned := []string{"cypress/e2e/pass.cy.js", "cypress/e2e/retry.cy.js"}
 	common, module := "const fs = require('fs')\nmodule.exports = { e2e: { setupNodeEvents: "+watchfulSetup+" } }\n", "const fs = await import('fs')\nexport default { e2e: { setupNodeEvents: "+watchfulSetup+" } }\n"
 	for name, c := range map[string]struct {
 		more map[string]string
 		args []string
-		at   string
 	}{
 		"CommonJS":                  {more: map[string]string{"cypress.config.js": common}},
 		"the last handler wins":     {more: map[string]string{"cypress.config.js": common, "keeps": "last"}},
 		"a module":                  {more: map[string]string{"cypress.config.mjs": module}},
 		"a module by package.json":  {more: map[string]string{"cypress.config.js": module, "package.json": `{"type":"module"}`}},
 		"CommonJS inside a module":  {more: map[string]string{"cypress.config.cjs": common, "package.json": `{"type":"module"}`}},
-		"a module by a folder up":   {more: map[string]string{"ci #1 100%/cypress.config.js": module, "package.json": `{"type":"module"}`}, args: []string{"--config-file", "ci #1 100%/cypress.config.js"}, at: "ci #1 100%"},
-		"another file in a folder":  {more: map[string]string{"cypress.config.js": "throw new Error('not this one')", "ci/it's.config.js": common}, args: []string{"--config-file", "ci/it's.config.js"}, at: "ci"},
+		"a module by a folder up":   {more: map[string]string{"ci #1 100%/cypress.config.js": module, "package.json": `{"type":"module"}`}, args: []string{"--config-file", "ci #1 100%/cypress.config.js"}},
+		"another file in a folder":  {more: map[string]string{"cypress.config.js": "throw new Error('not this one')", "ci/it's.config.js": common}, args: []string{"--config-file", "ci/it's.config.js"}},
 		"no handler of the project": {more: map[string]string{"cypress.config.js": "module.exports = { e2e: {} }"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -221,23 +239,25 @@ func TestCypressTellsEachSpecAsItRunsAndKeepsTheConfiguration(t *testing.T) {
 			if want := []string{"running " + planned[0], "passed " + planned[0], "running " + planned[1], "passed " + planned[1]}; !slices.Equal(told, want) {
 				t.Errorf("got %q, want %q", told, want)
 			}
+			own := "cypress.config" + filepath.Ext(slices.Sorted(maps.Keys(c.more))[0])
+			if len(c.args) > 0 {
+				own = c.args[1]
+			}
+			if got := run.asked[0].ConfigFile; filepath.Base(got) != filepath.Base(own) {
+				t.Errorf("a test sees the name of the file that Cypress starts with, which must be the one of %s: got %s", own, got)
+			}
 			if name == "no handler of the project" {
 				return
 			}
-			shown := "cypress.config" + filepath.Ext(slices.Sorted(maps.Keys(c.more))[0])
-			if len(c.args) > 0 {
-				shown = c.args[1]
-			}
-			handled, err := os.ReadFile(filepath.Join(run.dir, c.at, "handled"))
-			if want := "setup " + shown + "\nbefore " + planned[0] + "\nafter " + planned[0] + "\nbefore " + planned[1] + "\nafter " + planned[1] + "\n"; err != nil || string(handled) != want {
-				t.Errorf("the handlers of the project: %v, got\n%s\nwant\n%s", err, handled, want)
+			if got, want := handled(t, run, own), "before "+planned[0]+"\nafter "+planned[0]+"\nbefore "+planned[1]+"\nafter "+planned[1]+"\n"; got != want {
+				t.Errorf("the handlers of the project: got\n%s\nwant\n%s", got, want)
 			}
 			var returned struct {
-				Changed         bool
-				ConfigFile, Own string
+				Changed    bool
+				ConfigFile string
 			}
-			if raw, err := os.ReadFile(filepath.Join(run.dir, "returned.json")); err != nil || json.Unmarshal(raw, &returned) != nil || !returned.Changed || returned.ConfigFile != returned.Own {
-				t.Errorf("what the project changes must reach Cypress: %+v, %v", returned, err)
+			if raw, err := os.ReadFile(filepath.Join(run.dir, "returned.json")); err != nil || json.Unmarshal(raw, &returned) != nil || !returned.Changed || !run.names(returned.ConfigFile, own) {
+				t.Errorf("Cypress must get what the project returns, as it is: %+v, %v", returned, err)
 			}
 		})
 	}
@@ -283,12 +303,12 @@ func TestCypressStartsNoOtherSpecOnceEnoughFailed(t *testing.T) {
 			if idle := run.got.NotRun; (ran == 4) != (idle == nil) || (idle != nil && (!slices.Equal(idle.Specs, planned[ran:]) || !strings.HasPrefix(idle.Reason, "stopped after "+most+" failed spec"))) {
 				t.Errorf("max-failures %s: got %+v", most, idle)
 			}
-			want := "setup cypress.config.js\n"
+			want := ""
 			for _, p := range planned[:ran] {
 				want += "before " + p + "\nafter " + p + "\n"
 			}
-			if handled, err := os.ReadFile(filepath.Join(run.dir, "handled")); err != nil || string(handled) != want {
-				t.Errorf("max-failures %s: the handlers of the project must see only what ran: %v, got\n%s\nwant\n%s", most, err, handled, want)
+			if got := handled(t, run, "cypress.config.js"); got != want {
+				t.Errorf("max-failures %s: the handlers of the project must see only what ran: got\n%s\nwant\n%s", most, got, want)
 			}
 		}
 	}
