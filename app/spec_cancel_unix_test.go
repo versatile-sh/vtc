@@ -44,16 +44,18 @@ const slowCypress = `const { spawnSync } = require('child_process')
 process.on('SIGINT', () => {})
 exports.cli = { parseRunArguments: async () => ({}) }
 exports.run = async ({ spec, configFile }) => {
-  const child = spawnSync(process.execPath, [require.resolve('./child.js'), configFile, ...spec.split(',')], { stdio: 'inherit' })
+  const report = '.vtc/told-' + process.pid + '.json'
+  const child = spawnSync(process.execPath, [require.resolve('./child.js'), report, configFile, ...spec.split(',')], { stdio: 'inherit' })
   if (child.status !== 0) return { status: 'failed', message: 'the browser was closed' }
-  return JSON.parse(require('fs').readFileSync('.vtc/told.json', 'utf8'))
+  return JSON.parse(require('fs').readFileSync(report, 'utf8'))
 }
 `
 
 const slowCypressChild = `const fs = require('fs')
 const path = require('path')
 const project = process.cwd()
-const [configFile, ...given] = process.argv.slice(2)
+const [report, configFile, ...given] = process.argv.slice(2)
+const { SLOW = '', SEEN, MEETS, DIES, FAILS, NOISE = 0 } = process.env
 const handlers = {}
 const config = { specPattern: ['tests/s*.spec'], excludeSpecPattern: [] }
 const told = { cypressVersion: '16.6.0', browserName: 'electron', browserVersion: '150', config, totalFailed: 0, runs: [] }
@@ -61,6 +63,15 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const hang = async (name) => {
   fs.writeFileSync(path.join(project, '.vtc', 'started'), name)
   await wait(60000)
+}
+const meet = async () => {
+  const { XVFB_DISPLAY_NUM: display, XDG_CONFIG_HOME: home, CYPRESS_VIDEOS_FOLDER: videos, VTC_SPEC_PROGRESS: progress } = process.env
+  fs.mkdirSync(SEEN, { recursive: true })
+  fs.writeFileSync(path.join(SEEN, String(process.pid)), JSON.stringify({ specs: given, display, home, videos, progress }))
+  for (let i = 0; fs.readdirSync(SEEN).length < Number(MEETS); i++) {
+    if (i > 5000) throw new Error('no other shard runs at the same time')
+    await wait(5)
+  }
 }
 let running
 process.on('SIGINT', () => {
@@ -70,22 +81,28 @@ process.on('SIGINT', () => {
 const main = async () => {
   await require(configFile).e2e.setupNodeEvents((event, handler) => { handlers[event] = handler }, {})
   const specs = given.map((relative) => ({ relative }))
+  if (SEEN) await meet()
   handlers['before:run']({ cypressVersion: told.cypressVersion, browser: { name: 'electron', version: '150' }, config, specs })
   for (const spec of specs) {
     fs.appendFileSync(process.env.RUNNER_LOG, spec.relative + '\n')
     const startedAt = new Date().toISOString()
     running = spec
     handlers['before:spec'](spec)
-    if (spec.relative === process.env.SLOW) await hang(spec.relative)
+    if (SLOW.split(',').includes(spec.relative)) await hang(spec.relative)
+    if (spec.relative === DIES) for (const pid of [process.ppid, process.pid]) process.kill(pid, 'SIGKILL')
+    for (let i = 0; i < Number(NOISE); i++) console.log('noise of ' + spec.relative)
+    const failures = FAILS === 'every spec' ? 1 : 0
     const video = path.join(process.env.CYPRESS_VIDEOS_FOLDER, path.basename(spec.relative) + '.mp4')
     fs.mkdirSync(path.dirname(video), { recursive: true })
     fs.writeFileSync(video, 'video')
-    const run = { stats: { startedAt, endedAt: new Date().toISOString(), duration: 7, failures: 0 }, video, tests: [{ title: ['t1'], state: 'passed', duration: 5, attempts: [{ state: 'passed' }] }] }
+    const state = failures ? 'failed' : 'passed'
+    const run = { stats: { startedAt, endedAt: new Date().toISOString(), duration: 7, failures }, video, tests: [{ title: ['t1'], state, duration: 5, attempts: [{ state }] }] }
     handlers['after:spec'](spec, run)
     told.runs.push({ ...run, spec })
+    told.totalFailed += failures
   }
-  if (process.env.SLOW === 'the end') await hang('the end')
-  fs.writeFileSync(path.join(project, '.vtc', 'told.json'), JSON.stringify(told))
+  if (SLOW === 'the end') await hang('the end')
+  fs.writeFileSync(path.join(project, report), JSON.stringify(told))
 }
 main()
 `
@@ -197,7 +214,12 @@ func (s stoppable) stop(signals ...syscall.Signal) (r result, took time.Duration
 
 func (s stoppable) left() (got spec.Results, rec spec.Record) {
 	s.t.Helper()
-	dir := filepath.Join(s.dir, s.record(0))
+	return s.leftBy(0)
+}
+
+func (s stoppable) leftBy(shard int) (got spec.Results, rec spec.Record) {
+	s.t.Helper()
+	dir := filepath.Join(s.dir, s.record(shard))
 	raw, err := os.ReadFile(filepath.Join(dir, "record.json"))
 	if err != nil {
 		s.t.Fatal(err)

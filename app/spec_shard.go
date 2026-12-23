@@ -128,6 +128,7 @@ type shardRun struct {
 	dir    string
 	log    io.Writer
 	kill   <-chan struct{}
+	apart  map[string]string
 }
 
 func runSpecShard(ctx context.Context, env Env, t specTarget, listed, left []string, dir string) (shardEnd, error) {
@@ -192,6 +193,14 @@ func noteSpecs(got spec.Results, log io.Writer) {
 
 func (r shardRun) file(name string) string { return filepath.Join(r.dir, name) }
 
+func (r shardRun) variable(name string) string {
+	value, _ := lookupEnv(r.env.Environ, name)
+	if own, ok := r.target.step.Env[name]; ok {
+		value = own
+	}
+	return value
+}
+
 func (r shardRun) execute(ctx context.Context, command string) (out port.Outcome, cut bool) {
 	step := r.target.step
 	step.Run, step.Timeout, step.Env = []string{command}, 0, maps.Clone(step.Env)
@@ -199,6 +208,7 @@ func (r shardRun) execute(ctx context.Context, command string) (out port.Outcome
 		step.Env = map[string]string{}
 	}
 	step.Env[spec.ProgressEnv] = r.file(specProgress)
+	maps.Copy(step.Env, r.apart)
 	out = r.ex.Execute(ctx, port.Invocation{Step: step, Dir: r.target.dir, Log: r.file(specLogFile), Results: r.file(specResultsFile),
 		InheritTmp: true, AsWritten: true, Beside: true, Gentle: true, Kill: r.kill})
 	return out, out.Status == schema.StatusCancelled || out.Status == schema.StatusTimedOut
@@ -227,6 +237,9 @@ func (r shardRun) whole(ctx context.Context, specs []string) shardEnd {
 	}
 	defer func() { _ = os.RemoveAll(results) }()
 	command, err := r.command(results, specs)
+	if err == nil && r.target.atOnce > 1 {
+		r.apart, err = spec.CypressApart(results, r.variable)
+	}
 	if err != nil {
 		return broken(onDisk(err))
 	}
