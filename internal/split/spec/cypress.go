@@ -28,7 +28,7 @@ const (
 
 var cypressRefused = map[string]string{
 	"--spec": "vtc chooses the specs of each shard", "-s": "vtc chooses the specs of each shard",
-	"--shard": "vtc chooses the shard", "--workers": "each shard is one Cypress process",
+	"--shard": "vtc chooses the shard", "--workers": "each shard is one Cypress process, and vtc spec test --workers runs several shards at once",
 	"--parallel": "vtc balances the shards", "--record": "vtc shards do not record", "--key": "vtc shards do not record", "-k": "vtc shards do not record",
 	"--group": "vtc shards do not record", "--ci-build-id": "vtc shards do not record", "--tag": "vtc shards do not record", "-t": "vtc shards do not record",
 	"--no-exit":                    "a shard must end",
@@ -57,6 +57,13 @@ func checkCypressArgs(args []string) (component bool, err error) {
 		}
 	}
 	return component, nil
+}
+
+// SetsPort says whether args gives Cypress a port, which two of them on one machine cannot share.
+func (o Options) SetsPort() bool {
+	return o.By == Cypress && slices.ContainsFunc(o.Args, func(a string) bool {
+		return a == "--port" || strings.HasPrefix(a, "--port=") || strings.HasPrefix(a, "-p")
+	})
 }
 
 type cypressReport struct {
