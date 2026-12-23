@@ -44,8 +44,8 @@ Across the jobs of a CI matrix:
 vtc spec plan e2e --shards 3                                # .vtc/spec-plan.json
 vtc spec test --shard 0                                     # on job 0; jobs 1 and 2 run --shard 1 and --shard 2
 vtc spec test --shard 0 --earlier .vtc/earlier              # job 0 again: only the specs that did not pass before
-vtc spec check .vtc/spec-plan.json .vtc/spec/*              # every planned spec ran exactly once
-vtc spec times merge .vtc/spec/* --out .vtc/spec-times.json
+vtc spec check .vtc/spec-plan.json .vtc/spec                # every planned spec ran exactly once
+vtc spec times merge .vtc/spec --out .vtc/spec-times.json
 ```
 
 A ready-to-copy matrix workflow is in [`../workflows/cypress-matrix.yml`](../workflows/cypress-matrix.yml).
