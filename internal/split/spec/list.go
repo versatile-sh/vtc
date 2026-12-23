@@ -39,7 +39,7 @@ func (o Options) List(ctx context.Context, dir string, sh Shell) ([]File, error)
 	default:
 		var globs []glob
 		if globs, err = compileAll(o.Files); err == nil {
-			files, err = walk(dir, func(p string) bool { return selects(globs, p) }, mentions(o.Files, "node_modules"))
+			files, err = walk(dir, func(p string) bool { return selects(globs, p) }, startsOf(globs), mentions(o.Files, "node_modules"))
 		}
 	}
 	if err != nil {
@@ -154,8 +154,20 @@ func (o Options) checkPath(p string) error {
 	return nil
 }
 
-func walk(dir string, want func(string) bool, modules bool) ([]File, error) {
-	w := walker{root: dir, want: want, modules: modules}
+var everywhere = []string{""}
+
+func startsOf(globs []glob) []string {
+	var out []string
+	for _, g := range globs {
+		if !g.neg {
+			out = append(out, g.starts...)
+		}
+	}
+	return out
+}
+
+func walk(dir string, want func(string) bool, starts []string, modules bool) ([]File, error) {
+	w := walker{root: dir, want: want, starts: starts, modules: modules}
 	real, err := filepath.EvalSymlinks(dir)
 	if err == nil {
 		err = w.folder("", []string{real})
@@ -170,6 +182,7 @@ func walk(dir string, want func(string) bool, modules bool) ([]File, error) {
 type walker struct {
 	root    string
 	want    func(string) bool
+	starts  []string
 	modules bool
 	out     []File
 }
@@ -183,7 +196,7 @@ func (w *walker) folder(rel string, above []string) error {
 		p := path.Join(rel, e.Name())
 		full := filepath.Join(w.root, filepath.FromSlash(p))
 		linked := e.Type()&os.ModeSymlink != 0
-		if !linked && !e.IsDir() && !w.want(p) {
+		if folder := linked || e.IsDir(); !(folder && w.leads(p)) && !w.want(p) {
 			continue
 		}
 		info, err := os.Stat(full)
@@ -211,6 +224,12 @@ func (w *walker) folder(rel string, above []string) error {
 	}
 	return nil
 }
+
+func (w *walker) leads(p string) bool {
+	return slices.ContainsFunc(w.starts, func(s string) bool { return inside(p, s) || inside(s, p) })
+}
+
+func inside(p, dir string) bool { return dir == "" || strings.HasPrefix(p+"/", dir+"/") }
 
 func (w *walker) skipped(name string) bool {
 	return name == ".git" || name == ".vtc" || (name == "node_modules" && !w.modules)

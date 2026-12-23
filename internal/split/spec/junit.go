@@ -58,17 +58,32 @@ func (n junitNote) text() string {
 	return plain(n.Message + "\n" + n.Text)
 }
 
-type matcher struct {
-	o      Options
-	at     bases
+// Index is every listed spec of a step, ready to find the ones that a test names.
+type Index struct {
 	listed map[string]bool
 	dotted map[string][]string
-	specs  map[string]*SpecResult
-	order  []string
-	odd    []*stray
-	runs   int
-	first  map[string]place
-	twice  map[string]bool
+}
+
+// Index makes the Index of the listed specs, once for all the commands of a shard.
+func (o Options) Index(listed []string) Index {
+	in := Index{listed: make(map[string]bool, len(listed)), dotted: make(map[string][]string, len(listed))}
+	for _, p := range listed {
+		in.listed[p] = true
+		in.dotted[o.reading(p)] = append(in.dotted[o.reading(p)], p)
+	}
+	return in
+}
+
+type matcher struct {
+	Index
+	o     Options
+	at    bases
+	specs map[string]*SpecResult
+	order []string
+	odd   []*stray
+	runs  int
+	first map[string]place
+	twice map[string]bool
 }
 
 type place struct {
@@ -90,13 +105,8 @@ func (m *matcher) problem(test, why string) {
 	m.odd = append(m.odd, &stray{test: test, why: why})
 }
 
-func newMatcher(o Options, dir string, listed []string) *matcher {
-	m := &matcher{o: o, at: folders(dir), listed: map[string]bool{}, dotted: map[string][]string{}, specs: map[string]*SpecResult{}, first: map[string]place{}, twice: map[string]bool{}}
-	for _, p := range listed {
-		m.listed[p] = true
-		m.dotted[o.reading(p)] = append(m.dotted[o.reading(p)], p)
-	}
-	return m
+func newMatcher(o Options, dir string, in Index) *matcher {
+	return &matcher{Index: in, o: o, at: folders(dir), specs: map[string]*SpecResult{}, first: map[string]place{}, twice: map[string]bool{}}
 }
 
 func (m *matcher) under(name string) []string {

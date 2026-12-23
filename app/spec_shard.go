@@ -26,7 +26,7 @@ type specLoop struct {
 	env      Env
 	opts     spec.Options
 	dir      string
-	listed   []string
+	index    spec.Index
 	progress string
 	log      io.Writer
 	run      func(ctx context.Context, command string) (failure string, err error)
@@ -86,7 +86,7 @@ func (l specLoop) one(ctx context.Context, path string) (spec.Results, error) {
 	if err != nil {
 		return spec.Results{}, fmt.Errorf("run the command of %s: %w", path, err)
 	}
-	got, err := l.opts.CollectOne(l.dir, results, path, failure, l.listed)
+	got, err := l.opts.CollectOne(l.dir, results, path, failure, l.index)
 	for i := range got.Specs {
 		took := end.Sub(start).Milliseconds()
 		got.Specs[i].MS, got.Specs[i].StartedAt, got.Specs[i].EndedAt = &took, &start, &end
@@ -160,7 +160,7 @@ func runSpecShard(ctx context.Context, env Env, t specTarget, listed, left []str
 		none.NotRun = unended(ctx, left)
 		out = shardEnd{ran: none, cut: true}
 	case t.opts.Process == spec.ProcessSpec:
-		loop := specLoop{env: env, opts: t.opts, dir: t.dir, listed: listed, progress: r.file(specProgress), log: log, run: r.one}
+		loop := specLoop{env: env, opts: t.opts, dir: t.dir, index: t.opts.Index(listed), progress: r.file(specProgress), log: log, run: r.one}
 		out.ran = loop.all(ctx, left)
 		out.cut = ctx.Err() != nil && out.ran.NotRun != nil
 	default:

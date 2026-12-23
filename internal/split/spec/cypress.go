@@ -296,7 +296,7 @@ func (o Options) unplanned(dir string, at bases, rep cypressReport, ran []SpecRe
 		}
 	}
 	modules := strings.Contains(strings.Join(slices.Concat(rep.Include, []string(at)), "\n"), "node_modules")
-	files, err := walk(dir, func(p string) bool { return chooses(theirs, p) && !selects(mine, p) }, modules)
+	files, err := walk(dir, func(p string) bool { return chooses(theirs, p) && !selects(mine, p) }, everywhere, modules)
 	if err != nil || len(files) == 0 {
 		return "", err
 	}

@@ -699,7 +699,7 @@ func specEachCmd(ctx context.Context, env Env, args []string, stdout, stderr io.
 		return err
 	}
 	progress, _ := env.lookup(spec.ProgressEnv)
-	loop := specLoop{env: env, opts: o, dir: env.Dir, listed: listed, progress: progress, log: stderr, run: specShell(env, stderr)}
+	loop := specLoop{env: env, opts: o, dir: env.Dir, index: o.Index(listed), progress: progress, log: stderr, run: specShell(env, stderr)}
 	return tellSpecs(loop.all(ctx, planned), stdout, stderr)
 }
 
