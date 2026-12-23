@@ -74,7 +74,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- Cypress: under `vtc spec test` a test reads the name of the project's configuration file in `Cypress.config('configFile')`, and `setupNodeEvents` gets its full path in `config.configFile`, as without vtc. A test got the name of a file of vtc, so `cy.readFile(Cypress.config('configFile'))` failed, and `setupNodeEvents` got a path relative to the project (#692).
+- Cypress: under `vtc spec test`, `configFile` names the configuration file of the project, as without vtc, in `setupNodeEvents`, in the handlers of the project and in a test. A test got the name of a file of vtc, so `cy.readFile(Cypress.config('configFile'))` failed (#692).
 - Cypress, on macOS and Windows: `excludeSpecPattern` is compared with a path as `specPattern` writes it. With `Cypress/e2e/**` for the folder `cypress`, Cypress still runs what `cypress/e2e/wip/**` should leave out, and a shard missed that no `files` glob selects it (#685).
 - `split: {by: spec}`: a spec that ran more than once in one shard, say once per browser or target framework, fails the shard, which names the spec and the JUnit files and shows the step to write for each of them. It counted once, and its tests came back as ` #2` (#685, #688).
 - `split: {by: spec}`: the reason of a skipped test is kept when the JUnit file holds it as text, `<skipped>why</skipped>`, and not in `message` (#685).

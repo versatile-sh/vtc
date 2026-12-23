@@ -58,7 +58,7 @@ const main = async () => {
   const { setupNodeEvents } = (loaded.default || loaded).e2e
   const { runs, config, cypressVersion, browserName, browserVersion } = JSON.parse(fs.readFileSync(path.join(project, 'recorded.json'), 'utf8'))
   const returned = setupNodeEvents && await setupNodeEvents(on, { configFile })
-  fs.writeFileSync(path.join(project, 'returned.json'), JSON.stringify({ ...returned, own: configFile }))
+  fs.writeFileSync(path.join(project, 'returned.json'), JSON.stringify({ ...returned }))
   await fire('before:run', { config, cypressVersion, browser: { name: browserName, version: browserVersion }, specs: runs.map((run) => run.spec) })
   for (const run of runs) {
     await fire('before:spec', run.spec)
@@ -185,6 +185,12 @@ const watchfulSetup = `(on, config) => {
   return { ...config, changed: true }
 }`
 
+func (r drivenRun) names(told, own string) bool {
+	got, err := os.Stat(told)
+	want, errWant := os.Stat(filepath.Join(r.dir, own))
+	return err == nil && errWant == nil && filepath.IsAbs(told) && os.SameFile(got, want)
+}
+
 func handled(t *testing.T, run drivenRun, own string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(run.dir, filepath.Dir(own), "handled"))
@@ -192,9 +198,7 @@ func handled(t *testing.T, run drivenRun, own string) string {
 		t.Fatal(err)
 	}
 	first, rest, _ := strings.Cut(string(raw), "\n")
-	told := strings.TrimPrefix(first, "setup ")
-	theirs, errTheirs := os.Stat(filepath.Join(run.dir, own))
-	if got, err := os.Stat(told); err != nil || errTheirs != nil || !filepath.IsAbs(told) || !os.SameFile(got, theirs) {
+	if told := strings.TrimPrefix(first, "setup "); !run.names(told, own) {
 		t.Errorf("setupNodeEvents of the project must get the absolute path of %s, got %q", own, told)
 	}
 	return rest
@@ -249,11 +253,11 @@ func TestCypressTellsEachSpecAsItRunsAndKeepsTheConfiguration(t *testing.T) {
 				t.Errorf("the handlers of the project: got\n%s\nwant\n%s", got, want)
 			}
 			var returned struct {
-				Changed         bool
-				ConfigFile, Own string
+				Changed    bool
+				ConfigFile string
 			}
-			if raw, err := os.ReadFile(filepath.Join(run.dir, "returned.json")); err != nil || json.Unmarshal(raw, &returned) != nil || !returned.Changed || returned.ConfigFile != returned.Own {
-				t.Errorf("what the project changes must reach Cypress: %+v, %v", returned, err)
+			if raw, err := os.ReadFile(filepath.Join(run.dir, "returned.json")); err != nil || json.Unmarshal(raw, &returned) != nil || !returned.Changed || !run.names(returned.ConfigFile, own) {
+				t.Errorf("Cypress must get what the project returns, as it is: %+v, %v", returned, err)
 			}
 		})
 	}

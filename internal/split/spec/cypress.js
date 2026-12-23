@@ -129,8 +129,7 @@ const watched = (section, handlers, file) => {
           return theirs(...args)
         } : theirs)
       }
-      const changed = await setup(both, { ...config, configFile: file })
-      return changed && { ...changed, configFile: config.configFile }
+      return setup(both, { ...config, configFile: file })
     },
   }
 }
