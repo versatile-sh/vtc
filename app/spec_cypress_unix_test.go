@@ -21,6 +21,9 @@ const oddCypressSpec = "cypress/e2e/nested/it's $HOME;`touch pwned`.cy.js"
 
 func cypressProject(t *testing.T) (string, app.Env) {
 	t.Helper()
+	if !strings.HasPrefix(t.Name(), "TestCypress") {
+		t.Fatal("the gate e2e of vtc.yml runs the tests whose names start with TestCypress, so this one would never run")
+	}
 	if testing.Short() || os.Getenv("VTC_CYPRESS_E2E") != "1" {
 		t.Skip("VTC_CYPRESS_E2E is not 1: skipping the Cypress runs")
 	}
@@ -132,11 +135,7 @@ func TestCypressEndToEnd(t *testing.T) {
 	}
 }
 
-const watchingConfig = `{
-  video: false,
-  e2e: {
-    supportFile: false,
-    setupNodeEvents (on, config) {
+const watchingSetup = `(on, config) => {
       const note = (line) => fs.appendFileSync('handled', line + '\n')
       note('setup ' + config.configFile)
       on('before:run', ({ config }) => note('before run ' + config.configFile))
@@ -144,22 +143,19 @@ const watchingConfig = `{
       on('task', { note: (line) => note(line) || null })
       on('after:spec', (spec, results) => note('after ' + spec.relative + ' ' + results.stats.passes))
       on('after:run', (results) => note('after run ' + results.totalPassed + ' ' + results.config.configFile))
-      return { ...config, viewportWidth: 321 }
-    },
-  },
-}`
+      return RETURNED
+    }`
 
-func TestAProjectSeesUnderVtcWhatPlainCypressShowsIt(t *testing.T) {
-	const path = "cypress/e2e/wide.cy.js"
-	common := "const fs = require('fs')\nmodule.exports = " + watchingConfig + "\n"
-	module := "import fs from 'node:fs'\nexport default " + watchingConfig + "\n"
-	typed := "import fs from 'node:fs'\nimport { defineConfig } from 'cypress'\nconst own: string[] = []\nexport default defineConfig(" + watchingConfig + ")\n"
-	for name, c := range map[string]struct{ file, body, manifest string }{
-		"CommonJS":               {"cypress.config.cjs", common, `{"type":"module"}`},
-		"a module":               {"cypress.config.mjs", module, `{}`},
-		"a module in a folder":   {"ci/own.config.js", module, `{"type":"module"}`},
-		"TypeScript":             {"cypress.config.ts", typed, `{}`},
-		"TypeScript in a module": {"cypress.config.ts", typed, `{"type":"module"}`},
+func TestCypressShowsAProjectTheSameWithAndWithoutVtc(t *testing.T) {
+	const path, changed, whole = "cypress/e2e/wide.cy.js", "{ viewportWidth: 321 }", "{ ...config, viewportWidth: 321 }"
+	common, module := "const fs = require('fs')\nmodule.exports = CONFIG\n", "import fs from 'node:fs'\nexport default CONFIG\n"
+	typed := "import fs from 'node:fs'\nimport { defineConfig } from 'cypress'\nconst own: string[] = []\nexport default defineConfig(CONFIG)\n"
+	for name, c := range map[string]struct{ file, body, returned, manifest string }{
+		"CommonJS":               {"cypress.config.cjs", common, changed, `{"type":"module"}`},
+		"a module":               {"cypress.config.mjs", module, whole, `{}`},
+		"a module in a folder":   {"ci/own.config.js", module, changed, `{"type":"module"}`},
+		"TypeScript":             {"cypress.config.ts", typed, whole, `{}`},
+		"TypeScript in a module": {"cypress.config.ts", typed, changed, `{"type":"module"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, env := cypressProject(t)
@@ -173,7 +169,8 @@ func TestAProjectSeesUnderVtcWhatPlainCypressShowsIt(t *testing.T) {
 				args = []string{"--config-file", c.file}
 			}
 			command = append(command, args...)
-			for file, text := range map[string]string{c.file: c.body, "package.json": c.manifest,
+			config := "{ video: false, e2e: { supportFile: false, setupNodeEvents: " + strings.ReplaceAll(watchingSetup, "RETURNED", c.returned) + " } }"
+			for file, text := range map[string]string{c.file: strings.ReplaceAll(c.body, "CONFIG", config), "package.json": c.manifest,
 				path:      "it('sees the configuration of the project', () => {\n  expect(Cypress.config('viewportWidth')).to.equal(321)\n  cy.task('note', 'test ' + Cypress.config('configFile'))\n})\n",
 				"vtc.yml": fmt.Sprintf("version: 1\ngates:\n  check:\n    steps:\n      - {id: e2e, run: %q, split: {by: cypress, shards: 1, args: [%s]}}\n", strings.Join(command, " "), strings.Join(args, ", "))} {
 				if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(file)), 0o755); err != nil {
@@ -201,7 +198,10 @@ func TestAProjectSeesUnderVtcWhatPlainCypressShowsIt(t *testing.T) {
 			if check.code != app.ExitOK || !strings.Contains(check.stdout, "1 passed, 0 failed") {
 				t.Errorf("check: %d\n%s%s", check.code, check.stdout, check.stderr)
 			}
-			if got := seen(); got != want || !strings.Contains(want, "/"+c.file+"\n") || !strings.Contains(want, "\ntest "+filepath.Base(c.file)+"\n") {
+			first, _, _ := strings.Cut(want, "\n")
+			own := strings.TrimPrefix(first, "setup ")
+			inATest := map[string]string{changed: filepath.Base(c.file), whole: own}[c.returned]
+			if got := seen(); got != want || !strings.HasSuffix(own, "/"+c.file) || !strings.Contains(want, "\ntest "+inATest+"\n") {
 				t.Errorf("the project saw under vtc\n%s\nand under %s\n%s", got, strings.Join(command, " "), want)
 			}
 			if _, short := progressOf(t, filepath.Join(dir, ".vtc", "spec", "0")); !slices.Equal(short, []string{"start", "spec running " + path, "spec passed " + path, "end passed"}) {
