@@ -255,7 +255,7 @@ func (o Options) Collect(dir, results, record string, planned, listed []string) 
 	if o.By == Cypress {
 		out, err = o.collectCypress(dir, results, record)
 	} else {
-		out, err = o.collectJUnit(dir, results, listed)
+		out, err = o.collectJUnit(dir, results, o.Index(listed))
 	}
 	if errors.Is(err, ErrInvalidInput) {
 		return Broken(o.By, err), nil
@@ -314,8 +314,8 @@ func (o Options) judged(out Results, planned []string) Results {
 
 // CollectOne is Collect for a command that was given the spec at path alone and ended with failure, "" for exit 0. A failure that no
 // test explains is one of the spec, also when the command left no JUnit file; the results hold that spec and no other.
-func (o Options) CollectOne(dir, results, path, failure string, listed []string) (Results, error) {
-	out, err := o.collectJUnit(dir, results, listed)
+func (o Options) CollectOne(dir, results, path, failure string, in Index) (Results, error) {
+	out, err := o.collectJUnit(dir, results, in)
 	if failure != "" && len(out.Specs)+len(out.Problems) == 0 && (err == nil || errors.Is(err, errNoJUnit)) {
 		out, err = Results{Runner: o.By, Specs: []SpecResult{{Path: path, Tests: []TestResult{}}}}, nil
 	}
@@ -389,7 +389,7 @@ func (o Options) missingFix() string {
 	return "read the log of the shard; a spec with no test leaves nothing in JUnit, so leave it out of files or list when it has none"
 }
 
-func (o Options) collectJUnit(dir, results string, listed []string) (Results, error) {
+func (o Options) collectJUnit(dir, results string, in Index) (Results, error) {
 	files, err := walk(results, func(string) bool { return true }, everywhere, true)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Results{}, err
@@ -409,7 +409,7 @@ func (o Options) collectJUnit(dir, results string, listed []string) (Results, er
 		}
 		return Results{}, fmt.Errorf("%w%s (fix: make command write its .xml files into {results}, and read the log if the runner stopped before)", errNoJUnit, only)
 	}
-	m := newMatcher(o, dir, listed)
+	m := newMatcher(o, dir, in)
 	for _, name := range docs {
 		raw, err := os.ReadFile(filepath.Clean(filepath.Join(results, filepath.FromSlash(name))))
 		if err != nil {

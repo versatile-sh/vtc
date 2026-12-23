@@ -2,6 +2,7 @@ package spec_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -105,7 +106,7 @@ func TestASpecThatRanAloneOwnsTheFailureOfItsCommand(t *testing.T) {
 		if c.doc != "" {
 			write(t, results, map[string]string{"r.xml": c.doc})
 		}
-		got, err := o.CollectOne(t.TempDir(), results, "a.py", c.failure, []string{"a.py", "b.py"})
+		got, err := o.CollectOne(t.TempDir(), results, "a.py", c.failure, o.Index([]string{"a.py", "b.py"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,6 +120,27 @@ func TestASpecThatRanAloneOwnsTheFailureOfItsCommand(t *testing.T) {
 		if slices.Contains(got.Paths(), "b.py") {
 			t.Errorf("%s: a spec that another process runs must not be counted here: %+v", name, got.Specs)
 		}
+	}
+}
+
+func TestReadingTheResultOfOneSpecCostsTheSameHoweverManyAreListed(t *testing.T) {
+	o := parse(t, spec.Name, generic(func(m map[string][]string) { m["process"] = []string{"spec"} }))
+	results := t.TempDir()
+	write(t, results, map[string]string{"r.xml": `<testsuite><testcase classname="a" name="t"/></testsuite>`})
+	allocations := func(others int) float64 {
+		all := []string{"a.py"}
+		for i := range others {
+			all = append(all, fmt.Sprintf("b%d.py", i))
+		}
+		index := o.Index(all)
+		return testing.AllocsPerRun(5, func() {
+			if got, err := o.CollectOne(results, results, "a.py", "", index); err != nil || len(got.Problems) > 0 {
+				t.Errorf("got %+v, %v", got, err)
+			}
+		})
+	}
+	if few, many := allocations(1), allocations(2000); many > few+100 {
+		t.Errorf("%v allocations for one spec of 2, and %v for one of 2001", few, many)
 	}
 }
 
