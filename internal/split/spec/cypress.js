@@ -164,7 +164,7 @@ const configAround = (given, max) => {
   if (names.length !== 1) return undefined
   const url = pathToFileURL(names[0])
   const file = fileURLToPath(url)
-  const namesake = path.join(beside.config, path.basename(file))
+  const namesake = `${beside.config}${path.sep}${path.basename(file)}`
   const [type, text] = isModule(url)
     ? ['module', `import vtc from '../vtc.cjs'\nimport * as loaded from ${JSON.stringify(url.href)}\nexport default vtc.around(loaded)\n`]
     : ['commonjs', `module.exports = require('../vtc.cjs').around(require(${JSON.stringify(file)}))\n`]
