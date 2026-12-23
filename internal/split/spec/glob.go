@@ -8,8 +8,9 @@ import (
 )
 
 type glob struct {
-	neg bool
-	re  []*regexp.Regexp
+	neg    bool
+	re     []*regexp.Regexp
+	starts []string
 }
 
 func compileAll(patterns []string) ([]glob, error) {
@@ -51,9 +52,16 @@ func compile(pattern string) (glob, error) {
 		if err != nil {
 			return glob{}, refuse(fmt.Sprintf("the pattern %q: %v", pattern, err), "close its brackets")
 		}
-		g.re = append(g.re, re)
+		g.re, g.starts = append(g.re, re), append(g.starts, startOf(one))
 	}
 	return g, nil
+}
+
+func startOf(pattern string) string {
+	if i := strings.IndexAny(pattern, `*?[(\`); i >= 0 {
+		pattern = pattern[:i]
+	}
+	return pattern[:max(0, strings.LastIndexByte(pattern, '/'))]
 }
 
 const maxAlternatives = 4096

@@ -130,9 +130,15 @@ func TestFilesListTheSpecsTheirGlobsSelect(t *testing.T) {
 		{[]string{"**/*.cy.js", "!e2e/**"}, []string{"x.cy.js"}},
 		{[]string{"node_modules/**/*.cy.js"}, []string{"node_modules/p/e2e/n.cy.js"}},
 		{[]string{"e2e/deep/"}, []string{"e2e/deep/er/c.cy.tsx"}},
+		{[]string{"e2e/{deep/er,manual}/*.cy.*"}, []string{"e2e/deep/er/c.cy.tsx", "e2e/manual/d.cy.js"}},
+		{[]string{"e2e/@(deep|manual)/**/*.cy.*"}, []string{"e2e/deep/er/c.cy.tsx", "e2e/manual/d.cy.js"}},
+		{[]string{"e2e/deep/er/c.cy.tsx", "x.cy.js"}, []string{"e2e/deep/er/c.cy.tsx", "x.cy.js"}},
 	} {
 		if got := listed(t, dir, c.patterns...); !slices.Equal(got, c.want) {
 			t.Errorf("%v: got %v, want %v", c.patterns, got, c.want)
+		}
+		if got := listed(t, dir, append(c.patterns, "*.none")...); !slices.Equal(got, c.want) {
+			t.Errorf("%v, and a glob that reads every folder: got %v, want %v", c.patterns, got, c.want)
 		}
 	}
 	_, err := parse(t, spec.Name, generic(nil)).List(t.Context(), dir, nil)
@@ -151,6 +157,23 @@ func TestFilesFollowLinkedFoldersOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, want := listed(t, dir, "e2e/**/*.cy.js"), []string{"e2e/b.cy.js", "e2e/shared/a.cy.js"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if got, want := listed(t, dir, "e2e/shared/*.cy.js"), []string{"e2e/shared/a.cy.js"}; !slices.Equal(got, want) {
+		t.Errorf("a glob that starts in a linked folder: got %v, want %v", got, want)
+	}
+}
+
+func TestFilesReadOnlyTheFoldersWhereTheirGlobsStart(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"app/e2e/a.cy.js": "", "app/data/secret/x": "", "data/x": ""})
+	for _, closed := range []string{"app/data/secret", "data"} {
+		if err := os.Chmod(filepath.Join(dir, closed), 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, closed), 0o700) })
+	}
+	if got, want := listed(t, dir, "app/e2e/**/*.cy.js"), []string{"app/e2e/a.cy.js"}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }

@@ -390,7 +390,7 @@ func (o Options) missingFix() string {
 }
 
 func (o Options) collectJUnit(dir, results string, listed []string) (Results, error) {
-	files, err := walk(results, func(string) bool { return true }, true)
+	files, err := walk(results, func(string) bool { return true }, everywhere, true)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Results{}, err
 	}
