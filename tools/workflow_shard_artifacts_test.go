@@ -145,14 +145,19 @@ func TestADocumentedCheckReadsTheFoldersItDownloaded(t *testing.T) {
 					continue
 				}
 				downloads++
-				want := step.With["path"] + "/" + step.With["pattern"]
-				folders := regexp.MustCompile(regexp.QuoteMeta(step.With["path"]) + `/[^\s"')]+`)
+				want, why := step.With["path"]+"/"+step.With["pattern"], ""
+				if slices.ContainsFunc(job.Steps, func(s artifactStep) bool { return strings.Contains(s.Run, " spec check ") }) {
+					want, why = step.With["path"], ", because one artifact alone is unpacked without the folder of its name"
+				}
+				folders := regexp.MustCompile(`(` + regexp.QuoteMeta(step.With["path"]) + `(?:/[^\s"')]*)?)(?:[\s"')]|$)`)
 				var got []string
 				for _, later := range job.Steps[i+1:] {
-					got = append(got, folders.FindAllString(later.Run, -1)...)
+					for _, m := range folders.FindAllStringSubmatch(later.Run, -1) {
+						got = append(got, m[1])
+					}
 				}
 				if len(got) == 0 || slices.ContainsFunc(got, func(g string) bool { return g != want }) {
-					t.Errorf("%s: job %s downloads into %s and its commands read %q", file, id, want, got)
+					t.Errorf("%s: job %s downloads into %s and its commands read %q, want %s%s", file, id, step.With["path"], got, want, why)
 				}
 			}
 		}

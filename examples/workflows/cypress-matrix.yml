@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  VTC_REF: 5a24313aad2c06529c0c91044724b8ccd955d428
+  VTC_REF: 32feecc72653717d9c8166f20b666defdf77f8c2
   TASK: e2e
 
 jobs:
@@ -110,7 +110,7 @@ jobs:
           path: .vtc/spec
       - run: chmod +x "$RUNNER_TEMP/bin/vtc"
       - name: Check every planned spec ran exactly once
-        run: '"$RUNNER_TEMP/bin/vtc" spec check .vtc/spec-plan.json .vtc/spec/cypress-shard-* --junit "$RUNNER_TEMP/junit.xml" --summary "$GITHUB_STEP_SUMMARY"'
+        run: '"$RUNNER_TEMP/bin/vtc" spec check .vtc/spec-plan.json .vtc/spec --junit "$RUNNER_TEMP/junit.xml" --summary "$GITHUB_STEP_SUMMARY"'
       - if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -120,7 +120,7 @@ jobs:
       - if: ${{ !cancelled() }}
         name: Merge the times for the next plan
         run: |
-          inputs=(.vtc/spec/cypress-shard-*)
+          inputs=(.vtc/spec)
           if [ -f .vtc/spec-times.json ]; then inputs=(.vtc/spec-times.json "${inputs[@]}"); fi
           "$RUNNER_TEMP/bin/vtc" spec times merge "${inputs[@]}" --out .vtc/spec-times.json
       - if: ${{ !cancelled() }}
