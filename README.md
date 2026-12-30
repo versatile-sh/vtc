@@ -1,7 +1,9 @@
 <p align="center">
   <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/banner-hero-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="docs/assets/banner-hero-phone-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-hero-dark.svg">
-    <img src="docs/assets/banner-hero-light.svg" alt="vtc, the Versatile Test Coordinator: split tests across machines and prove nothing was lost. Time-balanced shards for Go, Jest and Playwright, and a proof against the serial run." width="100%">
+    <img src="docs/assets/banner-hero-light.svg" alt="vtc: Split the test suite. Lose no test. Shards balanced by time for Go, Jest and Playwright, and a proof against the serial run." width="100%">
   </picture>
 </p>
 
@@ -77,10 +79,14 @@ Each feature has one state:
   <img src="docs/assets/section-how-it-works-light.svg" alt="How it works" width="100%">
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-architecture-dark.svg">
-  <img src="docs/assets/diagram-architecture-light.svg" alt="vtc architecture. A gate file or a mise task gives the steps; git gives the changed files; the project code gives the import graphs. The plan orders the steps in waves. The selection narrows them to what the change reaches, through the Go reverse import closure and the JavaScript import graph, and only after shadow runs have agreed with the full run. The shard planner cuts each split step into shards balanced by the recorded unit times, using one partitioner for go test, Jest and Playwright. The scheduler runs the steps within jobs, locks and a CPU and memory budget, starting go test, Jest and Playwright shards. Results go to the run record. A completeness check fails the step when a package or test ran in no shard or in two, a compare prints SAME or DIFF per step against the serial run, and reports render text, JSON, JUnit and OTLP." width="100%">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/diagram-system-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="docs/assets/diagram-system-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-system-dark.svg">
+    <img src="docs/assets/diagram-system-light.svg" alt="How vtc works. vtc.yml gives the steps. With --affected the selection keeps what the change reaches. The shard planner cuts each split step by recorded unit times. vtc run is the one scheduler that starts every step, in waves by needs, with locks and a CPU and memory budget, running go test shards, Playwright shards, spec shards and plain shell commands. After the shards end, the completeness check fails a step if a unit ran in no shard or in two. Every run is written to .vtc/runs, and vtc compare sets it against a serial run and prints SAME or DIFF per step." width="100%">
+  </picture>
+</p>
 
 1. **Steps.** The configuration is checked when it loads: unknown keys, duplicate ids, unknown `needs` and cycles stop everything with the file and the fix. Steps run in waves by their `needs`, two holders of one `lock` never run together, and each step gets its own empty `TMPDIR`. A step can run in its own git worktree (`isolate: worktree`). With `--cpus` or `--mem`, a step also waits until the cores and memory it used before fit the budget.
 2. **Shards.** A split test step is planned when its needs have passed: packages are packed by the times of earlier runs into shards that finish together. With `--affected` or `--filter` the step and its packages are narrowed first. A Playwright step is planned the same way, from the listing of its tests.
