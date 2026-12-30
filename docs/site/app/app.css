@@ -1,0 +1,12 @@
+@layer ui-sdk, theme, base, kit, components, utilities;
+@import '@ui-sdk/core/layer.css';
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/lib/default-colors.css';
+@import 'fumadocs-ui/css/lib/base.css';
+@import 'fumadocs-ui/css/lib/shiki.css';
+@plugin '../node_modules/fumadocs-ui/dist/tailwind/typography.js';
+@import 'fumadocs-ui/css/generated/notebook.css';
+@import 'fumadocs-ui/css/generated/shared.css';
+@import './kit/styles/index.css';
+@import './kit/docs/docs.css';
+@import './site.css';

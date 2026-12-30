@@ -1,0 +1,25 @@
+{
+  "pages": [
+    "index",
+    "how-it-works",
+    "---Split the tests---",
+    "split-go",
+    "split-playwright",
+    "split-jest",
+    "split-cypress",
+    "spec-runners",
+    "spec-recipes",
+    "ci-matrix",
+    "---Trust a faster run---",
+    "proof",
+    "select-and-trust",
+    "selection-contract",
+    "limits",
+    "---Reference---",
+    "configuration",
+    "commands",
+    "records",
+    "security",
+    "trust"
+  ]
+}
