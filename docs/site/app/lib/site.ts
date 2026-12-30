@@ -1,0 +1,68 @@
+import { member } from '../../src/family';
+import type { Lang } from './i18n';
+
+/** What is of this project alone. `product` picks the accent: undefined is lime. */
+export const site = {
+  id: 'vtc',
+  name: member('vtc').name,
+  repo: 'https://github.com/versatile-sh/vtc',
+  org: 'https://github.com/versatile-sh',
+  url: member('vtc').url,
+  install: 'go install github.com/versatile-sh/vtc/cmd/vtc@main',
+  systems: 'Linux, macOS, Windows',
+  language: 'Go',
+  headline: { en: 'vtc: a test coordinator that splits tests across machines', pt: 'vtc: coordenador de testes que divide a suíte em partes' },
+  picture: 'vtc: split the test suite, lose no test',
+  product: undefined as string | undefined,
+  updated: '2026-12-29',
+} as const;
+
+/** The words of the parts around a page: header, footer, menu and the page not found. */
+export const words = {
+  en: {
+    search: 'Search',
+    menu: 'Menu',
+    close: 'Close',
+    theme: 'Dark theme',
+    language: 'Language',
+    code: 'Source on GitHub',
+    docsMenu: 'Pages of the docs',
+    skip: 'Skip to content',
+    by: `${site.name} is built by`,
+    docs: 'Docs',
+    project: 'Project',
+    notFound: 'Page not found',
+    back: 'Back to the docs',
+    repo: 'Repository',
+    org: 'GitHub organization',
+    licence: 'MIT licence',
+    install: 'Install',
+    start: 'Getting started',
+    split: 'Split tests',
+    proof: 'Proof',
+    commands: 'Commands',
+  },
+  pt: {
+    search: 'Buscar',
+    menu: 'Menu',
+    close: 'Fechar',
+    theme: 'Tema escuro',
+    language: 'Idioma',
+    code: 'Código no GitHub',
+    docsMenu: 'Páginas da documentação',
+    skip: 'Pular para o conteúdo',
+    by: `${site.name} é feito por`,
+    docs: 'Documentação',
+    project: 'Projeto',
+    notFound: 'Página não encontrada',
+    back: 'Voltar para a documentação',
+    repo: 'Repositório',
+    org: 'Organização no GitHub',
+    licence: 'Licença MIT',
+    install: 'Instalar',
+    start: 'Começar',
+    split: 'Dividir testes',
+    proof: 'Prova',
+    commands: 'Comandos',
+  },
+} satisfies Record<Lang, object>;

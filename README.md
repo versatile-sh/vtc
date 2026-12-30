@@ -107,7 +107,7 @@ tar -xzf vtc_<version>_linux_amd64.tar.gz && install vtc_<version>_linux_amd64/v
 **`go install`** (needs Go 1.27.3 or later):
 
 ```sh
-go install github.com/versatile-sh/vtc/cmd/vtc@latest
+go install github.com/versatile-sh/vtc/cmd/vtc@main
 ```
 
 **From a clone:**

@@ -1,0 +1,56 @@
+:root,
+[data-product] {
+  --accent: light-dark(#c6f432, #c6f432);
+  --accent-stroke: light-dark(#a9dc12, #c6f432);
+  --accent-hover: light-dark(#b7e81f, #d3ff45);
+  --accent-wash: light-dark(#f8fde6, #12160a);
+  --accent-ink: light-dark(#4d6a00, #c6f432);
+  --on-accent: #0e1116;
+  --pigment: light-dark(#c6e824, #bfe01f);
+  --pigment-low: light-dark(#8fab0f, #6f850a);
+  --on-pigment: #14160a;
+  --pigment-dusk: rgb(84 104 0 / 0.55);
+  --pigment-haze: rgb(84 104 0 / 0.3);
+  --paper: light-dark(#f0f8cb, #1f2411);
+  --paper-low: light-dark(#e6f0ba, #181c0c);
+  --paper-dip: light-dark(#dbe7a6, #12150a);
+  --paper-high: light-dark(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.07));
+  --paper-dusk: light-dark(rgb(78 92 20 / 0.42), rgb(0 0 0 / 0.6));
+  --paper-glow: light-dark(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.05));
+  --paper-shine: light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.08));
+  --ring: var(--fg);
+}
+:is([data-product='mitoshi']) {
+  --accent: light-dark(#d9ccff, #b9a2ff);
+  --accent-stroke: light-dark(#7044e0, #9a76ff);
+  --accent-hover: light-dark(#c9b7ff, #cbbaff);
+  --accent-wash: light-dark(#f8f5ff, #120e1d);
+  --accent-ink: light-dark(#6234ce, #b9a2ff);
+  --on-accent: #150a33;
+  --pigment: #8455ee;
+  --pigment-low: light-dark(#5b31b8, #4b2999);
+  --on-pigment: #ffffff;
+  --pigment-dusk: rgb(46 14 122 / 0.55);
+  --pigment-haze: rgb(46 14 122 / 0.32);
+  --paper: light-dark(#f4eeff, #1c1530);
+  --paper-low: light-dark(#eae1ff, #161026);
+  --paper-dip: light-dark(#dacbf9, #100b1c);
+  --paper-dusk: light-dark(rgb(66 36 140 / 0.38), rgb(0 0 0 / 0.6));
+}
+:is([data-product='bench'], [data-product='setsuzoku']) {
+  --accent: light-dark(#ffc4d4, #ffb3c7);
+  --accent-stroke: light-dark(#ff6d9b, #ff7ca4);
+  --accent-hover: light-dark(#ffafc6, #ffa0b9);
+  --accent-wash: light-dark(#fff6f8, #170f12);
+  --accent-ink: light-dark(#b3245a, #ff9dbb);
+  --on-accent: #0a0a0a;
+  --pigment: #fd94b4;
+  --pigment-low: light-dark(#d2567e, #b3446a);
+  --on-pigment: #1d0a12;
+  --pigment-dusk: rgb(150 36 80 / 0.5);
+  --pigment-haze: rgb(150 36 80 / 0.28);
+  --paper: light-dark(#fff1f5, #26141b);
+  --paper-low: light-dark(#ffe4ec, #1d0f15);
+  --paper-dip: light-dark(#fad0dc, #150a0f);
+  --paper-dusk: light-dark(rgb(150 44 84 / 0.34), rgb(0 0 0 / 0.6));
+}

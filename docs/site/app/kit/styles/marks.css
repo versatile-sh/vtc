@@ -1,0 +1,97 @@
+.k-lines,
+.k-lines > span {
+  display: block;
+}
+.k-hero-title > .k-lines {
+  font-size: min(1em, max(1.75rem, (100vw - 2 * var(--side)) / (var(--longest) * 0.51)));
+}
+.k-underlined {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+}
+.k-underlined > svg {
+  position: absolute;
+  z-index: -1;
+  left: -1%;
+  bottom: calc(0.5lh - 0.63em);
+  width: 102%;
+  height: 0.2em;
+  overflow: visible;
+  fill: var(--accent-stroke);
+  animation: k-draw 0.6s var(--settle) both;
+}
+.k-marked {
+  padding: 0 0.26em 0.04em;
+  border-radius: var(--round-mark);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+  white-space: nowrap;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.k-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  min-height: 1.5rem;
+  padding-inline: 0.625rem;
+  border-radius: 0.75rem 0.75rem 0.75rem 0.25rem;
+  background: var(--wash);
+  color: var(--fg);
+  font: 400 var(--size-meta) / 1.5 var(--face-text);
+  white-space: nowrap;
+}
+.k-badge[data-tone='accent'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.k-badge[data-tone='good'] {
+  background: var(--good);
+  color: var(--good-ink);
+}
+.k-badge[data-tone='bad'] {
+  background: var(--bad);
+  color: var(--bad-ink);
+}
+.k-badge[data-tone='wait'] {
+  background: var(--wait);
+  color: var(--wait-ink);
+}
+.k-word {
+  --tall: 1.3em;
+  display: inline-block;
+  width: auto;
+  height: var(--tall);
+  fill: var(--fg);
+  vertical-align: calc(var(--tall) * -0.0335);
+}
+.k-first-words {
+  margin: 0;
+  color: var(--muted);
+  font: 300 1.25rem / 1.4 var(--face-title);
+}
+.k-first-words > .k-word {
+  --tall: 1.55em;
+  margin-inline: 0.12em;
+}
+.k-icon {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  fill: currentColor;
+}
+@keyframes k-draw {
+  from {
+    clip-path: inset(-20% 100% -20% 0);
+  }
+  to {
+    clip-path: inset(-20% 0 -20% 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-underlined > svg {
+    animation: none;
+  }
+}

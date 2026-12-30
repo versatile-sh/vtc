@@ -1,0 +1,91 @@
+.k-clay {
+  --spring: linear(
+    0,
+    0.07,
+    0.23,
+    0.44,
+    0.65,
+    0.83,
+    0.98,
+    1.07,
+    1.13,
+    1.15,
+    1.14,
+    1.12,
+    1.09,
+    1.06,
+    1.03,
+    1.01,
+    0.99,
+    0.98,
+    0.98,
+    0.98,
+    0.98,
+    0.99,
+    0.99,
+    0.99,
+    1,
+    1
+  );
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--clay, 12rem);
+  max-width: 100%;
+  isolation: isolate;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.k-clay > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transform-origin: 50% 97%;
+}
+.k-clay[data-square] {
+  aspect-ratio: 1;
+}
+.k-clay[data-square] > img {
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom;
+}
+.k-clay::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: auto 4% -3.5%;
+  height: 11%;
+  background: radial-gradient(closest-side, var(--clay-shade), transparent);
+}
+.k-clay[data-lies]::after {
+  content: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .k-clay > img {
+    transition:
+      rotate 0.5s var(--spring),
+      scale 0.5s var(--spring);
+    will-change: rotate, scale;
+  }
+  .k-clay[data-arrives] > img {
+    animation: k-arrives 0.7s var(--spring);
+  }
+  @media (hover: hover) {
+    .k-clay:hover > img,
+    :is(a, button):is(:hover, :focus-visible) .k-clay > img {
+      rotate: -4deg;
+      scale: 1.01 1.06;
+    }
+  }
+  .k-clay:active > img,
+  :is(a, button):active .k-clay > img {
+    scale: 1.07 0.88;
+    transition-duration: 0.5s, 0.1s;
+  }
+}
+@keyframes k-arrives {
+  from {
+    scale: 0.94 0.72;
+  }
+}

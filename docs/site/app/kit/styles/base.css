@@ -1,0 +1,121 @@
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+html {
+  color-scheme: light;
+  background: var(--ground);
+  scrollbar-gutter: stable;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+html.dark {
+  color-scheme: dark;
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent-stroke) transparent;
+  }
+}
+::-webkit-scrollbar {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 0.1875rem solid transparent;
+  border-radius: var(--round-control);
+  background: var(--accent-stroke) padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  border-width: 0.125rem;
+}
+[id] {
+  scroll-margin-top: calc(var(--header-h) + var(--gap-4));
+}
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--fg-soft);
+  font-family: var(--face-text);
+  font-size: var(--size-body);
+  line-height: 1.6;
+  caret-color: var(--accent-stroke);
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--face-title);
+  font-weight: 300;
+  line-height: 1.12;
+  letter-spacing: var(--tight);
+  text-wrap: balance;
+}
+p {
+  text-wrap: pretty;
+}
+b,
+strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--face-code);
+  font-variant-ligatures: none;
+}
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+td,
+dd {
+  font-variant-numeric: tabular-nums;
+}
+.k-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.k-skip {
+  position: fixed;
+  top: var(--gap-3);
+  left: var(--gap-3);
+  z-index: 100;
+  padding: var(--gap-2) var(--gap-4);
+  border-radius: var(--round-control);
+  background: var(--fg);
+  color: var(--ground);
+  transform: translateY(-200%);
+}
+.k-skip:focus {
+  transform: none;
+}
