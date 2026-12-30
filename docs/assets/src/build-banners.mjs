@@ -1,7 +1,8 @@
 import { createRequire } from "node:module";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { flow } from "./flow.mjs";
 
 const require = createRequire(import.meta.url);
 const opentype = require("opentype.js");
@@ -91,6 +92,7 @@ const mascotEl = (m, w) => {
 
 const frame = (t, w, h, label, body, kind, mascot, bare) => {
   if (bare) return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><defs>${defs()}</defs>${body}</svg>\n`;
+  if (look.ground) return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"${kind ? ` data-kind="${kind}"` : ""} role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><defs>${defs()}</defs>${look.ground(t, w, h)}${body}</svg>\n`;
   const grid = [];
   for (let x = 64; x < w; x += 64) grid.push(`M${x} 0V${h}`);
   for (let y = 64; y < h; y += 64) grid.push(`M0 ${y}H${w}`);
@@ -723,7 +725,26 @@ const columns = (t, d, phone) => {
   return frame(t, g.w, Math.round(bottom + g.m), d.label, parts.join(""), d.kind);
 };
 
-const KINDS = { system: columns, structure: columns, pipeline, layers, hub, sequence, states: (t, d) => map(t, d, "states"), pool, map: (t, d) => map(t, d, "map") };
+const iconCache = new Map();
+/** An icon of Lucide by its name, from icons/ beside readme.assets.json or, in the canonical copy, from the package. */
+const icon = (name, x, y, size, stroke) => {
+  if (!iconCache.has(name)) {
+    const own = join(here, "icons", `${name}.svg`);
+    let file;
+    try {
+      file = readFileSync(existsSync(own) ? own : require.resolve(`lucide-static/icons/${name}.svg`), "utf8");
+    } catch {
+      throw new Error(`icon "${name}" is not in icons/; run adopt.mjs of the canonical copy, or take a name of lucide.dev/icons`);
+    }
+    iconCache.set(name, file.replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "").replace(/\s+/g, " ").trim());
+  }
+  return `<g transform="translate(${r(x)} ${r(y)}) scale(${Math.round((size / 24) * 1000) / 1000})" fill="none" stroke="${stroke}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${iconCache.get(name)}</g>`;
+};
+const flowKit = { F, text, width, wrap, fit, r, icon, card: (t, w, h, label, body, kind) => frame(t, w, h, label, body, kind) };
+
+const KINDS = {
+  flow: (t, d, phone) => (reset(), flow(flowKit, t, d, phone)),
+  system: columns, structure: columns, pipeline, layers, hub, sequence, states: (t, d) => map(t, d, "states"), pool, map: (t, d) => map(t, d, "map") };
 const diagram = (t, d, phone) => {
   if (!KINDS[d.kind]) throw new Error(`diagram "${d.slug}": kind must be one of ${Object.keys(KINDS).join(", ")}; pick it from the system's real shape`);
   if (!d.why) throw new Error(`diagram "${d.slug}": "why" is required, one line on why this kind fits this system`);
@@ -746,6 +767,6 @@ if (look.hero) emit("banner-hero-phone", (t) => look.hero(kit, t, true));
 );
 for (const d of spec.diagrams ?? []) {
   emit(`diagram-${d.slug}`, (t) => diagram(t, d));
-  if (d.kind === "system" || d.kind === "structure") emit(`diagram-${d.slug}-phone`, (t) => diagram(t, d, true));
+  if (["flow", "system", "structure"].includes(d.kind)) emit(`diagram-${d.slug}-phone`, (t) => diagram(t, d, true));
 }
 console.log(`wrote ${count} images to ${out}`);

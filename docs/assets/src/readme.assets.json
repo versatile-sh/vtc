@@ -130,8 +130,156 @@
       "License"
     ]
   ],
-  "diagrams": [],
-  "diagramsWhy": "The architecture diagram is a blueprint of components and data flow, built from architecture.json by build-architecture.mjs (kind: map, shipped as diagram-architecture-dark.svg and diagram-architecture-light.svg).",
+  "diagrams": [
+    {
+      "slug": "system",
+      "kind": "flow",
+      "why": "Shows the path a run takes.",
+      "says": [
+        "A faster run has to ",
+        "prove it."
+      ],
+      "lede": "vtc splits the slow test steps into shards, checks that nothing was dropped, and compares the result with a serial run.",
+      "label": "How vtc works. vtc.yml gives the steps. With --affected the selection keeps what the change reaches. The shard planner cuts each split step by recorded unit times. vtc run is the one scheduler that starts every step, in waves by needs, with locks and a CPU and memory budget, running go test shards, Playwright shards, spec shards and plain shell commands. After the shards end, the completeness check fails a step if a unit ran in no shard or in two. Every run is written to .vtc/runs, and vtc compare sets it against a serial run and prints SAME or DIFF per step.",
+      "zones": [
+        {
+          "label": "On your machine or a CI runner",
+          "rows": [
+            1,
+            3
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "nodes": [
+            {
+              "id": "config",
+              "icon": "file-cog",
+              "title": "vtc.yml",
+              "sub": "your steps, their needs and splits",
+              "code": true,
+              "tone": "strong"
+            },
+            {
+              "id": "select",
+              "icon": "git-compare",
+              "title": "Selection",
+              "sub": "--affected keeps what the change reaches"
+            },
+            {
+              "id": "plan",
+              "icon": "scissors",
+              "title": "Shard plan",
+              "sub": "packs units by recorded time"
+            }
+          ]
+        },
+        {
+          "bar": {
+            "id": "run",
+            "icon": "play",
+            "title": "vtc run",
+            "sub": "starts every step",
+            "notes": [
+              "needs",
+              "locks",
+              "CPU and memory budget"
+            ]
+          }
+        },
+        {
+          "nodes": [
+            {
+              "id": "go",
+              "icon": "package",
+              "title": "go test shards",
+              "sub": "packages packed to finish together"
+            },
+            {
+              "id": "pw",
+              "icon": "monitor-play",
+              "title": "Playwright and specs",
+              "sub": "shards planned the same way"
+            },
+            {
+              "id": "shell",
+              "icon": "terminal",
+              "title": "Other steps",
+              "sub": "plain shell commands"
+            }
+          ]
+        },
+        {
+          "nodes": [
+            {
+              "id": "check",
+              "icon": "clipboard-check",
+              "title": "Completeness check",
+              "sub": "every unit ran in exactly one shard"
+            },
+            {
+              "id": "record",
+              "icon": "archive",
+              "title": ".vtc/runs",
+              "sub": "report, logs and unit times",
+              "code": true
+            },
+            {
+              "id": "compare",
+              "icon": "equal",
+              "title": "vtc compare",
+              "sub": "SAME or DIFF against the serial run",
+              "code": true,
+              "tone": "accent"
+            }
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "config",
+          "to": "select"
+        },
+        {
+          "from": "select",
+          "to": "plan"
+        },
+        {
+          "from": "plan",
+          "to": "run"
+        },
+        {
+          "from": "run",
+          "to": "go"
+        },
+        {
+          "from": "run",
+          "to": "pw"
+        },
+        {
+          "from": "run",
+          "to": "shell"
+        },
+        {
+          "from": "go",
+          "to": "check"
+        },
+        {
+          "from": "pw",
+          "to": "check"
+        },
+        {
+          "from": "check",
+          "to": "record"
+        },
+        {
+          "from": "record",
+          "to": "compare"
+        }
+      ]
+    }
+  ],
   "clay": {
     "accent": "lime",
     "scene": "scene-vtc",

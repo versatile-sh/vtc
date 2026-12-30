@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 
 const ACCENTS = {
-  lime: { fill: "#c6f432", stroke: "#a9dc12", wash: "#f8fde6", night: "#12160a", text: "#4a6a00", glow: "#c6f432" },
-  violet: { fill: "#d9ccff", stroke: "#7044e0", wash: "#f8f5ff", night: "#110d1c", text: "#5b32c4", glow: "#b9a1ff" },
-  pink: { fill: "#ffc4d4", stroke: "#ff6d9b", wash: "#fff6f8", night: "#1b0d12", text: "#b3265a", glow: "#ff9dbb" },
+  lime: { fill: "#c6f432", stroke: "#a9dc12", wash: "#f8fde6", night: "#12160a", text: "#4a6a00", glow: "#c6f432", bar: "#c6f432" },
+  violet: { fill: "#d9ccff", stroke: "#7044e0", wash: "#f8f5ff", night: "#110d1c", text: "#5b32c4", glow: "#b9a1ff", bar: "#cdbbff" },
+  pink: { fill: "#ffc4d4", stroke: "#ff6d9b", wash: "#fff6f8", night: "#1b0d12", text: "#b3265a", glow: "#ff9dbb", bar: "#ff9dbb" },
 };
 const read = (path) => readFileSync(new URL(path, import.meta.url));
 const spec = JSON.parse(read("readme.assets.json"));
@@ -83,6 +83,7 @@ const leaf = (x, y, s) =>
   `<path d="${shape(x, y + 3, s, s, [s / 2, s * 0.18, s / 2, s * 0.18])}" fill="${accent.stroke}"/><path d="${shape(x, y, s, s, [s / 2, s * 0.18, s / 2, s * 0.18])}" fill="${accent.fill}"/>`;
 
 export default {
+  ground: (t, w, h) => ground(t, w, h, 28),
   why: "The UI kit of the Versatile sites: a quiet card, one large thin sentence with a stroke below its last words, and clay.",
   faces: {
     title: ["space-grotesk", "space-grotesk-latin-300-normal.woff"],
@@ -91,8 +92,8 @@ export default {
     code: ["jetbrains-mono", "jetbrains-mono-latin-500-normal.woff"],
   },
   tokens: {
-    dark: { bg: "#010101", ink: "#fafafb", muted: "#a6a7ae", accent: accent.glow, accentText: accent.glow, box: "#101012", line: "#fafafb", grid: 0, glow: 0, wash: accent.night, edge: "#27272a", slab: "#3b3a3f", cast: 0.6 },
-    light: { bg: "#ffffff", ink: "#111113", muted: "#575860", accent: accent.stroke, accentText: accent.text, box: "#ffffff", line: "#111113", grid: 0, glow: 0, wash: accent.wash, edge: "#e6e6ea", slab: "#f1eadf", cast: 0.24 },
+    dark: { bg: "#010101", ink: "#fafafb", muted: "#a6a7ae", accent: accent.glow, accentText: accent.glow, box: "#101012", line: "#fafafb", grid: 0, glow: 0, wash: accent.night, edge: "#27272a", slab: "#3b3a3f", cast: 0.6, soft: "#c6c7cd", stroke: accent.glow, fill: accent.bar, onFill: "#111113", block: "#efe8dc", onBlock: "#1b1a1e" },
+    light: { bg: "#ffffff", ink: "#111113", muted: "#575860", accent: accent.stroke, accentText: accent.text, box: "#ffffff", line: "#111113", grid: 0, glow: 0, wash: accent.wash, edge: "#e6e6ea", slab: "#f1eadf", cast: 0.24, soft: "#3f4046", stroke: accent.stroke, fill: accent.bar, onFill: "#111113", block: "#353438", onBlock: "#faf7f0" },
   },
   hero(kit, t, phone) {
     kit.reset();
