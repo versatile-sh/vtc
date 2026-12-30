@@ -1,0 +1,11 @@
+html[data-turning] * {
+  view-transition-name: none !important;
+}
+html[data-turning]::view-transition-old(root),
+html[data-turning]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-turning]::view-transition-new(root) {
+  z-index: 1;
+}

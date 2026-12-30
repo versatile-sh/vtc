@@ -1,0 +1,164 @@
+:root,
+:where(
+  .k-stage,
+  .k-slab,
+  .k-card,
+  .k-code,
+  .k-popup,
+  .k-dialog,
+  .k-sheet,
+  .k-command,
+  .k-segmented,
+  .k-turner,
+  .k-input,
+  .k-select > select,
+  .k-family a,
+  .k-fold > summary > .k-icon,
+  .k-button:not([data-kind='quiet']),
+  .k-round:is(.k-copy, :not([data-kind='quiet']))
+) {
+  --fg: light-dark(#111113, #fafafb);
+  --fg-soft: light-dark(#3f4046, #c6c7cd);
+  --muted: light-dark(#575860, #a6a7ae);
+  --line: light-dark(#e6e6ea, #1f1f21);
+  --line-strong: light-dark(#c6c6cd, #36363a);
+  --wash: light-dark(rgb(20 20 28 / 0.05), rgb(255 255 255 / 0.055));
+  --wash-strong: light-dark(rgb(20 20 28 / 0.09), rgb(255 255 255 / 0.1));
+  --control-edge: light-dark(#dcdce2, #27272a);
+  --field-edge: light-dark(#85868f, #74757d);
+}
+:root {
+  --ground: light-dark(#f8f8f9, #010101);
+  --card: light-dark(#ffffff, #101012);
+  --raised: light-dark(#ffffff, #161618);
+  --sunken: light-dark(#f1f1f4, #0a0a0b);
+  --veil: light-dark(rgb(17 17 19 / 0.32), rgb(0 0 0 / 0.66));
+  --clay-shade: light-dark(rgb(20 20 28 / 0.2), rgb(0 0 0 / 0.75));
+
+  --good: light-dark(#d3f3df, #10391f);
+  --good-ink: light-dark(#0a5c32, #86eab2);
+  --bad: light-dark(#ffdeda, #481512);
+  --bad-ink: light-dark(#a3150b, #ffa89f);
+  --wait: light-dark(#ffea80, #433600);
+  --wait-ink: light-dark(#594400, #ffe16b);
+  --good-mark: light-dark(#159a55, #4fd58a);
+  --bad-mark: light-dark(#e23b2e, #ff7466);
+  --wait-mark: light-dark(#b07f00, #ffd83d);
+
+  --slab: light-dark(#f1eadf, #3b3a3f);
+  --on-slab: light-dark(#1b1a1e, #f5f1e9);
+  --sheet: light-dark(#fbf8f2, #2a292d);
+  --dip: light-dark(#e4dccd, #252428);
+  --block: light-dark(#353438, #efe8dc);
+  --block-high: light-dark(#5b5a61, #ffffff);
+  --block-low: light-dark(#252428, #cfc7b8);
+  --on-block: light-dark(#faf7f0, #1b1a1e);
+  --thumb-lit: #f1eadf;
+  --slab-shine: light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.17));
+  --slab-glow: light-dark(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.07));
+  --slab-dusk: light-dark(rgb(92 72 34 / 0.34), rgb(0 0 0 / 0.5));
+  --slab-haze: light-dark(rgb(92 72 34 / 0.16), rgb(0 0 0 / 0.28));
+  --block-shine: light-dark(rgb(255 255 255 / 0.28), rgb(255 255 255 / 0.95));
+  --block-glow: light-dark(rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.7));
+  --block-dusk: light-dark(rgb(0 0 0 / 0.6), rgb(92 72 34 / 0.34));
+  --block-haze: light-dark(rgb(0 0 0 / 0.35), rgb(92 72 34 / 0.16));
+  --pigment-shine: rgb(255 255 255 / 0.75);
+  --pigment-glow: rgb(255 255 255 / 0.4);
+  --cast: light-dark(rgb(46 44 24 / 0.26), rgb(0 0 0 / 0.62));
+
+  --code-name: light-dark(#1a55b0, #9cc4f2);
+  --code-word: light-dark(#7a2f9c, #dba9f2);
+  --code-text: light-dark(#725318, #dcc4a1);
+  --code-quiet: light-dark(#62636b, #95969d);
+
+  --face-title: 'Space Grotesk', 'Space Grotesk Fallback', ui-sans-serif, system-ui, sans-serif;
+  --face-text: 'Noto Sans', 'Noto Sans Fallback', ui-sans-serif, system-ui, sans-serif;
+  --face-code: 'JetBrains Mono', 'JetBrains Mono Fallback', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --size-meta: 0.8125rem;
+  --size-small: 0.875rem;
+  --size-body: 1rem;
+  --size-lead: clamp(1.0625rem, 0.98rem + 0.4vw, 1.25rem);
+  --size-h4: 1.25rem;
+  --size-h3: clamp(1.25rem, 1.1rem + 0.6vw, 1.625rem);
+  --size-doc: clamp(1.5rem, 1.35rem + 0.7vw, 1.875rem);
+  --size-h2: clamp(1.875rem, 1.3rem + 2.4vw, 3.25rem);
+  --size-page: clamp(2rem, 1.5rem + 1.9vw, 3rem);
+  --size-hero: clamp(2.25rem, 1.1rem + 4.6vw, 5rem);
+  --size-brand: 1.375rem;
+  --size-menu: 1.625rem;
+  --tight: -0.02em;
+  --tighter: -0.035em;
+
+  --round-window: 1.75rem 1.75rem 1.75rem 0.5rem;
+  --round-card: 1.25rem 1.25rem 1.25rem 0.375rem;
+  --round-control: 1.375rem 1.375rem 1.375rem 0.375rem;
+  --round-item: 0.875rem 0.875rem 0.875rem 0.25rem;
+  --round-mark: 0.9em 0.9em 0.9em 0.2em;
+  --round-key: 0.5rem 0.46rem 0.52rem 0.18rem / 0.48rem 0.52rem 0.46rem 0.2rem;
+
+  --round-knead: 1.4rem 1.28rem 1.46rem 0.42rem / 1.32rem 1.46rem 1.26rem 0.46rem;
+  --round-loaf: 1.75rem 1.6rem 1.8rem 0.5rem / 1.62rem 1.8rem 1.58rem 0.55rem;
+  --round-tray: 1.7rem 1.56rem 1.76rem 0.46rem / 1.6rem 1.76rem 1.54rem 0.5rem;
+  --round-groove: 1.3rem 1.2rem 1.34rem 0.36rem / 1.24rem 1.34rem 1.18rem 0.4rem;
+  --round-thumb: 1.2rem 1.1rem 1.24rem 0.3rem / 1.14rem 1.24rem 1.08rem 0.34rem;
+  --round-crumb: 0.86rem 0.78rem 0.88rem 0.26rem / 0.8rem 0.88rem 0.78rem 0.28rem;
+  --round-ball: 50% 48% 51% 28% / 48% 51% 49% 30%;
+  --round-bead: 50% 48% 51% 49% / 48% 51% 49% 50%;
+  --round-gutter: 1.75rem 1.7rem 1.75rem 0.55rem / 1.7rem 1.75rem 1.65rem 0.6rem;
+  --round-stage: clamp(2.25rem, 4.4vw, 3.6rem) clamp(2.1rem, 4.2vw, 3.4rem) clamp(2.3rem, 4.5vw, 3.7rem)
+    0.75rem;
+
+  --gap-1: 0.25rem;
+  --gap-2: 0.5rem;
+  --gap-3: 0.75rem;
+  --gap-4: 1rem;
+  --gap-5: 1.5rem;
+  --gap-6: 2rem;
+  --gap-7: 3rem;
+  --gap-8: 4.5rem;
+  --gap-part: clamp(5rem, 3rem + 7vw, 10rem);
+
+  --frame: 84rem;
+  --side: clamp(1rem, 4.4vw, 4rem);
+  --measure: 44rem;
+  --header-h: 3.75rem;
+  --control-lg: 3.25rem;
+  --control-md: 2.75rem;
+  --control-sm: 2.25rem;
+
+  --chip:
+    inset 0 1px 1px rgb(255 255 255 / 0.3), inset 0 -1.5px 1.5px rgb(0 0 0 / 0.16), 0 1px 1px var(--cast),
+    0 3px 4px -1px var(--cast);
+  --shade-popup:
+    0 1px 2px light-dark(rgb(20 20 28 / 0.06), rgb(0 0 0 / 0.4)),
+    0 22px 44px -26px light-dark(rgb(20 20 28 / 0.34), rgb(0 0 0 / 0.9));
+
+  --glide: cubic-bezier(0.45, 0, 0.15, 1);
+  --settle: cubic-bezier(0.33, 1, 0.68, 1);
+  --groove: 3.25rem;
+  --spring: linear(
+    0,
+    0.09,
+    0.29,
+    0.54,
+    0.78,
+    0.96,
+    1.07,
+    1.12,
+    1.12,
+    1.08,
+    1.04,
+    1,
+    0.98,
+    0.97,
+    0.98,
+    0.99,
+    1,
+    1
+  );
+  --press: 0.12s;
+  --fade: 0.16s;
+  --open: 0.3s;
+  --close: 0.2s;
+}

@@ -1,0 +1,86 @@
+@layer ui-sdk, theme, base, kit, components, utilities;
+@layer kit {
+  @media (hover: hover) {
+    .k-slider-control:enabled:hover::-webkit-slider-thumb {
+      border-color: var(--fg);
+    }
+    .k-slider-control:enabled:hover::-moz-range-thumb {
+      border-color: var(--fg);
+    }
+  }
+  .k-slider {
+    display: grid;
+    min-width: 0;
+  }
+  .k-slider-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--gap-4);
+  }
+  .k-slider-value {
+    color: var(--fg);
+    font: 400 var(--size-h4) / 1.3 var(--face-title);
+    font-variant-numeric: tabular-nums;
+  }
+  .k-slider-control {
+    --thumb: 1.75rem;
+    --track: 0.5rem;
+    --filled: calc(var(--thumb) / 2 + var(--part) * (100% - var(--thumb)));
+    appearance: none;
+    width: 100%;
+    height: 2.5rem;
+    margin: 0;
+    background: none;
+    cursor: pointer;
+    touch-action: pan-y;
+  }
+  .k-slider-control::-webkit-slider-runnable-track {
+    height: var(--track);
+    border-radius: var(--round-key);
+    background: linear-gradient(to right, var(--accent-stroke) var(--filled), var(--wash-strong) 0);
+  }
+  .k-slider-control::-moz-range-track {
+    height: var(--track);
+    border-radius: var(--round-key);
+    background: linear-gradient(to right, var(--accent-stroke) var(--filled), var(--wash-strong) 0);
+  }
+  .k-slider-control::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--thumb);
+    height: var(--thumb);
+    margin-top: calc((var(--track) - var(--thumb)) / 2);
+    border: 1px solid var(--field-edge);
+    border-radius: var(--round-item);
+    background: var(--raised);
+  }
+  .k-slider-control::-moz-range-thumb {
+    width: var(--thumb);
+    height: var(--thumb);
+    border: 1px solid var(--field-edge);
+    border-radius: var(--round-item);
+    background: var(--raised);
+  }
+  .k-slider-control:focus-visible {
+    outline: none;
+  }
+  .k-slider-control:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  .k-slider-control:focus-visible::-moz-range-thumb {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  .k-slider:has(:disabled) {
+    opacity: 0.5;
+  }
+  .k-slider-control:disabled {
+    cursor: default;
+  }
+  @media (forced-colors: active) {
+    .k-slider-control {
+      appearance: auto;
+    }
+  }
+}

@@ -1,0 +1,72 @@
+.k-command {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto;
+  align-items: center;
+  gap: var(--gap-2);
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--control-lg);
+  padding: 0.25rem 0.375rem 0.25rem 1.25rem;
+  border: 1px solid var(--control-edge);
+  border-radius: var(--round-window);
+  background: var(--card);
+  text-align: start;
+}
+.k-command > code {
+  min-width: 0;
+  color: var(--fg);
+  font-size: var(--size-small);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.k-command > code::before {
+  content: '$ ';
+  color: var(--muted);
+}
+.k-command > code[data-prompt='none']::before {
+  content: none;
+}
+.k-copy > .k-icon {
+  transition:
+    opacity var(--fade),
+    scale var(--fade) var(--settle);
+}
+@starting-style {
+  .k-copy:not([data-state='idle']) > .k-icon {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+.k-copy[data-note]::before {
+  content: attr(data-note);
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--gap-2));
+  width: max-content;
+}
+.k-code {
+  margin: 0;
+  padding: clamp(1rem, 0.8rem + 0.8vw, 1.5rem);
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--round-card);
+  background: var(--card);
+  color: var(--fg);
+  font: 400 var(--size-small) / 1.7 var(--face-code);
+  tab-size: 2;
+}
+.k-output {
+  font-size: var(--size-meta);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.k-output [data-tone='quiet'] {
+  color: var(--muted);
+}
+.k-output [data-tone='good'] {
+  color: var(--good-ink);
+}
+.k-output [data-tone='bad'] {
+  color: var(--bad-ink);
+}

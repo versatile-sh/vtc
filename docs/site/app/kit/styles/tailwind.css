@@ -1,0 +1,77 @@
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-ground: var(--ground);
+  --color-card: var(--card);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-fg: var(--fg);
+  --color-fg-soft: var(--fg-soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-wash: var(--wash);
+  --color-wash-strong: var(--wash-strong);
+  --color-control-edge: var(--control-edge);
+  --color-field-edge: var(--field-edge);
+  --color-veil: var(--veil);
+  --color-good: var(--good);
+  --color-good-ink: var(--good-ink);
+  --color-bad: var(--bad);
+  --color-bad-ink: var(--bad-ink);
+  --color-wait: var(--wait);
+  --color-wait-ink: var(--wait-ink);
+  --color-good-mark: var(--good-mark);
+  --color-bad-mark: var(--bad-mark);
+  --color-wait-mark: var(--wait-mark);
+  --color-accent: var(--accent);
+  --color-accent-stroke: var(--accent-stroke);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-wash: var(--accent-wash);
+  --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
+
+  --font-title: var(--face-title);
+  --font-sans: var(--face-text);
+  --font-mono: var(--face-code);
+
+  --text-*: initial;
+  --text-meta: var(--size-meta);
+  --text-meta--line-height: 1.55;
+  --text-small: var(--size-small);
+  --text-small--line-height: 1.6;
+  --text-body: var(--size-body);
+  --text-body--line-height: 1.7;
+  --text-lead: var(--size-lead);
+  --text-lead--line-height: 1.5;
+  --text-h3: var(--size-h3);
+  --text-h3--line-height: 1.2;
+  --text-h2: var(--size-h2);
+  --text-h2--line-height: 1.08;
+  --text-page: var(--size-page);
+  --text-page--line-height: 1.08;
+  --text-hero: var(--size-hero);
+  --text-hero--line-height: 1;
+
+  --tracking-tight: var(--tight);
+  --tracking-tighter: var(--tighter);
+
+  --radius-*: initial;
+  --radius-window: var(--round-window);
+  --radius-card: var(--round-card);
+  --radius-control: var(--round-control);
+  --radius-item: var(--round-item);
+  --radius-mark: var(--round-mark);
+  --radius-key: var(--round-key);
+
+  --shadow-*: initial;
+  --shadow-popup: var(--shade-popup);
+
+  --container-*: initial;
+  --container-frame: var(--frame);
+  --container-measure: var(--measure);
+
+  --ease-glide: var(--glide);
+  --ease-settle: var(--settle);
+}

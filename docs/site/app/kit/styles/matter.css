@@ -1,0 +1,464 @@
+:is(
+  :root,
+  .k-slab,
+  .k-stage,
+  .k-nav-link,
+  .k-input,
+  .k-code,
+  .k-button,
+  .k-round,
+  .k-segmented,
+  .k-command,
+  .k-card,
+  .k-badge,
+  .k-switch,
+  .k-check,
+  .k-turner,
+  .k-popup,
+  .k-dialog,
+  .k-sheet,
+  .k-slider-control,
+  .k-family a,
+  .k-fold > summary > .k-icon
+) {
+  --shine: var(--slab-shine);
+  --glow: var(--slab-glow);
+  --dusk: var(--slab-dusk);
+  --haze: var(--slab-haze);
+  --up:
+    inset 0 1px 1px var(--shine), inset 2px 3px 5px -2px var(--glow), inset -2px -5px 6px -3px var(--haze),
+    inset 0 -1.5px 1.5px var(--dusk), 0 1px 1px var(--cast), 0 3px 5px -1px var(--cast),
+    0 11px 14px -11px var(--cast);
+  --down:
+    inset 0 1.5px 2px var(--slab-dusk), inset 2px 4px 8px -3px var(--slab-dusk),
+    inset 0 -1px 1px var(--slab-glow), 0 1px 0 var(--slab-shine);
+}
+:is(.k-button[data-kind='main'], .k-round.k-copy, .k-slab[data-tone='block']) {
+  --shine: var(--block-shine);
+  --glow: var(--block-glow);
+  --dusk: var(--block-dusk);
+  --haze: var(--block-haze);
+}
+:is(
+  .k-switch:checked,
+  .k-check:checked,
+  .k-nav-link[aria-current],
+  .k-slab[data-tone='pigment'],
+  .k-round.k-copy[data-state='copied']
+),
+.k-segmented:not([data-quiet])::before,
+.k-fold[open] > summary > .k-icon {
+  --shine: var(--pigment-shine);
+  --glow: var(--pigment-glow);
+  --dusk: var(--pigment-dusk);
+  --haze: var(--pigment-haze);
+}
+:is(
+  .k-slab,
+  .k-button:not([data-kind='quiet']),
+  .k-round:is(.k-copy, :not([data-kind='quiet'])),
+  .k-command,
+  .k-card,
+  .k-popup,
+  .k-dialog,
+  .k-sheet,
+  .k-family a,
+  .k-select > select
+),
+.k-segmented::before {
+  background-image: url('../matter/skin.webp');
+  background-size: 25rem;
+  background-blend-mode: soft-light;
+}
+
+.k-slab {
+  border-radius: var(--round-knead);
+  background-color: var(--slab);
+  box-shadow: var(--up);
+  color: var(--on-slab);
+}
+.k-slab[data-tone='block'] {
+  --fg: var(--on-block);
+  --fg-soft: var(--on-block);
+  background-color: var(--block);
+  color: var(--on-block);
+}
+.k-slab[data-tone='pigment'] {
+  --fg: var(--on-pigment);
+  --fg-soft: var(--on-pigment);
+  background-color: var(--pigment);
+  color: var(--on-pigment);
+}
+:where(.k-stage, .k-card, .k-code, .k-popup, .k-dialog, .k-sheet) {
+  color: var(--fg-soft);
+}
+
+.k-button,
+.k-round {
+  border: 0;
+  border-radius: var(--round-knead);
+  background-color: var(--slab);
+  box-shadow: var(--up);
+  color: var(--on-slab);
+  transition:
+    translate 0.5s var(--spring),
+    scale 0.5s var(--spring),
+    background-color var(--fade),
+    box-shadow var(--fade);
+}
+.k-round {
+  border-radius: var(--round-ball);
+}
+:is(.k-button, .k-round:not(.k-copy))[data-kind='quiet'] {
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--fg);
+}
+.k-button[data-kind='main'] {
+  --lift: 5px;
+  background-color: var(--block);
+  box-shadow:
+    inset 0 1px 1px var(--shine),
+    inset 2px 4px 6px -3px var(--glow),
+    inset 0 -2px 3px var(--dusk),
+    0 1px 1px var(--dusk),
+    1px calc(var(--lift) - var(--sunk)) 0 var(--pigment),
+    1px calc(var(--lift) - var(--sunk) + 1.5px) 1px var(--pigment-low),
+    1px calc(var(--lift) - var(--sunk) + 5px) 8px -2px var(--cast),
+    0 16px 18px -12px var(--cast);
+  color: var(--on-block);
+  font-weight: 500;
+  transition:
+    translate 0.5s var(--spring),
+    scale 0.5s var(--spring),
+    box-shadow var(--press) var(--settle);
+}
+@media (hover: hover) {
+  :is(
+    .k-button:not([data-kind='main'], [data-kind='quiet']),
+    .k-round:not([data-kind='quiet'], .k-copy)
+  ):hover {
+    background-color: var(--slab);
+    translate: 0 -2px;
+  }
+  .k-button[data-kind='main']:hover {
+    --sunk: -2px;
+  }
+}
+:is(.k-button:not([data-kind='main']), .k-round):active {
+  scale: 1.03 0.92;
+  translate: 0 1px;
+  transition-duration: 0.08s;
+}
+.k-button[data-kind='main']:active {
+  --sunk: var(--lift);
+  scale: 1.03 0.94;
+  transition-duration: 0.08s;
+}
+:is(.k-button, .k-round):active::after {
+  scale: calc(1 / 1.03) calc(1 / 0.92);
+}
+
+.k-segmented {
+  --rim: 5px;
+  --chosen: var(--pigment);
+  --on-chosen: var(--on-pigment);
+  margin: var(--rim);
+  padding: 2px;
+  border: 0;
+  border-radius: var(--round-groove);
+  background: var(--dip);
+  box-shadow:
+    inset 0 1.5px 2px var(--dusk),
+    inset 2px 4px 8px -3px var(--dusk),
+    0 1px 0 var(--shine),
+    0 0 0 var(--rim) var(--slab),
+    0 -1px 0.5px var(--rim) var(--shine),
+    0 1.5px 1.5px var(--rim) var(--dusk),
+    0 4px 6px calc(var(--rim) - 1px) var(--cast),
+    0 14px 16px -8px var(--cast);
+}
+.k-segmented[data-quiet] {
+  --chosen: var(--slab);
+  --on-chosen: var(--on-slab);
+}
+.k-segment {
+  border-radius: var(--round-thumb);
+  color: var(--on-slab);
+}
+@supports (anchor-name: --k-chosen) {
+  .k-segmented::before {
+    border-radius: var(--round-thumb);
+    background-color: var(--chosen);
+    box-shadow:
+      inset 0 1px 1px var(--shine),
+      inset 2px 3px 4px -2px var(--glow),
+      inset 0 -1.5px 1.5px var(--dusk),
+      0 1px 1px var(--cast),
+      0 3px 4px -1px var(--cast);
+    transition:
+      left 0.42s var(--settle),
+      right 0.42s var(--settle),
+      top 0.25s,
+      bottom 0.25s;
+  }
+  .k-segmented[data-way='on']::before {
+    transition-duration: 0.46s, 0.24s, 0.25s, 0.25s;
+  }
+  .k-segmented[data-way='back']::before {
+    transition-duration: 0.24s, 0.46s, 0.25s, 0.25s;
+  }
+}
+
+.k-command {
+  gap: 0.4375rem;
+  padding: 0.4375rem;
+  border: 0;
+  border-radius: var(--round-tray);
+  background-color: var(--slab);
+  box-shadow: var(--up);
+}
+.k-command > code {
+  padding: 0.4375rem 1.125rem;
+  border-radius: var(--round-thumb);
+  background: var(--dip);
+  box-shadow: var(--down);
+  color: var(--on-slab);
+}
+@media (width < 35em) {
+  .k-command > code {
+    padding-inline: 0.875rem;
+    font-size: var(--size-meta);
+  }
+}
+.k-round.k-copy {
+  width: 2.375rem;
+  height: 2.375rem;
+  background-color: var(--block);
+  box-shadow: var(--up);
+  color: var(--on-block);
+}
+.k-round.k-copy > .k-icon {
+  width: 1.0625rem;
+  height: 1.0625rem;
+}
+.k-round.k-copy[data-state='copied'] {
+  background-color: var(--pigment);
+  color: var(--on-pigment);
+}
+
+.k-card {
+  border: 0;
+  border-radius: var(--round-loaf);
+  background-color: var(--sheet);
+  box-shadow: var(--up);
+}
+:is(.k-popup, .k-dialog, .k-sheet) {
+  border: 0;
+  background-color: var(--sheet);
+}
+.k-popup {
+  border-radius: var(--round-knead);
+  box-shadow: var(--up), var(--shade-popup);
+}
+.k-dialog {
+  border-radius: var(--round-loaf);
+  box-shadow: var(--up), var(--shade-popup);
+}
+.k-popup-item {
+  border-radius: var(--round-thumb);
+}
+.k-popup-item[data-selected] {
+  background: var(--pigment);
+  color: var(--on-pigment);
+}
+
+.k-badge {
+  min-height: 1.625rem;
+  border-radius: var(--round-crumb);
+  box-shadow:
+    inset 0 1px 1px var(--glow),
+    inset 0 -1px 1px var(--haze),
+    0 1px 1px var(--haze);
+  letter-spacing: 0;
+}
+
+.k-fold > summary > .k-icon {
+  box-sizing: border-box;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0.75rem;
+  border-radius: var(--round-ball);
+  background: var(--slab);
+  box-shadow: var(--up);
+  color: var(--on-slab);
+  transition:
+    rotate 0.5s var(--spring),
+    scale 0.5s var(--spring),
+    background-color var(--fade);
+}
+.k-fold[open] > summary > .k-icon {
+  background: var(--pigment);
+  color: var(--on-pigment);
+}
+.k-fold > summary:active > .k-icon {
+  scale: 1.08 0.84;
+  transition-duration: 0.08s;
+}
+
+.k-input {
+  border: 0;
+  border-radius: var(--round-thumb);
+  background-color: var(--dip);
+  box-shadow:
+    var(--down),
+    inset 0 0 0 1px var(--field-edge);
+  color: var(--on-slab);
+}
+.k-input::placeholder,
+.k-command > code::before,
+.k-turner {
+  color: var(--fg-soft);
+}
+.k-input:is([data-invalid], [aria-invalid='true']) {
+  outline: 2px solid var(--bad-mark);
+  outline-offset: -2px;
+}
+:is(.k-select > select, button.k-input) {
+  border-radius: var(--round-knead);
+  background-color: var(--slab);
+  box-shadow:
+    var(--up),
+    inset 0 0 0 1px var(--field-edge);
+  transition: scale 0.5s var(--spring);
+}
+:is(.k-select > select, button.k-input):active {
+  scale: 1.015 0.95;
+  transition-duration: 0.08s;
+}
+
+.k-slider > .k-slider-control {
+  --thumb: 2.125rem;
+  --track: 0.875rem;
+  height: 3rem;
+}
+.k-slider > .k-slider-control::-webkit-slider-runnable-track {
+  border-radius: var(--round-crumb);
+  background: linear-gradient(to right, var(--pigment) var(--filled), transparent 0), var(--dip);
+  box-shadow: var(--down);
+}
+.k-slider > .k-slider-control::-moz-range-track {
+  border-radius: var(--round-crumb);
+  background: linear-gradient(to right, var(--pigment) var(--filled), transparent 0), var(--dip);
+  box-shadow: var(--down);
+}
+.k-slider > .k-slider-control::-webkit-slider-thumb {
+  border: 0;
+  border-radius: var(--round-bead);
+  background: radial-gradient(circle at 36% 26%, var(--block-high), var(--block) 58%, var(--block-low));
+  box-shadow:
+    0 1px 1px var(--cast),
+    0 4px 5px -1px var(--cast),
+    0 9px 10px -6px var(--cast);
+  transition: scale 0.4s var(--spring);
+}
+.k-slider > .k-slider-control::-moz-range-thumb {
+  border: 0;
+  border-radius: var(--round-bead);
+  background: radial-gradient(circle at 36% 26%, var(--block-high), var(--block) 58%, var(--block-low));
+  box-shadow:
+    0 1px 1px var(--cast),
+    0 4px 5px -1px var(--cast),
+    0 9px 10px -6px var(--cast);
+  transition: scale 0.4s var(--spring);
+}
+.k-slider > .k-slider-control:active::-webkit-slider-thumb {
+  scale: 1.12 0.9;
+  transition-duration: 0.08s;
+}
+.k-slider > .k-slider-control:active::-moz-range-thumb {
+  scale: 1.12 0.9;
+  transition-duration: 0.08s;
+}
+
+.k-switch,
+.k-check {
+  border: 0;
+  background: var(--dip);
+  box-shadow:
+    var(--down),
+    inset 0 0 0 1px var(--field-edge);
+}
+.k-switch::before {
+  background: var(--slab);
+  box-shadow:
+    inset 0 1px 1px var(--slab-shine),
+    inset 0 -1.5px 1.5px var(--slab-dusk),
+    0 2px 3px var(--cast);
+}
+:is(.k-switch, .k-check):checked {
+  background: var(--pigment);
+}
+.k-switch:checked::before {
+  background: var(--thumb-lit);
+}
+.k-check:checked::before {
+  border-color: var(--on-pigment);
+}
+
+.k-nav-link[aria-current] {
+  background: var(--pigment);
+  box-shadow: var(--up);
+  color: var(--on-pigment);
+}
+.k-code {
+  border: 0;
+  background: var(--sheet);
+  box-shadow: var(--up);
+}
+
+.k-turner {
+  padding: 3px;
+  border: 0;
+  background: var(--dip);
+  box-shadow: var(--down);
+}
+.k-turner > .k-turner-thumb {
+  inset: 3px auto 3px 3px;
+  background: var(--slab);
+  box-shadow:
+    inset 0 1px 1px var(--shine),
+    inset 0 -1px 1px var(--dusk),
+    0 1px 2px var(--cast);
+  transition: translate 0.45s var(--spring);
+}
+
+.k-family a {
+  border: 0;
+  border-radius: var(--round-knead);
+  background-color: var(--sheet);
+  box-shadow: var(--up);
+  transition:
+    translate 0.5s var(--spring),
+    scale 0.5s var(--spring);
+}
+.k-family a:active {
+  scale: 1.015 0.96;
+  transition-duration: 0.08s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    .k-swap > *,
+    .k-reshape > *,
+    .k-button,
+    .k-round,
+    .k-family a,
+    .k-select > select,
+    .k-fold > summary > .k-icon,
+    .k-turner > .k-turner-thumb
+  ),
+  .k-segmented::before {
+    transition: none;
+  }
+}
