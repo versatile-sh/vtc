@@ -67,7 +67,7 @@ export default function Page({ loaderData }: Route.ComponentProps) {
 
   return (
     <>
-      <DocsLayout {...docsOptions(lang)} slots={{ header: DocsHeader }} tabs={false} tree={pageTree}>
+      <DocsLayout {...docsOptions(lang)} slots={{ ...docsOptions(lang).slots, header: DocsHeader }} tabs={false} tree={pageTree}>
         <Content key={path} path={path} slug={slug} />
       </DocsLayout>
       <SiteFooter lang={lang} />

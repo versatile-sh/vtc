@@ -1,9 +1,9 @@
 {
-  "kit": "0.4.0",
+  "kit": "0.4.1",
   "files": {
     "button.tsx": "6d0573f4fe16e110",
     "clay-pieces.ts": "34687804ab1df254",
-    "clay.tsx": "13e88b6e95a92944",
+    "clay.tsx": "eab451e8668e5694",
     "clay/ball-tiny.webp": "4128195cf57e563e",
     "clay/binoculars-tiny.webp": "3f7153f0156b3097",
     "clay/book-tiny.webp": "07b798e30417c51f",
@@ -34,7 +34,7 @@
     "docs/docs-menu.tsx": "fa583b17948e7ec8",
     "docs/docs.css": "54d1b6a061e9ea4f",
     "docs/search-gate.tsx": "a538ee2e1bc24782",
-    "docs/search.tsx": "88cbf8133d01863f",
+    "docs/search.tsx": "6440e160ce747da4",
     "drawings.ts": "7a88e1502738bce2",
     "family.tsx": "8d6e8ac64e0dcb2e",
     "fonts/OFL-jetbrains-mono.txt": "403581b69dac5cff",

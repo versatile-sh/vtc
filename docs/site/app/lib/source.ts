@@ -4,11 +4,12 @@ import { defineDocs } from 'fumadocs-mdx/macro';
 import { i18n } from './i18n';
 import { docsRoute } from './shared';
 
-const { title, description } = pageSchema.shape;
+const { description } = pageSchema.shape;
+const title = pageSchema.shape.title.unwrap();
 
 export const docs = defineDocs({
   dir: 'content/docs',
-  docs: { async: true, schema: pageSchema.extend({ updated: title, seoTitle: description }) },
+  docs: { async: true, schema: pageSchema.extend({ title, updated: title, seoTitle: description }) },
 });
 
 export const source = loader({
