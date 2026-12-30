@@ -1,0 +1,6 @@
+*
+!docs/site
+**/node_modules
+**/build
+**/.react-router
+**/.source

@@ -3,6 +3,8 @@ VXLINT_REV = "6566155e466cef8aa310a8c59fdf8478b98f2922"
 VXTEST_REV = "170011b70671fd5998a3a39a77929ba4256d0e12"
 
 [tools]
+bun = "1.4.4"
+node = "24"
 go = "1.27.5"
 golangci-lint = "2.15.0"
 "go:github.com/versatile-sh/go-lint/cmd/vlint" = "0.4.1"
@@ -52,8 +54,13 @@ run = "tools/pr-body-check.test.sh"
 description = "Unit tests of the compare-bench driver and grid scripts under .github/bench"
 run = "python3 -B -W ignore -m unittest discover -s .github/bench -p 'test_*.py'"
 
+[tasks.site]
+description = "The site in docs/site: frozen install, types, tests and build"
+dir = "docs/site"
+run = ["bun install --frozen-lockfile", "bun run typecheck", "bun run test", "bun run build"]
+
 [tasks.check]
-description = "Everything: lint, the network and licence guards, tests, Semgrep"
+description = "Everything: lint, the network and licence guards, tests, the site, Semgrep"
 run = [
   { task = "lint" },
   { task = "no-network" },
@@ -61,5 +68,6 @@ run = [
   { task = "test" },
   { task = "pr-body:test" },
   { task = "bench:test" },
+  { task = "site" },
   { task = "semgrep" },
 ]

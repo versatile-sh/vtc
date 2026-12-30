@@ -47,3 +47,19 @@ updates:
     ignore:
       - dependency-name: "opentype.js"
         versions: ["2.x"]
+  - package-ecosystem: bun
+    directory: "/docs/site"
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "opentype.js"
+        versions: [">=2.0.0"]
+    cooldown:
+      default-days: 7
+    groups:
+      react-router-stack:
+        patterns: ["react-router", "@react-router/*"]
+      fumadocs-mdx:
+        patterns: ["fumadocs-mdx"]
+      minor-and-patch:
+        update-types: ["minor", "patch"]
