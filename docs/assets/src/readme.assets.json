@@ -13,7 +13,7 @@
     "SAME or DIFF proof",
     "Affected by imports"
   ],
-  "heroLabel": "vtc, the Versatile Test Coordinator: split tests across machines and prove nothing was lost. Time-balanced shards for Go, Jest and Playwright, and a proof against the serial run.",
+  "heroLabel": "vtc: Split the test suite. Lose no test. Shards balanced by time for Go, Jest and Playwright, and a proof against the serial run.",
   "sections": [
     [
       "what-it-is",
@@ -131,5 +131,16 @@
     ]
   ],
   "diagrams": [],
-  "diagramsWhy": "The architecture diagram is a blueprint of components and data flow, built from architecture.json by build-architecture.mjs (kind: map, shipped as diagram-architecture-dark.svg and diagram-architecture-light.svg)."
+  "diagramsWhy": "The architecture diagram is a blueprint of components and data flow, built from architecture.json by build-architecture.mjs (kind: map, shipped as diagram-architecture-dark.svg and diagram-architecture-light.svg).",
+  "clay": {
+    "accent": "lime",
+    "scene": "scene-vtc",
+    "lines": [
+      "Split the",
+      "test suite."
+    ],
+    "last": "Lose no test.",
+    "say": "Shards balanced by time for Go, Jest and Playwright, and a proof against the serial run."
+  },
+  "look": "clay.mjs"
 }

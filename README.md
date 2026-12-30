@@ -1,7 +1,9 @@
 <p align="center">
   <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/banner-hero-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="docs/assets/banner-hero-phone-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-hero-dark.svg">
-    <img src="docs/assets/banner-hero-light.svg" alt="vtc, the Versatile Test Coordinator: split tests across machines and prove nothing was lost. Time-balanced shards for Go, Jest and Playwright, and a proof against the serial run." width="100%">
+    <img src="docs/assets/banner-hero-light.svg" alt="vtc: Split the test suite. Lose no test. Shards balanced by time for Go, Jest and Playwright, and a proof against the serial run." width="100%">
   </picture>
 </p>
 
