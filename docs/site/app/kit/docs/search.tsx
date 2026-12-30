@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, use, useEffect } from 'react'
+import { createContext, use } from 'react'
 import {
   SearchDialog,
   SearchDialogClose,
@@ -13,7 +13,7 @@ import {
   type SharedProps,
 } from 'fumadocs-ui/components/dialog/search'
 import { useI18n } from 'fumadocs-ui/contexts/i18n'
-import { staticClient, useStaticSearch } from 'fumadocs-core/search/client/orama-static'
+import { useStaticSearch } from 'fumadocs-core/search/client/orama-static'
 
 type Words = { nothing: string; searching: string }
 
@@ -44,13 +44,7 @@ export default function DocsSearch({ words, from, ...props }: DocsSearchProps) {
   const search = useStaticSearch({ ...(from && { from }), ...(locale && { locale }) })
   const { data, isLoading } = search
   const { nothing, searching } = words ?? WORDS[locale?.slice(0, 2) ?? 'en'] ?? WORDS['en']!
-  useEffect(
-    function fetchTheIndexAhead() {
-      const client = staticClient({ ...(from && { from }), ...(locale && { locale }) })
-      void Promise.resolve(client.search('')).catch(() => undefined)
-    },
-    [from, locale],
-  )
+  useStaticSearch({ ...(from && { from }), ...(locale && { locale }), allowEmpty: true, delayMs: 0 })
   return (
     <SearchDialog {...search} {...props}>
       <SearchDialogOverlay className="k-veil" />

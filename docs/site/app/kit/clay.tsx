@@ -23,7 +23,17 @@ type ClayProps = {
 }
 
 /** One object of modelling clay. It leans when pointed at and is squashed when pressed, always in one smooth movement. */
-export const Clay = ({ piece, size, shown = size?.includes('%') ? undefined : size, alt = '', first, arrives, lies, square, className }: ClayProps) => (
+export const Clay = ({
+  piece,
+  size,
+  shown = size?.includes('%') ? undefined : size,
+  alt = '',
+  first,
+  arrives,
+  lies,
+  square,
+  className,
+}: ClayProps) => (
   <span
     className={cx('k-clay', className)}
     data-arrives={arrives || undefined}
