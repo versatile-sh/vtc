@@ -15,7 +15,7 @@
     "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/react": "0.1.0-beta.26",
     "fumadocs-core": "16.19.4",
-    "fumadocs-mdx": "15.6.3",
+    "fumadocs-mdx": "16.1.6",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.19.0",
     "isbot": "5.2.5",
     "react": "19.3.1",
